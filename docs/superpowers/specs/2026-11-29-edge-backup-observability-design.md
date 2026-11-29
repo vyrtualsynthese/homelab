@@ -23,8 +23,10 @@ plus the one thing metrics cannot carry: the log lines.
 
 A new installed script, `/usr/local/lib/hosts-pi/pi-backup-state` (written from a `desired_*`
 heredoc, so it travels with `hosts-pi.sh` and `verify` compares it like the units), writes
-`/var/lib/node-exporter/textfile/pi_backup.prom` atomically (write, then rename — a half-written
-file makes node-exporter report the whole textfile collector as failed):
+`/var/lib/node-exporter/textfile/pi_backup.prom` atomically (a unique temp file beside it, then a
+rename — a half-written file makes node-exporter report the whole textfile collector as failed), and
+holds a lock so the two writers, `record` at the end of a run and `seed` on the quarter hour, cannot
+lose each other's keys:
 
 | Series | Written when | Meaning |
 |---|---|---|
@@ -110,7 +112,10 @@ ssh vronteix@rbp0 'sudo /tmp/hosts-pi.sh logs rbp0'
 
 then the same two lines with `rbp1`. `monitor` prints the timer state it found **before** it
 changes anything, which is the first piece of evidence the incident needs, and it never starts the
-service. From that point the vikunja session reads Prometheus and Loki and pastes nothing.
+service by hand. Arming `pi-backup.timer` is not always passive: the unit is `Persistent=true`, so a
+timer that missed an elapse fires that run as soon as it starts — on a host whose stream has stopped
+that is the run the incident needed, and `monitor` prints it when it happens. From that point the
+vikunja session reads Prometheus and Loki and pastes nothing.
 
 ## What this does not do
 
