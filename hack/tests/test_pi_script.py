@@ -1842,6 +1842,117 @@ def test_monitor_installs_the_ca_it_is_handed(tmp_path):
     assert "ca: not refreshed under PI_ROOT" in out.stdout
 
 
+def _export_ready(root, tmp_path):
+    """Install the units and a stand-in root, the way the host would receive it."""
+    root.mkdir(parents=True, exist_ok=True)
+    ca = tmp_path / "local-ca.pem"
+    ca.write_text("-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n")
+    out = run("monitor", "rbp0", "--ca", str(ca), root=root)
+    assert out.returncode == 0, out.stderr
+    (root / "var/lib/hosts-pi").mkdir(parents=True, exist_ok=True)
+
+
+def test_logs_pushes_the_bundle_with_the_host_label(tmp_path):
+    root = tmp_path / "pi"
+    _pi_fixture(root)
+    _export_ready(root, tmp_path)
+    (root / "var/lib/hosts-pi/last-run.log").write_text("error: restic lock held\n")
+    recorder = tmp_path / "curl"
+    out_file = tmp_path / "bodies.jsonl"
+    recorder.write_text(f"#!/bin/sh\ncat >> {out_file}\necho >> {out_file}\n")
+    recorder.chmod(0o755)
+
+    out = run("logs", "rbp0", root=root, env={"PI_CURL": str(recorder)})
+    assert out.returncode == 0, out.stderr
+    bodies = out_file.read_text()
+    assert '"job":"pi-diagnostics"' in bodies
+    assert '"host":"rbp0"' in bodies
+    assert "restic lock held" in bodies
+    assert "exported" in out.stdout
+
+
+def test_logs_batches_at_four_hundred_lines(tmp_path):
+    root = tmp_path / "pi"
+    _pi_fixture(root)
+    _export_ready(root, tmp_path)
+    (root / "var/lib/hosts-pi/last-run.log").write_text(
+        "".join(f"line {i}\n" for i in range(900))
+    )
+    recorder = tmp_path / "curl"
+    calls = tmp_path / "calls"
+    recorder.write_text(f"#!/bin/sh\ncat >> /dev/null\necho x >> {calls}\n")
+    recorder.chmod(0o755)
+
+    out = run("logs", "rbp0", root=root, env={"PI_CURL": str(recorder)})
+    assert out.returncode == 0, out.stderr
+    assert calls.read_text().count("x") == 3
+
+
+def test_logs_survives_a_line_over_the_loki_limit_and_invalid_utf8(tmp_path):
+    root = tmp_path / "pi"
+    _pi_fixture(root)
+    _export_ready(root, tmp_path)
+    (root / "var/lib/hosts-pi/last-run.log").write_bytes(
+        b"x" * 300000 + b"\nerror: \xff\xfe\n"
+    )
+    recorder = tmp_path / "curl"
+    bodies = tmp_path / "bodies.jsonl"
+    recorder.write_text(f"#!/bin/sh\ncat >> {bodies}\necho >> {bodies}\n")
+    recorder.chmod(0o755)
+
+    out = run("logs", "rbp0", root=root, env={"PI_CURL": str(recorder)})
+    assert out.returncode == 0, out.stderr
+    payload = bodies.read_text()
+    assert len(payload) > 0
+    assert "error: " in payload  # the short line after the long one survived
+
+
+def test_logs_refuses_to_push_without_the_internal_root(tmp_path):
+    root = tmp_path / "pi"
+    _pi_fixture(root)
+    assert run("monitor", "rbp0", root=root).returncode == 0
+    out = run("logs", "rbp0", root=root, env={"PI_CURL": "/bin/false"})
+    assert out.returncode == 1
+    assert "ca: missing" in out.stderr
+
+
+def test_logs_prints_the_bundle_when_the_push_fails(tmp_path):
+    root = tmp_path / "pi"
+    _pi_fixture(root)
+    _export_ready(root, tmp_path)
+    (root / "var/lib/hosts-pi/last-run.log").write_text("error: access denied\n")
+    failing = tmp_path / "curl"
+    failing.write_text("#!/bin/sh\ncat >/dev/null\nexit 22\n")
+    failing.chmod(0o755)
+
+    out = run("logs", "rbp0", root=root, env={"PI_CURL": str(failing)})
+    assert out.returncode == 1
+    assert "error: access denied" in out.stdout
+    assert "export failed" in out.stderr
+
+
+def test_report_does_nothing_when_the_run_succeeded(tmp_path):
+    root = tmp_path / "pi"
+    _pi_fixture(root)
+    _export_ready(root, tmp_path)
+    recorder = tmp_path / "curl"
+    calls = tmp_path / "calls"
+    recorder.write_text(f"#!/bin/sh\ncat >/dev/null\necho x >> {calls}\n")
+    recorder.chmod(0o755)
+    script = root / "usr/local/lib/hosts-pi/pi-backup-state"
+    env = {
+        **os.environ,
+        "PI_ROOT": str(root),
+        "PI_CURL": str(recorder),
+        "SERVICE_RESULT": "success",
+    }
+    out = subprocess.run(
+        [str(script), "report"], env=env, capture_output=True, text=True
+    )
+    assert out.returncode == 0, out.stderr
+    assert not calls.exists()
+
+
 def test_render_prints_the_units_it_would_write():
     out = run("render", "rbp0")
     assert out.returncode == 0, out.stderr

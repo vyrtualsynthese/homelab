@@ -201,6 +201,7 @@ usage() {
     cat >&2 <<'USAGE'
 usage: hosts-pi.sh render|setup|verify|stream|prune <host>
        hosts-pi.sh monitor <host> [--ca PATH]
+       hosts-pi.sh logs <host>
        hosts-pi.sh vpn-sync <host> [--force]
        hosts-pi.sh backup|restore <dir> <host>
 hosts: rbp0 rbp1
@@ -434,6 +435,8 @@ ExecStart=/usr/local/sbin/hosts-pi.sh stream $1
 # timestamp where it was, so `time() - pi_backup_last_success...` measures how
 # long since this last worked.
 ExecStopPost=-/usr/local/lib/hosts-pi/pi-backup-state record "\$EXIT_STATUS"
+# On a failed run: keep the journal tail and send the host bundle to Loki.
+ExecStopPost=-/usr/local/lib/hosts-pi/pi-backup-state report
 Nice=10
 TimeoutStartSec=1h
 EOF
@@ -502,7 +505,7 @@ STATE="$ROOT/var/lib/hosts-pi/pi-backup.state"
 PROM="$ROOT/var/lib/node-exporter/textfile/pi_backup.prom"
 
 usage() {
-    echo "usage: pi-backup-state record|timer|seed" >&2
+    echo "usage: pi-backup-state record|timer|seed|report" >&2
     exit 2
 }
 
@@ -616,10 +619,38 @@ cmd_seed() {
     cmd_timer "$state" "$active" "$next"
 }
 
+# Run from ExecStopPost after a run that did not succeed: keep its journal tail
+# and send the host's bundle, which `logs` gathers. Never returns non-zero, so a
+# delivery failure cannot rewrite the run's real result.
+cmd_report() {
+    local result="${SERVICE_RESULT:-}" host log
+
+    if [ -z "$result" ] || [ "$result" = success ]; then
+        return 0
+    fi
+
+    host="$(hostname -s 2>/dev/null || hostname)"
+    log="$ROOT/var/lib/hosts-pi/last-run.log"
+    mkdir -p "$(dirname "$log")"
+
+    if [ -z "$ROOT" ]; then
+        journalctl -u pi-backup.service -n 200 --no-pager -o cat > "$log" 2>/dev/null || true
+        chmod 0644 "$log" 2>/dev/null || true
+        # `logs` gathers this file with the rest and pushes it; its own stdout
+        # lands in the journal, which is where a reader looks when Loki is the
+        # thing that is down.
+        /usr/local/sbin/hosts-pi.sh logs "$host" || true
+    else
+        echo "report: not pushed under PI_ROOT"
+    fi
+    return 0
+}
+
 case "${1:-}" in
     record) shift; cmd_record "$@" ;;
     timer) shift; cmd_timer "$@" ;;
     seed) shift; cmd_seed "$@" ;;
+    report) shift; cmd_report "$@" ;;
     *) usage ;;
 esac
 EOF
@@ -2605,6 +2636,103 @@ cmdline_matches_this_disk() {
     [ -n "$current" ] && [ "$current" = "$wanted" ]
 }
 
+# What `logs` sends: the files this script writes plus, on a real host, what
+# systemd knows. Under PI_ROOT only the files exist, and the fixture has no
+# systemd, so the `/usr/bin/systemctl` calls stay out of that path entirely.
+collect_bundle() {
+    local host="$1" unit file
+
+    for file in "$ROOT/var/lib/hosts-pi/monitor.log" "$ROOT/var/lib/hosts-pi/last-run.log"; do
+        [ -f "$file" ] || continue
+        echo "== $file"
+        sed 's/^/  /' "$file"
+    done
+    if [ -n "$ROOT" ]; then
+        return 0
+    fi
+
+    for unit in pi-backup.service pi-backup.timer pi-backup-prune.service \
+        pi-backup-prune.timer pi-backup-state.service pi-backup-state.timer; do
+        echo "== $unit"
+        systemctl status --no-pager -n 0 "$unit" 2>&1 || true
+    done
+    echo "== timers"
+    systemctl list-timers --all 'pi-backup*' --no-pager 2>&1 || true
+    echo "== journal"
+    journalctl -u pi-backup.service -u pi-backup.timer -u pi-backup-prune.service \
+        -u pi-backup-prune.timer -u pi-backup-state.service -u pi-backup-state.timer \
+        -n 400 --no-pager 2>&1 || true
+    echo "== verify"
+    cmd_verify "$host" 2>&1 || true
+}
+
+# Send a bundle to Loki, 400 lines per request. The JSON is built by python3
+# because a journal line may hold anything; invalid UTF-8 is replaced and a line
+# over Loki's 256 KiB limit is cut, so one bad line cannot lose the rest.
+push_bundle() {
+    local host="$1" file="$2"
+
+    python3 - "$host" "$file" "${PI_CURL:-curl}" "$INTERNAL_CA" "$LOKI_PUSH_URL" <<'PY'
+import json
+import subprocess
+import sys
+import time
+
+host, path, curl, ca, url = sys.argv[1:6]
+BATCH = 400
+LIMIT = 262144
+
+with open(path, "rb") as handle:
+    lines = [raw.rstrip(b"\r\n").decode("utf-8", "replace")[:LIMIT] for raw in handle]
+
+for start in range(0, len(lines), BATCH):
+    chunk = lines[start:start + BATCH]
+    payload = json.dumps({
+        "streams": [{
+            "stream": {"job": "pi-diagnostics", "host": host},
+            "values": [[str(time.time_ns()), line] for line in chunk],
+        }],
+    }, separators=(",", ":")).encode()
+    result = subprocess.run(
+        [curl, "-sS", "--fail", "--cacert", ca, "-H", "Content-Type: application/json",
+         "--data-binary", "@-", url],
+        input=payload,
+    )
+    if result.returncode != 0:
+        sys.exit(1)
+PY
+}
+
+cmd_logs() {
+    local host="$1" bundle lines
+
+    bundle="$(mktemp)"
+    # A journal line is bytes, not text: a run that logged a corrupted file would
+    # otherwise break the terminal, the temp file and the JSON in one go.
+    if command -v iconv >/dev/null 2>&1; then
+        collect_bundle "$host" | iconv -f UTF-8 -t UTF-8 -c > "$bundle"
+    else
+        collect_bundle "$host" > "$bundle"
+    fi
+    cat "$bundle"
+
+    if [ ! -f "$ROOT$INTERNAL_CA" ]; then
+        echo "ca: missing $INTERNAL_CA; nothing pushed (run monitor --ca PATH)" >&2
+        rm -f "$bundle"
+        exit 1
+    fi
+
+    lines="$(wc -l < "$bundle")"
+    if push_bundle "$host" "$bundle"; then
+        echo "exported $lines lines to Loki as {job=\"pi-diagnostics\", host=\"$host\"}"
+        rm -f "$bundle"
+        return 0
+    fi
+    echo "export failed: the bundle above is the fallback" >&2
+    rm -f "$bundle"
+    exit 1
+}
+
 # The three files the state export is made of. `setup` and `monitor` both call
 # it, so a host configured by either carries the same bytes and `verify` has one
 # thing to compare.
@@ -2712,7 +2840,7 @@ main() {
     shift
 
     case "$verb" in
-        render|setup|verify)
+        render|setup|verify|logs)
             [ "$#" -eq 1 ] || usage
             check_host "$1"
             FIREWALL_HOST="$1"
