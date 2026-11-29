@@ -1817,6 +1817,40 @@ def test_the_state_script_keeps_the_timer_series_when_a_run_is_recorded(tmp_path
     assert "pi_backup_last_success_timestamp_seconds 1700003600" in prom
 
 
+def test_record_strips_systemds_unix_timestamp_prefix(tmp_path):
+    """`systemctl show --timestamp=unix` answers `@1795990629`; the state file
+    took that verbatim and the textfile collector rejected the whole file."""
+    root = tmp_path / "pi"
+    _pi_fixture(root)
+    run("monitor", "rbp0", root=root)
+    script = root / "usr/local/lib/hosts-pi/pi-backup-state"
+    env = {**os.environ, "PI_ROOT": str(root)}
+
+    subprocess.run([str(script), "record", "0", "@1795990629"], env=env, check=True)
+    prom = (root / "var/lib/node-exporter/textfile/pi_backup.prom").read_text()
+    assert "pi_backup_last_run_timestamp_seconds 1795990629" in prom
+    assert "@" not in prom
+
+
+def test_a_corrupt_state_line_costs_one_series_not_the_whole_file(tmp_path):
+    """One bad value used to make the collector reject every series in the file."""
+    root = tmp_path / "pi"
+    _pi_fixture(root)
+    run("monitor", "rbp0", root=root)
+    script = root / "usr/local/lib/hosts-pi/pi-backup-state"
+    state = root / "var/lib/hosts-pi/pi-backup.state"
+    state.parent.mkdir(parents=True, exist_ok=True)
+    state.write_text("last_run=@1795990629\nlast_exit_code=1\n")
+    env = {**os.environ, "PI_ROOT": str(root)}
+
+    subprocess.run([str(script), "timer", "1", "1", "1796010000"], env=env, check=True)
+    prom = (root / "var/lib/node-exporter/textfile/pi_backup.prom").read_text()
+    assert "pi_backup_last_run_timestamp_seconds 1795990629" in prom
+    assert "pi_backup_timer_enabled 1" in prom
+    assert "pi_backup_timer_next_elapse_timestamp_seconds 1796010000" in prom
+    assert "nan" not in prom and "@" not in prom
+
+
 def test_record_treats_a_run_with_no_reported_status_as_a_failure(tmp_path):
     """systemd leaves EXIT_STATUS empty for a run killed by a signal, and a
     unit that never ran reports no timestamp at all."""
@@ -1921,8 +1955,24 @@ def test_monitor_installs_the_ca_it_is_handed(tmp_path):
     assert "ca: not refreshed under PI_ROOT" in out.stdout
 
 
+def test_a_second_monitor_keeps_the_installed_root_and_says_so(tmp_path):
+    """Two real runs warned that pushes would not verify on a host that already
+    had the root installed."""
+    root = tmp_path / "pi"
+    _pi_fixture(root)
+    ca = tmp_path / "local-ca.pem"
+    ca.write_text("-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n")
+    assert run("monitor", "rbp0", "--ca", str(ca), root=root).returncode == 0
+
+    out = run("monitor", "rbp0", root=root)
+    assert out.returncode == 0, out.stderr
+    assert "already installed" in out.stdout
+    assert "will not verify" not in out.stderr
+    installed = root / "usr/local/share/ca-certificates/ashulab-internal-ca.crt"
+    assert installed.read_text() == ca.read_text()
+
+
 def test_monitor_refuses_an_argument_it_does_not_know(tmp_path):
-    """A typo after `--ca PATH` must not read as a successful run."""
     root = tmp_path / "pi"
     _pi_fixture(root)
     ca = tmp_path / "local-ca.pem"

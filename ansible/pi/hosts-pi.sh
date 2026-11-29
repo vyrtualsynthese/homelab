@@ -529,12 +529,21 @@ take_lock() {
 }
 
 value() {
-    local key="$1"
+    local key="$1" raw
     if [ ! -f "$STATE" ]; then
         printf '0'
         return 0
     fi
-    awk -F= -v k="$key" '$1 == k { print $2; found = 1 } END { if (!found) print 0 }' "$STATE" | tail -1
+    raw="$(awk -F= -v k="$key" '$1 == k { print $2; found = 1 } END { if (!found) print 0 }' "$STATE" | tail -1)"
+    # A value that is not a number prints as 0: the collector rejects the whole
+    # file for one bad line, so a corrupt state must not become six missing
+    # series. The leading `@` is how systemd 255 prints a unix timestamp, and it
+    # reached this file once through `seed`.
+    raw="${raw#@}"
+    case "$raw" in
+        ''|*[!0-9]*) raw=0 ;;
+    esac
+    printf '%s' "$raw"
 }
 
 render() {
@@ -595,9 +604,12 @@ cmd_record() {
     case "$code" in
         ''|*[!0-9]*) code=1 ;;   # a signal, not an exit status: not a success
     esac
-    if [ -z "$finished" ]; then
-        finished="$(date +%s)"
-    fi
+    # `systemctl show --timestamp=unix` answers `@1795990629`, and `seed` hands
+    # that straight in. The `@` is a notation, not part of the number.
+    finished="${finished#@}"
+    case "$finished" in
+        ''|*[!0-9]*) finished="$(date +%s)" ;;
+    esac
     set_key last_run "$finished"
     set_key last_exit_code "$code"
     if [ "$code" = 0 ]; then
@@ -2897,6 +2909,10 @@ cmd_monitor() {
         else
             echo "ca: not refreshed under PI_ROOT"
         fi
+    elif [ -f "$ROOT$INTERNAL_CA" ]; then
+        # The root is installed already, so a second run needs no file. Saying
+        # "pushes will not verify" here was wrong twice in a row on real hosts.
+        echo "ca: $INTERNAL_CA is already installed; left as it is"
     else
         echo "ca: no internal root given; Loki pushes will not verify (monitor --ca PATH)" >&2
     fi
