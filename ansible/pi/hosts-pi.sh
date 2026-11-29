@@ -430,6 +430,11 @@ Wants=network-online.target
 Type=oneshot
 EnvironmentFile=$BACKUP_ENV
 ExecStart=/usr/local/sbin/hosts-pi.sh stream $1
+# restic keeps a local cache and refuses to run when it has nowhere to put it:
+# a unit inherits no HOME, so the nightly run died in four seconds on
+# "unable to locate cache directory". systemd makes the directory instead.
+CacheDirectory=restic
+Environment=RESTIC_CACHE_DIR=/var/cache/restic
 # The run's own outcome, published for Prometheus. The status is systemd's, the
 # timestamp is filled in by the script; a failing run leaves the success
 # timestamp where it was, so the age of that series measures how long since this
@@ -533,13 +538,17 @@ value() {
 }
 
 render() {
-    local tmp
-    mkdir -p "$(dirname "$PROM")"
-    # A unique name beside the target, not a fixed `.tmp`: `record` (when a run
-    # ends) and `timer` (on the quarter hour) can be in here at the same time,
-    # and two writers on one temp file interleave into a value the textfile
-    # collector rejects for the whole file. mktemp keeps the rename on one
-    # filesystem; take_lock serialises the writers.
+    local tmp dir
+    dir="$(dirname "$PROM")"
+    mkdir -p "$dir"
+    # The collector is the node-exporter container, which runs as `nobody`: a
+    # 0700 directory or a 0600 file is invisible to it, and it reports that as
+    # `node_textfile_scrape_error 1` with no series. A unique name beside the
+    # target, not a fixed `.tmp`: `record` (when a run ends) and `seed` (on the
+    # quarter hour) can be in here at the same time, and two writers on one temp
+    # file interleave into a value the collector rejects for the whole file.
+    # mktemp creates 0600, so the mode is set before the rename publishes it.
+    chmod 0755 "$dir" "$(dirname "$dir")" 2>/dev/null || true
     tmp="$(mktemp "$PROM.XXXXXX")"
     {
         printf '# HELP pi_backup_last_run_timestamp_seconds When the backup unit last finished, success or not.\n'
@@ -561,6 +570,7 @@ render() {
         printf '# TYPE pi_backup_timer_next_elapse_timestamp_seconds gauge\n'
         printf 'pi_backup_timer_next_elapse_timestamp_seconds %s\n' "$(value timer_next_elapse)"
     } > "$tmp"
+    chmod 0644 "$tmp"
     mv "$tmp" "$PROM"
 }
 
@@ -701,6 +711,10 @@ Description=Weekly prune of the edge backup stream
 Type=oneshot
 EnvironmentFile=$BACKUP_ENV
 ExecStart=/usr/local/sbin/hosts-pi.sh prune $1
+# The same cache the stream uses: prune inventories the repository, and without
+# a cache it fails exactly as the stream did.
+CacheDirectory=restic
+Environment=RESTIC_CACHE_DIR=/var/cache/restic
 Nice=10
 TimeoutStartSec=2h
 EOF
@@ -2856,6 +2870,16 @@ cmd_monitor() {
         chmod 0644 "$ROOT/etc/systemd/system/pi-backup.service"
         [ -n "$ROOT" ] || chown root:root "$ROOT/etc/systemd/system/pi-backup.service"
         echo "state: wrote /etc/systemd/system/pi-backup.service"
+    fi
+
+    # The prune unit needs the same cache directory as the stream, and `setup`
+    # cannot deliver it while its wg-sync gate refuses on these hosts. Same
+    # bytes as setup writes; `verify` compares them.
+    write_abs "$ROOT/etc/systemd/system/pi-backup-prune.service" "$(desired_prune_service "$host")"
+    if [ "$CHANGED_THIS_WRITE" -eq 1 ]; then
+        chmod 0644 "$ROOT/etc/systemd/system/pi-backup-prune.service"
+        [ -n "$ROOT" ] || chown root:root "$ROOT/etc/systemd/system/pi-backup-prune.service"
+        echo "state: wrote /etc/systemd/system/pi-backup-prune.service"
     fi
 
     source="$ca"
