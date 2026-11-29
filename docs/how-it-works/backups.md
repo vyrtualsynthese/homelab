@@ -136,6 +136,14 @@ What remains is about 60 MB per host: 56 MB of `gravity.db` and 97 KB of wg-easy
 `hosts-pi.sh backup` — the manual copy taken before a reflash — keeps all three, because a USB stick
 has room and a reflash does not need a second reason to fail.
 
+**The stream reports on itself.** Since 2026-11-29 each host writes the unit's own state — the last
+run, its exit code, the last success, and whether the timer is armed — as `pi_backup_*` in the
+textfile directory its node-exporter serves, and a failed run pushes its journal to Loki under
+`{job="pi-diagnostics", host=...}`. The `EdgeBackupBroken` rule turns that into a card naming the host
+on the night the run fails, rather than waiting for `backup-verify` to notice the snapshot is stale at
+08:30. The install, the series and the incident ladder are in
+[the edge backup runbook](../runbooks/pi-backup.md).
+
 Both hosts also ran a root cron at 04:00 until 2026-11-26, calling
 `/home/vronteix/scripts/backup.sh` against an AWS bucket whose keys had been revoked: every night
 printed an authentication error and saved nothing. `setup` retires that cron line and the dead
