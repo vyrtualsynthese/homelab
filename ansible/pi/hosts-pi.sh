@@ -432,8 +432,8 @@ EnvironmentFile=$BACKUP_ENV
 ExecStart=/usr/local/sbin/hosts-pi.sh stream $1
 # The run's own outcome, published for Prometheus. The status is systemd's, the
 # timestamp is filled in by the script; a failing run leaves the success
-# timestamp where it was, so `time() - pi_backup_last_success...` measures how
-# long since this last worked.
+# timestamp where it was, so the age of that series measures how long since this
+# last worked.
 ExecStopPost=-/usr/local/lib/hosts-pi/pi-backup-state record "\$EXIT_STATUS"
 # On a failed run: keep the journal tail and send the host bundle to Loki.
 ExecStopPost=-/usr/local/lib/hosts-pi/pi-backup-state report
