@@ -51,7 +51,7 @@ served by the Pi's own node-exporter, and scraped with `job` set to the host nam
 |---|---|
 | `pi_backup_last_run_timestamp_seconds` | when the unit last finished, success or not |
 | `pi_backup_last_exit_code` | that run's status; 0 on success, 1 for a failure or a signal |
-| `pi_backup_last_success_timestamp_seconds` | when restic last finished cleanly — a failing run leaves it where it was, so its age is how long the stream has been broken |
+| `pi_backup_last_success_timestamp_seconds` | when restic last finished cleanly — a failing run leaves it where it was, so its age is how long the stream has been broken. **0 means no success has been recorded since the export was installed**, which is what a host whose latest run failed looks like on the first scrape |
 | `pi_backup_timer_enabled` | whether `pi-backup.timer` is enabled |
 | `pi_backup_timer_active` | whether it is running |
 | `pi_backup_timer_next_elapse_timestamp_seconds` | when it should next fire; 0 when it never will |

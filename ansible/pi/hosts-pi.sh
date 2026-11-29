@@ -597,8 +597,18 @@ cmd_timer() {
 cmd_seed() {
     local status timestamp state active next_usec next
 
+    # A fresh image has no state file and no run behind it, so a zero here would
+    # put 1970 in the success series and the 26-hour window would read "broken
+    # since the epoch" on a host that has simply not seen its first 04:30 yet.
+    # The install time is when observation starts; the first run overwrites the
+    # exit code, and a real failure still fires on its own night.
+    if [ ! -f "$STATE" ]; then
+        set_key last_success "$(date +%s)"
+    fi
+
     if [ -n "$ROOT" ]; then
         echo "systemd: not read under PI_ROOT"
+        render
         return 0
     fi
 

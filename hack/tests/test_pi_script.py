@@ -1966,6 +1966,24 @@ def test_report_does_nothing_when_the_run_succeeded(tmp_path):
     assert not calls.exists()
 
 
+def test_seed_starts_the_window_at_install_on_a_host_with_no_history(tmp_path):
+    """A fresh image has no state and no run; a zero would make the rule read
+    the epoch instead of a stream that has not had its first 04:30 yet."""
+    root = tmp_path / "pi"
+    _pi_fixture(root)
+    run("monitor", "rbp0", root=root)
+    script = root / "usr/local/lib/hosts-pi/pi-backup-state"
+    env = {**os.environ, "PI_ROOT": str(root)}
+    out = subprocess.run([str(script), "seed"], env=env, capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
+
+    prom = (root / "var/lib/node-exporter/textfile/pi_backup.prom").read_text()
+    success = re.search(r"^pi_backup_last_success_timestamp_seconds (\d+)$", prom, re.M)
+    assert success, prom
+    assert int(success.group(1)) > 1_700_000_000
+    assert "pi_backup_last_exit_code 0" in prom
+
+
 def test_render_prints_the_units_it_would_write():
     out = run("render", "rbp0")
     assert out.returncode == 0, out.stderr
