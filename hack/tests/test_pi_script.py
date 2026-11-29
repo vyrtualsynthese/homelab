@@ -1794,6 +1794,54 @@ def test_seed_says_it_reads_no_systemd_under_pi_root(tmp_path):
     assert "systemd: not read under PI_ROOT" in out.stdout
 
 
+def test_monitor_writes_the_state_units_and_leaves_the_host_alone(tmp_path):
+    root = tmp_path / "pi"
+    _pi_fixture(root)
+    out = run("monitor", "rbp0", root=root)
+    assert out.returncode == 0, out.stderr
+    unit = (root / "etc/systemd/system/pi-backup-state.service").read_text()
+    assert "ExecStart=/usr/local/lib/hosts-pi/pi-backup-state seed" in unit
+    timer = (root / "etc/systemd/system/pi-backup-state.timer").read_text()
+    assert "OnCalendar=*:0/15" in timer
+    assert "systemd: not touched under PI_ROOT" in out.stdout
+    assert not (root / "usr/local/share/ca-certificates").exists()
+
+
+def test_monitor_is_idempotent(tmp_path):
+    root = tmp_path / "pi"
+    _pi_fixture(root)
+    assert run("monitor", "rbp0", root=root).returncode == 0
+    first = (root / "etc/systemd/system/pi-backup.service").read_text()
+    out = run("monitor", "rbp0", root=root)
+    assert out.returncode == 0, out.stderr
+    assert (root / "etc/systemd/system/pi-backup.service").read_text() == first
+    assert "changed=0" in out.stdout
+
+
+def test_the_backup_unit_records_its_result_before_the_job_ends(tmp_path):
+    root = tmp_path / "pi"
+    _pi_fixture(root)
+    run("monitor", "rbp0", root=root)
+    unit = (root / "etc/systemd/system/pi-backup.service").read_text()
+    assert (
+        'ExecStopPost=-/usr/local/lib/hosts-pi/pi-backup-state record "$EXIT_STATUS"'
+        in unit
+    )
+    assert unit.index("ExecStopPost=") > unit.index("ExecStart=")
+
+
+def test_monitor_installs_the_ca_it_is_handed(tmp_path):
+    root = tmp_path / "pi"
+    _pi_fixture(root)
+    ca = tmp_path / "local-ca.pem"
+    ca.write_text("-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n")
+    out = run("monitor", "rbp0", "--ca", str(ca), root=root)
+    assert out.returncode == 0, out.stderr
+    installed = root / "usr/local/share/ca-certificates/ashulab-internal-ca.crt"
+    assert installed.read_text() == ca.read_text()
+    assert "ca: not refreshed under PI_ROOT" in out.stdout
+
+
 def test_render_prints_the_units_it_would_write():
     out = run("render", "rbp0")
     assert out.returncode == 0, out.stderr

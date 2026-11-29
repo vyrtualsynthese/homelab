@@ -200,6 +200,7 @@ CHANGED_THIS_WRITE=0
 usage() {
     cat >&2 <<'USAGE'
 usage: hosts-pi.sh render|setup|verify|stream|prune <host>
+       hosts-pi.sh monitor <host> [--ca PATH]
        hosts-pi.sh vpn-sync <host> [--force]
        hosts-pi.sh backup|restore <dir> <host>
 hosts: rbp0 rbp1
@@ -421,13 +422,50 @@ desired_backup_service() {
 # Written by ansible/pi/hosts-pi.sh; an edit here is reverted on the next setup.
 [Unit]
 Description=Nightly edge backup stream
+After=network-online.target
+Wants=network-online.target
 
 [Service]
 Type=oneshot
 EnvironmentFile=$BACKUP_ENV
 ExecStart=/usr/local/sbin/hosts-pi.sh stream $1
+# The run's own outcome, published for Prometheus. The status is systemd's, the
+# timestamp is filled in by the script; a failing run leaves the success
+# timestamp where it was, so `time() - pi_backup_last_success...` measures how
+# long since this last worked.
+ExecStopPost=-/usr/local/lib/hosts-pi/pi-backup-state record "\$EXIT_STATUS"
 Nice=10
 TimeoutStartSec=1h
+EOF
+}
+
+desired_backup_state_service() {
+    cat <<'EOF'
+# Written by ansible/pi/hosts-pi.sh; an edit here is reverted on the next setup.
+[Unit]
+Description=Record the edge backup unit's state as metrics
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/hosts-pi/pi-backup-state seed
+EOF
+}
+
+desired_backup_state_timer() {
+    cat <<'EOF'
+# Written by ansible/pi/hosts-pi.sh; an edit here is reverted on the next setup.
+[Unit]
+Description=Refresh the edge backup timer's state every 15 minutes
+
+[Timer]
+# The timer's own state is the half a failed run cannot report: a disarmed
+# timer never runs, so nothing else would ever write it. Fifteen minutes keeps
+# the alert's `for` window meaningful without churning the textfile.
+OnCalendar=*:0/15
+Persistent=true
+
+[Install]
+WantedBy=timers.target
 EOF
 }
 
@@ -1809,6 +1847,10 @@ cmd_render() {
     desired_prune_timer
     echo "--- $BACKUP_STATE_SCRIPT"
     desired_backup_state
+    echo "--- $BACKUP_STATE_SERVICE"
+    desired_backup_state_service
+    echo "--- $BACKUP_STATE_TIMER"
+    desired_backup_state_timer
     echo "--- the panel"
     echo "https://$(panel_host "$host"):8443, the panel's own account: no provider,"
     echo "which is also why it answers when the cluster is down"
@@ -1953,11 +1995,12 @@ cmd_setup() {
     write_abs "$ROOT/etc/systemd/system/pi-backup.timer" "$(desired_backup_timer)"
     write_abs "$ROOT/etc/systemd/system/pi-backup-prune.service" "$(desired_prune_service "$host")"
     write_abs "$ROOT/etc/systemd/system/pi-backup-prune.timer" "$(desired_prune_timer)"
+    ensure_backup_state
     retire_legacy_backup
     if [ -z "$ROOT" ]; then
         systemctl daemon-reload
-        systemctl enable --now pi-backup.timer pi-backup-prune.timer
-        echo "systemd: pi-backup.timer and pi-backup-prune.timer enabled"
+        systemctl enable --now pi-backup.timer pi-backup-prune.timer pi-backup-state.timer
+        echo "systemd: pi-backup.timer, pi-backup-prune.timer and pi-backup-state.timer enabled"
     else
         echo "systemd: not touched under PI_ROOT"
     fi
@@ -2131,17 +2174,30 @@ cmd_verify() {
 
     # The backup stream: the four units, the installed copy systemd starts, the
     # credential file, and the two legacy leftovers setup is supposed to clear.
-    for unit in pi-backup.service pi-backup.timer pi-backup-prune.service pi-backup-prune.timer; do
+    for unit in pi-backup.service pi-backup.timer pi-backup-prune.service pi-backup-prune.timer pi-backup-state.service pi-backup-state.timer; do
         case "$unit" in
             pi-backup.service) content="$(desired_backup_service "$host")" ;;
             pi-backup.timer) content="$(desired_backup_timer)" ;;
             pi-backup-prune.service) content="$(desired_prune_service "$host")" ;;
+            pi-backup-state.service) content="$(desired_backup_state_service)" ;;
+            pi-backup-state.timer) content="$(desired_backup_state_timer)" ;;
             *) content="$(desired_prune_timer)" ;;
         esac
         if ! check_text "$ROOT/etc/systemd/system/$unit" "$content"; then
             problems=1
         fi
     done
+    if ! check_text "$ROOT$BACKUP_STATE_SCRIPT" "$(desired_backup_state)"; then
+        problems=1
+    fi
+    if [ -z "$ROOT" ]; then
+        if [ ! -f "$ROOT$INTERNAL_CA" ]; then
+            echo "MISSING $ROOT$INTERNAL_CA: the internal root; run monitor --ca"
+            problems=1
+        fi
+    else
+        echo "ca: the internal root is not checked under PI_ROOT"
+    fi
     if [ ! -f "$ROOT/usr/local/sbin/hosts-pi.sh" ]; then
         echo "MISSING $ROOT/usr/local/sbin/hosts-pi.sh"
         problems=1
@@ -2172,7 +2228,7 @@ cmd_verify() {
         problems=1
     fi
     if [ -z "$ROOT" ]; then
-        for timer in pi-backup.timer pi-backup-prune.timer; do
+        for timer in pi-backup.timer pi-backup-prune.timer pi-backup-state.timer; do
             if ! systemctl is-enabled --quiet "$timer"; then
                 echo "DIFFERS $timer is not enabled"
                 problems=1
@@ -2549,17 +2605,10 @@ cmdline_matches_this_disk() {
     [ -n "$current" ] && [ "$current" = "$wanted" ]
 }
 
-# Install the backup unit's state export and nothing else: no firewall, no
-# account, no container. `setup` cannot be the installer while the wg-sync key
-# half is missing (card 888), and this verb must run on a host as it stands.
-cmd_monitor() {
-    local host="$1"
-
-    if [ -z "$ROOT" ] && [ "$(id -u)" -ne 0 ]; then
-        echo "monitor writes units and the trust store; run it with sudo" >&2
-        exit 1
-    fi
-
+# The three files the state export is made of. `setup` and `monitor` both call
+# it, so a host configured by either carries the same bytes and `verify` has one
+# thing to compare.
+ensure_backup_state() {
     write_abs "$ROOT$BACKUP_STATE_SCRIPT" "$(desired_backup_state)"
     if [ "$CHANGED_THIS_WRITE" -eq 1 ]; then
         chmod 0555 "$ROOT$BACKUP_STATE_SCRIPT"
@@ -2567,8 +2616,88 @@ cmd_monitor() {
         echo "state: wrote $BACKUP_STATE_SCRIPT"
     fi
 
+    write_abs "$ROOT$BACKUP_STATE_SERVICE" "$(desired_backup_state_service)"
+    if [ "$CHANGED_THIS_WRITE" -eq 1 ]; then
+        chmod 0644 "$ROOT$BACKUP_STATE_SERVICE"
+        [ -n "$ROOT" ] || chown root:root "$ROOT$BACKUP_STATE_SERVICE"
+        echo "state: wrote $BACKUP_STATE_SERVICE"
+    fi
+
+    write_abs "$ROOT$BACKUP_STATE_TIMER" "$(desired_backup_state_timer)"
+    if [ "$CHANGED_THIS_WRITE" -eq 1 ]; then
+        chmod 0644 "$ROOT$BACKUP_STATE_TIMER"
+        [ -n "$ROOT" ] || chown root:root "$ROOT$BACKUP_STATE_TIMER"
+        echo "state: wrote $BACKUP_STATE_TIMER"
+    fi
+}
+
+# Install the backup unit's state export and nothing else: no firewall, no
+# account, no container. `setup` cannot be the installer while the wg-sync key
+# half is missing (card 888), and this verb must run on a host as it stands.
+cmd_monitor() {    local host="$1" ca="" source="" prior=""
+    shift || true
+    if [ "${1:-}" = "--ca" ]; then
+        ca="${2:-}"
+        [ -n "$ca" ] || usage
+    elif [ "$#" -gt 0 ]; then
+        usage
+    fi
+
+    if [ -z "$ROOT" ] && [ "$(id -u)" -ne 0 ]; then
+        echo "monitor writes units and the trust store; run it with sudo" >&2
+        exit 1
+    fi
+
+    # Before any change: what the host looked like when the incident was found.
+    # The log travels in the `logs` bundle, so a session reads it without an SSH
+    # prompt even though the screen it scrolled past is gone.
+    if [ -z "$ROOT" ]; then
+        prior="$( {
+            echo "monitor $host $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "is-enabled: $(systemctl is-enabled pi-backup.timer 2>&1 || true)"
+            echo "is-active: $(systemctl is-active pi-backup.timer 2>&1 || true)"
+            systemctl list-timers --all 'pi-backup*' --no-pager 2>&1 || true
+            systemctl show pi-backup.service -p ExecMainStatus -p ExecMainExitTimestamp 2>&1 || true
+        } )"
+        mkdir -p "$ROOT/var/lib/hosts-pi"
+        printf '%s\n' "$prior" >> "$ROOT/var/lib/hosts-pi/monitor.log"
+        printf '%s\n' "$prior"
+    fi
+
+    ensure_backup_state
+
+    # The stop hook lives in this unit, so monitor has to write it too; setup
+    # writes the same bytes, and `verify` compares them.
+    write_abs "$ROOT/etc/systemd/system/pi-backup.service" "$(desired_backup_service "$host")"
+    if [ "$CHANGED_THIS_WRITE" -eq 1 ]; then
+        chmod 0644 "$ROOT/etc/systemd/system/pi-backup.service"
+        [ -n "$ROOT" ] || chown root:root "$ROOT/etc/systemd/system/pi-backup.service"
+        echo "state: wrote /etc/systemd/system/pi-backup.service"
+    fi
+
+    source="$ca"
+    if [ -z "$source" ] && [ -f "$ROOT$CERT_DIR/local-ca.pem" ]; then
+        source="$ROOT$CERT_DIR/local-ca.pem"
+    fi
+    if [ -n "$source" ]; then
+        install -D -m 0644 "$source" "$ROOT$INTERNAL_CA"
+        if [ -z "$ROOT" ]; then
+            update-ca-certificates >/dev/null
+            echo "ca: installed the internal root and refreshed the store"
+        else
+            echo "ca: not refreshed under PI_ROOT"
+        fi
+    else
+        echo "ca: no internal root given; Loki pushes will not verify (monitor --ca PATH)" >&2
+    fi
+
     if [ -z "$ROOT" ]; then
         systemctl daemon-reload
+        systemctl enable --now pi-backup-state.timer
+        # `verify` already calls a disabled timer drift, so re-arming it here is
+        # the declared state rather than a repair; the state it was found in is
+        # in monitor.log.
+        systemctl enable --now pi-backup.timer
         "$ROOT$BACKUP_STATE_SCRIPT" seed
     else
         echo "systemd: not touched under PI_ROOT"
@@ -2595,9 +2724,9 @@ main() {
             "cmd_$verb" "$1"
             ;;
         monitor)
-            [ "$#" -eq 1 ] || usage
+            [ "$#" -ge 1 ] || usage
             check_host "$1"
-            cmd_monitor "$1"
+            cmd_monitor "$@"
             ;;
         vpn-sync)
             case "$#" in
