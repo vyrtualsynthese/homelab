@@ -651,11 +651,14 @@ cmd_seed() {
 
     state="$(systemctl show pi-backup.timer -p UnitFileState --value 2>/dev/null || true)"
     active="$(systemctl show pi-backup.timer -p ActiveState --value 2>/dev/null || true)"
+    # This property is formatted as a date whatever `--timestamp` asks for, so
+    # the epoch comes from `date`, which parses systemd's own output. `n/a` (a
+    # timer with no next elapse) and anything unparseable read 0, which is what
+    # the series documents.
     next_usec="$(systemctl show pi-backup.timer -p NextElapseUSecRealtime --value 2>/dev/null || true)"
-    next=0
-    case "$next_usec" in
+    next="$(date -d "$next_usec" +%s 2>/dev/null || true)"
+    case "$next" in
         ''|*[!0-9]*) next=0 ;;
-        *) next=$((next_usec / 1000000)) ;;
     esac
     cmd_timer "$state" "$active" "$next"
 }
