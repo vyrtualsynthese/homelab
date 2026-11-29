@@ -686,6 +686,11 @@ reports `firing` on the Health dashboard.
   series exist only pages on no data, so the order is: install the scripts, confirm the series,
   restore the four rules — and until then a failover that stops is noticed by a client that cannot
   dial, not by a rule. Card 945 holds the decision; the four rules are described above.
+- **`EdgeBackupBroken` cannot see a host that stops publishing.** Its series exist only while the Pi
+  writes them, and `noDataState` is `OK` like every other rule here, because "no data" is otherwise
+  the same reading as "`monitor` was never run on this host". A Pi that is off is `NodeDown`'s (it
+  reads `up` for all six exporters); the hole left is a live host whose textfile went missing, and
+  the `pi_backup_timer_*` series cannot report it either, since they live in the same file.
 - **`PVCFillingUp` is blind for `local-path` claims.** The rule is NFS-only by
   construction; why the metric cannot exist for a `local-path` claim is in
   [`metrics.md`](metrics.md#exporter-quirks). The node filesystem rule covers the

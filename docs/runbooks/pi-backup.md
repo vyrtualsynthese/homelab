@@ -50,14 +50,16 @@ served by the Pi's own node-exporter, and scraped with `job` set to the host nam
 | Series | Answers |
 |---|---|
 | `pi_backup_last_run_timestamp_seconds` | when the unit last finished, success or not |
-| `pi_backup_last_exit_code` | that run's status; 0 on success, 1 for a failure or a signal |
-| `pi_backup_last_success_timestamp_seconds` | when restic last finished cleanly — a failing run leaves it where it was, so its age is how long the stream has been broken. **0 means no success has been recorded since the export was installed**, which is what a host whose latest run failed looks like on the first scrape |
+| `pi_backup_last_exit_code` | that run's status: 0 on success, its real exit code otherwise, and 1 when systemd has none to give (a signal or a start failure) |
+| `pi_backup_last_success_timestamp_seconds` | when restic last finished cleanly — a failing run leaves it where it was, so its age is how long the stream has been broken. The first `seed` of a host with no history writes the install time, not 0, so a fresh image is not read as broken since 1970 |
 | `pi_backup_timer_enabled` | whether `pi-backup.timer` is enabled |
 | `pi_backup_timer_active` | whether it is running |
 | `pi_backup_timer_next_elapse_timestamp_seconds` | when it should next fire; 0 when it never will |
 
-The file is written to `pi_backup.prom.tmp` and renamed, so a scrape never reads half of it. The rule
-that reads these —
+The file is written under a unique temporary name in the same directory and renamed, so a scrape never
+reads half of it; a lock in `/var/lib/hosts-pi/pi-backup.state.lock` serialises the two writers
+(`record` at the end of a run, `seed` on the quarter hour), because each rewrites the whole state file
+from what it read. The rule that reads these —
 
 ```
 (time() - pi_backup_last_success_timestamp_seconds) > 93600
@@ -85,10 +87,14 @@ ssh vronteix@rbp0 'sudo /tmp/hosts-pi.sh logs rbp0'
 
 then the same three lines with `rbp1`. What each part is for:
 
-- **`monitor`** writes the files, refreshes the CA store, enables `pi-backup-state.timer`, re-arms
+- **`monitor`** writes the files, refreshes the CA store, enables `pi-backup-state.timer`, arms
   `pi-backup.timer`, and calls `seed` so the first scrape states the truth about the last run instead
   of a zero. It prints the timer's state **before** it changes anything and appends that to
   `/var/lib/hosts-pi/monitor.log`, which is the first piece of evidence an incident needs.
+  Arming the timer is not always quiet: it is `Persistent=true`, so if the host missed an elapse
+  while the timer was disarmed, systemd runs that backup as soon as the timer starts. On a host whose
+  stream has stopped that is the needed run; `monitor` says so (`backup: the timer's missed run
+  started pi-backup.service now`) rather than leaving a restic run at an odd hour unexplained.
 - **`--ca`** is the internal root, [`local-ca.pem`](internal-ca.md), copied once per host. Loki's push
   route is `https://loki.kub.internal` with the cluster's own CA, and the Pi's system trust store does
   not have it until this step. The file is public; its key is not, and stays in `~/.config/secrets`.
@@ -167,5 +173,14 @@ card for the same incident: say so in its handover instead of treating it as a n
 - **A run that never starts leaves the timer's series as the only evidence.** The rule reads the last
   success age, so a disarmed timer alerts on the 26-hour window; the `pi_backup_timer_*` series say
   which half is wrong without an SSH session.
+- **A host that stops reporting is not this rule's to catch.** The series exist only while the Pi
+  writes them. A Pi that is off is `NodeDown` (it reads `up` for all six exporters); the hole left is a
+  live host whose textfile has gone missing — a deleted file, or a host that never ran `monitor` — and
+  `noDataState: OK` keeps `EdgeBackupBroken` quiet for it on purpose, because "no data" is otherwise
+  indistinguishable from "not installed yet".
+- **The push route trusts the source address.** `loki-push-allow` names the two Pi addresses;
+  `authentik-forwardauth` cannot be passed by a host, so the address is the credential. A machine on
+  the LAN that claims one of those addresses, or spoofs it, can write to the two diagnostics streams —
+  it cannot read them, because the read route keeps its own gate.
 - **The alert rule lives in Grafana's database, not in git.** `docs/reference/alerts.md` is the record;
   recreating the stack means recreating the rule through the API, the way every other rule here is.
