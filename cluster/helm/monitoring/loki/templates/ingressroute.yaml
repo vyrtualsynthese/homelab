@@ -59,3 +59,53 @@ spec:
       services:
         - name: {{ .Values.ingress.service }}
           port: {{ .Values.ingress.port }}
+{{- if .Values.ingress.push.enabled }}
+---
+{{- /*
+The edge Pis' write door, and the one route on this host where the gate is an
+address rather than an identity. A Pi has no account to give authentik, so
+`authentik-forwardauth` would answer 302 to a login page and `curl` would send
+the bundle nowhere; the allow-list names the two log sources instead. The read
+router above keeps its gate, and this one carries a longer rule, which is what
+makes Traefik rank it above the read router for the push path.
+*/}}
+apiVersion: {{ .Values.traefik.apiVersion }}
+kind: Middleware
+metadata:
+  name: loki-push-allow
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: {{ .Chart.Name }}
+    app.kubernetes.io/instance: {{ .Release.Name }}
+spec:
+  ipAllowList:
+    sourceRange:
+      {{- range .Values.ingress.push.sourceRange }}
+      - {{ . }}
+      {{- end }}
+---
+apiVersion: {{ .Values.traefik.apiVersion }}
+kind: IngressRoute
+metadata:
+  name: {{ .Chart.Name }}-push
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: {{ .Chart.Name }}
+    app.kubernetes.io/instance: {{ .Release.Name }}
+spec:
+  entryPoints:
+    - websecure
+  routes:
+    - match: Host(`{{ .Values.ingress.host }}`) && PathPrefix(`{{ .Values.ingress.push.path }}`)
+      kind: Rule
+      middlewares:
+        - name: kube-system-lan-only@kubernetescrd
+        - name: loki-push-allow
+      services:
+        - name: {{ .Values.ingress.service }}
+          port: {{ .Values.ingress.port }}
+  tls:
+    options:
+      name: internal-tls
+      namespace: kube-system
+{{- end }}
