@@ -31,11 +31,13 @@ class ReconciledConstantsTests(unittest.TestCase):
         self.values = yaml.safe_load(VALUES.read_text())["securityExporter"]
 
     def test_the_public_host_list_is_the_checker_s_own(self):
-        self.assertEqual(set(self.values["publicHosts"]), set(check_exposure.PUBLIC_HOSTS))
+        self.assertEqual(
+            set(self.values["publicHosts"]), set(check_exposure.PUBLIC_HOSTS)
+        )
 
     def test_the_expected_counts_are_present_and_explained(self):
         expected = self.values["expected"]
-        self.assertEqual(expected["ingressRoutes"], 77)
+        self.assertEqual(expected["ingressRoutes"], 78)
         self.assertEqual(expected["publicHosts"], 9)
         self.assertEqual(expected["privilegedWorkloads"], 7)
         # Every number is a claim about the cluster today; the note says when it
@@ -65,6 +67,7 @@ class PostureTests(unittest.TestCase):
 
     def load(self):
         import importlib.util
+
         path = ROOT / "cluster/helm/security/security-exporter/files/exporter.py"
         spec = importlib.util.spec_from_file_location("security_exporter", path)
         module = importlib.util.module_from_spec(spec)
@@ -77,24 +80,54 @@ class PostureTests(unittest.TestCase):
         documents = [
             # A public host whose only middleware is the header set: intended,
             # because the app authenticates itself.
-            {"metadata": {"name": "filebrowser"},
-             "spec": {"routes": [{"match": "Host(`filebrowser.kub.home.ashudev.com`)",
-                                  "middlewares": [{"name": "security", "namespace": "kube-system"}]}]}},
+            {
+                "metadata": {"name": "filebrowser"},
+                "spec": {
+                    "routes": [
+                        {
+                            "match": "Host(`filebrowser.kub.home.ashudev.com`)",
+                            "middlewares": [
+                                {"name": "security", "namespace": "kube-system"}
+                            ],
+                        }
+                    ]
+                },
+            },
             # An internal host with its LAN gate: the normal case.
-            {"metadata": {"name": "sonarr"},
-             "spec": {"routes": [{"match": "Host(`sonarr.kub.local`)",
-                                  "middlewares": [{"name": "lan-only", "namespace": "kube-system"}]}]}},
+            {
+                "metadata": {"name": "sonarr"},
+                "spec": {
+                    "routes": [
+                        {
+                            "match": "Host(`sonarr.kub.local`)",
+                            "middlewares": [
+                                {"name": "lan-only", "namespace": "kube-system"}
+                            ],
+                        }
+                    ]
+                },
+            },
             # An internal host with nothing at all: this is the finding.
-            {"metadata": {"name": "leak"},
-             "spec": {"routes": [{"match": "Host(`leak.kub.local`)", "middlewares": []}]}},
+            {
+                "metadata": {"name": "leak"},
+                "spec": {
+                    "routes": [{"match": "Host(`leak.kub.local`)", "middlewares": []}]
+                },
+            },
             # A host nobody put on the public list, with no gate: also a finding,
             # because it answers the internet the same way the nine do.
-            {"metadata": {"name": "surprise"},
-             "spec": {"routes": [{"match": "Host(`new.kub.home.ashudev.com`)", "middlewares": []}]}},
+            {
+                "metadata": {"name": "surprise"},
+                "spec": {
+                    "routes": [
+                        {"match": "Host(`new.kub.home.ashudev.com`)", "middlewares": []}
+                    ]
+                },
+            },
         ]
         posture = exporter.posture(documents, public)
         self.assertEqual(posture.routes, 4)
-        self.assertEqual(posture.ungated, 2)   # leak + surprise
+        self.assertEqual(posture.ungated, 2)  # leak + surprise
         # Only the allowlisted host: the surprise is exposed, and that is the
         # `ungated` family's job. Counting it here too would move two numbers for
         # one event and leave neither meaning one thing.
@@ -105,8 +138,18 @@ class PostureTests(unittest.TestCase):
         # One object publishing two hostnames is one object and two hostnames.
         # Counting host matches as "routes" would make one `kubectl get ingressroute`
         # object weigh two against a constant measured in objects.
-        documents = [{"spec": {"routes": [
-            {"match": "Host(`a.kub.local`) || Host(`b.kub.local`)", "middlewares": []}]}}]
+        documents = [
+            {
+                "spec": {
+                    "routes": [
+                        {
+                            "match": "Host(`a.kub.local`) || Host(`b.kub.local`)",
+                            "middlewares": [],
+                        }
+                    ]
+                }
+            }
+        ]
         self.assertEqual(exporter.posture(documents, set()).routes, 1)
         counted = exporter.posture(documents, {"a.kub.local", "b.kub.local"})
         self.assertEqual(counted.public, 2)
@@ -117,7 +160,16 @@ class PostureTests(unittest.TestCase):
         # same name. Both are real objects, and the name is still one name.
         exporter = self.load()
         documents = [
-            {"spec": {"routes": [{"match": "Host(`ashudev.com`)", "middlewares": ["kube-system-lan-only@kubernetescrd"]}]}},
+            {
+                "spec": {
+                    "routes": [
+                        {
+                            "match": "Host(`ashudev.com`)",
+                            "middlewares": ["kube-system-lan-only@kubernetescrd"],
+                        }
+                    ]
+                }
+            },
             {"spec": {"routes": [{"match": "Host(`ashudev.com`)", "middlewares": []}]}},
         ]
         counted = exporter.posture(documents, {"ashudev.com"})
@@ -128,10 +180,19 @@ class PostureTests(unittest.TestCase):
         # The gate is a router property. An object holding one gated route and one
         # open route leaves the open one answering, so the host is ungated.
         exporter = self.load()
-        documents = [{"spec": {"routes": [
-            {"match": "Host(`vikunja.kub.local`)", "middlewares": ["kube-system-lan-only@kubernetescrd"]},
-            {"match": "Host(`vikunja.kub.local`)", "middlewares": []},
-        ]}}]
+        documents = [
+            {
+                "spec": {
+                    "routes": [
+                        {
+                            "match": "Host(`vikunja.kub.local`)",
+                            "middlewares": ["kube-system-lan-only@kubernetescrd"],
+                        },
+                        {"match": "Host(`vikunja.kub.local`)", "middlewares": []},
+                    ]
+                }
+            }
+        ]
         self.assertEqual(exporter.posture(documents, set()).ungated, 1)
         self.assertFalse(exporter.gated(documents[0]))
 
@@ -140,12 +201,47 @@ class PostureTests(unittest.TestCase):
         # Traefik's CRD carries `middlewares` as {name, namespace} objects; the
         # render of a chart can also carry the legacy `namespace-name@kubernetescrd`
         # string. Both name the same middleware.
-        self.assertTrue(exporter.gated({"spec": {"routes": [
-            {"middlewares": [{"name": "lan-only", "namespace": "kube-system"}]}]}}))
-        self.assertTrue(exporter.gated({"spec": {"routes": [
-            {"middlewares": ["kube-system-lan-only@kubernetescrd"]}]}}))
-        self.assertFalse(exporter.gated({"spec": {"routes": [
-            {"middlewares": [{"name": "security", "namespace": "kube-system"}]}]}}))
+        self.assertTrue(
+            exporter.gated(
+                {
+                    "spec": {
+                        "routes": [
+                            {
+                                "middlewares": [
+                                    {"name": "lan-only", "namespace": "kube-system"}
+                                ]
+                            }
+                        ]
+                    }
+                }
+            )
+        )
+        self.assertTrue(
+            exporter.gated(
+                {
+                    "spec": {
+                        "routes": [
+                            {"middlewares": ["kube-system-lan-only@kubernetescrd"]}
+                        ]
+                    }
+                }
+            )
+        )
+        self.assertFalse(
+            exporter.gated(
+                {
+                    "spec": {
+                        "routes": [
+                            {
+                                "middlewares": [
+                                    {"name": "security", "namespace": "kube-system"}
+                                ]
+                            }
+                        ]
+                    }
+                }
+            )
+        )
 
     def test_a_workload_is_counted_once_however_many_pods_it_runs(self):
         # This is the rule the drift alert rests on. Pods are the only thing the
@@ -157,41 +253,101 @@ class PostureTests(unittest.TestCase):
         exporter = self.load()
         pods = [
             # One Deployment, two pods, one ReplicaSet hash: one workload.
-            {"metadata": {"name": "mktxp-7d9c8b6f4-abc12",
-                          "ownerReferences": [{"kind": "ReplicaSet", "name": "mktxp-7d9c8b6f4"}]},
-             "spec": {"containers": [{"name": "app", "securityContext": {"privileged": True}}]},
-             "status": {"phase": "Running"}},
-            {"metadata": {"name": "mktxp-7d9c8b6f4-def34",
-                          "ownerReferences": [{"kind": "ReplicaSet", "name": "mktxp-7d9c8b6f4"}]},
-             "spec": {"containers": [{"name": "app", "securityContext": {"privileged": True}}]},
-             "status": {"phase": "Running"}},
+            {
+                "metadata": {
+                    "name": "mktxp-7d9c8b6f4-abc12",
+                    "ownerReferences": [
+                        {"kind": "ReplicaSet", "name": "mktxp-7d9c8b6f4"}
+                    ],
+                },
+                "spec": {
+                    "containers": [
+                        {"name": "app", "securityContext": {"privileged": True}}
+                    ]
+                },
+                "status": {"phase": "Running"},
+            },
+            {
+                "metadata": {
+                    "name": "mktxp-7d9c8b6f4-def34",
+                    "ownerReferences": [
+                        {"kind": "ReplicaSet", "name": "mktxp-7d9c8b6f4"}
+                    ],
+                },
+                "spec": {
+                    "containers": [
+                        {"name": "app", "securityContext": {"privileged": True}}
+                    ]
+                },
+                "status": {"phase": "Running"},
+            },
             # Mid-rollout: last week's ReplicaSet still has a Running pod. Two
             # hashes, one Deployment — the case the strip exists for, and the only
             # fixture that fails if the strip is removed.
-            {"metadata": {"name": "mktxp-5f8c7d6b9-ghi56",
-                          "ownerReferences": [{"kind": "ReplicaSet", "name": "mktxp-5f8c7d6b9"}]},
-             "spec": {"containers": [{"name": "app", "securityContext": {"privileged": True}}]},
-             "status": {"phase": "Running"}},
+            {
+                "metadata": {
+                    "name": "mktxp-5f8c7d6b9-ghi56",
+                    "ownerReferences": [
+                        {"kind": "ReplicaSet", "name": "mktxp-5f8c7d6b9"}
+                    ],
+                },
+                "spec": {
+                    "containers": [
+                        {"name": "app", "securityContext": {"privileged": True}}
+                    ]
+                },
+                "status": {"phase": "Running"},
+            },
             # A DaemonSet, one pod per node: still one workload. Its only
             # privileged declaration is an init container, on both pods, so the
             # count is 1 here only if initContainers are read at all.
-            {"metadata": {"name": "smartctl-nas",
-                          "ownerReferences": [{"kind": "DaemonSet", "name": "smartctl"}]},
-             "spec": {"initContainers": [{"name": "init", "securityContext": {"privileged": True}}]},
-             "status": {"phase": "Running"}},
-            {"metadata": {"name": "smartctl-nuc0",
-                          "ownerReferences": [{"kind": "DaemonSet", "name": "smartctl"}]},
-             "spec": {"initContainers": [{"name": "init", "securityContext": {"privileged": True}}]},
-             "status": {"phase": "Running"}},
+            {
+                "metadata": {
+                    "name": "smartctl-nas",
+                    "ownerReferences": [{"kind": "DaemonSet", "name": "smartctl"}],
+                },
+                "spec": {
+                    "initContainers": [
+                        {"name": "init", "securityContext": {"privileged": True}}
+                    ]
+                },
+                "status": {"phase": "Running"},
+            },
+            {
+                "metadata": {
+                    "name": "smartctl-nuc0",
+                    "ownerReferences": [{"kind": "DaemonSet", "name": "smartctl"}],
+                },
+                "spec": {
+                    "initContainers": [
+                        {"name": "init", "securityContext": {"privileged": True}}
+                    ]
+                },
+                "status": {"phase": "Running"},
+            },
             # A job that is over: not a running workload, whatever it declared.
-            {"metadata": {"name": "sync-7xk2p",
-                          "ownerReferences": [{"kind": "Job", "name": "sync"}]},
-             "spec": {"containers": [{"name": "app", "securityContext": {"privileged": True}}]},
-             "status": {"phase": "Succeeded"}},
+            {
+                "metadata": {
+                    "name": "sync-7xk2p",
+                    "ownerReferences": [{"kind": "Job", "name": "sync"}],
+                },
+                "spec": {
+                    "containers": [
+                        {"name": "app", "securityContext": {"privileged": True}}
+                    ]
+                },
+                "status": {"phase": "Succeeded"},
+            },
             # No owner at all: k3s's own pods, not a decision this repository made.
-            {"metadata": {"name": "k3s-helper"},
-             "spec": {"containers": [{"name": "app", "securityContext": {"privileged": True}}]},
-             "status": {"phase": "Running"}},
+            {
+                "metadata": {"name": "k3s-helper"},
+                "spec": {
+                    "containers": [
+                        {"name": "app", "securityContext": {"privileged": True}}
+                    ]
+                },
+                "status": {"phase": "Running"},
+            },
         ]
         self.assertEqual(exporter.privileged(pods), 2)  # mktxp and smartctl
 
@@ -200,14 +356,34 @@ class PostureTests(unittest.TestCase):
         # another are two workloads. Keying on the bare name counts one.
         exporter = self.load()
         pods = [
-            {"metadata": {"name": "foo-abc12", "namespace": "media-stack",
-                          "ownerReferences": [{"kind": "ReplicaSet", "name": "foo-7d9c8b6f4"}]},
-             "spec": {"containers": [{"name": "app", "securityContext": {"privileged": True}}]},
-             "status": {"phase": "Running"}},
-            {"metadata": {"name": "foo-xyz98", "namespace": "kube-system",
-                          "ownerReferences": [{"kind": "DaemonSet", "name": "foo"}]},
-             "spec": {"containers": [{"name": "app", "securityContext": {"privileged": True}}]},
-             "status": {"phase": "Running"}},
+            {
+                "metadata": {
+                    "name": "foo-abc12",
+                    "namespace": "media-stack",
+                    "ownerReferences": [
+                        {"kind": "ReplicaSet", "name": "foo-7d9c8b6f4"}
+                    ],
+                },
+                "spec": {
+                    "containers": [
+                        {"name": "app", "securityContext": {"privileged": True}}
+                    ]
+                },
+                "status": {"phase": "Running"},
+            },
+            {
+                "metadata": {
+                    "name": "foo-xyz98",
+                    "namespace": "kube-system",
+                    "ownerReferences": [{"kind": "DaemonSet", "name": "foo"}],
+                },
+                "spec": {
+                    "containers": [
+                        {"name": "app", "securityContext": {"privileged": True}}
+                    ]
+                },
+                "status": {"phase": "Running"},
+            },
         ]
         self.assertEqual(exporter.privileged(pods), 2)
 
@@ -217,6 +393,7 @@ class PageTests(unittest.TestCase):
 
     def load(self):
         import importlib.util
+
         path = ROOT / "cluster/helm/security/security-exporter/files/exporter.py"
         spec = importlib.util.spec_from_file_location("security_exporter", path)
         module = importlib.util.module_from_spec(spec)
@@ -242,13 +419,17 @@ class PageTests(unittest.TestCase):
         # the two must not look the same on a security page.
         exporter = self.load()
         page = exporter.render(exporter.Snapshot(0, 0, 0, 0, 0.0))
-        self.assertIn("homelab_security_exporter_last_success_timestamp_seconds 0", page)
+        self.assertIn(
+            "homelab_security_exporter_last_success_timestamp_seconds 0", page
+        )
         self.assertNotIn("homelab_security_ungated_routes", page)
         self.assertNotIn("homelab_security_privileged_workloads", page)
 
     def test_a_failed_read_raises_instead_of_publishing_a_zero(self):
         exporter = self.load()
-        with unittest.mock.patch.object(exporter, "fetch", side_effect=RuntimeError("403")):
+        with unittest.mock.patch.object(
+            exporter, "fetch", side_effect=RuntimeError("403")
+        ):
             with self.assertRaises(RuntimeError):
                 exporter.measure(set())
 
@@ -283,6 +464,7 @@ class AuthentikTests(unittest.TestCase):
 
     def load(self):
         import importlib.util
+
         path = ROOT / "cluster/helm/security/security-exporter/files/exporter.py"
         spec = importlib.util.spec_from_file_location("security_exporter", path)
         module = importlib.util.module_from_spec(spec)
@@ -307,9 +489,14 @@ class AuthentikTests(unittest.TestCase):
 
     def test_the_request_asks_for_the_whole_window_and_the_whole_page(self):
         exporter = self.load()
-        url = exporter.events_url(datetime(2026, 11, 25, 12, 0, tzinfo=timezone.utc), 15)
+        url = exporter.events_url(
+            datetime(2026, 11, 25, 12, 0, tzinfo=timezone.utc), 15
+        )
         assert "page_size=1000" in url
-        assert "created__gte=2026-11-25T11%3A45" in url or "created__gte=2026-11-25T11:45" in url
+        assert (
+            "created__gte=2026-11-25T11%3A45" in url
+            or "created__gte=2026-11-25T11:45" in url
+        )
         assert "ordering=-created" in url
 
     def test_two_pages_are_followed_and_both_are_counted(self):
@@ -319,10 +506,14 @@ class AuthentikTests(unittest.TestCase):
         exporter = self.load()
         requested = []
         pages = [
-            {"results": [{"action": "login_failed"}, {"action": "logout"}],
-             "pagination": {"count": 4, "total_pages": 2, "next": 2}},
-            {"results": [{"action": "login_failed"}, {"action": "login"}],
-             "pagination": {"count": 4, "total_pages": 2, "next": None}},
+            {
+                "results": [{"action": "login_failed"}, {"action": "logout"}],
+                "pagination": {"count": 4, "total_pages": 2, "next": 2},
+            },
+            {
+                "results": [{"action": "login_failed"}, {"action": "login"}],
+                "pagination": {"count": 4, "total_pages": 2, "next": None},
+            },
         ]
 
         def opener(request, timeout=None):
@@ -346,15 +537,21 @@ class AuthentikTests(unittest.TestCase):
 
         def opener(request, timeout=None):
             requested.append(request.full_url)
-            return self.Answer({"results": [
-                {"action": "login_failed", "created": "2026-11-25T11:59:00Z"},
-                {"action": "login", "created": "2026-11-25T11:50:00Z"},
-                {"action": "logout", "created": "2026-11-25T11:40:00Z"},
-            ], "pagination": {"next": 2}})
+            return self.Answer(
+                {
+                    "results": [
+                        {"action": "login_failed", "created": "2026-11-25T11:59:00Z"},
+                        {"action": "login", "created": "2026-11-25T11:50:00Z"},
+                        {"action": "logout", "created": "2026-11-25T11:40:00Z"},
+                    ],
+                    "pagination": {"next": 2},
+                }
+            )
 
         events = exporter.fetch_authentik("token", self.now(), 15, opener=opener)
-        self.assertEqual(exporter.count_outcomes(events),
-                         {"success": 1, "failure": 1, "other": 0})
+        self.assertEqual(
+            exporter.count_outcomes(events), {"success": 1, "failure": 1, "other": 0}
+        )
         self.assertEqual(len(requested), 1)
 
     def test_a_refusal_and_the_page_cap_raise_instead_of_a_partial_count(self):
@@ -385,13 +582,19 @@ class AuthentikTests(unittest.TestCase):
         self.assertNotIn("homelab_authentik_signins_15m", before)
         self.assertNotIn("homelab_authentik_signins_24h", before)
 
-        after = exporter.render(exporter.Snapshot(
-            73, 0, 9, 9, 1795000000.0,
-            exporter.SignIns(
-                {"success": 3, "failure": 0, "other": 1},
-                {"success": 9, "failure": 2, "other": 4},
-            ),
-        ))
+        after = exporter.render(
+            exporter.Snapshot(
+                73,
+                0,
+                9,
+                9,
+                1795000000.0,
+                exporter.SignIns(
+                    {"success": 3, "failure": 0, "other": 1},
+                    {"success": 9, "failure": 2, "other": 4},
+                ),
+            )
+        )
         for name in ("homelab_authentik_signins_15m", "homelab_authentik_signins_24h"):
             self.assertIn(f"# HELP {name} ", after)
             self.assertIn(f"# TYPE {name} gauge", after)
@@ -429,6 +632,7 @@ class SourceTests(unittest.TestCase):
 
     def load(self):
         import importlib.util
+
         path = ROOT / "cluster/helm/security/security-exporter/files/exporter.py"
         spec = importlib.util.spec_from_file_location("security_exporter", path)
         module = importlib.util.module_from_spec(spec)
@@ -450,7 +654,9 @@ class SourceTests(unittest.TestCase):
     def test_a_repeated_failure_publishes_both_outcomes_for_its_source(self):
         # The join the rule makes: one key, two outcomes, both in the same window.
         exporter = self.load()
-        events = self.failed("203.0.113.9") + [{"action": "login", "client_ip": "203.0.113.9"}]
+        events = self.failed("203.0.113.9") + [
+            {"action": "login", "client_ip": "203.0.113.9"}
+        ]
         counts, omitted = exporter.count_sources(events, "salt")
         key = exporter.source_key("203.0.113.9", "salt")
         self.assertEqual(counts[(key, "failure")], 3)
@@ -486,28 +692,40 @@ class SourceTests(unittest.TestCase):
 
     def test_an_event_without_an_address_is_skipped(self):
         exporter = self.load()
-        events = self.failed("203.0.113.9") + [{"action": "login_failed", "client_ip": ""}]
+        events = self.failed("203.0.113.9") + [
+            {"action": "login_failed", "client_ip": ""}
+        ]
         counts, _ = exporter.count_sources(events, "salt")
         self.assertEqual(len({source for source, _ in counts}), 1)
 
     def test_the_page_carries_the_pseudonyms_and_never_the_address(self):
         exporter = self.load()
-        events = self.failed("203.0.113.9") + [{"action": "login", "client_ip": "203.0.113.9"}]
+        events = self.failed("203.0.113.9") + [
+            {"action": "login", "client_ip": "203.0.113.9"}
+        ]
         counts, omitted = exporter.count_sources(events, "salt")
-        page = exporter.render(exporter.Snapshot(
-            73, 0, 9, 9, 1795000000.0,
-            exporter.SignIns(
-                {"success": 1, "failure": 3, "other": 0},
-                {"success": 1, "failure": 3, "other": 0},
-                exporter.Sources(counts, omitted),
-            ),
-        ))
+        page = exporter.render(
+            exporter.Snapshot(
+                73,
+                0,
+                9,
+                9,
+                1795000000.0,
+                exporter.SignIns(
+                    {"success": 1, "failure": 3, "other": 0},
+                    {"success": 1, "failure": 3, "other": 0},
+                    exporter.Sources(counts, omitted),
+                ),
+            )
+        )
         key = exporter.source_key("203.0.113.9", "salt")
         self.assertIn(
-            f'homelab_authentik_signins_15m_by_source{{source="{key}",outcome="failure"}} 3', page
+            f'homelab_authentik_signins_15m_by_source{{source="{key}",outcome="failure"}} 3',
+            page,
         )
         self.assertIn(
-            f'homelab_authentik_signins_15m_by_source{{source="{key}",outcome="success"}} 1', page
+            f'homelab_authentik_signins_15m_by_source{{source="{key}",outcome="success"}} 1',
+            page,
         )
         self.assertIn("# HELP homelab_authentik_signins_by_source_omitted ", page)
         self.assertNotIn("203.0.113.9", page)
@@ -516,10 +734,16 @@ class SourceTests(unittest.TestCase):
         # No salt means no join and no pseudonym; a silently weaker hash is worse
         # than an absent family, which is the same rule the token follows.
         exporter = self.load()
-        page = exporter.render(exporter.Snapshot(
-            73, 0, 9, 9, 1795000000.0,
-            exporter.SignIns({"success": 1, "failure": 3, "other": 0}, None),
-        ))
+        page = exporter.render(
+            exporter.Snapshot(
+                73,
+                0,
+                9,
+                9,
+                1795000000.0,
+                exporter.SignIns({"success": 1, "failure": 3, "other": 0}, None),
+            )
+        )
         self.assertIn('homelab_authentik_signins_15m{outcome="failure"} 3', page)
         self.assertNotIn("homelab_authentik_signins_15m_by_source", page)
 
@@ -543,6 +767,7 @@ class WiringTests(unittest.TestCase):
 
     def load(self):
         import importlib.util
+
         path = ROOT / "cluster/helm/security/security-exporter/files/exporter.py"
         spec = importlib.util.spec_from_file_location("security_exporter", path)
         module = importlib.util.module_from_spec(spec)
@@ -554,8 +779,10 @@ class WiringTests(unittest.TestCase):
 
     def test_no_token_means_no_signin_family_and_a_successful_cluster_poll(self):
         exporter = self.load()
-        with unittest.mock.patch.dict(os.environ, {"AUTHENTIK_TOKEN": ""}), \
-             unittest.mock.patch.object(exporter, "fetch", return_value={"items": []}):
+        with (
+            unittest.mock.patch.dict(os.environ, {"AUTHENTIK_TOKEN": ""}),
+            unittest.mock.patch.object(exporter, "fetch", return_value={"items": []}),
+        ):
             snapshot = exporter.measure(set(), now=self.now())
         self.assertIsNone(snapshot.signins)
         self.assertEqual(snapshot.last_success, self.now().timestamp())
@@ -565,12 +792,19 @@ class WiringTests(unittest.TestCase):
         exporter = self.load()
 
         def opener(request, timeout=None):
-            return self.Answer({"results": [
-                {"action": "login_failed", "created": "2026-11-25T11:59:00Z"}],
-                "pagination": {"next": None}})
+            return self.Answer(
+                {
+                    "results": [
+                        {"action": "login_failed", "created": "2026-11-25T11:59:00Z"}
+                    ],
+                    "pagination": {"next": None},
+                }
+            )
 
-        with unittest.mock.patch.dict(os.environ, {"AUTHENTIK_TOKEN": "token"}), \
-             unittest.mock.patch.object(exporter, "fetch", return_value={"items": []}):
+        with (
+            unittest.mock.patch.dict(os.environ, {"AUTHENTIK_TOKEN": "token"}),
+            unittest.mock.patch.object(exporter, "fetch", return_value={"items": []}),
+        ):
             snapshot = exporter.measure(set(), now=self.now(), opener=opener)
         self.assertEqual(snapshot.last_success, self.now().timestamp())
         self.assertEqual(snapshot.signins.last_15m["failure"], 1)
@@ -585,23 +819,41 @@ class WiringTests(unittest.TestCase):
         # is carried and the freshness stamp stops, which is the signal for it.
         exporter = self.load()
         previous = exporter.Snapshot(
-            1, 0, 0, 0, 100.0,
-            exporter.SignIns({"success": 0, "failure": 0, "other": 0},
-                             {"success": 7, "failure": 1, "other": 0}),
+            1,
+            0,
+            0,
+            0,
+            100.0,
+            exporter.SignIns(
+                {"success": 0, "failure": 0, "other": 0},
+                {"success": 7, "failure": 1, "other": 0},
+            ),
         )
         calls = {"n": 0}
 
         def opener(request, timeout=None):
             calls["n"] += 1
             if calls["n"] == 1:
-                return self.Answer({"results": [
-                    {"action": "login_failed", "created": "2026-11-25T11:59:00Z"}],
-                    "pagination": {"next": None}})
+                return self.Answer(
+                    {
+                        "results": [
+                            {
+                                "action": "login_failed",
+                                "created": "2026-11-25T11:59:00Z",
+                            }
+                        ],
+                        "pagination": {"next": None},
+                    }
+                )
             return self.Answer({}, status=500)
 
-        with unittest.mock.patch.dict(os.environ, {"AUTHENTIK_TOKEN": "token"}), \
-             unittest.mock.patch.object(exporter, "fetch", return_value={"items": []}):
-            snapshot = exporter.measure(set(), now=self.now(), previous=previous, opener=opener)
+        with (
+            unittest.mock.patch.dict(os.environ, {"AUTHENTIK_TOKEN": "token"}),
+            unittest.mock.patch.object(exporter, "fetch", return_value={"items": []}),
+        ):
+            snapshot = exporter.measure(
+                set(), now=self.now(), previous=previous, opener=opener
+            )
         self.assertEqual(snapshot.signins.last_15m["failure"], 1)
         self.assertEqual(snapshot.signins.last_24h["success"], 7)
         self.assertEqual(snapshot.last_success, 100.0)
@@ -622,10 +874,14 @@ class WiringTests(unittest.TestCase):
                 return self.Answer({"results": [], "pagination": {"next": None}})
             return self.Answer({}, status=500)
 
-        with unittest.mock.patch.dict(os.environ, {"AUTHENTIK_TOKEN": "token"}), \
-             unittest.mock.patch.object(exporter, "fetch", return_value={"items": []}):
+        with (
+            unittest.mock.patch.dict(os.environ, {"AUTHENTIK_TOKEN": "token"}),
+            unittest.mock.patch.object(exporter, "fetch", return_value={"items": []}),
+        ):
             with self.assertRaises(RuntimeError):
-                exporter.measure(set(), now=self.now(), previous=None, opener=first_narrow_then_fail)
+                exporter.measure(
+                    set(), now=self.now(), previous=None, opener=first_narrow_then_fail
+                )
 
     def test_a_salt_publishes_the_per_source_family_and_its_absence_does_not(self):
         # The salt is a Secret key read once per poll, like the token. Without it
@@ -634,21 +890,35 @@ class WiringTests(unittest.TestCase):
         exporter = self.load()
 
         def opener(request, timeout=None):
-            return self.Answer({"results": [
-                {"action": "login_failed", "created": "2026-11-25T11:59:00Z",
-                 "client_ip": "203.0.113.9"}],
-                "pagination": {"next": None}})
+            return self.Answer(
+                {
+                    "results": [
+                        {
+                            "action": "login_failed",
+                            "created": "2026-11-25T11:59:00Z",
+                            "client_ip": "203.0.113.9",
+                        }
+                    ],
+                    "pagination": {"next": None},
+                }
+            )
 
         environment = {"AUTHENTIK_TOKEN": "token", "AUTHENTIK_ADDRESS_SALT": "salt"}
-        with unittest.mock.patch.dict(os.environ, environment), \
-             unittest.mock.patch.object(exporter, "fetch", return_value={"items": []}):
+        with (
+            unittest.mock.patch.dict(os.environ, environment),
+            unittest.mock.patch.object(exporter, "fetch", return_value={"items": []}),
+        ):
             salted = exporter.measure(set(), now=self.now(), opener=opener)
         self.assertIsNotNone(salted.signins.sources)
-        self.assertIn("homelab_authentik_signins_15m_by_source", exporter.render(salted))
+        self.assertIn(
+            "homelab_authentik_signins_15m_by_source", exporter.render(salted)
+        )
 
         environment["AUTHENTIK_ADDRESS_SALT"] = ""
-        with unittest.mock.patch.dict(os.environ, environment), \
-             unittest.mock.patch.object(exporter, "fetch", return_value={"items": []}):
+        with (
+            unittest.mock.patch.dict(os.environ, environment),
+            unittest.mock.patch.object(exporter, "fetch", return_value={"items": []}),
+        ):
             plain = exporter.measure(set(), now=self.now(), opener=opener)
         self.assertIsNone(plain.signins.sources)
         page = exporter.render(plain)
@@ -661,11 +931,19 @@ class WiringTests(unittest.TestCase):
         # posture-only" into `CreateContainerConfigError` — a failure nobody notices
         # until the Secret is deleted.
         import subprocess
+
         chart = ROOT / "cluster/helm/security/security-exporter"
         rendered = subprocess.run(
             ["helm", "template", "test", str(chart), "-f", str(chart / "values.yaml")],
-            capture_output=True, text=True, check=True).stdout
-        documents = [d for d in yaml.safe_load_all(rendered) if d and d.get("kind") == "Deployment"]
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+        documents = [
+            d
+            for d in yaml.safe_load_all(rendered)
+            if d and d.get("kind") == "Deployment"
+        ]
         containers = documents[0]["spec"]["template"]["spec"]["containers"]
         token = next(e for e in containers[0]["env"] if e["name"] == "AUTHENTIK_TOKEN")
         self.assertIs(token["valueFrom"]["secretKeyRef"]["optional"], True)
@@ -677,14 +955,24 @@ class WiringTests(unittest.TestCase):
         # reason the token is — a missing key costs the per-source family, not the
         # pod.
         import subprocess
+
         chart = ROOT / "cluster/helm/security/security-exporter"
         rendered = subprocess.run(
             ["helm", "template", "test", str(chart), "-f", str(chart / "values.yaml")],
-            capture_output=True, text=True, check=True).stdout
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
         values = yaml.safe_load((chart / "values.yaml").read_text())["securityExporter"]
-        documents = [d for d in yaml.safe_load_all(rendered) if d and d.get("kind") == "Deployment"]
+        documents = [
+            d
+            for d in yaml.safe_load_all(rendered)
+            if d and d.get("kind") == "Deployment"
+        ]
         containers = documents[0]["spec"]["template"]["spec"]["containers"]
-        salt = next(e for e in containers[0]["env"] if e["name"] == "AUTHENTIK_ADDRESS_SALT")
+        salt = next(
+            e for e in containers[0]["env"] if e["name"] == "AUTHENTIK_ADDRESS_SALT"
+        )
         reference = salt["valueFrom"]["secretKeyRef"]
         self.assertEqual(reference["name"], values["authentik"]["secretName"])
         self.assertEqual(reference["key"], values["authentik"]["saltKey"])

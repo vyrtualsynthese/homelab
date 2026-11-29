@@ -13,8 +13,8 @@ The dashboard is the one host whose `web` router is applied by hand rather than 
 `traefik.kub.internal` on port 80 is redirected by
 `cluster/infrastructure/traefik/dashboard/redirect.yaml`, and that twin merges into the row
 the chart-rendered `websecure` router gives the host. That twin is also the whole difference
-between what the cluster holds and what these charts render: 77 `IngressRoute`
-objects live against the 76 rendered here, and `kube-system/traefik-dashboard-redirect`
+between what the cluster holds and what these charts render: 78 `IngressRoute`
+objects live against the 77 rendered here, and `kube-system/traefik-dashboard-redirect`
 is the only name on one side and not the other. `cluster/infrastructure/**` is applied by hand,
 so no Application can ever render it, and the gap is a shape of this repository rather than
 drift. The other three ways a router goes missing are empty here: every Application's `path`
@@ -24,7 +24,7 @@ is live. Both counts, with the day the live one was read, are in
 than a page: `loki.kub.internal` serves Loki's query API and its query frontend, and the logs are
 read in Grafana. The `IngressRouteTCP` and `IngressRouteUDP` entries Syncthing and Minecraft
 declare match on `HostSNI(*)`, carry no hostname, and are therefore not rows here — which is
-why `hack/check-exposure.sh` prints `checked: 81 routes`: its grep takes
+why `hack/check-exposure.sh` prints `checked: 82 routes`: its grep takes
 `IngressClass` and the TCP/UDP objects as well, and none of them is an `IngressRoute`.
 How a request arrives, what the gate does and which certificate answers the handshake are
 [how it works](../how-it-works/network.md); who signs in where is
@@ -64,7 +64,7 @@ On the allowlist, meant to answer the internet.
 | `koillection.kub.home.ashudev.com` | koillection | `koillection` | `lan-only`, `koillection-app-redirect-https` | Let's Encrypt | no |
 | `kub.home.ashudev.com` | dashy | `dashy` | `lan-only`, `redirect-to-dashy` | Let's Encrypt | no |
 | `lidarr.kub.internal` | lidarr | `media-stack` | `lan-only`, `authentik-forwardauth`, `redirect-to-https` | internal CA | no |
-| `loki.kub.internal` | loki | `monitoring` | `lan-only`, `authentik-forwardauth`, `redirect-to-https` | internal CA | no |
+| `loki.kub.internal` | loki | `monitoring` | `lan-only`, `authentik-forwardauth`, `redirect-to-https`, `loki-push-allow` | internal CA | no |
 | `maintainerr.kub.internal` | maintainerr | `media-stack` | `lan-only`, `authentik-forwardauth`, `redirect-to-https` | internal CA | no |
 | `n8n.kub.home.ashudev.com` | n8n | `n8n` | `lan-only`, `n8n-redirect-https` | Let's Encrypt | no |
 | `prowlarr.kub.internal` | prowlarr | `media-stack` | `lan-only`, `authentik-forwardauth`, `redirect-to-https` | internal CA | no |
