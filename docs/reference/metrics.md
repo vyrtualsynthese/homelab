@@ -7,14 +7,15 @@
 > log's field list on 2026-11-25.
 >
 > **Use it when** a panel is blank or a metric reads wrong, before trusting a series or volume count
-> or a retention claim, or before proposing a new metric · **Verified** 2026-11-25 · **Kind:** reference
+> or a retention claim, or before proposing a new metric · **Verified** 2026-11-29 · **Kind:** reference
 >
 > **Sources** `cluster/helm/monitoring/prometheus/values.yaml`,
 > `cluster/helm/monitoring/loki/values.yaml`, `cluster/helm/monitoring/fluent-bit/values.yaml`,
 > `cluster/helm/monitoring/prometheus-smartctl/values.yaml`,
 > `cluster/helm/monitoring/blackbox-exporter/values.yaml`,
-> `cluster/helm/platform/traefik/values.yaml`, and the charts under `cluster/helm/media-stack/`.
-> The live Prometheus and Loki APIs were read on 2026-11-19, 2026-11-21 and 2026-11-25.
+> `cluster/helm/platform/traefik/values.yaml`, and the charts under `cluster/helm/media-stack/`,
+> with the two edge Pis' writers in `ansible/pi/hosts-pi.sh`.
+> The live Prometheus and Loki APIs were read on 2026-11-19, 2026-11-21, 2026-11-25 and 2026-11-29.
 
 The overview — what runs where, its sizing, and how to query the stack:
 [`observability-conventions.md`](../observability-conventions.md).
@@ -56,6 +57,17 @@ standby's pull). They live in `/var/lib/node-exporter/textfile`, which the Pis' 
 reads through `--collector.textfile.directory=/host/var/lib/node-exporter/textfile`. The timestamps
 are the last run that ended current, not the clock: a failing run rewrites `ok` and leaves the
 timestamp where it was, so `time() - <series>` measures how long since it last worked.
+
+**The same Pis write the backup unit's state**, `pi_backup_*`, from
+`/usr/local/lib/hosts-pi/pi-backup-state` into `/var/lib/node-exporter/textfile/pi_backup.prom`.
+`pi_backup_last_run_timestamp_seconds` and `pi_backup_last_exit_code` are the last finished run;
+`pi_backup_last_success_timestamp_seconds` is the last run that exited 0, and a failing run **leaves
+it where it was**, so its age is how long the stream has been broken rather than when it last ran.
+`pi_backup_timer_enabled`, `pi_backup_timer_active` and
+`pi_backup_timer_next_elapse_timestamp_seconds` are the timer's own state, rewritten every 15 minutes
+by `pi-backup-state.timer` — the half a failed run cannot report, because a disarmed timer never runs.
+`job` is the host name (`rbp0`, `rbp1`). The state is written to a `.tmp` file and renamed, so a
+scrape never reads half a file.
 
 **Fluent Bit** writes the message and nothing else. Since 2026-11-18 the Loki
 output carries `Remove_Keys kubernetes,stream,time,_p` and `Drop_Single_Key raw`,

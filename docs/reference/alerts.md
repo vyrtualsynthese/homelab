@@ -5,10 +5,10 @@
 > nobody watches.
 >
 > **Use it when** an alert fired and you want to know what it means, you are writing or editing a
-> rule, or you are asking whether something is monitored at all · **Verified** 2026-11-28 · **Kind:** reference
+> rule, or you are asking whether something is monitored at all · **Verified** 2026-11-29 · **Kind:** reference
 >
 > **Sources** the live rules and the two contact points, read from Grafana's API on 2026-11-26,
-> 2026-11-27 and 2026-11-28 ·
+> 2026-11-27, 2026-11-28 and 2026-11-29 ·
 > `cluster/helm/monitoring/grafana/values.yaml`, `docs/observability-conventions.md`, and the two
 > exports under `cluster/helm/monitoring/grafana/export/{traefik,security}/rules.json`
 
@@ -19,7 +19,7 @@ The overview — what runs where, its sizing, and how to query the stack:
 
 Grafana unified alerting, folder `Homelab`, **two rule groups split by cadence
 on 2026-11-18**: `homelab-core-fast` at **60 s** (29 rules) and `homelab-core` at
-**300 s** (31 rules). **60 rules**, **two contact points**, and four child routes: two by severity and
+**300 s** (32 rules). **61 rules**, **two contact points**, and four child routes: two by severity and
 two on `board=card` — one to each contact point.
 
 The split rule is the `for` duration: a rule sits in the fast group when its `for`
@@ -32,8 +32,8 @@ checked every five minutes: `CertificateExpiring`, `CloudTlsCertificateExpiring`
 `RestoreDrillOverdue` (`for: 1h`), the three disk-fill predictions (`for: 30m`), the temperature and
 SLO-ish checks (`for: 10m` and above). The slowest ratio is the `for: 10m` rules in
 `homelab-core`: half their own `for` between checks, so an alert is delayed by up to five
-minutes and never by more than that. At 60 rules the load is **35.2 evaluations a minute** —
-29 rules every 60 s plus 31 every 300 s — just above 35.0 when the split was made, with all 35 rules
+minutes and never by more than that. At 61 rules the load is **35.4 evaluations a minute** —
+29 rules every 60 s plus 32 every 300 s — just above 35.0 when the split was made, with all 35 rules
 of that day on the fast cadence.
 
 **Delivery**: contact point `discord-homelab` (type `discord`).
@@ -144,6 +144,7 @@ confirmed by the first read-back):**
 | `BackupJobAbsent` | a backup CronJob with no `kube_cronjob_status_last_successful_time` series, so it is gone or has never succeeded | 5m | warning | inactive |
 | `PostgresDumpStale` | the `databases/postgres-dump` CronJob's last success is more than 26 h old | 10m | warning | inactive |
 | `PostgresDumpAbsent` | no `kube_cronjob_status_last_successful_time` series for `databases/postgres-dump`, so it is gone or has never succeeded | 5m | warning | inactive |
+| `EdgeBackupBroken` | an edge Pi's nightly restic run exited non-zero, or its last success is more than 26 h old, read from the host's own `pi_backup_*` metrics | 15m | warning | inactive |
 | `RestoreDrillOverdue` | newest restore-drill timestamp older than 90 days | 1h | warning | inactive |
 | `SnapraidParityStale` | no completed snapraid sync on `nas` for 7 days, or no marker at all | 10m | warning | inactive |
 | `FluentBitDroppingLogs` | output batches abandoned after retries, or records dropped from the logger queue | 10m | warning | inactive |
@@ -183,6 +184,12 @@ sits in `homelab-core` at `300 s` with `for: 10m`, and `noDataState: Alerting` w
 signal — a stopped timer writes nothing, so absence is the failure, not a quiet state. The staleness
 rules subtract from `time()` because the timestamp series never ages by itself: a script that stops
 leaves its last value standing, which is what makes the subtraction work.
+
+**They are not live.** Grafana held none of the four on 2026-11-29, and the `wg_vpn_*` series they
+read are absent from Prometheus too, so a rule restored today would fire on no data rather than on a
+real fault. The scripts that write those series come from `hosts-pi.sh setup`, which aborts before it
+reaches them on the missing wg-sync key (card 888). The rows stay as the description of what to
+restore; the four are not counted in the totals above.
 
 **`JobFailed`** is the batch-workload rule. Its expression is
 `((kube_job_status_failed > 0) unless on(namespace, job_name) (kube_job_status_succeeded > 0)) and on(namespace, job_name) ((time() - kube_job_status_start_time) < 7200)`:
@@ -274,6 +281,22 @@ and the absent rule is its `absent()` twin in the fast group. `backup-verify` ca
 half: the `postgres-dumps` row declares `mustMatch: ["*.dump"]`, so the newest `nodes-nas` snapshot
 must hold a dump under that claim, and a row that resolves to an empty directory fails the run naming
 the row.
+
+**`EdgeBackupBroken`** (2026-11-29) watches the same nightly question one machine further out, on the
+two edge Pis. Those hosts run compose stacks, not cluster nodes: nothing schedules them, no kubelet
+records whether a unit ran, and until this rule the only evidence of a stopped stream was
+`backup-verify` failing at 08:30 the next morning with a snapshot-age message that named the stream,
+not the host. The host now writes its own state: `ansible/pi/hosts-pi.sh monitor` installs
+`pi-backup-state`, an `ExecStopPost` on `pi-backup.service` records the exit status of every run, and
+a 15-minute timer records whether the timer itself is armed. The rule is
+`(time() - pi_backup_last_success_timestamp_seconds) > 93600 or (pi_backup_last_exit_code != 0)` —
+the verifier's 26-hour window against the host's own record, plus the case that fires on the night it
+happens: a non-zero exit stays in the series until a run succeeds, so one failed night does not read
+as healed the next morning. `job` carries the host name (`rbp0` or `rbp1`), which is what the relay's
+card says. `backup-verify` still opens its own card on `JobFailed` that morning; that is **one
+duplicate per incident, not per night**, because the relay swallows repeats of the same rule while its
+card sits in Backlog or Doing. Demoting `JobFailed` to Discord-only was refused, because it would hide
+every other failing Job in the cluster.
 
 **`RestoreDrillOverdue`** (2026-11-22) is the only rule whose input is a hand-written date. The drill
 log in [`../runbooks/restore.md`](../runbooks/restore.md) is prose in a repository, so the dates it
@@ -639,8 +662,10 @@ reports `firing` on the Health dashboard.
   each node's own journal, selected to `sshd` (`unit="ssh"`) and to kernel messages (`unit="kernel"`,
   which is where ufw logs) — the change that added the security detection, and the two rules that
   read it are above. Two things are still out: the two edge Pis run compose stacks rather than the
-  DaemonSet, so their journals and their Docker logs are nowhere in the cluster, and the hostname
-  inside each line (`_HOSTNAME`) is not a stream label, so a rule has to extract it. The other units
+  DaemonSet, so their journals and their Docker logs are nowhere in the cluster — the one exception
+  is the backup unit, whose journal the host pushes itself under `{job="pi-diagnostics", host=...}`
+  on a failed run and when `hosts-pi.sh logs` is run on it — and the hostname inside each line
+  (`_HOSTNAME`) is not a stream label, so a rule has to extract it. The other units
   on every node stay unshipped by decision, and the volume is sized in
   [`log-budget.md`](log-budget.md#the-host-journal-first-numbers).
 - **The bouncer rule proves a poll, not an accepted one.** `SecurityBouncerStalled` fires when
@@ -657,6 +682,10 @@ reports `firing` on the Health dashboard.
   message cannot print the address: it names the failure count, and the address is read in authentik's
   Events page or the gated access log. The family carries the twenty busiest repeatedly failing
   sources; `homelab_authentik_signins_by_source_omitted` says when the cap left one out.
+- **The edge VPN pair is unwatched until its rules are restored.** Reinstalling a rule before its
+  series exist only pages on no data, so the order is: install the scripts, confirm the series,
+  restore the four rules — and until then a failover that stops is noticed by a client that cannot
+  dial, not by a rule. Card 945 holds the decision; the four rules are described above.
 - **`PVCFillingUp` is blind for `local-path` claims.** The rule is NFS-only by
   construction; why the metric cannot exist for a `local-path` claim is in
   [`metrics.md`](metrics.md#exporter-quirks). The node filesystem rule covers the
