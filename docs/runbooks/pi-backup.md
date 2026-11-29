@@ -98,7 +98,8 @@ then the same three lines with `rbp1`. What each part is for:
   while the timer was disarmed, systemd runs that backup as soon as the timer starts. On a host whose
   stream has stopped that is the needed run; `monitor` says so (`backup: the timer's missed run
   started pi-backup.service now`) rather than leaving a restic run at an odd hour unexplained.
-- **`--ca`** is the internal root, [`local-ca.pem`](internal-ca.md), copied once per host. Loki's push
+- **`--ca`** is the internal root, [`local-ca.pem`](internal-ca.md), copied once per host. A later
+  `monitor` without it keeps the installed copy and says so. Loki's push
   route is `https://loki.kub.internal` with the cluster's own CA, and the Pi's system trust store does
   not have it until this step. The file is public; its key is not, and stays in `~/.config/secrets`.
 - **`logs`** is the smoke test: it gathers the bundle and pushes it. A host that prints
