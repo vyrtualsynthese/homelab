@@ -59,7 +59,10 @@ served by the Pi's own node-exporter, and scraped with `job` set to the host nam
 The file is written under a unique temporary name in the same directory and renamed, so a scrape never
 reads half of it; a lock in `/var/lib/hosts-pi/pi-backup.state.lock` serialises the two writers
 (`record` at the end of a run, `seed` on the quarter hour), because each rewrites the whole state file
-from what it read. The rule that reads these —
+from what it read. The directory is `0755` and the file `0644`, because the reader is the
+`node_exporter` container, which runs as `nobody`: a `0700` directory or a `0600` file is invisible to
+it, and shows up as `node_textfile_scrape_error 1` with none of the six series. The rule that reads
+these —
 
 ```
 (time() - pi_backup_last_success_timestamp_seconds) > 93600
@@ -148,7 +151,9 @@ It prints the bundle as well as pushing it, so the SSH session alone is enough w
 broken thing. `ca: missing` means the internal root was never installed — re-run `monitor --ca`.
 
 **4. Fix what the bundle names, then prove the stream.** The fix is whatever the journal says — a lock
-left by a read test, a full disk, a revoked S3 key. Prove it with the run rather than the next night:
+left by a read test, a full disk, a revoked S3 key, or the first one seen here: `unable to open cache:
+unable to locate cache directory`, which means the unit has no `HOME` and no `CacheDirectory=` (fixed in
+the units on 2026-11-29). Prove it with the run rather than the next night:
 
 ```bash
 ssh vronteix@rbp0 'sudo /usr/local/sbin/hosts-pi.sh stream rbp0'

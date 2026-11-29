@@ -1604,6 +1604,20 @@ def test_setup_writes_the_backup_units_for_its_host(tmp_path):
     assert "OnCalendar=Sun *-*-* 05:30:00 Europe/Paris" in prune
 
 
+def test_the_backup_units_give_restic_a_cache_directory(tmp_path):
+    """A unit inherits no HOME. Without a cache dir restic stops in four seconds
+    with "unable to locate cache directory", which is what the nightly run did
+    from 2026-11-27 to 2026-11-29."""
+    root = tmp_path / "pi"
+    _pi_fixture(root)
+    assert run("setup", "rbp1", root=root).returncode == 0
+
+    for unit in ("pi-backup.service", "pi-backup-prune.service"):
+        text = (root / f"etc/systemd/system/{unit}").read_text()
+        assert "CacheDirectory=restic" in text, unit
+        assert "Environment=RESTIC_CACHE_DIR=/var/cache/restic" in text, unit
+
+
 def test_setup_installs_the_script_where_root_will_run_it(tmp_path):
     root = tmp_path / "pi"
     _pi_fixture(root)
@@ -1745,6 +1759,47 @@ def test_the_state_script_records_a_failed_run_without_moving_the_success(tmp_pa
     assert not list((root / "var/lib/node-exporter/textfile").glob("*.tmp"))
 
 
+def test_the_published_file_is_readable_by_the_collector(tmp_path):
+    """node_exporter runs as `nobody`. A 0600 file — which is what mktemp, and
+    so a plain rename, leaves behind — is a textfile error and no series."""
+    root = tmp_path / "pi"
+    _pi_fixture(root)
+    run("monitor", "rbp0", root=root)
+    script = root / "usr/local/lib/hosts-pi/pi-backup-state"
+    subprocess.run(
+        [str(script), "seed"], env={**os.environ, "PI_ROOT": str(root)}, check=True
+    )
+    textfile = root / "var/lib/node-exporter/textfile"
+    prom = textfile / "pi_backup.prom"
+
+    assert prom.stat().st_mode & 0o777 == 0o644, oct(prom.stat().st_mode)
+    assert textfile.stat().st_mode & 0o777 == 0o755, oct(textfile.stat().st_mode)
+    assert (textfile.parent).stat().st_mode & 0o755 == 0o755, oct(
+        textfile.parent.stat().st_mode
+    )
+
+
+def test_a_pre_existing_unreadable_textfile_directory_is_opened_up(tmp_path):
+    """rbp0 had /var/lib/node-exporter at 0700 from an earlier experiment; the
+    collector could not even list it."""
+    root = tmp_path / "pi"
+    _pi_fixture(root)
+    textfile = root / "var/lib/node-exporter/textfile"
+    textfile.parent.mkdir(parents=True, exist_ok=True)
+    (textfile.parent).chmod(0o700)
+    run("monitor", "rbp0", root=root)
+    (textfile.parent).chmod(0o700)
+    script = root / "usr/local/lib/hosts-pi/pi-backup-state"
+    subprocess.run(
+        [str(script), "seed"], env={**os.environ, "PI_ROOT": str(root)}, check=True
+    )
+
+    assert textfile.parent.stat().st_mode & 0o777 == 0o755, oct(
+        textfile.parent.stat().st_mode
+    )
+    assert (textfile / "pi_backup.prom").stat().st_mode & 0o777 == 0o644
+
+
 def test_the_state_script_keeps_the_timer_series_when_a_run_is_recorded(tmp_path):
     root = tmp_path / "pi"
     _pi_fixture(root)
@@ -1805,6 +1860,17 @@ def test_monitor_writes_the_state_units_and_leaves_the_host_alone(tmp_path):
     assert "OnCalendar=*:0/15" in timer
     assert "systemd: not touched under PI_ROOT" in out.stdout
     assert not (root / "usr/local/share/ca-certificates").exists()
+
+
+def test_monitor_also_writes_the_prune_unit(tmp_path):
+    """The prune unit failed on the same missing cache, and `setup` cannot reach
+    the host while its wg-sync gate refuses."""
+    root = tmp_path / "pi"
+    _pi_fixture(root)
+    assert run("monitor", "rbp0", root=root).returncode == 0
+    prune = (root / "etc/systemd/system/pi-backup-prune.service").read_text()
+    assert "ExecStart=/usr/local/sbin/hosts-pi.sh prune rbp0" in prune
+    assert "CacheDirectory=restic" in prune
 
 
 def test_monitor_installs_the_verb_a_failed_run_calls(tmp_path):
