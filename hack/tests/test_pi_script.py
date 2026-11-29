@@ -1807,6 +1807,19 @@ def test_monitor_writes_the_state_units_and_leaves_the_host_alone(tmp_path):
     assert not (root / "usr/local/share/ca-certificates").exists()
 
 
+def test_monitor_installs_the_verb_a_failed_run_calls(tmp_path):
+    """`report` shells out to `/usr/local/sbin/hosts-pi.sh logs`, and `setup`
+    installs that path only after its wg-sync gate, which blocks today."""
+    root = tmp_path / "pi"
+    _pi_fixture(root)
+    out = run("monitor", "rbp0", root=root)
+    assert out.returncode == 0, out.stderr
+    installed = root / "usr/local/sbin/hosts-pi.sh"
+    assert installed.is_file(), out.stdout
+    assert installed.read_text() == SCRIPT.read_text()
+    assert installed.stat().st_mode & 0o777 == 0o555
+
+
 def test_monitor_is_idempotent(tmp_path):
     root = tmp_path / "pi"
     _pi_fixture(root)

@@ -235,7 +235,21 @@ the pins live in the script's header. This step therefore needs the network, and
 starts. An engine already present outside its band is named and left alone: the script never upgrades a
 runtime in place, so a Pi already running 28.3.2 moves on its next reflash, not through `setup`.
 
-**7. Bootstrap the layer.** Two runs, in this order: the first creates the `ansible` account holding the
+**7. Give the host the internal root, so a failed backup run can be exported.** `setup` installed the
+backup units and their state timer, but the push to Loki verifies against the cluster's own CA, which a
+fresh image does not trust. One copy per host:
+
+```bash
+scp ~/.config/secrets/kub-local/local-ca.pem vronteix@<host>:/tmp/
+ssh vronteix@<host> 'sudo ~/hosts/pi/hosts-pi.sh monitor <host> --ca /tmp/local-ca.pem'
+ssh vronteix@<host> 'sudo ~/hosts/pi/hosts-pi.sh logs <host>'
+```
+
+The last line must answer `exported N lines to Loki as {job="pi-diagnostics", host="<host>"}`; the six
+`pi_backup_*` series then appear in Prometheus within a scrape. What each piece is for, and what to do
+when a run fails later, is [the edge backup runbook](pi-backup.md).
+
+**8. Bootstrap the layer.** Two runs, in this order: the first creates the `ansible` account holding the
 keys `trusted_ssh_keys` declares — the same list `roles/accounts` writes into `vronteix`, so a reflashed
 Pi is adopted by the line that is already there — and the second connects as it. `-K` is needed on the
 first because a fresh image's sudo asks for a password.
@@ -247,7 +261,7 @@ ansible-playbook playbooks/site.yml --limit rbp1
 ansible-playbook playbooks/site.yml --limit rbp1 --check   # expected: changed=0
 ```
 
-**8. Prove it.**
+**9. Prove it.**
 
 ```bash
 docker compose -f /home/vronteix/dockers/docker-compose.yml ps   # four services running

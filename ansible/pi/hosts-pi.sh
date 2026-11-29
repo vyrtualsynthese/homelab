@@ -638,8 +638,12 @@ cmd_report() {
         chmod 0644 "$log" 2>/dev/null || true
         # `logs` gathers this file with the rest and pushes it; its own stdout
         # lands in the journal, which is where a reader looks when Loki is the
-        # thing that is down.
-        /usr/local/sbin/hosts-pi.sh logs "$host" || true
+        # thing that is down. A host configured by `monitor` always has this
+        # path, because monitor installs it; the guard is for the host where
+        # somebody removed it.
+        if [ -x /usr/local/sbin/hosts-pi.sh ]; then
+            /usr/local/sbin/hosts-pi.sh logs "$host" || true
+        fi
     else
         echo "report: not pushed under PI_ROOT"
     fi
@@ -2762,7 +2766,8 @@ ensure_backup_state() {
 # Install the backup unit's state export and nothing else: no firewall, no
 # account, no container. `setup` cannot be the installer while the wg-sync key
 # half is missing (card 888), and this verb must run on a host as it stands.
-cmd_monitor() {    local host="$1" ca="" source="" prior=""
+cmd_monitor() {
+    local host="$1" ca="" source="" prior=""
     shift || true
     if [ "${1:-}" = "--ca" ]; then
         ca="${2:-}"
@@ -2791,6 +2796,13 @@ cmd_monitor() {    local host="$1" ca="" source="" prior=""
         printf '%s\n' "$prior" >> "$ROOT/var/lib/hosts-pi/monitor.log"
         printf '%s\n' "$prior"
     fi
+
+    # The state script calls `/usr/local/sbin/hosts-pi.sh logs` to send a failed
+    # run's bundle, and `setup` installs that path only after its wg-sync gate —
+    # which is the gate that blocks today. A host configured by `monitor` alone
+    # must still be able to push, so monitor installs the verb it calls.
+    install -D -m 0555 "$HERE/hosts-pi.sh" "$ROOT/usr/local/sbin/hosts-pi.sh"
+    echo "state: wrote /usr/local/sbin/hosts-pi.sh"
 
     ensure_backup_state
 
