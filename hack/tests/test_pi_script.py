@@ -1855,6 +1855,17 @@ def test_monitor_installs_the_ca_it_is_handed(tmp_path):
     assert "ca: not refreshed under PI_ROOT" in out.stdout
 
 
+def test_monitor_refuses_an_argument_it_does_not_know(tmp_path):
+    """A typo after `--ca PATH` must not read as a successful run."""
+    root = tmp_path / "pi"
+    _pi_fixture(root)
+    ca = tmp_path / "local-ca.pem"
+    ca.write_text("-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n")
+    out = run("monitor", "rbp0", "--ca", str(ca), "extra", root=root)
+    assert out.returncode == 2
+    assert "usage" in out.stderr
+
+
 def _export_ready(root, tmp_path):
     """Install the units and a stand-in root, the way the host would receive it."""
     root.mkdir(parents=True, exist_ok=True)
@@ -1899,6 +1910,47 @@ def test_logs_batches_at_four_hundred_lines(tmp_path):
     out = run("logs", "rbp0", root=root, env={"PI_CURL": str(recorder)})
     assert out.returncode == 0, out.stderr
     assert calls.read_text().count("x") == 3
+
+
+def test_logs_bounds_the_push_so_a_dead_loki_cannot_hang_it(tmp_path):
+    """A wedged Loki is the case this bundle exists to report, not one it may
+    wait five minutes for."""
+    root = tmp_path / "pi"
+    _pi_fixture(root)
+    _export_ready(root, tmp_path)
+    recorder = tmp_path / "curl"
+    argv = tmp_path / "argv"
+    recorder.write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" > {argv}\ncat >/dev/null\n')
+    recorder.chmod(0o755)
+    (root / "var/lib/hosts-pi/last-run.log").write_text("error: no route\n")
+
+    out = run("logs", "rbp0", root=root, env={"PI_CURL": str(recorder)})
+    assert out.returncode == 0, out.stderr
+    args = argv.read_text().split()
+    assert "--connect-timeout" in args, args
+    assert "--max-time" in args, args
+
+
+def test_record_and_the_quarter_hour_timer_do_not_lose_each_other(tmp_path):
+    """Both writers rewrite the whole state file from what they read; without the
+    lock the second one drops the first one's keys."""
+    root = tmp_path / "pi"
+    _pi_fixture(root)
+    run("monitor", "rbp0", root=root)
+    script = root / "usr/local/lib/hosts-pi/pi-backup-state"
+    env = {**os.environ, "PI_ROOT": str(root)}
+
+    for _ in range(5):
+        record = subprocess.Popen([str(script), "record", "1", "1764000000"], env=env)
+        timer = subprocess.Popen(
+            [str(script), "timer", "enabled", "active", "1764100000"], env=env
+        )
+        assert record.wait() == 0
+        assert timer.wait() == 0
+        state = (root / "var/lib/hosts-pi/pi-backup.state").read_text()
+        assert "last_exit_code=1" in state, state
+        assert "timer_enabled=1" in state, state
+        assert "timer_next_elapse=1764100000" in state, state
 
 
 def test_logs_survives_a_line_over_the_loki_limit_and_invalid_utf8(tmp_path):

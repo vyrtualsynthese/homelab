@@ -509,6 +509,20 @@ usage() {
     exit 2
 }
 
+# The state file is read, rewritten and renamed, and two commands can run at
+# once: `record` at the end of a run and `timer` every quarter hour. The rename
+# makes each write atomic for a reader; the lock is what keeps the second writer
+# from starting on the state the first one is about to replace, which would drop
+# the other command's keys. Absent flock (it is in util-linux) the script still
+# works, just with that smaller race.
+take_lock() {
+    mkdir -p "$(dirname "$STATE")"
+    if command -v flock >/dev/null 2>&1; then
+        exec 9>>"$STATE.lock"
+        flock 9
+    fi
+}
+
 value() {
     local key="$1"
     if [ ! -f "$STATE" ]; then
@@ -519,8 +533,14 @@ value() {
 }
 
 render() {
-    local tmp="$PROM.tmp"
+    local tmp
     mkdir -p "$(dirname "$PROM")"
+    # A unique name beside the target, not a fixed `.tmp`: `record` (when a run
+    # ends) and `timer` (on the quarter hour) can be in here at the same time,
+    # and two writers on one temp file interleave into a value the textfile
+    # collector rejects for the whole file. mktemp keeps the rename on one
+    # filesystem; take_lock serialises the writers.
+    tmp="$(mktemp "$PROM.XXXXXX")"
     {
         printf '# HELP pi_backup_last_run_timestamp_seconds When the backup unit last finished, success or not.\n'
         printf '# TYPE pi_backup_last_run_timestamp_seconds gauge\n'
@@ -545,8 +565,9 @@ render() {
 }
 
 set_key() {
-    local key="$1" new="$2" tmp="$STATE.tmp"
+    local key="$1" new="$2" tmp
     mkdir -p "$(dirname "$STATE")"
+    tmp="$(mktemp "$STATE.XXXXXX")"
     if [ -f "$STATE" ]; then
         awk -F= -v k="$key" -v v="$new" '
             $1 == k { print k "=" v; done = 1; next }
@@ -661,9 +682,9 @@ cmd_report() {
 }
 
 case "${1:-}" in
-    record) shift; cmd_record "$@" ;;
-    timer) shift; cmd_timer "$@" ;;
-    seed) shift; cmd_seed "$@" ;;
+    record) shift; take_lock; cmd_record "$@" ;;
+    timer) shift; take_lock; cmd_timer "$@" ;;
+    seed) shift; take_lock; cmd_seed "$@" ;;
     report) shift; cmd_report "$@" ;;
     *) usage ;;
 esac
@@ -2686,7 +2707,7 @@ collect_bundle() {
 push_bundle() {
     local host="$1" file="$2"
 
-    python3 - "$host" "$file" "${PI_CURL:-curl}" "$INTERNAL_CA" "$LOKI_PUSH_URL" <<'PY'
+    python3 - "$host" "$file" "${PI_CURL:-curl}" "$ROOT$INTERNAL_CA" "$LOKI_PUSH_URL" <<'PY'
 import json
 import subprocess
 import sys
@@ -2708,7 +2729,11 @@ for start in range(0, len(lines), BATCH):
         }],
     }, separators=(",", ":")).encode()
     result = subprocess.run(
-        [curl, "-sS", "--fail", "--cacert", ca, "-H", "Content-Type: application/json",
+        # The push is what reports a broken Loki, so it must fail rather than
+        # hang: without these two a blackholed host holds `report`'s stop hook
+        # until systemd's timeout kills it, and `logs` shows nothing for minutes.
+        [curl, "-sS", "--fail", "--connect-timeout", "5", "--max-time", "30",
+         "--cacert", ca, "-H", "Content-Type: application/json",
          "--data-binary", "@-", url],
         input=payload,
     )
@@ -2780,11 +2805,14 @@ cmd_monitor() {
     local host="$1" ca="" source="" prior=""
     shift || true
     if [ "${1:-}" = "--ca" ]; then
-        ca="${2:-}"
+        [ "$#" -ge 2 ] || usage
+        ca="$2"
         [ -n "$ca" ] || usage
-    elif [ "$#" -gt 0 ]; then
-        usage
+        shift 2
     fi
+    # An argument this verb does not know is a typo that would otherwise be
+    # ignored while the run looks successful.
+    [ "$#" -eq 0 ] || usage
 
     if [ -z "$ROOT" ] && [ "$(id -u)" -ne 0 ]; then
         echo "monitor writes units and the trust store; run it with sudo" >&2
@@ -2810,9 +2838,14 @@ cmd_monitor() {
     # The state script calls `/usr/local/sbin/hosts-pi.sh logs` to send a failed
     # run's bundle, and `setup` installs that path only after its wg-sync gate —
     # which is the gate that blocks today. A host configured by `monitor` alone
-    # must still be able to push, so monitor installs the verb it calls.
-    install -D -m 0555 "$HERE/hosts-pi.sh" "$ROOT/usr/local/sbin/hosts-pi.sh"
-    echo "state: wrote /usr/local/sbin/hosts-pi.sh"
+    # must still be able to push, so monitor installs the verb it calls. Same
+    # bytes only: a second run must not downgrade the install to the copy it was
+    # told to carry.
+    if ! cmp -s "$HERE/hosts-pi.sh" "$ROOT/usr/local/sbin/hosts-pi.sh"; then
+        install -D -m 0555 "$HERE/hosts-pi.sh" "$ROOT/usr/local/sbin/hosts-pi.sh"
+        CHANGED=$((CHANGED + 1))
+        echo "state: wrote /usr/local/sbin/hosts-pi.sh"
+    fi
 
     ensure_backup_state
 
@@ -2846,8 +2879,15 @@ cmd_monitor() {
         systemctl enable --now pi-backup-state.timer
         # `verify` already calls a disabled timer drift, so re-arming it here is
         # the declared state rather than a repair; the state it was found in is
-        # in monitor.log.
+        # in monitor.log. Arming it is not always quiet: the unit is
+        # `Persistent=true`, so a timer whose last elapse was missed fires that
+        # run at once. On the host this verb exists for, that resumes a 04:30
+        # stream the moment monitor returns, which is wanted — but it is a restic
+        # run at an arbitrary hour, so it is said out loud rather than assumed.
         systemctl enable --now pi-backup.timer
+        if systemctl is-active --quiet pi-backup.service; then
+            echo "backup: the timer's missed run started pi-backup.service now; its result lands in the series"
+        fi
         "$ROOT$BACKUP_STATE_SCRIPT" seed
     else
         echo "systemd: not touched under PI_ROOT"
