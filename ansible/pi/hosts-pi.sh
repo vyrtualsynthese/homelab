@@ -147,6 +147,15 @@ KEEPALIVED_CONF="/etc/keepalived/keepalived.conf"
 WG_LIB="/usr/local/lib/wg-vpn"
 VRRP_STATE_FILE="/run/wg-vpn/vrrp.state"
 TEXTFILE_DIR="/var/lib/node-exporter/textfile"
+# The backup unit's own state, published the way the wg-vpn scripts publish theirs:
+# a file node-exporter serves, and a systemd hook that writes it. The names are
+# separate from the units' because `monitor` installs these without `setup`.
+BACKUP_STATE_SCRIPT="/usr/local/lib/hosts-pi/pi-backup-state"
+BACKUP_STATE_FILE="/var/lib/hosts-pi/pi-backup.state"
+BACKUP_STATE_SERVICE="/etc/systemd/system/pi-backup-state.service"
+BACKUP_STATE_TIMER="/etc/systemd/system/pi-backup-state.timer"
+LOKI_PUSH_URL="https://loki.kub.internal/loki/api/v1/push"
+INTERNAL_CA="/usr/local/share/ca-certificates/ashulab-internal-ca.crt"
 # The database the edge sync reads while this Pi is down, and the script and
 # units that keep it a minute old. The copy is root:wg-sync 0640: the sync runs
 # as wg-sync and no other local account may read the peers' private keys.
@@ -435,6 +444,146 @@ Persistent=true
 
 [Install]
 WantedBy=timers.target
+EOF
+}
+
+desired_backup_state() {
+    cat <<'EOF'
+#!/usr/bin/env bash
+# Written by ansible/pi/hosts-pi.sh; an edit here is reverted on the next setup.
+#
+# The backup unit's state, in the form node-exporter serves and Prometheus
+# scrapes. One `record` per finished run, one `timer` every 15 minutes, and
+# `seed` at install so the first scrape states the truth about the last run
+# rather than a zero. `PI_ROOT` points every path at a fixture, which is how
+# the tests drive it; `PI_CURL` stands a recorder in for the binary.
+set -euo pipefail
+
+ROOT="${PI_ROOT:-}"
+STATE="$ROOT/var/lib/hosts-pi/pi-backup.state"
+PROM="$ROOT/var/lib/node-exporter/textfile/pi_backup.prom"
+
+usage() {
+    echo "usage: pi-backup-state record|timer|seed" >&2
+    exit 2
+}
+
+value() {
+    local key="$1"
+    if [ ! -f "$STATE" ]; then
+        printf '0'
+        return 0
+    fi
+    awk -F= -v k="$key" '$1 == k { print $2; found = 1 } END { if (!found) print 0 }' "$STATE" | tail -1
+}
+
+render() {
+    local tmp="$PROM.tmp"
+    mkdir -p "$(dirname "$PROM")"
+    {
+        printf '# HELP pi_backup_last_run_timestamp_seconds When the backup unit last finished, success or not.\n'
+        printf '# TYPE pi_backup_last_run_timestamp_seconds gauge\n'
+        printf 'pi_backup_last_run_timestamp_seconds %s\n' "$(value last_run)"
+        printf '# HELP pi_backup_last_exit_code Exit status of the last backup run; 0 on success.\n'
+        printf '# TYPE pi_backup_last_exit_code gauge\n'
+        printf 'pi_backup_last_exit_code %s\n' "$(value last_exit_code)"
+        printf '# HELP pi_backup_last_success_timestamp_seconds When restic last finished cleanly; a failing run leaves it where it was.\n'
+        printf '# TYPE pi_backup_last_success_timestamp_seconds gauge\n'
+        printf 'pi_backup_last_success_timestamp_seconds %s\n' "$(value last_success)"
+        printf '# HELP pi_backup_timer_enabled Whether pi-backup.timer is enabled.\n'
+        printf '# TYPE pi_backup_timer_enabled gauge\n'
+        printf 'pi_backup_timer_enabled %s\n' "$(value timer_enabled)"
+        printf '# HELP pi_backup_timer_active Whether pi-backup.timer is running.\n'
+        printf '# TYPE pi_backup_timer_active gauge\n'
+        printf 'pi_backup_timer_active %s\n' "$(value timer_active)"
+        printf '# HELP pi_backup_timer_next_elapse_timestamp_seconds When the timer should next fire; 0 when it never will.\n'
+        printf '# TYPE pi_backup_timer_next_elapse_timestamp_seconds gauge\n'
+        printf 'pi_backup_timer_next_elapse_timestamp_seconds %s\n' "$(value timer_next_elapse)"
+    } > "$tmp"
+    mv "$tmp" "$PROM"
+}
+
+set_key() {
+    local key="$1" new="$2" tmp="$STATE.tmp"
+    mkdir -p "$(dirname "$STATE")"
+    if [ -f "$STATE" ]; then
+        awk -F= -v k="$key" -v v="$new" '
+            $1 == k { print k "=" v; done = 1; next }
+            { print }
+            END { if (!done) print k "=" v }
+        ' "$STATE" > "$tmp"
+    else
+        printf '%s=%s\n' "$key" "$new" > "$tmp"
+    fi
+    mv "$tmp" "$STATE"
+}
+
+cmd_record() {
+    local code="${1:-}" finished="${2:-}"
+    case "$code" in
+        ''|*[!0-9]*) code=1 ;;   # a signal, not an exit status: not a success
+    esac
+    if [ -z "$finished" ]; then
+        finished="$(date +%s)"
+    fi
+    set_key last_run "$finished"
+    set_key last_exit_code "$code"
+    if [ "$code" = 0 ]; then
+        set_key last_success "$finished"
+    fi
+    render
+}
+
+cmd_timer() {
+    local enabled="${1:-disabled}" active="${2:-inactive}" next="${3:-0}"
+    case "$enabled" in
+        enabled|enabled-runtime|1) enabled=1 ;;
+        *) enabled=0 ;;
+    esac
+    case "$active" in
+        active|1) active=1 ;;
+        *) active=0 ;;
+    esac
+    case "$next" in
+        ''|*[!0-9]*) next=0 ;;
+    esac
+    set_key timer_enabled "$enabled"
+    set_key timer_active "$active"
+    set_key timer_next_elapse "$next"
+    render
+}
+
+cmd_seed() {
+    local status timestamp state active next_usec next
+
+    if [ -n "$ROOT" ]; then
+        echo "systemd: not read under PI_ROOT"
+        return 0
+    fi
+
+    timestamp="$(systemctl show pi-backup.service -p ExecMainExitTimestamp --timestamp=unix --value 2>/dev/null || true)"
+    status="$(systemctl show pi-backup.service -p ExecMainStatus --value 2>/dev/null || true)"
+    if [ -n "$timestamp" ]; then
+        cmd_record "$status" "$timestamp"
+    fi
+
+    state="$(systemctl show pi-backup.timer -p UnitFileState --value 2>/dev/null || true)"
+    active="$(systemctl show pi-backup.timer -p ActiveState --value 2>/dev/null || true)"
+    next_usec="$(systemctl show pi-backup.timer -p NextElapseUSecRealtime --value 2>/dev/null || true)"
+    next=0
+    case "$next_usec" in
+        ''|*[!0-9]*) next=0 ;;
+        *) next=$((next_usec / 1000000)) ;;
+    esac
+    cmd_timer "$state" "$active" "$next"
+}
+
+case "${1:-}" in
+    record) shift; cmd_record "$@" ;;
+    timer) shift; cmd_timer "$@" ;;
+    seed) shift; cmd_seed "$@" ;;
+    *) usage ;;
+esac
 EOF
 }
 
@@ -1658,6 +1807,8 @@ cmd_render() {
     desired_prune_service "$host"
     echo "--- /etc/systemd/system/pi-backup-prune.timer"
     desired_prune_timer
+    echo "--- $BACKUP_STATE_SCRIPT"
+    desired_backup_state
     echo "--- the panel"
     echo "https://$(panel_host "$host"):8443, the panel's own account: no provider,"
     echo "which is also why it answers when the cluster is down"
@@ -2398,6 +2549,34 @@ cmdline_matches_this_disk() {
     [ -n "$current" ] && [ "$current" = "$wanted" ]
 }
 
+# Install the backup unit's state export and nothing else: no firewall, no
+# account, no container. `setup` cannot be the installer while the wg-sync key
+# half is missing (card 888), and this verb must run on a host as it stands.
+cmd_monitor() {
+    local host="$1"
+
+    if [ -z "$ROOT" ] && [ "$(id -u)" -ne 0 ]; then
+        echo "monitor writes units and the trust store; run it with sudo" >&2
+        exit 1
+    fi
+
+    write_abs "$ROOT$BACKUP_STATE_SCRIPT" "$(desired_backup_state)"
+    if [ "$CHANGED_THIS_WRITE" -eq 1 ]; then
+        chmod 0555 "$ROOT$BACKUP_STATE_SCRIPT"
+        [ -n "$ROOT" ] || chown root:root "$ROOT$BACKUP_STATE_SCRIPT"
+        echo "state: wrote $BACKUP_STATE_SCRIPT"
+    fi
+
+    if [ -z "$ROOT" ]; then
+        systemctl daemon-reload
+        "$ROOT$BACKUP_STATE_SCRIPT" seed
+    else
+        echo "systemd: not touched under PI_ROOT"
+    fi
+
+    echo "changed=$CHANGED"
+}
+
 main() {
     local verb="${1:-}" force=0
     [ -n "$verb" ] || usage
@@ -2414,6 +2593,11 @@ main() {
             [ "$#" -eq 1 ] || usage
             check_host "$1"
             "cmd_$verb" "$1"
+            ;;
+        monitor)
+            [ "$#" -eq 1 ] || usage
+            check_host "$1"
+            cmd_monitor "$1"
             ;;
         vpn-sync)
             case "$#" in

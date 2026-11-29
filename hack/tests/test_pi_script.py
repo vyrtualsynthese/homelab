@@ -17,8 +17,9 @@ def run(*args, root=None, env=None, script=None):
     if root:
         merged["PI_ROOT"] = str(root)
     merged.update(env or {})
-    return subprocess.run([str(script or SCRIPT), *args], capture_output=True, text=True,
-                          env=merged)
+    return subprocess.run(
+        [str(script or SCRIPT), *args], capture_output=True, text=True, env=merged
+    )
 
 
 COMPOSE_HEADER = "--- /home/vronteix/dockers/docker-compose.yml\n"
@@ -88,9 +89,9 @@ def test_the_panel_is_not_published_and_caddy_is_the_only_way_in():
     compose = yaml.safe_load(
         (REPO / "ansible/playbooks/templates/runners/docker-compose.yml").read_text()
     )
-    assert compose["services"]["wg-easy"]["ports"] == [
-        "51821:51821/udp"
-    ], "only the WireGuard UDP port is published; the panel's 5000 is not"
+    assert compose["services"]["wg-easy"]["ports"] == ["51821:51821/udp"], (
+        "only the WireGuard UDP port is published; the panel's 5000 is not"
+    )
 
     caddy = compose["services"]["caddy"]
     assert caddy["image"] == "caddy:2.11.9"
@@ -123,7 +124,10 @@ def test_the_pihole_panel_serves_a_leaf_from_the_internal_ca():
     ).read_text()
     assert "FTLCONF_webserver_tls_cert=/certs/pihole.pem" in settings
 
-    for host, name in (("rbp0", "pihole-rbp0.kub.local"), ("rbp1", "pihole-rbp1.kub.local")):
+    for host, name in (
+        ("rbp0", "pihole-rbp0.kub.local"),
+        ("rbp1", "pihole-rbp1.kub.local"),
+    ):
         out = run("render", host)
         assert out.returncode == 0, out.stderr
         assert name in out.stdout
@@ -287,8 +291,12 @@ def test_the_root_device_is_read_not_assumed():
 
 
 def sh(code):
-    return subprocess.run(["bash", "-c", f'source "{SCRIPT}"; {code}'],
-                          capture_output=True, text=True, env=dict(os.environ))
+    return subprocess.run(
+        ["bash", "-c", f'source "{SCRIPT}"; {code}'],
+        capture_output=True,
+        text=True,
+        env=dict(os.environ),
+    )
 
 
 def test_sourcing_the_script_does_not_run_a_verb():
@@ -298,15 +306,38 @@ def test_sourcing_the_script_does_not_run_a_verb():
 
 
 def test_a_version_inside_its_band_matches_and_a_major_jump_does_not():
-    assert sh('version_in_band "5:29.10.1-1~ubuntu.26.04" "5:29.*" && echo in').stdout.strip() == "in"
-    assert sh('version_in_band "5:30.0-1~ubuntu.26.04" "5:29.*" || echo out').stdout.strip() == "out"
-    assert sh('version_in_band "5:28.3.2-1~ubuntu.24.04" "5:29.*" || echo out').stdout.strip() == "out"
+    assert (
+        sh(
+            'version_in_band "5:29.10.1-1~ubuntu.26.04" "5:29.*" && echo in'
+        ).stdout.strip()
+        == "in"
+    )
+    assert (
+        sh(
+            'version_in_band "5:30.0-1~ubuntu.26.04" "5:29.*" || echo out'
+        ).stdout.strip()
+        == "out"
+    )
+    assert (
+        sh(
+            'version_in_band "5:28.3.2-1~ubuntu.24.04" "5:29.*" || echo out'
+        ).stdout.strip()
+        == "out"
+    )
 
 
 def test_the_pin_list_names_the_four_packages_once_each():
     out = sh("engine_pairs").stdout.split()
-    assert out == ["docker-ce", "5:29.*", "docker-ce-cli", "5:29.*",
-                   "containerd.io", "2.4.*", "docker-compose-plugin", "5:8.*"]
+    assert out == [
+        "docker-ce",
+        "5:29.*",
+        "docker-ce-cli",
+        "5:29.*",
+        "containerd.io",
+        "2.4.*",
+        "docker-compose-plugin",
+        "5:8.*",
+    ]
 
 
 def test_engine_drift_checks_nothing_under_a_fixture():
@@ -318,8 +349,12 @@ def test_engine_drift_checks_nothing_under_a_fixture():
 def test_render_prints_the_engine_it_would_install():
     out = run("render", "rbp0")
     assert out.returncode == 0, out.stderr
-    for pin in ("docker-ce=5:29.*", "docker-ce-cli=5:29.*",
-                "containerd.io=2.4.*", "docker-compose-plugin=5:8.*"):
+    for pin in (
+        "docker-ce=5:29.*",
+        "docker-ce-cli=5:29.*",
+        "containerd.io=2.4.*",
+        "docker-compose-plugin=5:8.*",
+    ):
         assert pin in out.stdout
     assert "/etc/apt/keyrings/docker.asc" in out.stdout
 
@@ -483,14 +518,20 @@ def _pi_fixture(root):
     (root / "proc").mkdir()
     (root / "proc/mounts").write_text("LABEL=writable / ext4 rw 0 0\n")
     (root / "boot/firmware").mkdir(parents=True)
-    (root / "boot/firmware/cmdline.txt").write_text("console=serial0 root=PARTUUID=aaaa-01 rootwait\n")
+    (root / "boot/firmware/cmdline.txt").write_text(
+        "console=serial0 root=PARTUUID=aaaa-01 rootwait\n"
+    )
     (root / "boot/firmware/config.txt").write_text("arm_64bit=1\n")
     (root / "etc/ssh/sshd_config.d").mkdir(parents=True)
-    (root / "etc/ssh/sshd_config.d/50-cloud-init.conf").write_text("PasswordAuthentication yes\n")
+    (root / "etc/ssh/sshd_config.d/50-cloud-init.conf").write_text(
+        "PasswordAuthentication yes\n"
+    )
     (root / "etc/ssh/sshd_config").write_text(SSHD_CONFIG_FIXTURE)
     (root / "etc/sudoers").write_text(SUDOERS_FIXTURE)
     (root / "etc/sudoers.d").mkdir(parents=True)
-    (root / "etc/sudoers.d/90-cloud-init-users").write_text("ubuntu ALL=(ALL) NOPASSWD:ALL\n")
+    (root / "etc/sudoers.d/90-cloud-init-users").write_text(
+        "ubuntu ALL=(ALL) NOPASSWD:ALL\n"
+    )
     env_file = root / "etc/restic/edge.env"
     env_file.parent.mkdir(parents=True, exist_ok=True)
     env_file.write_text(
@@ -529,9 +570,10 @@ def test_setup_places_the_two_mounted_config_files(tmp_path):
     for relative, template in CONFIG_FILES:
         placed = stack / relative
         assert placed.is_file(), relative
-        assert placed.read_text() == (
-            REPO / "ansible/playbooks/templates/runners" / template
-        ).read_text()
+        assert (
+            placed.read_text()
+            == (REPO / "ansible/playbooks/templates/runners" / template).read_text()
+        )
 
 
 def test_verify_names_each_config_file_that_differs(tmp_path):
@@ -571,7 +613,9 @@ def test_restore_keeps_a_boot_line_it_cannot_check(tmp_path):
     assert run("setup", "rbp1", root=root).returncode == 0
     backup = tmp_path / "backup"
     assert run("backup", str(backup), "rbp1", root=root).returncode == 0
-    (backup / "boot/cmdline.txt").write_text("console=serial0 root=PARTUUID=bbbb-02 rootwait\n")
+    (backup / "boot/cmdline.txt").write_text(
+        "console=serial0 root=PARTUUID=bbbb-02 rootwait\n"
+    )
     (root / "boot/firmware/cmdline.txt").unlink()
     (root / "boot/firmware/config.txt").unlink()
 
@@ -580,13 +624,19 @@ def test_restore_keeps_a_boot_line_it_cannot_check(tmp_path):
     assert out.returncode == 0, out.stdout + out.stderr
     assert "PARTUUID" in out.stderr
     assert not (root / "boot/firmware/cmdline.txt").exists()
-    assert (root / "boot/firmware/config.txt").exists(), "config.txt carries no disk identity"
+    assert (root / "boot/firmware/config.txt").exists(), (
+        "config.txt carries no disk identity"
+    )
 
 
 def test_verify_does_not_pass_a_stack_that_is_not_up():
     text = SCRIPT.read_text()
-    assert "docker compose ps --all" in text, "ps without --all hides a stopped container"
-    assert "docker compose config --services" in text, "the declared services are the ones to compare"
+    assert "docker compose ps --all" in text, (
+        "ps without --all hides a stopped container"
+    )
+    assert "docker compose config --services" in text, (
+        "the declared services are the ones to compare"
+    )
 
 
 SETTINGS_HEADER = "--- /home/vronteix/dockers/pihole.settings\n"
@@ -617,8 +667,12 @@ def test_both_pis_get_the_same_pihole_settings():
     ):
         assert line in rbp0, line
     assert "WEBPASSWORD" not in rbp0, "the password is a secret and is never rendered"
-    assert "FTLCONF_webserver_api_password" not in rbp0, "the v6 name of the same secret"
-    assert not re.search(r"^PIHOLE_DNS_=", rbp0, re.M), "a v5 key FTL ignores, next to the one it reads"
+    assert "FTLCONF_webserver_api_password" not in rbp0, (
+        "the v6 name of the same secret"
+    )
+    assert not re.search(r"^PIHOLE_DNS_=", rbp0, re.M), (
+        "a v5 key FTL ignores, next to the one it reads"
+    )
 
 
 def test_both_pis_resolve_through_pihole():
@@ -661,9 +715,9 @@ def test_the_resolver_list_is_the_two_edge_addresses():
     the inventory is not. The inventory stays the record, so they are compared."""
     netplan = yaml.safe_load(rendered_section("rbp0", NETPLAN_HEADER))
     addresses = netplan["network"]["ethernets"]["eth0"]["nameservers"]["addresses"]
-    edge = yaml.safe_load(
-        (REPO / "ansible/inventory/hosts.yml").read_text()
-    )["all"]["children"]["edge"]["hosts"]
+    edge = yaml.safe_load((REPO / "ansible/inventory/hosts.yml").read_text())["all"][
+        "children"
+    ]["edge"]["hosts"]
     assert addresses == [edge["rbp0"]["ansible_host"], edge["rbp1"]["ansible_host"]]
 
 
@@ -689,7 +743,9 @@ def test_the_wildcard_file_carries_every_local_override():
     duplicate."""
     out = run("render", "rbp0")
     assert out.returncode == 0, out.stderr
-    block = out.stdout.split("--- /home/vronteix/dockers/etc-dnsmasq.d/02-my-wildcard-dns.conf\n", 1)[1]
+    block = out.stdout.split(
+        "--- /home/vronteix/dockers/etc-dnsmasq.d/02-my-wildcard-dns.conf\n", 1
+    )[1]
     block = block.split("\n--- ", 1)[0]
     for line in (
         "address=/livebox.local/192.168.1.1",
@@ -853,11 +909,15 @@ def test_every_setup_flag_is_initialised():
     never reaches crashes a real host halfway through a rollout — which is how
     `resolver_changed` reached rbp1 once."""
     text = SCRIPT.read_text()
-    setup = text[text.index("cmd_setup()"):]
+    setup = text[text.index("cmd_setup()") :]
     local = next(
         line for line in setup.splitlines() if line.strip().startswith("local host=")
     )
-    used = {word.strip('"$') for word in text.split() if word.strip('"$').endswith("_changed")}
+    used = {
+        word.strip('"$')
+        for word in text.split()
+        if word.strip('"$').endswith("_changed")
+    }
     for flag in sorted(used):
         assert f"{flag}=0" in local, flag
     assert "--force-recreate wg-easy caddy smartctl-exporter" in text
@@ -876,7 +936,9 @@ def test_the_shared_settings_turn_on_the_dnsmasq_include():
 def test_the_shared_settings_leave_room_for_api_sessions():
     """16 sessions last 30 minutes and an app password cannot close one, so three
     runs of the parity check in half an hour answered `api_seats_exceeded`."""
-    assert "FTLCONF_webserver_api_max_sessions=64" in rendered_section("rbp0", SETTINGS_HEADER)
+    assert "FTLCONF_webserver_api_max_sessions=64" in rendered_section(
+        "rbp0", SETTINGS_HEADER
+    )
 
 
 # ---------------------------------------------------------------------------------------------
@@ -929,7 +991,9 @@ def test_setup_closes_password_logins_and_x11_in_the_main_file(tmp_path):
     text = (root / "etc/ssh/sshd_config").read_text()
     assert "\nPasswordAuthentication no\n" in text
     assert "\nX11Forwarding no\n" in text
-    assert "#PasswordAuthentication yes" in text, "a commented example is not a directive"
+    assert "#PasswordAuthentication yes" in text, (
+        "a commented example is not a directive"
+    )
 
 
 def test_setup_refuses_to_close_password_logins_without_a_key(tmp_path):
@@ -950,9 +1014,14 @@ def test_verify_names_password_auth_still_on(tmp_path):
     root = tmp_path / "pi"
     _pi_fixture(root)
     assert run("setup", "rbp1", root=root).returncode == 0
-    (root / "etc/ssh/sshd_config.d/50-cloud-init.conf").write_text("PasswordAuthentication yes\n")
-    (root / "etc/ssh/sshd_config").write_text(SSHD_CONFIG_FIXTURE.replace(
-        "PasswordAuthentication no", "PasswordAuthentication yes"))
+    (root / "etc/ssh/sshd_config.d/50-cloud-init.conf").write_text(
+        "PasswordAuthentication yes\n"
+    )
+    (root / "etc/ssh/sshd_config").write_text(
+        SSHD_CONFIG_FIXTURE.replace(
+            "PasswordAuthentication no", "PasswordAuthentication yes"
+        )
+    )
 
     out = run("verify", "rbp1", root=root)
 
@@ -1042,7 +1111,9 @@ def test_the_pi_and_the_ansible_layer_write_the_same_ssh_policy():
     variables = (REPO / "ansible/inventory/group_vars/all.yml").read_text()
     rendered = rendered_section("rbp0", SSHD_HEADER)
     assert "sshd_password_auth: false" in variables
-    assert "PasswordAuthentication {{ sshd_password_auth | ternary('yes', 'no') }}" in role
+    assert (
+        "PasswordAuthentication {{ sshd_password_auth | ternary('yes', 'no') }}" in role
+    )
     assert "X11Forwarding no" in role
     for line in ("PasswordAuthentication no", "X11Forwarding no"):
         assert line in rendered, line
@@ -1066,19 +1137,15 @@ def firewall_commands(host="rbp0"):
 def expected_firewall_commands(host="rbp0"):
     """The edge rule set resolved the way `roles/firewall/tasks/resolve.yml`
     resolves it: one rule per address, in inventory order."""
-    rules = yaml.safe_load(
-        (REPO / "ansible/roles/firewall/vars/main.yml").read_text()
-    )["firewall_rules_edge"]
-    inventory = yaml.safe_load(
-        (REPO / "ansible/inventory/hosts.yml").read_text()
-    )["all"]["children"]
-    cluster = [
-        spec["ansible_host"] for spec in inventory["cluster"]["hosts"].values()
+    rules = yaml.safe_load((REPO / "ansible/roles/firewall/vars/main.yml").read_text())[
+        "firewall_rules_edge"
     ]
+    inventory = yaml.safe_load((REPO / "ansible/inventory/hosts.yml").read_text())[
+        "all"
+    ]["children"]
+    cluster = [spec["ansible_host"] for spec in inventory["cluster"]["hosts"].values()]
     lan = re.sub(r"\.\d+$", ".0/24", cluster[0])
-    edge = yaml.safe_load(
-        (REPO / "ansible/inventory/group_vars/edge.yml").read_text()
-    )
+    edge = yaml.safe_load((REPO / "ansible/inventory/group_vars/edge.yml").read_text())
     hosts = {
         name: spec["ansible_host"] for name, spec in inventory["edge"]["hosts"].items()
     }
@@ -1123,9 +1190,9 @@ def test_the_vrrp_rule_names_a_protocol_not_a_port():
 
 
 def test_the_vrrp_rule_is_declared_without_a_port():
-    rules = yaml.safe_load(
-        (REPO / "ansible/roles/firewall/vars/main.yml").read_text()
-    )["firewall_rules_edge"]
+    rules = yaml.safe_load((REPO / "ansible/roles/firewall/vars/main.yml").read_text())[
+        "firewall_rules_edge"
+    ]
     vrrp = [rule for rule in rules if rule["proto"] == "vrrp"]
     assert len(vrrp) == 1
     assert "port" not in vrrp[0]
@@ -1136,9 +1203,9 @@ def test_the_edge_rule_set_opens_piholes_https_port():
     """Pi-hole's panel runs with network_mode: host, so its 443 reaches ufw's
     INPUT and a default deny takes it off the LAN — and the parity check with it.
     A published container port (caddy's 8443) would bypass INPUT instead."""
-    rules = yaml.safe_load(
-        (REPO / "ansible/roles/firewall/vars/main.yml").read_text()
-    )["firewall_rules_edge"]
+    rules = yaml.safe_load((REPO / "ansible/roles/firewall/vars/main.yml").read_text())[
+        "firewall_rules_edge"
+    ]
     https = {
         (rule["source"], rule["proto"]) for rule in rules if rule.get("port") == 443
     }
@@ -1150,9 +1217,9 @@ def test_the_edge_rule_set_admits_dns_from_the_panel_network():
     network, so ufw sees 172.30.0.2 and the tunnel rules match nothing. Without
     the panel pair a connected peer has no resolver at all — measured on rbp0 on
     2026-11-27, where the query was dropped with `SRC=172.30.0.2 DPT=53`."""
-    rules = yaml.safe_load(
-        (REPO / "ansible/roles/firewall/vars/main.yml").read_text()
-    )["firewall_rules_edge"]
+    rules = yaml.safe_load((REPO / "ansible/roles/firewall/vars/main.yml").read_text())[
+        "firewall_rules_edge"
+    ]
     dns = {(rule["source"], rule["proto"]) for rule in rules if rule.get("port") == 53}
     assert dns == {
         ("lan", "tcp"),
@@ -1191,7 +1258,7 @@ def test_setup_adds_every_rule_before_it_enables_the_firewall():
     """Enabling first is how a run loses its own SSH session: default deny lands
     before the rule that allows 22 from the LAN."""
     text = SCRIPT.read_text()
-    body = text[text.index("ensure_firewall()"):]
+    body = text[text.index("ensure_firewall()") :]
     assert body.index("ufw allow from") < body.index("ufw --force enable")
     assert body.index("ufw default deny incoming") < body.index("ufw --force enable")
     assert "ufw default allow routed" in body, (
@@ -1246,8 +1313,13 @@ def test_ensure_firewall_applies_every_rule_and_is_idempotent(tmp_path):
     stub = bin_dir / "ufw"
     stub.write_text(UFW_STUB)
     stub.chmod(0o755)
-    env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}",
-               UFW_STATE=str(state), SSH_CLIENT="", FIREWALL_HOST="rbp0")
+    env = dict(
+        os.environ,
+        PATH=f"{bin_dir}:{os.environ['PATH']}",
+        UFW_STATE=str(state),
+        SSH_CLIENT="",
+        FIREWALL_HOST="rbp0",
+    )
     code = (
         f'source "{SCRIPT}"; ROOT=""; CHANGED=0; '
         "ensure_firewall >/dev/null; echo first=$CHANGED; "
@@ -1261,8 +1333,13 @@ def test_ensure_firewall_applies_every_rule_and_is_idempotent(tmp_path):
     assert sorted((state / "added").read_text().splitlines()) == sorted(
         firewall_commands()
     )
-    assert (state / "defaults").read_text().splitlines() == ["deny incoming", "allow routed"]
+    assert (state / "defaults").read_text().splitlines() == [
+        "deny incoming",
+        "allow routed",
+    ]
     assert (state / "active").exists()
+
+
 BACKUP_EXCLUDED = ("pihole-FTL.db", "pihole-FTL.db-wal", "listsCache", "gravity_old.db")
 
 
@@ -1275,8 +1352,7 @@ def fake_restic(tmp_path, exit_code=0, keep=None):
     binary = tmp_path / "restic"
     log = tmp_path / "restic-argv"
     keep_cmd = (
-        f'for arg in "$@"; do last="$arg"; done; cp -a "$last" {keep}'
-        if keep else ":"
+        f'for arg in "$@"; do last="$arg"; done; cp -a "$last" {keep}' if keep else ":"
     )
     binary.write_text(
         f'#!/bin/sh\nprintf "%s\\n" "$*" >> {log}\n{keep_cmd}\nexit {exit_code}\n'
@@ -1322,7 +1398,9 @@ def test_stream_copies_a_live_database_through_the_sqlite_api(tmp_path):
     con.commit()
     assert (live.parent / "gravity.db-wal").exists()
 
-    out = run("stream", "rbp0", root=root, env=fake_restic(tmp_path, keep=tmp_path / "kept"))
+    out = run(
+        "stream", "rbp0", root=root, env=fake_restic(tmp_path, keep=tmp_path / "kept")
+    )
     con.close()
     assert out.returncode == 0, out.stdout + out.stderr
 
@@ -1445,7 +1523,9 @@ def test_stream_stages_the_stack_without_the_three_excluded_paths(tmp_path):
     _pi_fixture(root)
     _stack_with_excludables(root)
 
-    out = run("stream", "rbp0", root=root, env=fake_restic(tmp_path, keep=tmp_path / "kept"))
+    out = run(
+        "stream", "rbp0", root=root, env=fake_restic(tmp_path, keep=tmp_path / "kept")
+    )
     assert out.returncode == 0, out.stdout + out.stderr
     tree = tmp_path / "kept"
     assert (tree / "dockers/etc-pihole/gravity.db").exists()
@@ -1475,19 +1555,35 @@ def test_prune_forgets_with_the_charts_retention(tmp_path):
     out = run("prune", "rbp0", root=root, env=fake_restic(tmp_path))
     assert out.returncode == 0, out.stdout + out.stderr
     argv = (tmp_path / "restic-argv").read_text()
-    for flag in ("forget", "--keep-daily 7", "--keep-weekly 4", "--keep-monthly 12", "--prune",
-                 "--retry-lock 2h"):
+    for flag in (
+        "forget",
+        "--keep-daily 7",
+        "--keep-weekly 4",
+        "--keep-monthly 12",
+        "--prune",
+        "--retry-lock 2h",
+    ):
         assert flag in argv, flag
 
 
 def test_the_pi_retention_matches_the_chart():
-    values = yaml.safe_load((REPO / "cluster/helm/backup/values.yaml").read_text())["retention"]
+    values = yaml.safe_load((REPO / "cluster/helm/backup/values.yaml").read_text())[
+        "retention"
+    ]
     out = subprocess.run(
-        ["bash", "-c", f'. "{SCRIPT}"; echo "$RETENTION_DAILY $RETENTION_WEEKLY $RETENTION_MONTHLY"'],
-        capture_output=True, text=True,
+        [
+            "bash",
+            "-c",
+            f'. "{SCRIPT}"; echo "$RETENTION_DAILY $RETENTION_WEEKLY $RETENTION_MONTHLY"',
+        ],
+        capture_output=True,
+        text=True,
     )
-    assert out.stdout.split() == [str(values["keepDaily"]), str(values["keepWeekly"]),
-                                  str(values["keepMonthly"])]
+    assert out.stdout.split() == [
+        str(values["keepDaily"]),
+        str(values["keepWeekly"]),
+        str(values["keepMonthly"]),
+    ]
 
 
 def test_setup_writes_the_backup_units_for_its_host(tmp_path):
@@ -1537,8 +1633,13 @@ def test_stream_runs_from_the_installed_copy_with_no_templates_beside_it(tmp_pat
     _pi_fixture(root)
     _stack_with_excludables(root)
 
-    out = run("stream", "rbp0", root=root, env=fake_restic(tmp_path),
-              script=installed_copy(tmp_path))
+    out = run(
+        "stream",
+        "rbp0",
+        root=root,
+        env=fake_restic(tmp_path),
+        script=installed_copy(tmp_path),
+    )
     assert out.returncode == 0, out.stderr
     assert "streamed rbp0" in out.stdout
 
@@ -1559,7 +1660,9 @@ def test_setup_installs_the_templates_so_verify_needs_no_ansible_tree(tmp_path):
     templates = root / "usr/local/lib/hosts-pi/templates"
     assert (templates / "docker-compose.yml").stat().st_mode & 0o777 == 0o644
     source = REPO / "ansible/playbooks/templates/runners"
-    assert sorted(p.name for p in templates.iterdir()) == sorted(p.name for p in source.iterdir())
+    assert sorted(p.name for p in templates.iterdir()) == sorted(
+        p.name for p in source.iterdir()
+    )
 
     out = run("render", "rbp0", root=root, script=root / "usr/local/sbin/hosts-pi.sh")
     assert out.returncode == 0, out.stderr
@@ -1573,8 +1676,10 @@ def test_setup_retires_the_legacy_cron_and_its_dead_keys(tmp_path):
     cron.parent.mkdir(parents=True)
     cron.write_text("0 4 * * * /home/vronteix/scripts/backup.sh\nMAILTO=root\n")
     env = root / "etc/environment"
-    env.write_text("PATH=/usr/bin:/bin\nRESTIC_PASSWORD=x\nAWS_ACCESS_KEY_ID=x\n"
-                   "AWS_SECRET_ACCESS_KEY=x\nRESTIC_REPOSITORY=x\n")
+    env.write_text(
+        "PATH=/usr/bin:/bin\nRESTIC_PASSWORD=x\nAWS_ACCESS_KEY_ID=x\n"
+        "AWS_SECRET_ACCESS_KEY=x\nRESTIC_REPOSITORY=x\n"
+    )
 
     assert run("setup", "rbp1", root=root).returncode == 0
     assert "backup.sh" not in cron.read_text()
@@ -1614,6 +1719,81 @@ def test_setup_installs_nothing_and_touches_no_service_under_pi_root(tmp_path):
     assert "systemd: not touched under PI_ROOT" in out.stdout
 
 
+def test_the_state_script_records_a_failed_run_without_moving_the_success(tmp_path):
+    root = tmp_path / "pi"
+    _pi_fixture(root)
+    out = run("monitor", "rbp0", root=root)
+    assert out.returncode == 0, out.stderr
+    script = root / "usr/local/lib/hosts-pi/pi-backup-state"
+
+    env = {"PI_ROOT": str(root)}
+    subprocess.run(
+        [str(script), "record", "0", "1700000000"],
+        env={**os.environ, **env},
+        check=True,
+    )
+    subprocess.run(
+        [str(script), "record", "1", "1700003600"],
+        env={**os.environ, **env},
+        check=True,
+    )
+
+    prom = (root / "var/lib/node-exporter/textfile/pi_backup.prom").read_text()
+    assert "pi_backup_last_run_timestamp_seconds 1700003600" in prom
+    assert "pi_backup_last_exit_code 1" in prom
+    assert "pi_backup_last_success_timestamp_seconds 1700000000" in prom
+    assert not list((root / "var/lib/node-exporter/textfile").glob("*.tmp"))
+
+
+def test_the_state_script_keeps_the_timer_series_when_a_run_is_recorded(tmp_path):
+    root = tmp_path / "pi"
+    _pi_fixture(root)
+    run("monitor", "rbp0", root=root)
+    script = root / "usr/local/lib/hosts-pi/pi-backup-state"
+    env = {**os.environ, "PI_ROOT": str(root)}
+
+    subprocess.run([str(script), "timer", "1", "0", "1700007200"], env=env, check=True)
+    subprocess.run([str(script), "record", "0", "1700003600"], env=env, check=True)
+
+    prom = (root / "var/lib/node-exporter/textfile/pi_backup.prom").read_text()
+    assert "pi_backup_timer_enabled 1" in prom
+    assert "pi_backup_timer_active 0" in prom
+    assert "pi_backup_timer_next_elapse_timestamp_seconds 1700007200" in prom
+    assert "pi_backup_last_success_timestamp_seconds 1700003600" in prom
+
+
+def test_record_treats_a_run_with_no_reported_status_as_a_failure(tmp_path):
+    """systemd leaves EXIT_STATUS empty for a run killed by a signal, and a
+    unit that never ran reports no timestamp at all."""
+    root = tmp_path / "pi"
+    _pi_fixture(root)
+    run("monitor", "rbp0", root=root)
+    script = root / "usr/local/lib/hosts-pi/pi-backup-state"
+    env = {**os.environ, "PI_ROOT": str(root)}
+    subprocess.run([str(script), "record", "0", "1700000000"], env=env, check=True)
+    subprocess.run([str(script), "record", "", ""], env=env, check=True)
+
+    prom = (root / "var/lib/node-exporter/textfile/pi_backup.prom").read_text()
+    assert "pi_backup_last_exit_code 1" in prom
+    assert "pi_backup_last_success_timestamp_seconds 1700000000" in prom
+    assert not re.search(r"^pi_backup_last_run_timestamp_seconds\s*$", prom, re.M)
+
+
+def test_seed_says_it_reads_no_systemd_under_pi_root(tmp_path):
+    root = tmp_path / "pi"
+    _pi_fixture(root)
+    run("monitor", "rbp0", root=root)
+    script = root / "usr/local/lib/hosts-pi/pi-backup-state"
+    out = subprocess.run(
+        [str(script), "seed"],
+        env={**os.environ, "PI_ROOT": str(root)},
+        capture_output=True,
+        text=True,
+    )
+    assert out.returncode == 0, out.stderr
+    assert "systemd: not read under PI_ROOT" in out.stdout
+
+
 def test_render_prints_the_units_it_would_write():
     out = run("render", "rbp0")
     assert out.returncode == 0, out.stderr
@@ -1626,7 +1806,9 @@ def test_verify_names_each_new_file_that_differs(tmp_path):
     root = tmp_path / "pi"
     _pi_fixture(root)
     assert run("setup", "rbp0", root=root).returncode == 0
-    (root / "etc/systemd/system/pi-backup.timer").write_text("[Timer]\nOnCalendar=daily\n")
+    (root / "etc/systemd/system/pi-backup.timer").write_text(
+        "[Timer]\nOnCalendar=daily\n"
+    )
 
     out = run("verify", "rbp0", root=root)
     assert out.returncode == 1
@@ -1656,10 +1838,14 @@ TRACK_HEADER = "--- /usr/local/lib/wg-vpn/wg-easy-running.sh\n"
 def test_the_master_and_the_backup_differ_only_in_state_and_priority():
     rbp0 = rendered_section("rbp0", KEEPALIVED_HEADER)
     rbp1 = rendered_section("rbp1", KEEPALIVED_HEADER)
-    for line, block in (("state MASTER", rbp0), ("priority 150", rbp0),
-                        ("unicast_src_ip 192.168.1.22", rbp0),
-                        ("state BACKUP", rbp1), ("priority 100", rbp1),
-                        ("unicast_src_ip 192.168.1.38", rbp1)):
+    for line, block in (
+        ("state MASTER", rbp0),
+        ("priority 150", rbp0),
+        ("unicast_src_ip 192.168.1.22", rbp0),
+        ("state BACKUP", rbp1),
+        ("priority 100", rbp1),
+        ("unicast_src_ip 192.168.1.38", rbp1),
+    ):
         assert line in block, (line, block)
     assert "192.168.1.38" in rbp0 and "192.168.1.22" in rbp1  # the unicast peer
     for block in (rbp0, rbp1):
@@ -1673,7 +1859,9 @@ def test_the_master_and_the_backup_differ_only_in_state_and_priority():
         # arguments to docker inspect and the check fails every run: both hosts
         # would go FAULT and nobody would hold the address.
         assert 'script "/usr/local/lib/wg-vpn/wg-easy-running.sh"' in block
-        script_line = next(l for l in block.splitlines() if l.strip().startswith("script "))
+        script_line = next(
+            l for l in block.splitlines() if l.strip().startswith("script ")
+        )
         assert "|" not in script_line, script_line
 
 
@@ -1697,7 +1885,9 @@ def test_the_notify_script_records_the_state_and_the_series(tmp_path):
     series = tmp_path / "var/lib/node-exporter/textfile/wg-vpn-vrrp.prom"
     state = tmp_path / "run/wg-vpn/vrrp.state"
     for word, value in (("master", "1"), ("backup", "0")):
-        out = subprocess.run([str(script), word], capture_output=True, text=True, env=env)
+        out = subprocess.run(
+            [str(script), word], capture_output=True, text=True, env=env
+        )
         assert out.returncode == 0, out.stderr
         assert state.read_text().strip() == word
         assert series.read_text() == f"wg_vpn_vrrp_master {value}\n"
@@ -1818,7 +2008,9 @@ def test_a_failed_integrity_check_publishes_ok_zero_and_keeps_the_old_snapshot(
     previous.write_bytes(b"the snapshot from a minute ago")
     prom = wg_root / SNAPSHOT_PROM
     prom.parent.mkdir(parents=True)
-    prom.write_text("wg_vpn_snapshot_timestamp_seconds 1700000000\nwg_vpn_snapshot_ok 1\n")
+    prom.write_text(
+        "wg_vpn_snapshot_timestamp_seconds 1700000000\nwg_vpn_snapshot_ok 1\n"
+    )
     out = subprocess.run([str(script)], capture_output=True, text=True, env=env)
     assert out.returncode == 1
     assert "wg_vpn_snapshot_ok 0" in prom.read_text()
@@ -1846,7 +2038,9 @@ def test_a_failed_snapshot_run_keeps_the_last_good_timestamp(tmp_path):
     script, wg_root, _log, env = _snapshot_fixture(tmp_path, backup_fails=True)
     prom = wg_root / SNAPSHOT_PROM
     prom.parent.mkdir(parents=True)
-    prom.write_text("wg_vpn_snapshot_timestamp_seconds 1700000000\nwg_vpn_snapshot_ok 1\n")
+    prom.write_text(
+        "wg_vpn_snapshot_timestamp_seconds 1700000000\nwg_vpn_snapshot_ok 1\n"
+    )
     out = subprocess.run([str(script)], capture_output=True, text=True, env=env)
     assert out.returncode == 1
     text = prom.read_text()
@@ -2035,9 +2229,7 @@ def test_the_fingerprint_asks_for_the_columns_the_design_names(tmp_path):
         ("users_table", "id"),
     ):
         assert f" from {table} order by {key};" in queries, table
-    users = [
-        line for line in queries.splitlines() if " from users_table " in line
-    ]
+    users = [line for line in queries.splitlines() if " from users_table " in line]
     assert users, "users_table was never queried"
     assert "updated_at" not in users[0]
     assert "username" in users[0]  # the columns still describe the account
