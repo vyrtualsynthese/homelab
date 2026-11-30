@@ -336,6 +336,21 @@ def http_get(
         raise GithubError(None, f"{url}: {type(exc).__name__}: {exc}") from None
 
 
+def is_github_outage(exc: GithubError) -> bool:
+    """True when GitHub itself could not answer, so the run proved nothing.
+
+    A transport failure (DNS, timeout, connection closed) carries no status, and
+    a 5xx is GitHub saying it is unwell. Neither is this tree's condition, and
+    neither leaves the served site any different, so a run that dies there must
+    not exit non-zero: the CronJob fires every minute and `JobFailed` opens a
+    card for any failed run, which is a card nobody can act on.
+
+    Everything else is an answer — a 401 or 403 on the token, a 404 on the
+    owner — and an answer names a defect a person has to fix.
+    """
+    return exc.status is None or 500 <= exc.status <= 599
+
+
 def api_message(body: bytes, status: int) -> str:
     """Prefer GitHub's own `message` field; fall back to the status code."""
     try:
@@ -2245,7 +2260,12 @@ def main(argv: list[str] | None = None) -> int:
             repos = list_repos(settings.owner)
         except GithubError as exc:
             print(f"error: repository listing failed: {scrub(exc.message)}", file=sys.stderr)
-            return 1
+            # An unreachable GitHub is not a failed build: nothing was built,
+            # nothing changed, and the next run a minute from now is the retry.
+            # Exiting non-zero here let `JobFailed` open a card for every blip —
+            # six failed runs on 2026-11-26 and 2026-11-30, both at :39–:42,
+            # all of them a network that came back on its own.
+            return 0 if is_github_outage(exc) else 1
         whole_catalogue = True
 
     if not args.dry_run:
