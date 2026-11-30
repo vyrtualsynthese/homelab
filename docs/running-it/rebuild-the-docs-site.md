@@ -4,7 +4,7 @@
 > minute of a branch head moving; its index is the only place that says why a page is missing.
 >
 > **Use it when** a page is missing or stale, or a build has to be run by hand · **Verified**
-> 2026-11-17 · **Kind:** how-to
+> 2026-11-30 · **Kind:** how-to
 >
 > **Sources** `cluster/helm/docs-site/`, `hack/gen_docs.py`, `mkdocs.yml`
 
@@ -96,6 +96,11 @@ one-line, 400-character cut. A failed build is kept in `/data/work/.failed/` for
 (`WORK_SWEEP_SECONDS`).
 
 `403` or `404` on every pair is the token's permissions, not the builder.
+
+A run whose first line is `error: repository listing failed` and which exits 0 is one GitHub could not
+be reached for, not a broken site: nothing is built, the previous site keeps serving, and the next
+run a minute later retries. Only a listing failure with a status GitHub chose — `401` on the token,
+`404` on the owner — fails the run and opens an alert card.
 
 ## Why it is gated
 

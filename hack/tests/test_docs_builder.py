@@ -245,6 +245,43 @@ class DocsBuilderTest(unittest.TestCase):
         self.assertIn("hidden/main", state["refs"], "a refused repository lost its branches")
         self.assertEqual(state["invisible"], ["hidden"])
 
+    def test_a_github_outage_does_not_fail_the_run(self) -> None:
+        """An unreachable GitHub builds nothing, and breaks nothing either.
+
+        The CronJob fires every minute and `JobFailed` opens a card for any
+        failed run, so a transport blip must not exit non-zero: the next run is
+        the retry, and nobody can act on a card for a network that came back.
+        """
+        original = self.build.list_repos
+        try:
+            def unreachable(owner: str) -> list[str]:
+                raise self.build.GithubError(
+                    None,
+                    "https://api.github.com/user/repos: URLError: [Errno 113] Host is unreachable",
+                )
+
+            def github_broken(owner: str) -> list[str]:
+                raise self.build.GithubError(502, "repository listing page 1: HTTP 502")
+
+            def refused(owner: str) -> list[str]:
+                raise self.build.GithubError(401, "repository listing page 1: Bad credentials")
+
+            for name, answer in (("transport", unreachable), ("5xx", github_broken)):
+                self.build.list_repos = answer
+                err = io.StringIO()
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                    code = self.build.main([])
+                self.assertEqual(code, 0, f"a {name} failure is not the builder's failure")
+                self.assertIn("repository listing failed", err.getvalue())
+
+            # An answer from GitHub itself is still a report: a refused token is
+            # a defect somebody has to fix, so the run fails as before.
+            self.build.list_repos = refused
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(self.build.main([]), 1)
+        finally:
+            self.build.list_repos = original
+
     def test_clock_and_ago_read_the_states_timestamps(self) -> None:
         moment = "2026-11-18T00:46:45+00:00"
         self.assertEqual(self.build._clock(moment), "2026-11-18 00:46 UTC")
