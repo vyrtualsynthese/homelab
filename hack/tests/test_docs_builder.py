@@ -719,6 +719,46 @@ class DocsBuilderTest(unittest.TestCase):
             "a branch with no docs must not give the repository a second path",
         )
 
+    def test_the_layout_may_rename_a_lost_pair_and_still_converge(self) -> None:
+        """The convergence claim is about membership, not about monotone lostness.
+
+        A repository serving `<repo>/main/index.html` with no root index reads
+        `lost` while the layout is one branch and present once it is two — a pair
+        going the *other* way. The loop must still stop, and must not skip the
+        branch it is about to publish for the first time.
+        """
+        original = self.build.head_sha
+        self.build.head_sha = lambda repo, ref, etag: (
+            ("sha-main", "etag-main", "unchanged")
+            if ref == "main"
+            else ("sha-develop", "etag-develop", "changed")
+        )
+        try:
+            state = self.build.empty_state()
+            state["refs"]["renamed/main"] = {
+                "status": "ok",
+                "built_at": self.build.now_iso(),
+                "sha": "sha-main",
+                "etag": "etag-main",
+                "digest": self.build.entry_digest("sha-main", "etag-main"),
+            }
+            # The collapsed tree: the branch lives one level down already.
+            self.write_pages("renamed/main/index.html")
+            decisions = self.build.plan_run(
+                ["renamed"], ("main", "develop"), state, False
+            )
+        finally:
+            self.build.head_sha = original
+        self.assertEqual(
+            {d.key: d.action for d in decisions},
+            {"renamed/main": "skip", "renamed/develop": "build"},
+            "`main` is present at the path the two-branch shape will use",
+        )
+        self.assertEqual(
+            self.build.planned_layout(state, ("main", "develop"), decisions),
+            {"renamed": ["main", "develop"]},
+        )
+
     def test_the_layout_module_says_which_layout_a_caller_wants(self) -> None:
         """Three functions, two answers, and the map says which is which."""
         source = BUILDER.read_text(encoding="utf-8")

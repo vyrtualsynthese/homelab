@@ -2265,9 +2265,22 @@ def plan_run(
 
     - the head check does not depend on the layout, so every head is asked for
       exactly once (`probe_head`) and only the classification is repeated;
-    - a branch the plan adds can only turn a pair that looked present into one
-      that looks lost, never the reverse, so the layout only ever grows and the
-      loop ends within one pass per branch.
+    - the layout-varying decisions are exactly the pairs already in `layout_of`,
+      so the layout cannot move once they are classified. `classify` asks the
+      layout only for the `lost` check, and that check is guarded by "the state
+      says `ok` or has a `built_at`" — which is `layout_of`'s own membership
+      rule. A pair outside the layout therefore reaches `lost` as false whatever
+      the layout is, and the branches the plan adds are exactly the `build`
+      decisions among those members. That set does not depend on the layout, so
+      the second pass reclassifies to the same decisions and returns.
+
+    Note the weaker claim is *false*: a branch the plan adds can turn a pair that
+    looked present into one that does not, not only the other way. A repository
+    serving `<repo>/main/index.html` with no root index — a collapsed one-branch
+    tree left by an interrupted run — reads `lost` while the layout is `[main]`
+    and present once it becomes `[main, develop]`. That is the right answer both
+    times (the site is there, under the new shape), and it changes no decision's
+    membership, which is why the argument above holds and that one does not.
 
     `execute` computes `planned_layout` itself from the decisions it is handed,
     and that is the same function and the same state this used — so the publish
@@ -2280,6 +2293,8 @@ def plan_run(
     }
     layout = layout_of(state, refs, site_root)
     decisions: list[Decision] = []
+    # Two passes suffice (see above); the cap is the branch count so a future
+    # change to `lost` or `planned_layout` cannot spin if the invariant breaks.
     for _ in range(len(refs) + 1):
         decisions = [
             classify(
@@ -2295,7 +2310,19 @@ def plan_run(
         if planned == layout:
             return decisions
         layout = planned
-    return decisions  # monotone, so this is the last pass's answer
+    # Only reachable if the invariant above stops holding: answer against the
+    # layout the last pass computed, so the plan still matches what `execute`
+    # publishes rather than the shape before it.
+    return [
+        classify(
+            head,
+            state["refs"].get(f"{head.repo}/{head.ref}") or {},
+            full,
+            retry_failed,
+            layout,
+        )
+        for head in heads.values()
+    ]
 
 
 def forget_repo(state: dict[str, Any], name: str) -> None:
