@@ -719,6 +719,17 @@ class DocsBuilderTest(unittest.TestCase):
             "a branch with no docs must not give the repository a second path",
         )
 
+    def test_the_layout_module_says_which_layout_a_caller_wants(self) -> None:
+        """Three functions, two answers, and the map says which is which."""
+        source = BUILDER.read_text(encoding="utf-8")
+        block = source[
+            source.index("# The served layout") : source.index("def site_path(")
+        ]
+        for name in ("layout_of", "planned_layout", "plan_run"):
+            self.assertIn(
+                f"`{name}`", block, f"the served-layout map does not name {name}"
+            )
+
     def test_probe_tells_a_deleted_repository_from_a_refused_one(self) -> None:
         original = self.build.http_get
         try:
