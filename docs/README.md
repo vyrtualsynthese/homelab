@@ -48,8 +48,9 @@ written and edited.
 
 Work is not on this list because it is not a page: the board at
 [vikunja.kub.internal](https://vikunja.kub.internal) is the state of the work, and when a plan's checkboxes
-and the board disagree, the board wins. [How to read a plan](agent-work.md) explains the folder, and
-[the operator↔agent protocol](agent-protocol.md) how a card is written.
+and the board disagree, the board wins. [Plans and specs](agent-work.md) indexes this repository's
+folder, and [the board's rules](https://docs.kub.internal/config/develop/agent/board-and-worktrees/) say
+how a card is written.
 
 ## The map
 

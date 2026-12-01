@@ -1,8 +1,8 @@
-# Reaching the apps without a click
+# Reaching the apps without a click: this cluster's recipes
 
 > **In one line.** Nearly every setting an agent needs has an HTTP endpoint, and a call through it
-> leaves a record a click does not; this page is how to find the credential, what a working call
-> leaves behind, and the one sign-in that stays human.
+> leaves a record a click does not; the convention is the handbook's, and this page is the credential
+> and the traps for each machine in this cluster.
 >
 > **Use it when** you are about to ask the operator to click something in an app's UI, a call answered
 > `401` or `403` and the next move looks like theirs, or you need to know what the agent may read from
@@ -12,36 +12,15 @@
 > **Sources** `~/.config/secrets/homelab.env`, `kubectl/mcp-readonly-rbac.yaml`,
 > `~/.kube/mcp-readonly.yaml`, `~/.config/argocd/config`, the calls recorded below
 
-An agent that hands the operator a click has usually not looked for a token. Nearly everything the
-protocol asks for — a setting, a provider, a blueprint re-apply, a sync, a board move — has an
-endpoint, and the endpoint leaves a record the UI click does not.
+[Reaching an app without a click](https://docs.kub.internal/handbook/sessions/reaching-an-app/) is the
+convention: that a setting has an endpoint, the specimens that prove it, and the three things that stay
+human. It holds there because it is true of any machine and any app. What cannot move up is this page,
+because each recipe below names a file, a host or a firmware that exists in this cluster and nowhere
+else.
 
 The endpoints and the credential each one takes are the table in `AGENTS.md` §9. This page is what a
 table cannot carry: what a working call leaves behind, the sign-in that is genuinely the operator's,
 and the traps around the one that has no key.
-
-## Three specimens from one session, in the order they cost time
-
-- **The setting.** `authenticationMethod` on two Radarr instances, changed twice, each attempt a
-  `PUT /api/v3/config/host` with the whole object. The response said `202`, and reading the object
-  back proved what had landed. The UI would have shown a form, not a value.
-- **The cleanup.** Two orphaned authentik proxy providers, deleted with
-  `DELETE /api/v3/providers/proxy/{pk}/` after checking that both applications already pointed at
-  their replacements and that no outpost listed them. Asked to do it by hand, the operator answered
-  that the token existed — it did, in the same env file as every other key.
-- **The re-apply.** A blueprint whose first sync rolled back is fixed by
-  `POST /blueprints/instances/{pk}/apply/`, or by any later commit that changes the file. "Press
-  Apply in the UI" is a sentence for the operator's own console, not for an agent to end its turn
-  on.
-
-## What stays human, and only this
-
-- **a Secret value the agent has never read.** `view` RBAC excludes Secrets; ask for the key and the
-  Secret by name, then continue.
-- **a browser sign-in.** An OIDC flow needs one person at one keyboard; verify everything up to the
-  redirect and ask for the click. The Argo CD login below is the shape to copy: the agent runs the
-  command, the operator pastes one URL, the agent carries on with the session.
-- **a merge.** The branch and the PR are the agent's; the merge is the operator's.
 
 ## The cluster read, and the one identity behind it
 
@@ -142,8 +121,7 @@ reservations cannot be read back — say so instead of guessing them.
 A rule is written by posting the whole object back with one field changed, and read back afterwards;
 that read is the proof, not the `status 0`.
 
-When no token exists, name the endpoint that would have done the work and file the gap as a card.
-The Argo CD login above is what closing such a gap leaves behind: a command in a card, so the next
-session starts from it instead of rediscovering `xdg-open`, the port and the flag. Argo CD was that
-gap for a while, and "the sync waits for the merge and the poll" was the right answer then. What it
-is not, now that the recipe is written, is "sync it in the UI".
+When no token exists, name the endpoint that would have done the work and file the gap as a card, as
+[the convention](https://docs.kub.internal/handbook/sessions/reaching-an-app/) puts it. The Argo CD
+login above is what closing such a gap leaves behind here: a command in a card, so the next session
+starts from it instead of rediscovering `xdg-open`, the port and the flag.

@@ -1,44 +1,29 @@
-# Agent work: the plans and the specs
+# Agent work: this repository's plans and specs
 
-> **In one line.** `docs/superpowers/` holds the design that argues for a change and the plan that
-> executes it, both written by agents for agents: this page explains how to read them and indexes
-> them by theme, starting with the stabilisation programme and the media charts.
+> **In one line.** `docs/superpowers/` holds this repository's designs and plans, written by agents
+> for agents: what a spec and a plan are, and how to read one, is a convention and lives in the
+> handbook, so this page is the index by theme and nothing else.
 >
-> **Use it when** you are picking up a plan, wondering why a past decision was made, or looking for
-> the argument behind a chart that looks odd · **Verified** 2026-11-17 · **Kind:** living page
+> **Use it when** you are looking for the argument behind a chart that looks odd, or wondering why a
+> past decision was made · **Verified** 2026-11-17 · **Kind:** reference
+>
+> **Sources** `docs/superpowers/` in this repository
 
-## What this folder is
+## How to read one, and why the paths are fixed
 
-A sizeable change usually starts as a **spec** and is cut into a **plan**. The spec argues — what is
-wrong, the options, what was chosen and what it costs; the plan executes — numbered tasks, the files
-to touch, the check that proves it landed. They pair by filename,
-`specs/<date>-<slug>-design.md` with `plans/<date>-<slug>.md`, and the plan names its spec in a
-`**Spec:**` line.
+[How to read a plan](https://docs.kub.internal/handbook/sessions/plans/) carries the convention: what
+a spec argues and a plan executes, the fixed block a plan opens with, and the rule that a tick means
+planned and executed by an agent rather than done. It holds there rather than here because it is true
+in every repository, and this page is not a second copy of it.
 
-The paths are fixed on purpose. The writing-plans and executing-plans skills find a plan at
+What stays local is the indexing. The writing-plans and executing-plans skills find a plan at
 `docs/superpowers/plans/` and its design at `docs/superpowers/specs/`, so this project indexes the
 folder instead of tidying it: nothing under `docs/superpowers/` is edited, moved or renamed. A new
 plan or design gets one row on this page when it is written, and that row is the whole of its
 maintenance here.
 
-The prose is the reasoning, written for whoever picks the work up next: the rejected options, the
-trap that cost a day, the number measured rather than guessed. Its commands and their output are the
-evidence, not the plan's summary.
-
-## How to read a plan
-
-A plan opens with a fixed block: `**For agentic workers:**` names the skill, **Goal** the outcome,
-**Architecture** the shape, `**Spec:**` the argument. Then **Global Constraints**, which hold for
-every task in it — no failover, CRLF under `cluster/argocd/**`, the builder cannot write to the
-cluster.
-
-Every task is a checkbox list. **A tick means planned and executed by an agent, not done.** The plan
-knows nothing about review: the state of the work is the board, and when the two disagree the plan is
-the one that gets corrected. See [The board protocol](agent-protocol.md).
-
-Read a plan beside the board, because tasks were reordered as reality intervened. And where the
-deliverable is a runbook, execute the runbook rather than the tick: several plans hand steps to the
-operator.
+An index is read with the files in front of you, which is why it did not move up: the handbook would
+be a 60-row list of another repository's plans, drifting on every one of them.
 
 ## Stabilisation programme
 
@@ -152,7 +137,9 @@ state, a site that is the reading, and alerts that become a queue instead of a s
 | [Documentation for the operator design](superpowers/specs/2026-11-17-docs-for-the-operator-design.md) | the three jobs the documentation does for one reader, and the site shape that serves them | 2026-11-17 |
 | [Documentation for the operator](superpowers/plans/2026-11-17-docs-for-the-operator.md) | the seven-tab site built in four pull requests, each merged before the next starts | 2026-11-17 |
 
-The protocol itself is [The board protocol](agent-protocol.md); this page is the index it points at.
+The board the plans are read beside is
+[The board and worktrees](https://docs.kub.internal/config/develop/agent/board-and-worktrees/), the long
+form of the contract every session reads.
 
 ## One-offs
 
