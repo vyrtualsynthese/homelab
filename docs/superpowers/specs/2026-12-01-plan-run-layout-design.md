@@ -89,10 +89,16 @@ def plan_run(repos, refs, state, full, retry_failed, site_root):
 ```
 
 To keep the head probe single, `decide` splits in two along the seam it already has: the head check
-and the classification. `decide` keeps its signature and stays the whole answer for a caller with a
-layout in hand; the two halves are `probe_head` (the conditional check, returning the fetched state)
-and `classify` (the pure decision from that state and a layout). `decide` is their composition, so
-every caller and every existing test keeps its answer.
+and the classification. The two halves are `probe_head` (the conditional check, returning the fetched
+state) and `classify` (the pure decision from that state and a layout). `decide` stays as their
+composition, three lines, which is what keeps every existing test's answer: it is the shape the tests
+were written against.
+
+It has no caller in the builder once `main` moves to `plan_run`, so it is a convenience for tests and
+a second way to ask the same question. That is the same state `collect_plan` was deleted for, and the
+difference is only that the tests do use it. Removing it means rewriting those tests against
+`classify(probe_head(...))`, which is a change of its own: it belongs in a follow-up card rather than
+in the fix that has to be reviewable.
 
 `main` calls `plan_run`. Nothing else changes: `execute` still computes
 `planned_layout` itself, from the same decisions and the same state, so it publishes the same shape
