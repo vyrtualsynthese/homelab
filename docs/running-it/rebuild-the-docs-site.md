@@ -14,7 +14,7 @@
 publishes both branches, which keeps one site per branch at `/<repo>/<ref>/`: this repository on
 `develop` is `/homelab/develop/`, while `handbook` is `/handbook/`. The branch segment follows the
 branches, not the pair, so a URL never names a branch when there is only one. The root page is a
-catalogue: one row per pair, with the verdict.
+catalogue: one `Start here` entry for the handbook, then one row per pair with the verdict.
 
 The builder is a CronJob in namespace `docs` running a Python script in the MkDocs Material image. An
 unprivileged nginx serves the same directory read-only on port 8080. Both are pinned to `nuc0`, where

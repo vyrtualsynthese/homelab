@@ -229,6 +229,97 @@ class DocsBuilderTest(unittest.TestCase):
         )
         self.assertNotIn('href="/scripts/main/"', page, "the branch segment came back")
 
+    @contextlib.contextmanager
+    def headline(self, repo: str, tagline: str = ""):
+        """Run one index write with the band's two values set, then unset them."""
+        originals = dict(os.environ)
+        os.environ.update(HEADLINE_REPO=repo, HEADLINE_TAGLINE=tagline)
+        self.build._SETTINGS = None
+        try:
+            yield
+        finally:
+            os.environ.clear()
+            os.environ.update(originals)
+            self.build._SETTINGS = None
+
+    def test_the_front_page_opens_with_the_named_repository_above_the_grid(
+        self,
+    ) -> None:
+        """The band names the handbook, links `/handbook/`, and precedes the grid."""
+        self.write_pages("handbook/index.html", "homelab/develop/index.html")
+        state = {
+            "refs": {
+                "handbook/main": {
+                    "status": "ok",
+                    "built_at": self.build.now_iso(),
+                    "detail": "built",
+                },
+                "homelab/develop": {
+                    "status": "ok",
+                    "built_at": self.build.now_iso(),
+                    "detail": "built",
+                },
+            }
+        }
+        with self.headline("handbook", "What is true whichever repository you read"):
+            self.build.write_index(self.site, state)
+        page = self.read("index.html")
+
+        self.assertIn("<h2>Start here</h2>", page)
+        self.assertIn('<section class="headline"', page)
+        self.assertIn("What is true whichever repository you read", page)
+        self.assertLess(
+            page.index("Start here"),
+            page.index("<h2>Repositories</h2>"),
+            "the band came after the grid",
+        )
+        self.assertIn('href="/handbook/"', page, "the band lost the one-branch shape")
+        self.assertNotIn('href="/handbook/main/"', page, "a branch segment came back")
+        self.assertIn("built just now", page, "the band carries no build time")
+
+    def test_the_band_says_so_when_the_handbook_build_failed(self) -> None:
+        """A failed build is named at the top of the page, with the last good site."""
+        self.write_pages("handbook/index.html")
+        state = {
+            "refs": {
+                "handbook/main": {
+                    "status": "failed",
+                    "built_at": self.build.now_iso(),
+                    "detail": "mkdocs said no",
+                },
+            }
+        }
+        with self.headline("handbook"):
+            self.build.write_index(self.site, state)
+        page = self.read("index.html")
+        self.assertIn("headline--failed", page)
+        self.assertIn("build failed — mkdocs said no", page)
+        # The previous site still answers, so the band opens it.
+        self.assertIn("Open last good", page)
+        self.assertIn('href="/handbook/"', page)
+
+    def test_no_named_repository_leaves_the_page_exactly_as_it_was(self) -> None:
+        """A blank value is the page every deployment before this one published."""
+        state = {
+            "refs": {
+                "homelab/develop": {
+                    "status": "ok",
+                    "built_at": self.build.now_iso(),
+                    "detail": "built",
+                },
+            }
+        }
+        self.write_pages("homelab/index.html")
+        with self.headline("", "a tagline with no repository"):
+            self.build.write_index(self.site, state)
+        page = self.read("index.html")
+        self.assertNotIn("Start here", page, "an empty value rendered a band")
+        self.assertNotIn(
+            '<section class="headline', page, "an empty value rendered a band"
+        )
+        self.assertNotIn("a tagline with no repository", page)
+        self.assertIn("<h2>Repositories</h2>", page)
+
     def test_execute_publishes_a_single_branch_repository_at_the_root(self) -> None:
         """The whole run, not the helpers: a fake checkout, then the served tree.
 
@@ -291,7 +382,10 @@ class DocsBuilderTest(unittest.TestCase):
         (site / "gained").mkdir(parents=True)
         (site / "gained/index.html").write_text(PAGE, encoding="utf-8")
         state = self.build.empty_state()
-        state["refs"]["gained/main"] = {"status": "ok", "built_at": self.build.now_iso()}
+        state["refs"]["gained/main"] = {
+            "status": "ok",
+            "built_at": self.build.now_iso(),
+        }
         originals = (self.build.fetch_tarball, self.build.build_site, dict(os.environ))
 
         def fake_tarball(repo: str, ref: str, workdir: Path) -> Path:
@@ -305,7 +399,9 @@ class DocsBuilderTest(unittest.TestCase):
 
         self.build.fetch_tarball = fake_tarball
         self.build.build_site = fake_build
-        os.environ.update(SITE_ROOT=str(site), STATE=str(state_path), REFS="main,develop")
+        os.environ.update(
+            SITE_ROOT=str(site), STATE=str(state_path), REFS="main,develop"
+        )
         self.build._SETTINGS = None
         try:
             settings = self.build.load_settings()
@@ -486,6 +582,7 @@ class DocsBuilderTest(unittest.TestCase):
         """
         original = self.build.list_repos
         try:
+
             def unreachable(owner: str) -> list[str]:
                 raise self.build.GithubError(
                     None,
@@ -496,23 +593,34 @@ class DocsBuilderTest(unittest.TestCase):
                 raise self.build.GithubError(502, "repository listing page 1: HTTP 502")
 
             def refused(owner: str) -> list[str]:
-                raise self.build.GithubError(401, "repository listing page 1: Bad credentials")
+                raise self.build.GithubError(
+                    401, "repository listing page 1: Bad credentials"
+                )
 
             for name, answer in (("transport", unreachable), ("5xx", github_broken)):
                 self.build.list_repos = answer
                 err = io.StringIO()
-                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                with (
+                    contextlib.redirect_stdout(io.StringIO()),
+                    contextlib.redirect_stderr(err),
+                ):
                     code = self.build.main([])
-                self.assertEqual(code, 0, f"a {name} failure is not the builder's failure")
+                self.assertEqual(
+                    code, 0, f"a {name} failure is not the builder's failure"
+                )
                 self.assertIn("repository listing failed", err.getvalue())
 
             # An answer from GitHub itself is still a report: a refused token is
             # a defect somebody has to fix, so the run fails as before.
             self.build.list_repos = refused
-            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            with (
+                contextlib.redirect_stdout(io.StringIO()),
+                contextlib.redirect_stderr(io.StringIO()),
+            ):
                 self.assertEqual(self.build.main([]), 1)
         finally:
             self.build.list_repos = original
+
     def aside_root(self) -> Path:
         return self.tmp / "aside"
 
@@ -598,7 +706,9 @@ class DocsBuilderTest(unittest.TestCase):
         """A two-branch tree with no site at the root has nothing stale to remove."""
         self.write_pages("plain/develop/index.html")
         state = {"refs": {"plain/develop": {"status": "ok"}}}
-        self.assertEqual(self.prune(state, {"plain": ["main", "develop"]}, {"plain"}), [])
+        self.assertEqual(
+            self.prune(state, {"plain": ["main", "develop"]}, {"plain"}), []
+        )
         self.assertTrue((self.site / "plain/develop").is_dir())
 
     def test_a_recorded_path_outside_one_or_two_segments_is_refused(self) -> None:

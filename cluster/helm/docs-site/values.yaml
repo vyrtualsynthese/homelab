@@ -10,6 +10,15 @@ refs:
 fullRebuildAge: 86400 # seconds; a daily rebuild catches a changed template
 schedule: "* * * * *" # also printed on the index page, so it cannot drift
 
+# The repository the index page opens with, above the grid of every repository.
+# `handbook` holds what is true whichever repository you are reading, so it is
+# the page a reader should meet first; the grid below it stays as it was.
+# Empty `repo` renders the page without the band, which is what a deployment
+# that predates this setting publishes.
+headline:
+  repo: handbook
+  tagline: What is true whichever repository you are reading — the estate, how work moves, and why it is built this way.
+
 builder:
   # Docker Hub. The project publishes no other registry, so this is the §8.7
   # exception recorded in the design document. Pinned by tag, never `latest`.
