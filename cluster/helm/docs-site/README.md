@@ -16,7 +16,9 @@ minute. A second workload is an unprivileged nginx that serves the resulting dir
 - A failed build never replaces a working site: the previous one keeps serving and the index page
   says what broke and when. A repository whose branch count changes moves its whole tree, and the
   path it left behind is removed — so a URL that names a branch stops answering once that branch is
-  no longer one of several.
+  no longer one of several. A state written before the shape was recorded per pair is answered from
+  the served tree instead: an index at the repository root belongs to the one-branch shape, so a
+  repository that just gained a second branch has that index removed with the rest of the old tree.
 - A repository joins by carrying a `docs/` folder with at least one Markdown file. Nothing is added
   to this repo, the chart or a list — discovery is the GitHub API. A repository leaves by dropping
   the folder.

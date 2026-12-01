@@ -1525,6 +1525,16 @@ def prune_sites(
     that record. When it moves, the repository's tree goes aside whole, because
     a partial removal is what leaves the stale page behind.
 
+    That record is new, and every state on the cluster predates it, so a pair
+    with no `path` has to be answered another way — or the first layout move
+    after deploy is never pruned. The one thing the tree *can* be asked is
+    whether the repository answers at its own root: only the one-branch shape
+    writes `<repo>/index.html`, so a planned layout with two branches and an
+    index at the root is a leftover of the one-branch shape, and the tree has
+    moved. The other direction is deliberately not guessed at, because there
+    `_publish` already renames the whole old tree and guessing would be the
+    removal of a live site rather than of a stale one.
+
     It is *moved*, not deleted, and before the builds: the tree must be gone
     before anything is published into it, but a build that then fails would
     leave the repository answering nothing at all. The caller puts the aside
@@ -1547,16 +1557,25 @@ def prune_sites(
         if repo not in rebuilt:
             continue
         # Compare per pair: where it was published, against where it belongs now.
-        # A state written before `path` was recorded says nothing for that pair,
-        # and the tree cannot be asked — a page in a directory called `main` renders
-        # exactly like a leftover branch directory.
+        # A state written before `path` was recorded has no record to compare, so
+        # that case falls through to the one question the tree does answer.
         stale = False
+        known = False
         for ref in published:
             entry = (state.get("refs") or {}).get(f"{repo}/{ref}") or {}
             recorded = _safe_site_path(entry.get("path"))
-            if recorded and recorded != site_path(repo, ref, published):
-                stale = True
-                break
+            if recorded:
+                known = True
+                if recorded != site_path(repo, ref, published):
+                    stale = True
+                    break
+        if not known and len(published) > 1:
+            # No record to compare, so ask the tree the one question it answers:
+            # an index at the repository root belongs to the one-branch shape,
+            # and a two-branch layout has no use for it. `_publish` renames only
+            # the branch tree, so without this the root index outlives the move
+            # and nginx serves a page the landing page does not link.
+            stale = (site_root / repo / "index.html").is_file()
         if not stale:
             continue
         repo_dir = site_root / repo
