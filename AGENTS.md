@@ -442,4 +442,6 @@ the operator wastes their turn and leaves no record of what changed.
   is the worked example: no API token has been issued, so its API calls go through the `argocd` CLI
   and its SSO session rather than the UI — the login and its traps are on the page linked below.
 
-Long form, the specimens and the Argo CD sign-in: [`docs/agent-access.md`](docs/agent-access.md).
+Long form, the specimens and the Argo CD sign-in: [`docs/agent-access.md`](docs/agent-access.md). The
+convention those recipes serve — that a setting has an endpoint, and what stays human — is
+[the handbook's page](https://docs.kub.internal/handbook/sessions/reaching-an-app/).

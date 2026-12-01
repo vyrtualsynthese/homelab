@@ -115,7 +115,7 @@ vikunja:
               enablecaldav: false
               enablelinksharing: false
               enableemailreminders: false
-              motd: "Board of record. Rules: homelab docs/agent-protocol.md"
+              motd: "Board of record. Rules: the board-and-worktrees page of the config docs"
             defaultsettings:
               timezone: "Europe/Paris"
             webhooks:

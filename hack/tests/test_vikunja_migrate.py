@@ -29,8 +29,8 @@ class SiteUrlTests(unittest.TestCase):
                          "https://docs.kub.internal/homelab/develop/superpowers/plans/x/")
 
     def test_a_page(self):
-        self.assertEqual(m.site_url("docs/agent-protocol.md"),
-                         "https://docs.kub.internal/homelab/develop/agent-protocol/")
+        self.assertEqual(m.site_url("docs/agent-work.md"),
+                         "https://docs.kub.internal/homelab/develop/agent-work/")
 
     def test_a_non_docs_path_has_no_page(self):
         self.assertIsNone(m.site_url("cluster/helm/sonarr"))

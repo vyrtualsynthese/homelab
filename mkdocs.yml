@@ -167,6 +167,5 @@ nav:
       - The Livebox (2026-11-26): audit/livebox-2026-11-26.md
       - Internal zone pre-flight (2026-11-27): audit/internal-zone-preflight-2026-11-27.md
   - Agent work:
-      - How to read a plan: agent-work.md
-      - The board protocol: agent-protocol.md
+      - Plans and specs: agent-work.md
       - Reaching the apps: agent-access.md

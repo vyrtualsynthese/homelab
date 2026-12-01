@@ -315,7 +315,7 @@ Order is priority: the card highest in a column is the most urgent." \
   body="$(jq -cn --arg t "$repo" --arg d "Repository: https://github.com/vyrtualsynthese/$repo
 Branches: \`develop\` (integration), \`main\` (production)
 Docs: https://github.com/vyrtualsynthese/$repo/tree/develop/docs
-Protocol: https://github.com/vyrtualsynthese/$repo/blob/develop/docs/agent-protocol.md
+Protocol: https://docs.kub.internal/config/develop/agent/board-and-worktrees/
 
 Kind: label \`feature\` / \`story\` / \`task\`. A subtask is a checklist line inside a task." \
     '{title: $t, description: $d}')"
