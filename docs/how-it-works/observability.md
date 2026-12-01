@@ -109,8 +109,8 @@ Health.
   `media-stack`; elsewhere only pod rules fire, and only recyclarr has a CronJob staleness check.
 - **Alerting is one point**: if Grafana, Prometheus or `nas` goes down, no message is sent; accepted.
 - **Two accepted faults are silenced, not fixed**: [`streaming`
-  overheating](../decisions/2026-11-13-streaming-overheating-deferred.md) and [`nuc0`
-  throttling](../decisions/2026-11-13-nuc0-throttling-accepted.md).
+  overheating](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-13-streaming-overheating-deferred.md) and [`nuc0`
+  throttling](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-13-nuc0-throttling-accepted.md).
 
 The full list, its evidence and re-check commands: [known gaps](../reference/alerts.md#known-gaps).
 What is broken right now is not a page either: the firing list on

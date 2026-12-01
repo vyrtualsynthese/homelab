@@ -6,7 +6,7 @@ resolvers because they must not resolve through the cluster, which makes their
 `values.yaml` the one place a resolver address is written down: `blackbox-exporter`
 asks DNS4EU, and `qbittorrent` asks the resolver inside its AirVPN tunnel.
 
-The decision is `docs/decisions/2026-11-27-public-dns-is-dns4eu-unfiltered.md`.
+The decision is `https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-27-public-dns-is-dns4eu-unfiltered.md`.
 This test holds the chart half of it: the DNS4EU pair is the only public one
 allowed, and each chart carries the resolver it is meant to.
 """

@@ -43,7 +43,7 @@ A question has one home. Anything else states it by link.
 | Where does a secret come from? | [secrets.md](secrets.md) | reference |
 | What is backed up, and when? | [backups.md](how-it-works/backups.md) | explanation |
 | What is broken right now? | [every-day.md](running-it/every-day.md) | how-to |
-| Why was this decided? | [the decision records](decisions/README.md) | record |
+| Why was this decided? | [the decision records](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/index.md) | record |
 
 [`superpowers/`](superpowers/specs/2026-11-22-documentation-rules-design.md) sits outside the nav on
 purpose: it is the design record of one change, read from the card that links it, never a manual.

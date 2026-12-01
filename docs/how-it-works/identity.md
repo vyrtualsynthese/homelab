@@ -94,7 +94,7 @@ password here.
   broken source cannot lock the operator out of fixing it.
 - **The edge Pis** are outside the boundary altogether: nothing on `rbp0` or `rbp1` asks authentik,
   because DNS and the VPN must open with the cluster down
-  ([the record](../decisions/2026-11-26-edge-pis-local-auth-only.md)).
+  ([the record](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-26-edge-pis-local-auth-only.md)).
 
 ## MFA
 

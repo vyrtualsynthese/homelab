@@ -107,4 +107,4 @@ Two saved filters read across the board. They are queues, not columns:
 - **Not the plan.** Plan checkboxes are ticked as an agent goes; a tick means planned and executed,
   never accepted. When a plan and the board disagree, the board wins.
 - **Not where a decision lives.** A card links a decision; it does not contain one. Decisions are
-  dated files under [`decisions/`](../decisions/README.md).
+  dated files under [decisions/](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/index.md).

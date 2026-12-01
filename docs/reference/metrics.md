@@ -197,9 +197,9 @@ on 2026-11-13: `nas` 43, `nuc0` 44, `streaming` 82, `rbp2` 54, `rbp0` 50,
 
 Both x86 nodes that run hot are accepted faults with a dated record rather than
 a tunable threshold:
-[`decisions/2026-11-13-streaming-overheating-deferred.md`](../decisions/2026-11-13-streaming-overheating-deferred.md)
+[`2026-11-13-streaming-overheating-deferred.md`](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-13-streaming-overheating-deferred.md)
 (`streaming`, cooling deferred for budget) and
-[`decisions/2026-11-13-nuc0-throttling-accepted.md`](../decisions/2026-11-13-nuc0-throttling-accepted.md)
+[`2026-11-13-nuc0-throttling-accepted.md`](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-13-nuc0-throttling-accepted.md)
 (`nuc0`, 95 °C peak and 2 005 hardware throttle events in the 39 h to
 2026-11-13, already repasted, no alert on purpose). Read those before filing a
 new temperature finding.

@@ -14,7 +14,7 @@ blackbox:
   # Pi-hole rewrites ashudev.com to its LAN address, so a ClusterFirst prober
   # would check the wrong record and report green for a broken public zone.
   # The pair is DNS4EU's unfiltered service, never Cloudflare: see
-  # docs/decisions/2026-11-27-public-dns-is-dns4eu-unfiltered.md.
+  # https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-27-public-dns-is-dns4eu-unfiltered.md.
   dnsPolicy: None
   dnsConfig:
     nameservers:

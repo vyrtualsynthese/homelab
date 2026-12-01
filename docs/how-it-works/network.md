@@ -11,7 +11,7 @@
 > **Sources** `cluster/helm/**/templates/*.yaml`, `cluster/argocd/projects/**/*.yaml`,
 > `cluster/infrastructure/traefik/`, `cluster/infrastructure/coredns/`,
 > `cluster/helm/platform/network-policy/`, `ansible/roles/resolver/`, `hack/check_exposure.py`,
-> [the DNS4EU record](../decisions/2026-11-27-public-dns-is-dns4eu-unfiltered.md), and the router's own
+> [the DNS4EU record](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-27-public-dns-is-dns4eu-unfiltered.md), and the router's own
 > rules in [the Livebox record](../audit/livebox-2026-11-26.md)
 
 ## How a request arrives
@@ -89,7 +89,7 @@ so ask DNS4EU directly. A public resolver beside the Pi-hole on a node is a faul
 in three there instead of to the Pi-hole.
 
 The addresses, the rejections and the cost of being wrong are in
-[`decisions/2026-11-27-public-dns-is-dns4eu-unfiltered.md`](../decisions/2026-11-27-public-dns-is-dns4eu-unfiltered.md).
+[`2026-11-27-public-dns-is-dns4eu-unfiltered.md`](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-27-public-dns-is-dns4eu-unfiltered.md).
 
 The node's resolver is owned by `ansible/roles/resolver`: netplan names the two Pis and refuses DHCP's
 nameservers, systemd-resolved keeps its stub listener off, and `/etc/resolv.conf` is the list that
@@ -183,7 +183,7 @@ container as `vpn-rbp0.kub.local` and `vpn-rbp1.kub.local`. All four names are m
 
 Neither is a Traefik route, and that is the point: the VPN panel has to open when the cluster is down,
 which is also why it signs in with its own account. Nothing on an edge host goes through authentik
-since 2026-11-26 ([the record](../decisions/2026-11-26-edge-pis-local-auth-only.md)): the OIDC client
+since 2026-11-26 ([the record](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-26-edge-pis-local-auth-only.md)): the OIDC client
 it once pointed at a provider that never existed. Both panels were plain HTTP on `0.0.0.0:5000`
 until 2026-11-26.
 

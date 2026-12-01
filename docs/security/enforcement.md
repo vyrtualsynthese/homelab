@@ -8,7 +8,7 @@
 >
 > **Sources** `hack/check_exposure.py`, `hack/check-exposure.sh`, `hack/check-app-version.sh`,
 > `hack/check_docs.py`, `kubectl/mcp-readonly-rbac.yaml`, `docs/how-it-works/network.md`,
-> `docs/reference/sso-applications.md`, `docs/decisions/2026-11-21-sovereign-eu-providers-only.md`
+> `docs/reference/sso-applications.md`, `https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-21-sovereign-eu-providers-only.md`
 
 Run the commands from the repository root on the operator's machine, with the normal kubeconfig.
 Each one prints nothing, or a short list, when the guarantee holds.
@@ -32,7 +32,7 @@ Three guarantees are held by a decision and a habit, not by a script. Saying so 
 page: a claim with no proof is one to re-read, not one to trust.
 
 - **Providers are European and in the EU.** OVHcloud, Scaleway and the rest were chosen by
-  [decision](../decisions/2026-11-21-sovereign-eu-providers-only.md), and nothing checks that a new
+  [decision](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-21-sovereign-eu-providers-only.md), and nothing checks that a new
   service is inside that rule. Adding an account is a review, and the record names what is still open.
 - **The secrets inventory is complete.** [`secrets.md`](../secrets.md) is compiled from the charts,
   and the read-only account cannot read Secrets, so a chart that grows a new key is caught by a person

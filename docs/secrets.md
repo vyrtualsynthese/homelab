@@ -49,7 +49,7 @@ notes that covered the Secrets deleted on 2026-11-23 were purged from the vault'
   `restrict`, `from="192.168.1.38"` and a forced `cat` of the snapshot). Losing either half stops the
   standby's copy; `hosts-pi.sh backup` copies both, so a reflash restores them. Nothing on those hosts
   goes through authentik, and the panel signs in with its own account held in `config/wg-easy.db`
-  ([the record](decisions/2026-11-26-edge-pis-local-auth-only.md)). The two TLS leaves sit in
+  ([the record](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-26-edge-pis-local-auth-only.md)). The two TLS leaves sit in
   `certs/`, minted with `hack/internal-cert.sh --host <name>`: `tls.pem` and `tls-key.pem` for Caddy
   on 8443, and `pihole.pem` — certificate and key in one file — for Pi-hole's own panel on 443.
 - `local-ca-key.pem` — the internal CA's private key, so a rebuild can reissue the `*.kub.internal`
