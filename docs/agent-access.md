@@ -13,10 +13,10 @@
 > `~/.kube/mcp-readonly.yaml`, `~/.config/argocd/config`, the calls recorded below
 
 [Reaching an app without a click](https://docs.kub.internal/handbook/sessions/reaching-an-app/) is the
-convention: that a setting has an endpoint, the specimens that prove it, and the three things that stay
-human. It holds there because it is true of any machine and any app. What cannot move up is this page,
-because each recipe below names a file, a host or a firmware that exists in this cluster and nowhere
-else.
+convention: that a setting has an endpoint, the worked examples that prove it, and the three things
+that stay human. It holds there because it is true of any machine and any app. What cannot move up is
+this page, because each recipe below names a file, a host or a firmware that exists in this cluster and
+nowhere else.
 
 The endpoints and the credential each one takes are the table in `AGENTS.md` §9. This page is what a
 table cannot carry: what a working call leaves behind, the sign-in that is genuinely the operator's,
