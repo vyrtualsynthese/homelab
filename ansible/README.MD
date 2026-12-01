@@ -72,7 +72,7 @@ removed by the next run. `make adopt` prints the line for the machine you are on
 [`docs/runbooks/ansible-laptop-onboarding.md`](../docs/runbooks/ansible-laptop-onboarding.md).
 
 The trade — passwordless root for one named identity instead of a group — is
-[`docs/decisions/2026-11-24-automation-sudo-account.md`](../docs/decisions/2026-11-24-automation-sudo-account.md).
+[`2026-11-24-automation-sudo-account.md`](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-24-automation-sudo-account.md).
 
 ## What is here
 

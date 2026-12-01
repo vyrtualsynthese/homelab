@@ -58,10 +58,10 @@ Each is decided, dated and written down. Meeting it again is not a finding; read
 
 - **`streaming` runs hot.** Its CPU sits at its thermal ceiling, the temperature alert fires on
   purpose, and the cooling fix is deferred:
-  [the decision](../decisions/2026-11-13-streaming-overheating-deferred.md).
+  [the decision](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-13-streaming-overheating-deferred.md).
 - **`nuc0` throttles.** The case is too small for its CPU, the condition is accepted, and the rule
   is silenced for `nuc0` on purpose:
-  [the decision](../decisions/2026-11-13-nuc0-throttling-accepted.md).
+  [the decision](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-13-nuc0-throttling-accepted.md).
 - **The `nas` SSD is out of life.** It holds the `nas`-pinned configuration claims, including the
   monitoring stack's, and waits on a replacement:
   [the readings](../reference/metrics.md#current-health-facts-2026-11-13).

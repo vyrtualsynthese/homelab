@@ -66,8 +66,8 @@ Known, written down, left alone: do not change one without a decision that repla
 - **Heat.** `streaming` and `nuc0` both run at their thermal limit; the fix for each is hardware not
   yet bought. Both carry a silence on the shared temperature rule, so the condition stays visible without
   notifying: see
-  [`streaming` overheating deferred](../decisions/2026-11-13-streaming-overheating-deferred.md) and
-  [`nuc0` throttling accepted](../decisions/2026-11-13-nuc0-throttling-accepted.md).
+  [`streaming` overheating deferred](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-13-streaming-overheating-deferred.md) and
+  [`nuc0` throttling accepted](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-13-nuc0-throttling-accepted.md).
 
 ## What was rejected
 

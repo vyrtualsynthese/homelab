@@ -19,7 +19,7 @@
 > **Sources** `ansible/collectors/network-audit.sh`, `ansible/switches/switch-apply.sh`,
 > `ansible/switches/install-switch-change.sh`,
 > [`network state collector`](../superpowers/specs/2026-11-24-network-state-collector-design.md),
-> [`declared host access`](../decisions/2026-11-25-declared-host-access.md),
+> [declared host access](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-25-declared-host-access.md),
 > [`the gate's design`](../superpowers/specs/2026-11-25-switch-change-gate-design.md)
 
 ## What the two accounts are for

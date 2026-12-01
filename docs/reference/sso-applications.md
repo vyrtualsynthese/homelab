@@ -39,7 +39,7 @@ absent from this table has no single sign-on at all — no provider, no gate —
 | Radarr (anime) | OIDC | configured 2026-11-18 — same settings as Radarr, own client id; `/api` exempt | `radarr-anime.kub.internal` |
 | Vikunja | OIDC | done 2026-11-16 — gate removed, subject linked to the original account; the blueprint in git describes this provider since 2026-11-20 | `vikunja.kub.internal` |
 | FileBrowser | OIDC | configured 2026-11-19 — FileBrowser Quantum, password form off, so the browser redirects straight to authentik; `filebrowser-editors` admits the editor, whose folder scope is set inside the app | `filebrowser.kub.home.ashudev.com` |
-| VPN panel (wg-easy) | none, by decision | local login only: no OIDC provider exists and none is created, because the edge must open with the cluster down ([the record](../decisions/2026-11-26-edge-pis-local-auth-only.md)). TLS ends on the Pi itself (Caddy, 8443) | `vpn-rbp0.kub.local:8443`, `vpn-rbp1.kub.local:8443` |
+| VPN panel (wg-easy) | none, by decision | local login only: no OIDC provider exists and none is created, because the edge must open with the cluster down ([the record](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-26-edge-pis-local-auth-only.md)). TLS ends on the Pi itself (Caddy, 8443) | `vpn-rbp0.kub.local:8443`, `vpn-rbp1.kub.local:8443` |
 | Bazarr | forward-auth gate | configured; its own login is off; `/api` exempt | `bazarr.kub.internal` |
 | Bazarr (anime) | forward-auth gate | configured; no login of its own; `/api` exempt | `bazarr-anime.kub.internal` |
 | Docs site (MkDocs) | forward-auth gate | live since 2026-11-17 — blueprint `app-docs`, Admins only | `docs.kub.internal` |

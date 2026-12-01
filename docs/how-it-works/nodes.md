@@ -74,8 +74,8 @@ mitigation for both is a backup, not a second copy, and today none has been rest
 too small for its CPU. Both are accepted, neither is being repaired now, and neither sends
 a notification. The measurements and the silences are in the two records:
 [`streaming` overheating
-deferred](../decisions/2026-11-13-streaming-overheating-deferred.md) and [`nuc0` throttling
-accepted](../decisions/2026-11-13-nuc0-throttling-accepted.md).
+deferred](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-13-streaming-overheating-deferred.md) and [`nuc0` throttling
+accepted](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-13-nuc0-throttling-accepted.md).
 
 ## Where to look next
 

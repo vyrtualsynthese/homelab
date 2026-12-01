@@ -45,4 +45,4 @@ Findings quote `REBUILD.md` and `TODO.MD`, two files deleted from the repository
 Every audit's banner carries the commands that recover them: `git show 6be598ab:REBUILD.md` and
 `git show 6be598ab:TODO.MD`.
 Decisions taken after an audit are separate, dated records, in
-[Decisions](../decisions/README.md).
+[Decisions](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/index.md).

@@ -617,12 +617,12 @@ reaches a person.
 - Until 2027-03-01: `host="streaming"`, `severity="warning"`,
   `__alert_rule_uid__="cg433wfzcwiyob"` — the node runs at its thermal ceiling and
   the cooling fix is deferred
-  ([`decisions/2026-11-13-streaming-overheating-deferred.md`](../decisions/2026-11-13-streaming-overheating-deferred.md)).
+  ([`2026-11-13-streaming-overheating-deferred.md`](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-13-streaming-overheating-deferred.md)).
   The rule still evaluates, still reports `firing`, and still shows on the Health
   dashboard.
 - Until 2027-03-01: the same matchers with `host="nuc0"` — the chassis is too small
   for its CPU, the condition is accepted
-  ([`decisions/2026-11-13-nuc0-throttling-accepted.md`](../decisions/2026-11-13-nuc0-throttling-accepted.md)),
+  ([`2026-11-13-nuc0-throttling-accepted.md`](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-13-nuc0-throttling-accepted.md)),
   and the action it would ask for (a new node) is already the plan.
   `NodeTemperatureHigh` is one host-agnostic rule, so a silence per host beats
   narrowing the expression.

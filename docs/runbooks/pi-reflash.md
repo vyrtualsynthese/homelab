@@ -153,7 +153,7 @@ pasted here is one of those keys — **paste one the list already declares**, be
 run replaces `vronteix`'s file with the declaration and removes a key outside it. It goes in at the
 keyboard because a fresh image has no other way in. `PASSWD:ALL` keeps the human account's sudo asking
 for a password, which is the layer's rule
-([the automation account](../decisions/2026-11-24-automation-sudo-account.md)). Naming `users:` without
+([the automation account](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-24-automation-sudo-account.md)). Naming `users:` without
 `- default` replaces the image's `ubuntu` account rather than adding to it.
 
 **5. First boot, and the checks that say it is the right image.** Power the Pi with the disk attached, find
@@ -319,7 +319,7 @@ It answers at `https://vpn-rbp0.kub.local:8443` on `rbp0` and `https://vpn-rbp1.
   expired pair with the rest of the stack.
 - **The panel has no gate, by decision.** It signs in with its own account and password, and nothing on
   an edge host goes through authentik: the VPN is the way back into the LAN, so it must open when the
-  cluster is down ([the record](../decisions/2026-11-26-edge-pis-local-auth-only.md)).
+  cluster is down ([the record](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-26-edge-pis-local-auth-only.md)).
   `wg-easy.env` and its unused OIDC secret were removed with the failover change on 2026-11-27.
 - **The published UDP port is the same on both, and the router points at the shared address.** The
   interface listens inside the container on the port the panel names, and the stack maps the same

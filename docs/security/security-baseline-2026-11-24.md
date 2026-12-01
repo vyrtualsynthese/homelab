@@ -172,7 +172,7 @@ needs sits on one named account instead of a group: `ansible`, key-only, in
 `/etc/sudoers.d/00-homelab-automation`, which `ansible/roles/automation` writes and `visudo` validates.
 Re-authentication is therefore still defeated for that one account, by design, while the operator's
 own account needs its password and the sudo log tells the two apart.
-[The record](../decisions/2026-11-24-automation-sudo-account.md) says why the alternative — no
+[The record](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-24-automation-sudo-account.md) says why the alternative — no
 passwordless grant anywhere — was rejected: `make check` would need a password typed at a terminal,
 and that drift report is the layer's whole output.
 
@@ -197,7 +197,7 @@ account has no key.
 `24.04.5 LTS`, so ESM is the wrong lever — the release move is — but `streaming` carries 151 pending
 updates and `rbp0` 100, and nothing schedules a patch window at all. The Pro half is settled: no host
 attaches, the move is the cover —
-[the record](../decisions/2026-11-25-no-ubuntu-pro.md).
+[the record](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-25-no-ubuntu-pro.md).
 
 *Decision, 2026-11-25 — it stays un-attached.* The free personal subscription covers five machines
 and the estate has six, and all six move to 26.04.1 LTS, whose standard support runs to 2031: ESM

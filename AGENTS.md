@@ -174,7 +174,7 @@ time. Examples:
   EU: object storage, DNS, mail, registries, identity. Switzerland, the UK and Norway are out —
   European is not the test, EU is. OVHcloud and Scaleway comply; GitHub, the container registries and
   Let's Encrypt are open items. The record is
-  [`docs/decisions/2026-11-21-sovereign-eu-providers-only.md`](docs/decisions/2026-11-21-sovereign-eu-providers-only.md).
+  [`2026-11-21-sovereign-eu-providers-only.md`](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-21-sovereign-eu-providers-only.md).
   What carries the homelab if it is lost, and where each copy is:
   [`docs/security/critical-points.md`](docs/security/critical-points.md).
 - Commit messages use an emoji prefix: `⬆️` upgrade, `🐛` fix, `🚀` feature, `♻️` refactor.
@@ -408,7 +408,7 @@ as the **read-only** ServiceAccount `kube-system/opencode-mcp`, using `~/.kube/m
   unless it is already set, so a tool shell, a child process and the `helm` it starts all authenticate
   as `opencode-mcp`; `kubectl exec`, `cp`, `port-forward` and every write answer `403`. An admin session
   is deliberate: `KUBECONFIG=$HOME/.kube/config opencode`. The decision is
-  [`docs/decisions/2026-11-23-agent-shells-read-only.md`](docs/decisions/2026-11-23-agent-shells-read-only.md).
+  [`2026-11-23-agent-shells-read-only.md`](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-23-agent-shells-read-only.md).
 - To grant writes, create a scoped Role for the ServiceAccount and bind it — do not reuse admin.
 - Observability has its own document: [`docs/observability-conventions.md`](docs/observability-conventions.md)
   covers the live stack, how to query Prometheus/Loki/Grafana without cluster access, the

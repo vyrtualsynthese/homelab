@@ -149,7 +149,7 @@ prints `changed=0` on a host that already matches.
   `127.0.0.1`: a container cannot reach the host's loopback. Never `1.1.1.1`, and never any other
   public resolver beside the Pi-holes: it answers around the blocklist. The two Pis forward to
   DNS4EU's unfiltered pair and to nothing else, per
-  `docs/decisions/2026-11-27-public-dns-is-dns4eu-unfiltered.md`.
+  `https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-27-public-dns-is-dns4eu-unfiltered.md`.
 - **A resolver change is live.** `setup` runs `netplan apply` and restarts `systemd-resolved` when the
   bytes moved, and recreates the bridge services (`wg-easy`, `caddy`, `smartctl-exporter`), because a
   container's `/etc/resolv.conf` is a copy taken when it is created. If both Pi-holes are down, a host
@@ -209,7 +209,7 @@ this host's own certificate, and no ACME.
   both and writes neither; `backup` is what carries them off the host.
 - **The gate is the panel's own account**, not authentik: nothing on an edge host asks the cluster
   whether a person may enter, because the VPN is the way back in when the cluster is down
-  ([the record](../../docs/decisions/2026-11-26-edge-pis-local-auth-only.md)). There is no `wg-easy.env` and no
+  ([the record](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-26-edge-pis-local-auth-only.md)). There is no `wg-easy.env` and no
   OAuth block: the compose file carries no `env_file` for this service, and the account lives in
   `config/wg-easy.db`.
 - **Port 8443, not 443**: Pi-hole owns 80 and 443 on these hosts.

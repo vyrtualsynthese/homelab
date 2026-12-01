@@ -16,7 +16,7 @@
 > **Sources** `ansible/inventory/group_vars/all.yml`, `ansible/Makefile` (the `adopt` target),
 > `ansible/ansible.cfg`, `ansible/roles/automation/tasks/main.yml`,
 > `ansible/roles/accounts/tasks/main.yml`,
-> [`declared host access`](../decisions/2026-11-25-declared-host-access.md)
+> [declared host access](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-25-declared-host-access.md)
 
 ## In one line
 
