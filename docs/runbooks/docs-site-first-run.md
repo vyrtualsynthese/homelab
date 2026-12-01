@@ -252,6 +252,10 @@ changes.
   header switches to `main` without leaving the page being read.
 - The certificate validates against `local-ca.pem`, `subject CN=kub.local`, `issuer CN=ashulab internal CA`.
 - The first job's log has one line per pair, a closing summary, and no traceback and no token.
+- After a repository gains its second branch, both `https://docs.kub.internal/<repo>/<branch>/`
+  paths answer and `<repo>/` answers `404`. A page or a `403` at the repository root is the stale
+  root site `/tasks/1040` prunes; a `403` at a branch path is `/tasks/1047`, where the plan was
+  answered against the shape the run started in.
 - `./hack/check-exposure.sh` passes.
 
 ## Rollback

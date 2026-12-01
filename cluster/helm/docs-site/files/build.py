@@ -1258,6 +1258,23 @@ REFBAR_SCAN = 16384
 # The rule must be *stable*: the URL of a repository may not change shape because
 # a single build is having a bad day. A branch counts when a site is or was there,
 # which is what `status == "ok"`, a recorded `built_at`, or a served index says.
+#
+# Three functions answer "which branches does this repository publish", and they
+# answer two different questions. The map matters because reading the wrong one is
+# a real defect, not a style choice:
+#
+# - `layout_of` answers *now*: the branches that have a site on the served tree at
+#   this moment. `write_index` wants it, because a page links what answers.
+# - `planned_layout` answers *when this run is done*: the same list, plus every
+#   branch the plan is about to publish for the first time. `execute` wants it,
+#   because that is where the run has to put the tree.
+# - `plan_run` is the plan itself, and it is answered against `planned_layout` —
+#   never `layout_of`. Asking a pair whether it lost its site means asking under
+#   the shape the run ends in; under today's shape, the run that gives a
+#   repository its second branch finds its first branch's site at the old
+#   one-branch path, skips it, and lets `prune_sites` move it aside. That was
+#   card `/tasks/1047` (2026-12-01), and the two layouts had been disagreeing in
+#   `main` since the collapse landed.
 
 
 def site_path(repo: str, ref: str, published: list[str]) -> str:
