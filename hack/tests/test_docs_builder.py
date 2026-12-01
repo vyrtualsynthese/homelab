@@ -538,10 +538,12 @@ class DocsBuilderTest(unittest.TestCase):
             self.build.head_sha = original
 
     def test_decide_is_the_probe_classified_against_a_layout(self) -> None:
-        """Splitting the seam must not change one answer.
+        """The split must not change any answer the old function gave.
 
-        `decide` is what every existing caller and test goes through; the split
-        exists so the plan can be answered twice without re-sending a head.
+        `decide` is what every existing caller and test goes through, so its
+        answers are pinned against literal expectations rather than against
+        itself: comparing `decide` to `classify(probe_head(...))` would only
+        compare the composition with its own definition.
         """
         original = self.build.head_sha
         self.build.head_sha = lambda repo, ref, etag: ("sha1", "etag1", "changed")
@@ -553,21 +555,37 @@ class DocsBuilderTest(unittest.TestCase):
                 "built_at": "2026-11-30T00:00:00+00:00",
                 "status": "ok",
             }
+            self.write_pages("repo/index.html")
             head = self.build.probe_head("repo", "main", stored)
             self.assertEqual(head.action, "fetch")
             self.assertEqual(head.sha, "sha1")
+            self.assertTrue(head.trusted, "the recorded sha and etag agree")
 
+            # A moved head is rebuilt whichever shape is in play, and the site is
+            # there, so `lost` must not fire for either layout.
             for layout in (None, {}, {"repo": ["main"]}, {"repo": ["main", "develop"]}):
-                self.assertEqual(
-                    self.build.classify(head, stored, False, False, layout),
-                    self.build.decide("repo", "main", stored, False, False, layout),
-                    f"the split changed the answer for layout {layout}",
+                decision = self.build.decide(
+                    "repo", "main", stored, False, False, layout
                 )
+                self.assertEqual(decision.action, "build")
+                self.assertEqual((decision.sha, decision.etag), ("sha1", "etag1"))
+
+            # An unchanged head with a site present is skipped: the recorded sha
+            # is the head, and the digest is trustworthy, so nothing was asked for.
+            self.build.head_sha = lambda repo, ref, etag: ("sha0", "etag0", "unchanged")
+            head = self.build.probe_head("repo", "main", stored)
+            self.assertEqual(head.sha, "sha0", "a 304 keeps the recorded sha")
+            self.assertEqual(
+                self.build.decide(
+                    "repo", "main", stored, False, False, {"repo": ["main"]}
+                ).action,
+                "skip",
+            )
         finally:
             self.build.head_sha = original
 
     def test_a_failed_head_stays_that_pairs_failure(self) -> None:
-        """A GitHub error while probing must not escape the new loop."""
+        """A refused head is one pair's failure, not an exception out of the plan."""
         original = self.build.head_sha
 
         def refuse(repo: str, ref: str, etag: str | None):
@@ -579,6 +597,14 @@ class DocsBuilderTest(unittest.TestCase):
             self.assertEqual(head.action, "failed")
             self.assertIn("not accessible", head.detail)
             self.assertEqual(self.build.classify(head, {}, False).action, "failed")
+            # Through the loop that uses it: the other pair still gets its plan.
+            decisions = self.build.plan_run(
+                ["repo"], ("main", "develop"), self.build.empty_state(), False
+            )
+            self.assertEqual(
+                {d.key: d.action for d in decisions},
+                {"repo/main": "failed", "repo/develop": "failed"},
+            )
         finally:
             self.build.head_sha = original
 
