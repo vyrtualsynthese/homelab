@@ -13,6 +13,12 @@ minute. A second workload is an unprivileged nginx that serves the resulting dir
 - One site per (repository, ref), served at `/<repo>/<ref>/` — or at `/<repo>/` when the repository
   publishes one branch only, so that path names no branch. All of them are listed on `/`, as a card
   per repository with one row per branch, the time of its last build and, when there is no site, why.
+- The page opens with one repository named as the entry point, in a **Start here** band above the
+  grid: `handbook` holds what is true whichever repository you are reading, so it is the page a
+  reader should meet first. The band is a chart value (`headline.repo`, `headline.tagline`), not a
+  name in the script, and it carries the same build time and the same failure words its row below
+  does. A failed build there says so above the grid and links the previous site; an empty
+  `headline.repo` renders the page without the band.
 - A failed build never replaces a working site: the previous one keeps serving and the index page
   says what broke and when. A repository whose branch count changes moves its whole tree, and the
   path it left behind is removed — so a URL that names a branch stops answering once that branch is

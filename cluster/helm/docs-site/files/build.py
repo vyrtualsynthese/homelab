@@ -149,6 +149,12 @@ ENV_DEFAULTS = {
     "STATE": "/data/state.json",
     "FULL_REBUILD_AGE": "86400",
     "SCHEDULE": "* * * * *",
+    # The repository the index page opens with, above the grid. Empty means no
+    # band at all, which is the page every deployment before this one published.
+    # A value rather than a name written here, so the builder still knows no
+    # repository by name and a rename is a values edit.
+    "HEADLINE_REPO": "",
+    "HEADLINE_TAGLINE": "",
 }
 
 # Filled in from response headers so a run can report what it spent.
@@ -172,6 +178,8 @@ class Settings:
     site_root: Path
     work_root: Path
     state_path: Path
+    headline_repo: str
+    headline_tagline: str
     full_rebuild_age: int
     schedule: str
 
@@ -256,6 +264,13 @@ def load_settings() -> Settings:
         state_path=state_path,
         full_rebuild_age=age,
         schedule=env["SCHEDULE"].strip() or "* * * * *",
+        # A name that is not safe for a path is refused here rather than
+        # rendered into a link the page cannot honour; an unset name is the
+        # ordinary case and yields no band.
+        headline_repo=check_name("headline repo", env["HEADLINE_REPO"].strip())
+        if env["HEADLINE_REPO"].strip()
+        else "",
+        headline_tagline=env["HEADLINE_TAGLINE"].strip(),
     )
     return _SETTINGS
 
@@ -2219,6 +2234,27 @@ h2 {
 .ref--failed .ref__state { color: var(--ashu-bad); }
 .ref--absent .ref__state { opacity: .75; }
 .empty, .aside { color: var(--ashu-muted); font-size: .85rem; max-width: 52rem; }
+/* The band above the grid: one repository, styled as the first thing to open
+   rather than as one card among many. Same surface and border as a card, with
+   the accent a little stronger, because it is a recommendation and not a
+   catalogue entry. */
+.headline {
+  border: 1px solid var(--ashu-line); border-radius: 14px; padding: 1rem 1.15rem 1.1rem;
+  background: linear-gradient(180deg, rgba(45, 212, 255, .09), rgba(45, 212, 255, .01) 60%),
+              var(--ashu-raised);
+}
+.headline__head { display: flex; align-items: baseline; gap: .7rem; flex-wrap: wrap; }
+.headline h3 { margin: 0; font-size: 1.25rem; letter-spacing: -.015em; margin-right: auto; }
+.headline h3 a { color: var(--ashu-paper); text-decoration: none; }
+.headline h3 a:hover { color: var(--ashu-cyan); }
+.headline__state { color: var(--ashu-muted); font-size: .8rem; font-variant-numeric: tabular-nums; }
+.headline__tagline { margin: .5rem 0 0; color: #b9c6d6; font-size: .92rem; max-width: 48rem; }
+/* The band's own surface is lighter than a card's, which drops the button's
+   `--ashu-cyan-deep` border to 2.7:1 against it -- under the 3:1 a control
+   boundary needs. The full accent clears it at 8.3:1 and marks the band's link
+   as the page's primary action, which is what it is. */
+.headline .ref__open { border-color: var(--ashu-cyan); }
+.headline--failed .headline__state { color: var(--ashu-bad); }
 footer { margin-top: 2.6rem; padding: 1rem 0 0; border-top: 1px solid var(--ashu-line);
          color: var(--ashu-muted); font-size: .8rem; }
 @media (max-width: 34em) { .hub { padding-top: 2rem; } }
@@ -2330,6 +2366,28 @@ def _catalogue(
     ]
 
 
+def _row_state(entry: dict[str, Any], published: bool) -> tuple[str, str]:
+    """The words one pair gets and the mark they carry: `""`, `failed` or `absent`.
+
+    Shared by the grid row and the headline band so the two cannot describe the
+    same build differently: a reader told "built 3 min ago" above the grid and
+    "build failed" on the same repository below it has been told two things.
+    """
+    status = entry.get("status")
+    detail = " ".join(str(entry.get("detail") or "").split())
+    if status == "ok" and published:
+        return "", f"built {_ago(entry.get('built_at'))}"
+    if status == "ok":
+        return "failed", "site missing — the next run rebuilds it"
+    if status == "failed":
+        return "failed", "build failed" + (f" — {_short(detail)}" if detail else "")
+    if status == "absent":
+        return "absent", _short(detail) if detail else "no documentation on this branch"
+    if entry:
+        return "absent", _short(str(status))
+    return "absent", "not built yet"
+
+
 def _ref_item(
     repo: str,
     ref: str,
@@ -2351,30 +2409,16 @@ def _ref_item(
     status = entry.get("status")
     detail = " ".join(str(entry.get("detail") or "").split())
     url = f"/{site_path(repo, ref, shape)}/"
-    css = ""
+    mark, state = _row_state(entry, published)
+    css = f" ref--{mark}" if mark else ""
     link = ""
     title = ""
     if status == "ok" and published:
-        state = f"built {_ago(entry.get('built_at'))}"
         link = f'<a class="ref__open" href="{url}">Open</a>'
-    elif status == "ok":
-        css = " ref--failed"
-        state = "site missing — the next run rebuilds it"
     elif status == "failed":
-        css = " ref--failed"
-        state = "build failed" + (f" — {_short(detail)}" if detail else "")
         title = f' title="{html.escape(detail, quote=True)}"' if detail else ""
         if published:
             link = f'<a class="ref__open" href="{url}">Open last good</a>'
-    elif status == "absent":
-        css = " ref--absent"
-        state = _short(detail) if detail else "no documentation on this branch"
-    elif entry:
-        css = " ref--absent"
-        state = _short(str(status))
-    else:
-        css = " ref--absent"
-        state = "not built yet"
     return (
         f'<li class="ref{css}"><span class="ref__name">{html.escape(ref)}</span>'
         f'<span class="ref__state"{title}>{html.escape(state)}</span>{link}</li>'
@@ -2418,6 +2462,69 @@ def _card(
     )
 
 
+def _headline(
+    settings: Settings,
+    catalogue: list[tuple[str, list[tuple[str, dict[str, Any]]]]],
+    site_root: Path,
+    layout: dict[str, list[str]],
+) -> str:
+    """The band above the grid, or "" when no repository is named as the entry point.
+
+    The handbook is what a reader should open first, so it is named once, above
+    the catalogue, carrying the same build time and the same failure words its
+    row below does: a front page that led with a site that is not there, and said
+    so only halfway down a grid, is the failure this exists to prevent.
+
+    The link is built by `site_path` from the layout, like every other link on
+    the page, so a repository that gains a branch moves this one with it. When no
+    site is on disk the band names the repository without a link, because a link
+    that answers 404 is worse than no link.
+    """
+    if not settings.headline_repo:
+        return ""
+    repo = settings.headline_repo
+    pairs = dict(next((entry for name, entry in catalogue if name == repo), []))
+    shape = layout.get(repo) or sorted(pairs)
+    preferred = open_ref(shape)
+    published = {
+        ref
+        for ref in pairs
+        if (site_dir(site_root, repo, ref, shape) / "index.html").is_file()
+    }
+    mark, state = _row_state(pairs.get(preferred) or {}, preferred in published)
+    link = ""
+    if preferred in published:
+        # The label follows the grid row exactly: a failed build's link opens
+        # the previous site, and saying "Open" would promise the new one.
+        label = "Open last good" if mark == "failed" else "Open"
+        link = (
+            f'<a class="ref__open" href="/{site_path(repo, preferred, shape)}/">'
+            f"{label}</a>"
+        )
+    detail = " ".join(str((pairs.get(preferred) or {}).get("detail") or "").split())
+    hint = f' title="{html.escape(detail, quote=True)}"' if detail else ""
+    name = html.escape(repo)
+    title = (
+        f'<a href="/{site_path(repo, preferred, shape)}/">{name}</a>'
+        if preferred in published
+        else name
+    )
+    tagline = (
+        f'<p class="headline__tagline">{html.escape(settings.headline_tagline)}</p>'
+        if settings.headline_tagline
+        else ""
+    )
+    css = f" headline--{mark}" if mark else ""
+    return (
+        "<h2>Start here</h2>\n"
+        f'<section class="headline{css}">\n'
+        f'<div class="headline__head"><h3>{title}</h3>'
+        f'<span class="headline__state"{hint}>{html.escape(state)}</span>{link}</div>\n'
+        f"{tagline}\n"
+        "</section>"
+    )
+
+
 def write_index(site_root: Path, state: dict[str, Any]) -> None:
     """Regenerate `<site_root>/index.html`, the page every repository appears on.
 
@@ -2435,8 +2542,10 @@ def write_index(site_root: Path, state: dict[str, Any]) -> None:
     try:
         loaded = load_settings()
         schedule, refs = loaded.schedule, loaded.refs
+        band_source = loaded
     except ConfigError:
         schedule, refs = ENV_DEFAULTS["SCHEDULE"], ("main", "develop")
+        band_source = None
 
     served = layout_of(state, refs, Path(site_root))
     catalogue = _catalogue(state, refs)
@@ -2462,6 +2571,11 @@ def write_index(site_root: Path, state: dict[str, Any]) -> None:
             '<h2>Repositories</h2>\n<p class="empty">No build has been recorded yet. '
             "The next run fills this page.</p>"
         )
+
+    if band_source is not None:
+        band = _headline(band_source, catalogue, Path(site_root), served)
+        if band:
+            body = band + "\n" + body
 
     invisible = sorted(state.get("invisible") or [])
     if invisible:
