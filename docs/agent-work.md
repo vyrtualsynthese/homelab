@@ -1,29 +1,27 @@
 # Agent work: this repository's plans and specs
 
 > **In one line.** `docs/superpowers/` holds this repository's designs and plans, written by agents
-> for agents: what a spec and a plan are, and how to read one, is a convention and lives in the
-> handbook, so this page is the index by theme and nothing else.
+> for agents; what a spec and a plan are, and how to read one, is a convention and lives in the
+> handbook, so this page indexes them by theme and carries nothing else.
 >
 > **Use it when** you are looking for the argument behind a chart that looks odd, or wondering why a
 > past decision was made · **Verified** 2026-11-17 · **Kind:** reference
 >
 > **Sources** `docs/superpowers/` in this repository
 
-## How to read one, and why the paths are fixed
+## What this page is, and what it is not
 
 [How to read a plan](https://docs.kub.internal/handbook/sessions/plans/) carries the convention: what
-a spec argues and a plan executes, the fixed block a plan opens with, and the rule that a tick means
-planned and executed by an agent rather than done. It holds there rather than here because it is true
-in every repository, and this page is not a second copy of it.
+a spec argues and a plan executes, the fixed block a plan opens with, where the paths sit and why they
+do not move, and the rule that a tick means planned and executed by an agent rather than done. It holds
+there rather than here because it is true in every repository, and this page is not a second copy of it.
 
-What stays local is the indexing. The writing-plans and executing-plans skills find a plan at
-`docs/superpowers/plans/` and its design at `docs/superpowers/specs/`, so this project indexes the
-folder instead of tidying it: nothing under `docs/superpowers/` is edited, moved or renamed. A new
-plan or design gets one row on this page when it is written, and that row is the whole of its
-maintenance here.
+What is local is the indexing. A new plan or design gets one row on this page when it is written, and
+that row is the whole of its maintenance here. The rows are grouped by theme rather than by date,
+because that is how someone looking for the argument behind a chart or a decision arrives at one.
 
 An index is read with the files in front of you, which is why it did not move up: the handbook would
-be a 60-row list of another repository's plans, drifting on every one of them.
+be a list of another repository's plans, drifting on every one of them.
 
 ## Stabilisation programme
 
