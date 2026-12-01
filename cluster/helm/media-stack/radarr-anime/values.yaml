@@ -19,7 +19,7 @@ image:
   # PUID/PGID through s6, so the securityContext cannot use runAsNonRoot.
   repository: lscr.io/linuxserver/radarr
   # -- Pin the tag. Never `latest`. Renovate manages this.
-  tag: "7.0.3.10918-ls328"
+  tag: "7.0.3.10918-ls329"
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []
