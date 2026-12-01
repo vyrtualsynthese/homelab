@@ -278,6 +278,64 @@ class DocsBuilderTest(unittest.TestCase):
         (staging / "index.html").write_text(PAGE, encoding="utf-8")
         return staging
 
+    def test_a_gained_branch_prunes_the_root_index_end_to_end(self) -> None:
+        """The card's other direction: one branch → two, against an old state.
+
+        `_publish` renames only the branch tree, so the root index a one-branch
+        layout left behind survives the move unless it is pruned first. The state
+        here is the one a cluster running the deployed builder holds — `ok` and
+        no `path` — because the field is newer than every state on disk.
+        """
+        site = self.tmp / "gain-site"
+        state_path = self.tmp / "gain-state.json"
+        (site / "gained").mkdir(parents=True)
+        (site / "gained/index.html").write_text(PAGE, encoding="utf-8")
+        state = self.build.empty_state()
+        state["refs"]["gained/main"] = {"status": "ok", "built_at": self.build.now_iso()}
+        originals = (self.build.fetch_tarball, self.build.build_site, dict(os.environ))
+
+        def fake_tarball(repo: str, ref: str, workdir: Path) -> Path:
+            checkout = Path(workdir) / f"{repo}__{ref}" / "src"
+            (checkout / "docs").mkdir(parents=True)
+            (checkout / "docs/index.md").write_text("# page\n", encoding="utf-8")
+            return checkout
+
+        def fake_build(repo, ref, src, root, work, published) -> None:
+            self.build._publish(repo, ref, self.make_site(), root, work, published)
+
+        self.build.fetch_tarball = fake_tarball
+        self.build.build_site = fake_build
+        os.environ.update(SITE_ROOT=str(site), STATE=str(state_path), REFS="main,develop")
+        self.build._SETTINGS = None
+        try:
+            settings = self.build.load_settings()
+            # Both branches are in the plan, so the layout has two and the tree
+            # at the root is the leftover of the shape it is leaving.
+            decisions = [
+                self.build.Decision("gained", "main", "build"),
+                self.build.Decision("gained", "develop", "build"),
+            ]
+            code = self.build.execute(decisions, state, settings)
+        finally:
+            self.build.fetch_tarball, self.build.build_site = originals[0], originals[1]
+            os.environ.clear()
+            os.environ.update(originals[2])
+            self.build._SETTINGS = None
+        self.assertEqual(code, 0)
+        self.assertFalse(
+            (site / "gained/index.html").exists(),
+            "the stale root index outlived the move to two branches",
+        )
+        self.assertTrue(
+            (site / "gained/main/index.html").is_file(), "no site at /gained/main/"
+        )
+        self.assertTrue(
+            (site / "gained/develop/index.html").is_file(),
+            "no site at /gained/develop/",
+        )
+        recorded = json.loads(state_path.read_text(encoding="utf-8"))
+        self.assertEqual(recorded["refs"]["gained/main"]["path"], "gained/main")
+
     def test_a_failed_build_after_a_shape_change_restores_the_old_site(self) -> None:
         """The file's promise: a failed build leaves the previous site serving.
 
@@ -508,12 +566,40 @@ class DocsBuilderTest(unittest.TestCase):
         self.assertEqual(self.prune(state, {"solo": ["main"]}, set()), [])
         self.assertTrue((self.site / "solo/main/index.html").is_file())
 
-    def test_an_unrecorded_shape_is_not_guessed_at(self) -> None:
-        """A state file written before the path was recorded has nothing to compare."""
-        self.write_pages("solo/main/index.html")
-        state = {"refs": {"solo/main": {"status": "ok"}}}
-        self.assertEqual(self.prune(state, {"solo": ["main"]}, {"solo"}), [])
-        self.assertTrue((self.site / "solo/main").is_dir())
+    def test_an_unrecorded_two_branch_shape_still_keeps_its_tree(self) -> None:
+        """No `path` and two branches: the root index is a leftover, the rest stands.
+
+        A state written before `path` was recorded says nothing about where the
+        pair was published. The one thing the tree can be asked is whether the
+        repository has a site at its own root, which only the one-branch shape
+        writes — so with two branches planned, that index is the leftover and the
+        tree moves whole. Guessing the other way would remove a live site.
+        """
+        self.write_pages("gained/index.html", "gained/main/index.html")
+        state = {"refs": {"gained/main": {"status": "ok"}}}
+        pruned = self.prune(state, {"gained": ["main", "develop"]}, {"gained"})
+        self.assertEqual([repo for repo, _ in pruned], ["gained"])
+        self.assertFalse(
+            (self.site / "gained/index.html").exists(), "the stale root index stayed"
+        )
+        self.assertTrue(
+            (pruned[0][1] / "main/index.html").is_file(),
+            "the branch tree was deleted rather than set aside",
+        )
+
+    def test_an_unrecorded_one_branch_shape_is_not_guessed_at(self) -> None:
+        """The shape the recorded path would have named is the shape it already has."""
+        self.write_pages("kept/main/index.html")
+        state = {"refs": {"kept/main": {"status": "ok"}}}
+        self.assertEqual(self.prune(state, {"kept": ["main"]}, {"kept"}), [])
+        self.assertTrue((self.site / "kept/main").is_dir())
+
+    def test_an_unrecorded_shape_with_no_root_index_is_left_alone(self) -> None:
+        """A two-branch tree with no site at the root has nothing stale to remove."""
+        self.write_pages("plain/develop/index.html")
+        state = {"refs": {"plain/develop": {"status": "ok"}}}
+        self.assertEqual(self.prune(state, {"plain": ["main", "develop"]}, {"plain"}), [])
+        self.assertTrue((self.site / "plain/develop").is_dir())
 
     def test_a_recorded_path_outside_one_or_two_segments_is_refused(self) -> None:
         for name, value in (
