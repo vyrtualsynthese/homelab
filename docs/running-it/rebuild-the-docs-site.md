@@ -10,8 +10,11 @@
 
 ## What runs
 
-`https://docs.kub.internal/` serves one site per repository and ref, at `/<repo>/<ref>/`: this repository
-on `develop` is `/homelab/develop/`. The root page is a catalogue: one row per pair, with the verdict.
+`https://docs.kub.internal/` serves one site per repository, at `/<repo>/` — except a repository that
+publishes both branches, which keeps one site per branch at `/<repo>/<ref>/`: this repository on
+`develop` is `/homelab/develop/`, while `handbook` is `/handbook/`. The branch segment follows the
+branches, not the pair, so a URL never names a branch when there is only one. The root page is a
+catalogue: one row per pair, with the verdict.
 
 The builder is a CronJob in namespace `docs` running a Python script in the MkDocs Material image. An
 unprivileged nginx serves the same directory read-only on port 8080. Both are pinned to `nuc0`, where
@@ -40,8 +43,11 @@ request, so an unchanged head answers `304` at no rate-limit cost. Only a moved 
 tarball, not a clone — and rebuilt.
 
 Only `main` and `develop` are built; feature branches, tags and worktrees are out of scope, so a page
-written on a branch appears after the merge. A full rebuild runs daily (`fullRebuildAge`, 86400s),
-which catches a change to the shared template that no head records.
+written on a branch appears after the merge. A repository whose documentation is on one branch only is
+served at `/<repo>/`; one that publishes both keeps the branch in the path, `/<repo>/<ref>/`. When
+that changes, the repository's tree moves and the path it left behind is removed, so the old URL stops
+answering rather than serving a page nothing links to. A full rebuild runs daily (`fullRebuildAge`,
+86400s), which catches a change to the shared template that no head records.
 
 The state file at `/data/state.json` is what makes the next run cheap: per pair, the head it last saw,
 the last good build, the verdict and the failure count. It sits outside the served tree; a changed
