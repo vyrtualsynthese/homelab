@@ -582,6 +582,143 @@ class DocsBuilderTest(unittest.TestCase):
         finally:
             self.build.head_sha = original
 
+    def test_the_run_that_adds_a_branch_builds_both(self) -> None:
+        """The card: `main` is not lost because the run leaves the one-branch shape."""
+        site = self.tmp / "both-site"
+        state_path = self.tmp / "both-state.json"
+        (site / "growing").mkdir(parents=True)
+        (site / "growing/index.html").write_text(PAGE, encoding="utf-8")
+        state = self.build.empty_state()
+        state["refs"]["growing/main"] = {
+            "status": "ok",
+            "built_at": self.build.now_iso(),
+            "sha": "sha-main",
+            "etag": "etag-main",
+            "digest": self.build.entry_digest("sha-main", "etag-main"),
+        }
+        originals = (
+            self.build.head_sha,
+            self.build.fetch_tarball,
+            self.build.build_site,
+            dict(os.environ),
+        )
+        self.build.head_sha = lambda repo, ref, etag: (
+            ("sha-main", "etag-main", "unchanged")
+            if ref == "main"
+            else ("sha-develop", "etag-develop", "changed")
+        )
+
+        def fake_tarball(repo: str, ref: str, workdir: Path) -> Path:
+            checkout = Path(workdir) / f"{repo}__{ref}" / "src"
+            (checkout / "docs").mkdir(parents=True)
+            (checkout / "docs/index.md").write_text("# page\n", encoding="utf-8")
+            return checkout
+
+        def fake_build(repo, ref, src, root, work, published) -> None:
+            self.build._publish(repo, ref, self.make_site(), root, work, published)
+
+        self.build.fetch_tarball = fake_tarball
+        self.build.build_site = fake_build
+        os.environ.update(
+            SITE_ROOT=str(site), STATE=str(state_path), REFS="main,develop"
+        )
+        self.build._SETTINGS = None
+        try:
+            settings = self.build.load_settings()
+            decisions = self.build.plan_run(
+                ["growing"], settings.refs, state, False, False, settings.site_root
+            )
+            self.assertEqual(
+                {d.key: d.action for d in decisions},
+                {"growing/main": "build", "growing/develop": "build"},
+                "`main` is present at the one-branch path the run is leaving",
+            )
+            code = self.build.execute(decisions, state, settings)
+        finally:
+            self.build.head_sha = originals[0]
+            self.build.fetch_tarball, self.build.build_site = originals[1], originals[2]
+            os.environ.clear()
+            os.environ.update(originals[3])
+            self.build._SETTINGS = None
+        self.assertEqual(code, 0)
+        self.assertTrue(
+            (site / "growing/main/index.html").is_file(), "no site at /growing/main/"
+        )
+        self.assertTrue(
+            (site / "growing/develop/index.html").is_file(),
+            "no site at /growing/develop/",
+        )
+        self.assertFalse(
+            (site / "growing/index.html").exists(), "the root index survived"
+        )
+
+    def test_a_settled_plan_asks_each_head_once(self) -> None:
+        """The loop must not spend a conditional request per pass."""
+        calls: list[tuple[str, str]] = []
+        original = self.build.head_sha
+
+        def counting(repo: str, ref: str, etag: str | None):
+            calls.append((repo, ref))
+            return "sha-" + ref, "etag-" + ref, "changed"
+
+        self.build.head_sha = counting
+        try:
+            state = self.build.empty_state()
+            decisions = self.build.plan_run(
+                ["one", "two"], ("main", "develop"), state, False
+            )
+        finally:
+            self.build.head_sha = original
+        self.assertEqual(
+            sorted(calls),
+            [("one", "develop"), ("one", "main"), ("two", "develop"), ("two", "main")],
+            "one conditional request per pair, not one per classification pass",
+        )
+        self.assertEqual(len(decisions), 4)
+
+    def test_a_branch_with_no_docs_does_not_move_the_surviving_site(self) -> None:
+        """An `absent` branch holds no documentation, so it names no path.
+
+        The loop only ever grows the layout from branches it is about to build,
+        so the mirror case — a repository that *loses* a branch — is discovered in
+        `execute`, which restores the tree it moved aside. What is reachable here
+        is the mixed repository: one branch publishing, one with nothing to
+        publish, and the survivor must stay where it is.
+        """
+        original = self.build.head_sha
+        self.build.head_sha = lambda repo, ref, etag: (
+            ("sha-main", "etag-main", "unchanged")
+            if ref == "main"
+            else (None, None, "absent")
+        )
+        try:
+            state = self.build.empty_state()
+            state["refs"]["mixed/main"] = {
+                "status": "ok",
+                "built_at": self.build.now_iso(),
+                "sha": "sha-main",
+                "etag": "etag-main",
+                "digest": self.build.entry_digest("sha-main", "etag-main"),
+                "path": "mixed",
+            }
+            state["refs"]["mixed/develop"] = {"status": "absent"}
+            self.write_pages("mixed/index.html")
+            decisions = self.build.plan_run(
+                ["mixed"], ("main", "develop"), state, False
+            )
+            planned = self.build.planned_layout(state, ("main", "develop"), decisions)
+        finally:
+            self.build.head_sha = original
+        self.assertEqual(
+            {d.key: d.action for d in decisions},
+            {"mixed/main": "skip", "mixed/develop": "absent"},
+        )
+        self.assertEqual(
+            planned,
+            {"mixed": ["main"]},
+            "a branch with no docs must not give the repository a second path",
+        )
+
     def test_probe_tells_a_deleted_repository_from_a_refused_one(self) -> None:
         original = self.build.http_get
         try:
