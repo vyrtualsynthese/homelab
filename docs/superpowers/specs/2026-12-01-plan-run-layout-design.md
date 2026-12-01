@@ -51,8 +51,10 @@ planned_layout (shape the run ends in) {'handbook': ['main', 'develop']}
 
 **A — probe once, classify against the planned layout, repeat until the layout settles.** *(chosen)*
 The head a pair is asked for does not depend on the layout, so the conditional check is done once and
-the layout is refreshed from the decisions already in hand. A branch the new plan adds can only make
-more pairs read as lost, never fewer, so the loop is monotone and ends within the branch count.
+the layout is refreshed from the decisions already in hand. The set of decisions that read the layout
+does not depend on the layout either, so the second pass always agrees with the first and the loop
+stops. (It is *not* monotone: a branch the plan adds can turn a pair that read as lost into a present
+one. See "The invariant the loop rests on".)
 
 **B — check both shapes in `published_missing`, and let the pair heal next run.** A two-line change.
 It leaves the site answering 403 for up to a minute, and the card's own verification is "the run that
@@ -64,15 +66,16 @@ truth. This is the fixed point A computes, spelled as one iteration with no proo
 
 ## The design
 
-`collect_plan` gains no parameters. A new function carries the loop:
+A new function carries the loop (`collect_plan`, its only other caller, is deleted: nothing else
+passed a layout):
 
 ```python
 def plan_run(repos, refs, state, full, retry_failed, site_root):
     """The plan, answered against the layout the run ends in.
 
-    Every head is asked for exactly once ... A branch this plan adds can only turn
-    a pair that looked present into one that looks lost, never the reverse, so the
-    loop is monotone and ends within one pass per branch.
+    Every head is asked for exactly once ... the layout-varying decisions are the
+    pairs already in layout_of, and their membership does not depend on the layout,
+    so the second pass agrees with the first and the loop stops.
     """
     heads = {(repo, ref): decide(...) without the layout}   # no I/O a second time
     layout = layout_of(state, refs, site_root)
@@ -82,18 +85,36 @@ def plan_run(repos, refs, state, full, retry_failed, site_root):
         if planned == layout:
             return decisions
         layout = planned
-    return decisions  # monotone: unreachable unless refs is empty
+    return decisions  # unreachable while the invariant below holds
 ```
 
 To keep the head probe single, `decide` splits in two along the seam it already has: the head check
 and the classification. `decide` keeps its signature and stays the whole answer for a caller with a
 layout in hand; the two halves are `probe_head` (the conditional check, returning the fetched state)
-and `classify` (the pure decision from that state and a layout). `collect_plan` keeps its signature
-and calls `classify` — every caller that passes a layout behaves exactly as today.
+and `classify` (the pure decision from that state and a layout). `decide` is their composition, so
+every caller and every existing test keeps its answer.
 
-`main` calls `plan_run` instead of `collect_plan`. Nothing else changes: `execute` still computes
+`main` calls `plan_run`. Nothing else changes: `execute` still computes
 `planned_layout` itself, from the same decisions and the same state, so it publishes the same shape
 the plan was answered against.
+
+## The invariant the loop rests on
+
+The first draft argued the loop converges because the layout only grows, a branch the plan adds turning
+a present pair into a lost one and never the reverse. The whole-branch review found that false: a
+repository serving `<repo>/main/index.html` with no root index — the collapsed tree an interrupted run
+leaves — reads `lost` while the layout is `[main]` and present once it is `[main, develop]`. The right
+answer both times, and the reverse of the claim.
+
+The property still holds, on this instead: `classify` asks the layout only for `lost`, and that check
+is guarded by "the state says `ok`, or it has a `built_at`" — which is `layout_of`'s own membership
+rule. So a pair outside the layout returns `lost` false whatever the layout is, and the branches the
+plan adds are exactly the `build` decisions among the members. That set does not depend on the layout,
+which makes the second pass identical to the first. Two passes always suffice; the cap is the branch
+count so a later change to `lost` or `planned_layout` cannot spin, and the post-loop `return`
+reclassifies under the last computed layout rather than returning the previous pass's answer.
+
+A test pins the counterexample end to end, so the corrected argument cannot quietly rot back.
 
 ## What this does not change
 
