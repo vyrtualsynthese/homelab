@@ -108,11 +108,16 @@ answer both times, and the reverse of the claim.
 
 The property still holds, on this instead: `classify` asks the layout only for `lost`, and that check
 is guarded by "the state says `ok`, or it has a `built_at`" — which is `layout_of`'s own membership
-rule. So a pair outside the layout returns `lost` false whatever the layout is, and the branches the
-plan adds are exactly the `build` decisions among the members. That set does not depend on the layout,
-which makes the second pass identical to the first. Two passes always suffice; the cap is the branch
-count so a later change to `lost` or `planned_layout` cannot spin, and the post-loop `return`
-reclassifies under the last computed layout rather than returning the previous pass's answer.
+rule. So a pair outside the layout returns `lost` false whatever the layout is, and its decision
+cannot vary. Membership moves only by the `build` decisions of those non-members, and those are fixed,
+so the second pass computes the same *planned layout* and returns under it.
+
+Its *decisions* may differ from the first pass's — that is the point, and why the loop must not return
+the first pass. A pair the plan pulls into two branches reads `lost` under `[main]` and present under
+`[main, develop]`; the second answer is the one `execute` publishes against. Two passes always
+suffice; the cap is the branch count so a later change to `lost` or `planned_layout` cannot spin, and
+the post-loop `return` reclassifies under the last computed layout rather than returning the previous
+pass's answer.
 
 A test pins the counterexample end to end, so the corrected argument cannot quietly rot back.
 
