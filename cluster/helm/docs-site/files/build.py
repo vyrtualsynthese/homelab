@@ -2219,27 +2219,6 @@ def decide(
     return classify(head, stored, full, retry_failed, layout)
 
 
-def collect_plan(
-    repos: list[str],
-    refs: tuple[str, ...],
-    state: dict[str, Any],
-    full: bool,
-    retry_failed: bool = False,
-    layout: dict[str, list[str]] | None = None,
-) -> list[Decision]:
-    """One head check per pair, classified against the layout it was given.
-
-    A caller with no layout in hand wants `plan_run`, not this: the layout that
-    answers a plan is the one the run *ends* in, and it depends on the plan.
-    """
-    decisions: list[Decision] = []
-    for repo in repos:
-        for ref in refs:
-            stored = state["refs"].get(f"{repo}/{ref}") or {}
-            decisions.append(decide(repo, ref, stored, full, retry_failed, layout))
-    return decisions
-
-
 def plan_run(
     repos: list[str],
     refs: tuple[str, ...],
