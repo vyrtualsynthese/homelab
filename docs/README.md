@@ -4,7 +4,7 @@
 > them, and where the answer to your question already lives.
 >
 > **Use it when** you are new to the cluster, or you cannot remember which page owns a subject ·
-> **Verified** 2026-11-22 · **Kind:** explanation
+> **Verified** 2026-11-22, the rules' home 2026-12-01 · **Kind:** explanation
 >
 > **Sources** `mkdocs.yml`, `AGENTS.md`, the pages under `docs/`
 
@@ -43,8 +43,9 @@ Most of what looks strange at first follows from five rules. Each links the page
 | **Check a fact**: is this hostname public, which chart do I copy, who can sign in where | [Reference](reference/README.md), where the tables are, each one dated and regenerable |
 
 Two subjects are read before touching them rather than after: [Security](security/README.md) for what
-keeps the place closed, and [the rules these pages obey](documentation-rules.md) for how a page is
-written and edited.
+keeps the place closed, and
+[the rules these pages obey](https://github.com/vyrtualsynthese/handbook/blob/main/docs/sessions/documentation-rules.md)
+for how a page is written and edited.
 
 Work is not on this list because it is not a page: the board at
 [vikunja.kub.internal](https://vikunja.kub.internal) is the state of the work, and when a plan's checkboxes
@@ -67,24 +68,39 @@ Two pages finish the set: [Applications](how-it-works/applications.md) is the ca
 application with its node, route and protection — and [The shape and why](how-it-works/the-shape-and-why.md)
 explains what failed in 2026 and which constraints became the five rules above.
 
+## Which page owns which question
+
+[The rules](https://github.com/vyrtualsynthese/handbook/blob/main/docs/sessions/documentation-rules.md)
+say a fact has one home and is otherwise stated by link. This table is this repository's own tree,
+which is why it is here and not with them.
+
+| The question | The page | Kind |
+|---|---|---|
+| Why is the cluster shaped this way? | [the-shape-and-why.md](how-it-works/the-shape-and-why.md) | explanation |
+| Which machine runs this application? | [applications.md](how-it-works/applications.md) | reference |
+| Is this hostname reachable from outside, and what gates it? | [routes.md](reference/routes.md) | reference, generated |
+| Who signs in to what, and how? | [sso-applications.md](reference/sso-applications.md) | reference |
+| How does a request reach an application? | [network.md](how-it-works/network.md) | explanation |
+| Where does a secret come from? | [secrets.md](secrets.md) | reference |
+| What is backed up, and when? | [backups.md](how-it-works/backups.md) | explanation |
+| What is broken right now? | [every-day.md](running-it/every-day.md) | how-to |
+| Why was this decided? | [the decision records](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/index.md) | record |
+
 ## The four kinds of page
 
-Every page under `docs/` is one of four things, and the kind is in its opening blockquote. The kind
-decides who may edit it and when — the rules are [documentation-rules.md](documentation-rules.md).
+Every page under `docs/` is one of four kinds — explanation, how-to, reference, record — and the kind
+is in its opening blockquote. [The rules](https://github.com/vyrtualsynthese/handbook/blob/main/docs/sessions/documentation-rules.md)
+are the handbook's, because they bind every repository, and they say what each kind is and who may
+edit it. This page does not restate them.
 
-| Kind | What it is | How it changes |
-|---|---|---|
-| **Explanation** | how a part of the place works and why it is shaped that way — How it works, the two section openings | rewritten when the understanding changes, with its `Verified` date moved |
-| **How-to** | a procedure to run: preconditions, commands, what success looks like, the rollback | proved by running it, then edited only by the change that alters the procedure |
-| **Reference** | a table of current fact: hostnames, charts, metrics, Secrets, what is covered | regenerated from its source where it can be, re-read where it cannot |
-| **Record** | what was true on a date: an audit, a decision, a completed cutover | never edited after the fact; a new record supersedes it |
-
-A page that is none of the four is a page that has not decided what it is, and the check in
-`hack/check-docs.sh` says so.
+What holds here is the check: the banner that declares the kind is read by `hack/check-docs.sh`, so a
+page that is none of the four is a page that has not decided what it is, and the check says so.
 
 ## Freshness
 
-A page carries the date it was last verified and the files it was written from, and is re-verified
-rather than guessed at. A record says so in its kind and is not edited afterwards: the audit set is
-records, so read their date before trusting a claim about what is running. No page lists counts —
-[Every day](running-it/every-day.md) asks the cluster instead.
+A page carries the date it was last verified and the files it was written from, and a record is not
+edited after the day it was written — both are
+[the rules](https://github.com/vyrtualsynthese/handbook/blob/main/docs/sessions/documentation-rules.md).
+What follows from them here: the audit set is records, so read their date before trusting a claim
+about what is running. No page lists counts — [Every day](running-it/every-day.md) asks the cluster
+instead.
