@@ -2210,12 +2210,75 @@ def collect_plan(
     retry_failed: bool = False,
     layout: dict[str, list[str]] | None = None,
 ) -> list[Decision]:
+    """One head check per pair, classified against the layout it was given.
+
+    A caller with no layout in hand wants `plan_run`, not this: the layout that
+    answers a plan is the one the run *ends* in, and it depends on the plan.
+    """
     decisions: list[Decision] = []
     for repo in repos:
         for ref in refs:
             stored = state["refs"].get(f"{repo}/{ref}") or {}
             decisions.append(decide(repo, ref, stored, full, retry_failed, layout))
     return decisions
+
+
+def plan_run(
+    repos: list[str],
+    refs: tuple[str, ...],
+    state: dict[str, Any],
+    full: bool,
+    retry_failed: bool = False,
+    site_root: Path | None = None,
+) -> list[Decision]:
+    """The plan, answered against the layout the run ends in.
+
+    The layout decides where a pair's site lives, and `classify` reads it for one
+    question — whether a pair that published before has lost its site. So the
+    plan has to be answered against the layout the run is *going* to have:
+    `layout_of` is the shape the tree is in now, and on the run that gives a
+    repository its second branch, `main` is still at `<repo>/index.html`. Asked
+    against today's shape it reads as present, is skipped, and `prune_sites` —
+    which correctly uses the end shape — moves its tree aside for `develop` to
+    be published into. The site is then missing until the next run (card
+    `/tasks/1047`).
+
+    The layout is derived from the plan, and the plan from the layout, so this is
+    a fixed point rather than a lookup. Two facts make it cheap to compute:
+
+    - the head check does not depend on the layout, so every head is asked for
+      exactly once (`probe_head`) and only the classification is repeated;
+    - a branch the plan adds can only turn a pair that looked present into one
+      that looks lost, never the reverse, so the layout only ever grows and the
+      loop ends within one pass per branch.
+
+    `execute` computes `planned_layout` itself from the decisions it is handed,
+    and that is the same function and the same state this used — so the publish
+    follows the shape the plan was answered against.
+    """
+    heads = {
+        (repo, ref): probe_head(repo, ref, state["refs"].get(f"{repo}/{ref}") or {})
+        for repo in repos
+        for ref in refs
+    }
+    layout = layout_of(state, refs, site_root)
+    decisions: list[Decision] = []
+    for _ in range(len(refs) + 1):
+        decisions = [
+            classify(
+                head,
+                state["refs"].get(f"{head.repo}/{head.ref}") or {},
+                full,
+                retry_failed,
+                layout,
+            )
+            for head in heads.values()
+        ]
+        planned = planned_layout(state, refs, decisions, site_root)
+        if planned == layout:
+            return decisions
+        layout = planned
+    return decisions  # monotone, so this is the last pass's answer
 
 
 def forget_repo(state: dict[str, Any], name: str) -> None:
@@ -2977,8 +3040,8 @@ def main(argv: list[str] | None = None) -> int:
     if retry_failed:
         print(f"# new builder ({stamp}): failed pairs are retried once")
 
-    decisions = collect_plan(
-        repos, settings.refs, state, full, retry_failed, layout_of(state, settings.refs)
+    decisions = plan_run(
+        repos, settings.refs, state, full, retry_failed, settings.site_root
     )
     for decision in decisions:
         print(decision.line())
