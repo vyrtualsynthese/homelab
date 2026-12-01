@@ -15,7 +15,7 @@ image:
   # build; GHCR is what upstream publishes to.
   repository: ghcr.io/recyclarr/recyclarr
   # -- Pin the tag. Renovate manages this. Keep appVersion equal to it.
-  tag: "8.8.1"
+  tag: "9.0.0"
   # -- The tag is pinned, so pulling every time buys nothing.
   pullPolicy: IfNotPresent
 
