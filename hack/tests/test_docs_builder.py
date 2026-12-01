@@ -537,6 +537,51 @@ class DocsBuilderTest(unittest.TestCase):
         finally:
             self.build.head_sha = original
 
+    def test_decide_is_the_probe_classified_against_a_layout(self) -> None:
+        """Splitting the seam must not change one answer.
+
+        `decide` is what every existing caller and test goes through; the split
+        exists so the plan can be answered twice without re-sending a head.
+        """
+        original = self.build.head_sha
+        self.build.head_sha = lambda repo, ref, etag: ("sha1", "etag1", "changed")
+        try:
+            stored = {
+                "sha": "sha0",
+                "etag": "etag0",
+                "digest": self.build.entry_digest("sha0", "etag0"),
+                "built_at": "2026-11-30T00:00:00+00:00",
+                "status": "ok",
+            }
+            head = self.build.probe_head("repo", "main", stored)
+            self.assertEqual(head.action, "fetch")
+            self.assertEqual(head.sha, "sha1")
+
+            for layout in (None, {}, {"repo": ["main"]}, {"repo": ["main", "develop"]}):
+                self.assertEqual(
+                    self.build.classify(head, stored, False, False, layout),
+                    self.build.decide("repo", "main", stored, False, False, layout),
+                    f"the split changed the answer for layout {layout}",
+                )
+        finally:
+            self.build.head_sha = original
+
+    def test_a_failed_head_stays_that_pairs_failure(self) -> None:
+        """A GitHub error while probing must not escape the new loop."""
+        original = self.build.head_sha
+
+        def refuse(repo: str, ref: str, etag: str | None):
+            raise self.build.GithubError(403, "Resource not accessible by integration")
+
+        self.build.head_sha = refuse
+        try:
+            head = self.build.probe_head("repo", "main", {})
+            self.assertEqual(head.action, "failed")
+            self.assertIn("not accessible", head.detail)
+            self.assertEqual(self.build.classify(head, {}, False).action, "failed")
+        finally:
+            self.build.head_sha = original
+
     def test_probe_tells_a_deleted_repository_from_a_refused_one(self) -> None:
         original = self.build.http_get
         try:
