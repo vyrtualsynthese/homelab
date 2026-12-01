@@ -96,9 +96,7 @@ JSON_TIMEOUT = 30  # seconds, one small API answer
 DOWNLOAD_TIMEOUT = 300  # seconds, a whole tarball
 MAX_LIST_PAGES = 50  # 50 pages of 100 repositories; more than this owner has
 DETAIL_LIMIT = 400  # characters kept in the state and the index, so they stay readable
-LOG_DETAIL_LIMIT = (
-    4000  # characters kept in the pod log, where a reader can act on them
-)
+LOG_DETAIL_LIMIT = 4000  # characters kept in the pod log, where a reader can act on them
 
 # MkDocs-Material prints an end-of-life notice on every run, boxed, coloured and
 # longer than `DETAIL_LIMIT`. Keeping the *end* of the output and dropping those
@@ -192,11 +190,7 @@ _RUN_ID: str | None = None
 
 def check_name(kind: str, value: str) -> str:
     """Return `value` when it is safe to use in a path or a URL, else raise."""
-    if (
-        not isinstance(value, str)
-        or not NAME_PATTERN.fullmatch(value)
-        or value in {".", ".."}
-    ):
+    if not isinstance(value, str) or not NAME_PATTERN.fullmatch(value) or value in {".", ".."}:
         raise ConfigError(f"refusing unsafe {kind} name {value!r}")
     return value
 
@@ -223,17 +217,13 @@ def load_settings() -> Settings:
     try:
         age = int(env["FULL_REBUILD_AGE"])
     except ValueError:
-        raise ConfigError(
-            f"FULL_REBUILD_AGE is not a number: {env['FULL_REBUILD_AGE']!r}"
-        ) from None
+        raise ConfigError(f"FULL_REBUILD_AGE is not a number: {env['FULL_REBUILD_AGE']!r}") from None
     if age < 0:
         raise ConfigError("FULL_REBUILD_AGE is negative")
 
     site_root = Path(env["SITE_ROOT"])
     work_setting = env["WORK_ROOT"].strip()
-    work_root = (
-        Path(work_setting) if work_setting else site_root.parent / WORK_DIR_DEFAULT_NAME
-    )
+    work_root = Path(work_setting) if work_setting else site_root.parent / WORK_DIR_DEFAULT_NAME
     state_path = Path(env["STATE"])
 
     # A work root inside the served tree is the exposure this layout exists to
@@ -297,12 +287,7 @@ def scrub(text: str) -> str:
 
 
 def now_iso() -> str:
-    return (
-        datetime.now(timezone.utc)
-        .replace(microsecond=0)
-        .isoformat()
-        .replace("+00:00", "Z")
-    )
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
 # --------------------------------------------------------------------------- #
@@ -334,10 +319,7 @@ def api_headers(token: str, extra: dict[str, str] | None = None) -> dict[str, st
 def _remember_rate_limit(headers: Any) -> None:
     if headers is None:
         return
-    for header, key in (
-        ("X-RateLimit-Remaining", "remaining"),
-        ("X-RateLimit-Limit", "limit"),
-    ):
+    for header, key in (("X-RateLimit-Remaining", "remaining"), ("X-RateLimit-Limit", "limit")):
         value = headers.get(header)
         if value is None:
             continue
@@ -430,9 +412,7 @@ def list_repos(owner: str) -> list[str]:
     # GitHub logins are case-insensitive, so `REPO_OWNER=VyrtualSynthèse`-style
     # spelling must not fall back to the public-only catalogue.
     if login is not None and login.casefold() == owner.casefold():
-        catalogue = (
-            f"{API_ROOT}/user/repos?per_page=100&affiliation=owner&visibility=all"
-        )
+        catalogue = f"{API_ROOT}/user/repos?per_page=100&affiliation=owner&visibility=all"
     else:
         catalogue = f"{API_ROOT}/users/{owner}/repos?per_page=100&type=owner"
 
@@ -442,20 +422,14 @@ def list_repos(owner: str) -> list[str]:
         if status == 404:
             raise GithubError(status, f"owner {owner!r} not found")
         if status != 200:
-            raise GithubError(
-                status, f"repository listing page {page}: {api_message(body, status)}"
-            )
+            raise GithubError(status, f"repository listing page {page}: {api_message(body, status)}")
 
         try:
             payload = json.loads(body.decode("utf-8"))
         except ValueError:
-            raise GithubError(
-                status, f"repository listing page {page}: not JSON"
-            ) from None
+            raise GithubError(status, f"repository listing page {page}: not JSON") from None
         if not isinstance(payload, list):
-            raise GithubError(
-                status, f"repository listing page {page}: unexpected JSON shape"
-            )
+            raise GithubError(status, f"repository listing page {page}: unexpected JSON shape")
         if not payload:
             break
 
@@ -468,18 +442,13 @@ def list_repos(owner: str) -> list[str]:
             try:
                 check_name("repository", name)
             except ConfigError:
-                print(
-                    f"warning: skipping repository with unusable name {name!r}",
-                    file=sys.stderr,
-                )
+                print(f"warning: skipping repository with unusable name {name!r}", file=sys.stderr)
                 continue
             if name not in seen:
                 seen.add(name)
                 names.append(name)
     else:
-        raise GithubError(
-            None, f"repository listing did not end within {MAX_LIST_PAGES} pages"
-        )
+        raise GithubError(None, f"repository listing did not end within {MAX_LIST_PAGES} pages")
 
     return sorted(names)
 
@@ -510,9 +479,7 @@ def probe_repo(repo: str) -> str:
     raise GithubError(status, f"{repo}: repository probe: {api_message(body, status)}")
 
 
-def head_sha(
-    repo: str, ref: str, etag: str | None
-) -> tuple[str | None, str | None, str | None]:
+def head_sha(repo: str, ref: str, etag: str | None) -> tuple[str | None, str | None, str | None]:
     """Ask GitHub for the head of `ref`, conditionally.
 
     Returns `(sha, new_etag, status)` with status one of:
@@ -552,9 +519,7 @@ def head_sha(
     try:
         payload = json.loads(body.decode("utf-8"))
     except ValueError:
-        raise GithubError(
-            status, f"{repo}/{ref}: commit response is not JSON"
-        ) from None
+        raise GithubError(status, f"{repo}/{ref}: commit response is not JSON") from None
     sha = payload.get("sha") if isinstance(payload, dict) else None
     if not isinstance(sha, str) or not sha:
         raise GithubError(status, f"{repo}/{ref}: commit response carries no sha")
@@ -579,9 +544,7 @@ def _checked_members(tar: tarfile.TarFile, destination: Path) -> list[tarfile.Ta
         try:
             target.relative_to(root)
         except ValueError:
-            raise GithubError(
-                None, f"refusing out-of-tree member {member.name!r} in tarball"
-            ) from None
+            raise GithubError(None, f"refusing out-of-tree member {member.name!r} in tarball") from None
         members.append(member)
     return members
 
@@ -605,9 +568,7 @@ def fetch_tarball(repo: str, ref: str, workdir: Path) -> Path:
     # folder as non-existent. The archive's own modes are left alone; only this
     # outer directory is opened up, to the same 0755 every other work path has.
     os.chmod(unpack, 0o755)
-    handle, archive_name = tempfile.mkstemp(
-        prefix=f".{repo}__{ref}.", suffix=".tar.gz", dir=workdir
-    )
+    handle, archive_name = tempfile.mkstemp(prefix=f".{repo}__{ref}.", suffix=".tar.gz", dir=workdir)
     os.close(handle)
     archive = Path(archive_name)
 
@@ -622,8 +583,7 @@ def fetch_tarball(repo: str, ref: str, workdir: Path) -> Path:
                     shutil.copyfileobj(response, sink)
         except urllib.error.HTTPError as exc:
             raise GithubError(
-                exc.code,
-                f"{repo}/{ref}: tarball download: {api_message(exc.read(), exc.code)}",
+                exc.code, f"{repo}/{ref}: tarball download: {api_message(exc.read(), exc.code)}"
             ) from None
 
         with tarfile.open(archive, "r:gz") as tar:
@@ -635,9 +595,7 @@ def fetch_tarball(repo: str, ref: str, workdir: Path) -> Path:
 
         entries = list(unpack.iterdir())
         if len(entries) != 1 or not entries[0].is_dir():
-            raise GithubError(
-                None, f"{repo}/{ref}: tarball did not hold a single top directory"
-            )
+            raise GithubError(None, f"{repo}/{ref}: tarball did not hold a single top directory")
         return entries[0]
     except BaseException:
         shutil.rmtree(unpack, ignore_errors=True)
@@ -679,9 +637,7 @@ def _yaml_escaped(value: str) -> str:
     return value.replace("\\", "\\\\").replace('"', '\\"')
 
 
-def render_config(
-    destination: Path, site_name: str, docs_dir: Path, site_dir: Path
-) -> Path:
+def render_config(destination: Path, site_name: str, docs_dir: Path, site_dir: Path) -> Path:
     """Render `mkdocs.yml.tpl` to `destination` and return it.
 
     Used only for a repository that carries no `mkdocs.yml` of its own: the
@@ -699,9 +655,7 @@ def render_config(
     ):
         body = body.replace(placeholder, _yaml_escaped(value))
     if "{{" in body:
-        raise BuildError(
-            f"{TEMPLATE_PATH.name} has a placeholder this code does not fill"
-        )
+        raise BuildError(f"{TEMPLATE_PATH.name} has a placeholder this code does not fill")
 
     try:
         destination.write_text(body, encoding="utf-8")
@@ -720,11 +674,7 @@ def build_env() -> dict[str, str]:
     sees is part of the attack surface. The build needs none of these: no
     network identity, no registry login, no cloud key.
     """
-    return {
-        name: value
-        for name, value in os.environ.items()
-        if not CREDENTIAL_ENV.search(name)
-    }
+    return {name: value for name, value in os.environ.items() if not CREDENTIAL_ENV.search(name)}
 
 
 # The uid and gid MkDocs runs as when the builder is root (`nobody`, 65534 in
@@ -815,9 +765,7 @@ def check_docs_dir(config: Path, src: Path) -> None:
 
     root = Path(src).resolve()
     try:
-        resolved = (
-            Path(declared) if Path(declared).is_absolute() else root / declared
-        ).resolve()
+        resolved = (Path(declared) if Path(declared).is_absolute() else root / declared).resolve()
     except OSError as exc:
         raise BuildError(f"docs_dir {declared!r}: {exc}") from None
     if resolved != root and not resolved.is_relative_to(root):
@@ -865,7 +813,7 @@ def summarize_failure(output: str) -> str:
         return "the build failed and printed only the tool's own notices"
     message = " ".join(" ".join(kept).split())
     if len(message) > DETAIL_LIMIT:
-        message = "\u2026 " + message[-(DETAIL_LIMIT - 2) :]
+        message = "\u2026 " + message[-(DETAIL_LIMIT - 2):]
     return message
 
 
@@ -907,9 +855,7 @@ def _run_mkdocs(config: Path, staging: Path, src: Path) -> None:
         try:
             os.chmod(staging.parent, 0o777)
         except OSError as exc:
-            raise BuildError(
-                f"cannot open {staging.parent} to the build user: {exc}"
-            ) from None
+            raise BuildError(f"cannot open {staging.parent} to the build user: {exc}") from None
     env = build_env()
     if identity is not None:
         # `nobody` has no home of its own, and MkDocs (and a hook that writes a
@@ -1040,11 +986,7 @@ def _prune_empty_dir(path: Path) -> None:
 
 
 def _park_failure(
-    work_root: Path,
-    pair: str,
-    staging: Path,
-    config: Path | None,
-    rendered: Path | None,
+    work_root: Path, pair: str, staging: Path, config: Path | None, rendered: Path | None
 ) -> None:
     """Keep what a failed build produced under `.failed/`, until the sweep.
 
@@ -1063,9 +1005,7 @@ def _park_failure(
     own_config = config is not None and config.is_file()
     has_config = (rendered is not None and rendered.exists()) or own_config
     if not has_site and not has_config:
-        print(
-            f"# nothing to keep for {pair}: the build stopped before MkDocs wrote anything"
-        )
+        print(f"# nothing to keep for {pair}: the build stopped before MkDocs wrote anything")
         return
 
     failed = work_root / FAILED_DIR_NAME / pair
@@ -1920,10 +1860,7 @@ def load_state(path: Path) -> dict[str, Any]:
     except FileNotFoundError:
         return empty_state()
     except (OSError, ValueError) as exc:
-        print(
-            f"warning: state file unusable, starting fresh ({scrub(str(exc))})",
-            file=sys.stderr,
-        )
+        print(f"warning: state file unusable, starting fresh ({scrub(str(exc))})", file=sys.stderr)
         return empty_state()
 
 
@@ -1993,11 +1930,7 @@ def sweep_stale(settings: Settings, max_age: int = WORK_SWEEP_SECONDS) -> None:
             if entry.name in guarded_names:
                 continue
             resolved = entry.resolve()
-            if (
-                resolved == served
-                or resolved == state_file
-                or resolved.is_relative_to(served)
-            ):
+            if resolved == served or resolved == state_file or resolved.is_relative_to(served):
                 continue
             if entry.lstat().st_mtime >= cutoff:
                 continue
@@ -2009,9 +1942,7 @@ def sweep_stale(settings: Settings, max_age: int = WORK_SWEEP_SECONDS) -> None:
             continue
 
     try:
-        temporaries = list(
-            settings.state_path.parent.glob(f"{settings.state_path.name}.*.tmp")
-        )
+        temporaries = list(settings.state_path.parent.glob(f"{settings.state_path.name}.*.tmp"))
     except OSError:
         temporaries = []
     for entry in temporaries:
@@ -2249,9 +2180,14 @@ def plan_run(
       layout only for the `lost` check, and that check is guarded by "the state
       says `ok` or has a `built_at`" — which is `layout_of`'s own membership
       rule. A pair outside the layout therefore reaches `lost` as false whatever
-      the layout is, and the branches the plan adds are exactly the `build`
-      decisions among those members. That set does not depend on the layout, so
-      the second pass reclassifies to the same decisions and returns.
+      the layout is, so its decision cannot vary. Membership moves only by the
+      `build` decisions of those non-members, and those are fixed, so the second
+      pass computes the same *planned layout* and returns under it.
+
+    Its decisions may differ from the first pass's, which is why the loop must not
+    return the first pass: a pair the plan pulls into two branches reads `lost`
+    under `[main]` and present under `[main, develop]`, and the second answer is
+    the one `execute` publishes against.
 
     Note the weaker claim is *false*: a branch the plan adds can turn a pair that
     looked present into one that does not, not only the other way. A repository
@@ -2991,16 +2927,10 @@ def _failure_detail(exc: BaseException) -> str:
 
 
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Discover repositories and rebuild what moved."
-    )
-    parser.add_argument(
-        "--dry-run", action="store_true", help="print the plan and write nothing"
-    )
+    parser = argparse.ArgumentParser(description="Discover repositories and rebuild what moved.")
+    parser.add_argument("--dry-run", action="store_true", help="print the plan and write nothing")
     parser.add_argument("--full", action="store_true", help="ignore FULL_REBUILD_AGE")
-    parser.add_argument(
-        "--repo", metavar="NAME", help="restrict the run to one repository"
-    )
+    parser.add_argument("--repo", metavar="NAME", help="restrict the run to one repository")
     return parser.parse_args(argv)
 
 
@@ -3023,10 +2953,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             repos = list_repos(settings.owner)
         except GithubError as exc:
-            print(
-                f"error: repository listing failed: {scrub(exc.message)}",
-                file=sys.stderr,
-            )
+            print(f"error: repository listing failed: {scrub(exc.message)}", file=sys.stderr)
             # An unreachable GitHub is not a failed build: nothing was built,
             # nothing changed, and the next run a minute from now is the retry.
             # Exiting non-zero here let `JobFailed` open a card for every blip —
