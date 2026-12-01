@@ -21,6 +21,7 @@ from __future__ import annotations
 import contextlib
 import importlib.util
 import io
+import json
 import os
 import shutil
 import sys
@@ -32,10 +33,10 @@ ROOT = Path(__file__).resolve().parents[2]
 BUILDER = ROOT / "cluster/helm/docs-site/files/build.py"
 
 PAGE = (
-    "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">\n"
-    "<title>t</title>\n</head>\n<body>\n<header class=\"md-header\">\n"
-    "<nav class=\"md-header__inner\">h</nav>\n</header>\n"
-    "<div class=\"md-container\">content</div>\n</body></html>\n"
+    '<!doctype html>\n<html lang="en"><head><meta charset="utf-8">\n'
+    '<title>t</title>\n</head>\n<body>\n<header class="md-header">\n'
+    '<nav class="md-header__inner">h</nav>\n</header>\n'
+    '<div class="md-container">content</div>\n</body></html>\n'
 )
 
 
@@ -57,6 +58,7 @@ class DocsBuilderTest(unittest.TestCase):
         spec.loader.exec_module(cls.build)
         cls.site = cls.tmp / "site"
         cls.stamp = cls.build.brand_stamp()
+        cls.layout = {"homelab": ["main", "develop"]}
         cls.write_pages(
             "homelab/develop/index.html",
             "homelab/develop/how-it-works/index.html",
@@ -79,14 +81,18 @@ class DocsBuilderTest(unittest.TestCase):
         return (self.site / relative).read_text(encoding="utf-8")
 
     def stamp_all(self, touched: set[str] | None = None) -> int:
-        return self.build.stamp_sites(self.site, ("main", "develop"), self.stamp, touched)
+        return self.build.stamp_sites(
+            self.site, ("main", "develop"), self.stamp, touched, self.layout
+        )
 
     def test_brand_is_published_once_and_readable(self) -> None:
         self.build.publish_brand(self.site)
         for name in self.build.BRAND_FILES:
             target = self.site / "brand" / name
             self.assertTrue(target.is_file(), f"{name} not published")
-            self.assertEqual(target.stat().st_mode & 0o777, 0o644, f"{name} not world-readable")
+            self.assertEqual(
+                target.stat().st_mode & 0o777, 0o644, f"{name} not world-readable"
+            )
         # A second run must not rewrite what is already correct.
         before = (self.site / "brand/ashulab.css").stat().st_mtime_ns
         self.build.publish_brand(self.site)
@@ -95,7 +101,9 @@ class DocsBuilderTest(unittest.TestCase):
     def test_bar_links_the_same_page_and_falls_back_to_the_root(self) -> None:
         self.stamp_all()
         home = self.read("homelab/develop/index.html")
-        self.assertEqual(home.count('href="/brand/ashulab.css"'), 1, "stylesheet linked twice")
+        self.assertEqual(
+            home.count('href="/brand/ashulab.css"'), 1, "stylesheet linked twice"
+        )
         self.assertEqual(home.count("ashulab-refbar:start"), 1, "bar injected twice")
         self.assertLess(home.index("</header>"), home.index("ashulab-refbar:start"))
         self.assertIn('aria-current="true">develop<', home)
@@ -103,11 +111,16 @@ class DocsBuilderTest(unittest.TestCase):
 
         # `how-it-works/` exists on develop only, so the main chip opens main's root.
         deeper = self.read("homelab/develop/how-it-works/index.html")
-        self.assertIn('href="/homelab/main/" title="its start page on main">main</a>', deeper)
+        self.assertIn(
+            'href="/homelab/main/" title="its start page on main">main</a>', deeper
+        )
 
         # `guide/` exists on main only, so the develop chip opens develop's root.
         main_page = self.read("homelab/main/guide/index.html")
-        self.assertIn('href="/homelab/develop/" title="its start page on develop">develop</a>', main_page)
+        self.assertIn(
+            'href="/homelab/develop/" title="its start page on develop">develop</a>',
+            main_page,
+        )
 
     def test_second_pass_writes_nothing_and_a_touched_repo_catches_up(self) -> None:
         self.stamp_all()
@@ -118,15 +131,55 @@ class DocsBuilderTest(unittest.TestCase):
         self.write_pages("homelab/develop/guide/index.html")
         self.assertGreaterEqual(self.stamp_all(touched={"homelab"}), 1)
         main_page = self.read("homelab/main/guide/index.html")
-        self.assertIn('href="/homelab/develop/guide/" title="this page on develop">develop</a>', main_page)
+        self.assertIn(
+            'href="/homelab/develop/guide/" title="this page on develop">develop</a>',
+            main_page,
+        )
+
+    def test_a_single_branch_repository_carries_no_chip_and_no_branch_segment(
+        self,
+    ) -> None:
+        """One chip naming the only branch is furniture; its URL names no branch."""
+        self.write_pages("solo/index.html", "solo/guide/index.html")
+        layout = {"homelab": ["main", "develop"], "solo": ["main"]}
+        self.build.stamp_sites(self.site, ("main", "develop"), self.stamp, None, layout)
+        page = self.read("solo/guide/index.html")
+        self.assertEqual(page.count("ashulab-refbar:start"), 1, "bar injected twice")
+        self.assertIn('class="ashulab-refbar__repo">solo<', page)
+        self.assertNotIn(
+            "ashulab-refbar__refs", page, "a chip on a repository without branches"
+        )
+        # And it still links back to the hub, which is the bar's other job.
+        self.assertIn('<a class="ashulab-refbar__home" href="/">', page)
+
+        # The two-branch repository keeps its chips, and they point at the paths
+        # that repository's layout actually serves.
+        homelab = self.read("homelab/develop/index.html")
+        self.assertIn('aria-current="true">develop<', homelab)
 
     def test_landing_page_names_every_branch_and_survives_a_failure(self) -> None:
         state = {
             "refs": {
-                "homelab/develop": {"status": "ok", "built_at": self.build.now_iso(), "detail": "built"},
-                "homelab/main": {"status": "ok", "built_at": self.build.now_iso(), "detail": "built"},
-                "config/develop": {"status": "absent", "detail": "no docs/ folder", "built_at": None},
-                "config/main": {"status": "absent", "detail": "no such branch", "built_at": None},
+                "homelab/develop": {
+                    "status": "ok",
+                    "built_at": self.build.now_iso(),
+                    "detail": "built",
+                },
+                "homelab/main": {
+                    "status": "ok",
+                    "built_at": self.build.now_iso(),
+                    "detail": "built",
+                },
+                "config/develop": {
+                    "status": "absent",
+                    "detail": "no docs/ folder",
+                    "built_at": None,
+                },
+                "config/main": {
+                    "status": "absent",
+                    "detail": "no such branch",
+                    "built_at": None,
+                },
                 "scripts/main": {
                     "status": "failed",
                     "detail": "mkdocs said something long\nand then more",
@@ -151,7 +204,116 @@ class DocsBuilderTest(unittest.TestCase):
         ):
             self.assertIn(needle, page)
         self.assertIn('href="/homelab/develop/"', page)
-        self.assertTrue((self.site / "index.html").stat().st_mode & 0o444, "index not readable")
+        self.assertTrue(
+            (self.site / "index.html").stat().st_mode & 0o444, "index not readable"
+        )
+
+    def test_the_landing_page_links_a_single_branch_repository_without_a_segment(
+        self,
+    ) -> None:
+        """`scripts` published one branch and failed, so its card still names it."""
+        state = {
+            "refs": {
+                "scripts/main": {
+                    "status": "ok",
+                    "built_at": self.build.now_iso(),
+                    "detail": "built",
+                },
+            }
+        }
+        self.write_pages("scripts/index.html")
+        self.build.write_index(self.site, state)
+        page = self.read("index.html")
+        self.assertIn(
+            'href="/scripts/"', page, "a one-branch repository needs its segment"
+        )
+        self.assertNotIn('href="/scripts/main/"', page, "the branch segment came back")
+
+    def test_execute_publishes_a_single_branch_repository_at_the_root(self) -> None:
+        """The whole run, not the helpers: a fake checkout, then the served tree.
+
+        This is the card's claim end to end — `handbook` publishes `main` alone,
+        so the site lands at `<site>/handbook/`, and a run that reached
+        `Validation` leaves nothing at `<site>/handbook/main/`.
+        """
+        site = self.tmp / "e2e-site"
+        state_path = self.tmp / "e2e-state.json"
+        originals = (self.build.fetch_tarball, self.build.build_site, dict(os.environ))
+
+        def fake_tarball(repo: str, ref: str, workdir: Path) -> Path:
+            checkout = Path(workdir) / f"{repo}__{ref}" / "src"
+            (checkout / "docs").mkdir(parents=True)
+            (checkout / "docs/index.md").write_text("# page\n", encoding="utf-8")
+            return checkout
+
+        def fake_build(repo, ref, src, root, work, published) -> None:
+            self.build._publish(repo, ref, self.make_site(), root, work, published)
+
+        self.build.fetch_tarball = fake_tarball
+        self.build.build_site = fake_build
+        os.environ.update(SITE_ROOT=str(site), STATE=str(state_path), REFS="main")
+        self.build._SETTINGS = None  # the settings are read once per process
+        try:
+            settings = self.build.load_settings()
+            decisions = [self.build.Decision("handbook", "main", "build")]
+            code = self.build.execute(decisions, self.build.empty_state(), settings)
+        finally:
+            self.build.fetch_tarball, self.build.build_site = originals[0], originals[1]
+            os.environ.clear()
+            os.environ.update(originals[2])
+            self.build._SETTINGS = None
+        self.assertEqual(code, 0)
+        self.assertTrue(
+            (site / "handbook/index.html").is_file(), "no site at /handbook/"
+        )
+        self.assertFalse(
+            (site / "handbook/main").exists(), "/handbook/main/ was left behind"
+        )
+        recorded = json.loads(state_path.read_text(encoding="utf-8"))
+        self.assertEqual(recorded["refs"]["handbook/main"]["path"], "handbook")
+
+    def make_site(self) -> Path:
+        """A staging tree a publish can move, with an index the bar will accept."""
+        staging = Path(tempfile.mkdtemp(prefix="staging-", dir=self.tmp))
+        (staging / "index.html").write_text(PAGE, encoding="utf-8")
+        return staging
+
+    def test_a_failed_build_after_a_shape_change_restores_the_old_site(self) -> None:
+        """The file's promise: a failed build leaves the previous site serving.
+
+        The tree was moved aside to make room for the new shape, so the failure
+        has to put it back — otherwise a run that changes nothing about what is
+        published would leave the repository answering nothing at all.
+        """
+        site = self.tmp / "restore-site"
+        state_path = self.tmp / "restore-state.json"
+        (site / "solo/main").mkdir(parents=True)
+        (site / "solo/main/index.html").write_text(PAGE, encoding="utf-8")
+        originals = (self.build.fetch_tarball, dict(os.environ))
+        self.build.fetch_tarball = lambda repo, ref, work: (_ for _ in ()).throw(
+            self.build.BuildError("mkdocs said no")
+        )
+        os.environ.update(SITE_ROOT=str(site), STATE=str(state_path), REFS="main")
+        self.build._SETTINGS = None
+        try:
+            settings = self.build.load_settings()
+            state = self.build.empty_state()
+            # The state says the pair lives at `solo/main`; one branch means it
+            # now belongs at `solo/`, so the run moves the tree aside first.
+            state["refs"]["solo/main"] = {"status": "ok", "path": "solo/main"}
+            code = self.build.execute(
+                [self.build.Decision("solo", "main", "build")], state, settings
+            )
+        finally:
+            self.build.fetch_tarball = originals[0]
+            os.environ.clear()
+            os.environ.update(originals[1])
+            self.build._SETTINGS = None
+        self.assertEqual(code, 0, "one failed repository is not a run failure")
+        self.assertTrue(
+            (site / "solo/main/index.html").is_file(),
+            "the old site was not put back after the build failed",
+        )
 
     def test_docs_dir_is_read_as_yaml_not_line_by_line(self) -> None:
         """A quoted key, flow style or a block scalar must not slip past the refusal."""
@@ -170,7 +332,9 @@ class DocsBuilderTest(unittest.TestCase):
                 with self.assertRaises(self.build.BuildError):
                     self.build.check_docs_dir(config, src)
 
-    def test_docs_dir_inside_the_checkout_or_not_at_the_top_level_is_left_alone(self) -> None:
+    def test_docs_dir_inside_the_checkout_or_not_at_the_top_level_is_left_alone(
+        self,
+    ) -> None:
         src = self.tmp / "checkout"
         src.mkdir(exist_ok=True)
         cases = {
@@ -184,7 +348,9 @@ class DocsBuilderTest(unittest.TestCase):
             with self.subTest(case=name):
                 self.build.check_docs_dir(config, src)
 
-    def test_a_failed_pair_that_lost_its_site_is_rebuilt_past_the_failure_limit(self) -> None:
+    def test_a_failed_pair_that_lost_its_site_is_rebuilt_past_the_failure_limit(
+        self,
+    ) -> None:
         """A swap failure records `failed`; skipping it forever would strand the pair."""
         original = self.build.head_sha
         self.build.head_sha = lambda repo, ref, etag: ("sha1", "etag1", "ok")
@@ -199,12 +365,16 @@ class DocsBuilderTest(unittest.TestCase):
                 "failures": self.build.FAILURE_LIMIT,
             }
             self.assertEqual(
-                self.build.decide("ghost", "develop", published_before, full=False).action,
+                self.build.decide(
+                    "ghost", "develop", published_before, full=False
+                ).action,
                 "build",
                 "a pair whose site disappeared must not wait for its head to move",
             )
 
-            never_published = dict(published_before, built_at=None, detail="mkdocs refused")
+            never_published = dict(
+                published_before, built_at=None, detail="mkdocs refused"
+            )
             self.assertEqual(
                 self.build.decide("ghost", "main", never_published, full=False).action,
                 "skip",
@@ -241,8 +411,12 @@ class DocsBuilderTest(unittest.TestCase):
         finally:
             self.build.probe_repo = original
         self.assertNotIn("gone/develop", state["refs"], "a deleted repository was kept")
-        self.assertNotIn("gone", state["invisible"], "a deleted repository stays on the index")
-        self.assertIn("hidden/main", state["refs"], "a refused repository lost its branches")
+        self.assertNotIn(
+            "gone", state["invisible"], "a deleted repository stays on the index"
+        )
+        self.assertIn(
+            "hidden/main", state["refs"], "a refused repository lost its branches"
+        )
         self.assertEqual(state["invisible"], ["hidden"])
 
     def test_a_github_outage_does_not_fail_the_run(self) -> None:
@@ -281,6 +455,99 @@ class DocsBuilderTest(unittest.TestCase):
                 self.assertEqual(self.build.main([]), 1)
         finally:
             self.build.list_repos = original
+    def aside_root(self) -> Path:
+        return self.tmp / "aside"
+
+    def prune(
+        self, state: dict, layout: dict, rebuilt: set[str]
+    ) -> list[tuple[str, Path]]:
+        return self.build.prune_sites(
+            self.site, state, layout, rebuilt, self.aside_root()
+        )
+
+    def test_pruning_moves_the_tree_aside_when_a_repository_loses_its_second_branch(
+        self,
+    ) -> None:
+        """`/handbook/main/` must stop answering once `/handbook/` is the site."""
+        self.write_pages("solo/main/index.html", "solo/index.html")
+        state = {"refs": {"solo/main": {"status": "ok", "path": "solo/main"}}}
+        pruned = self.prune(state, {"solo": ["main"]}, {"solo"})
+        self.assertEqual([repo for repo, _ in pruned], ["solo"])
+        self.assertFalse(
+            (self.site / "solo").exists(), "the stale two-level tree stayed"
+        )
+        self.assertTrue(
+            (pruned[0][1] / "main/index.html").is_file(),
+            "the old tree was deleted rather than set aside",
+        )
+
+    def test_a_gained_branch_moves_the_whole_repository(self) -> None:
+        """One recorded path for the pair, so `<repo>/` is the leftover now."""
+        self.write_pages("pair/index.html")
+        state = {"refs": {"pair/main": {"status": "ok", "path": "pair"}}}
+        pruned = self.prune(state, {"pair": ["main", "develop"]}, {"pair"})
+        self.assertEqual([repo for repo, _ in pruned], ["pair"])
+        self.assertFalse(
+            (self.site / "pair/index.html").exists(), "the root index stayed"
+        )
+
+    def test_an_unchanged_shape_is_not_pruned(self) -> None:
+        self.write_pages("pair/main/index.html")
+        state = {"refs": {"pair/main": {"status": "ok", "path": "pair/main"}}}
+        self.assertEqual(
+            self.prune(state, {"pair": ["main", "develop"]}, {"pair"}),
+            [],
+            "a live site was moved",
+        )
+        self.assertTrue((self.site / "pair/main/index.html").is_file())
+
+    def test_a_repository_this_run_does_not_rebuild_keeps_its_tree(self) -> None:
+        """Only a rebuild can put the new shape back, so an idle run moves nothing."""
+        self.write_pages("solo/main/index.html")
+        state = {"refs": {"solo/main": {"status": "ok", "path": "solo/main"}}}
+        self.assertEqual(self.prune(state, {"solo": ["main"]}, set()), [])
+        self.assertTrue((self.site / "solo/main/index.html").is_file())
+
+    def test_an_unrecorded_shape_is_not_guessed_at(self) -> None:
+        """A state file written before the path was recorded has nothing to compare."""
+        self.write_pages("solo/main/index.html")
+        state = {"refs": {"solo/main": {"status": "ok"}}}
+        self.assertEqual(self.prune(state, {"solo": ["main"]}, {"solo"}), [])
+        self.assertTrue((self.site / "solo/main").is_dir())
+
+    def test_a_recorded_path_outside_one_or_two_segments_is_refused(self) -> None:
+        for name, value in (
+            ("parent", "../../etc"),
+            ("three segments", "a/b/c"),
+            ("absolute", "/etc/passwd"),
+            ("empty", ""),
+            ("not a string", 7),
+        ):
+            with self.subTest(case=name):
+                self.assertEqual(self.build._safe_site_path(value), "")
+        self.assertEqual(self.build._safe_site_path("repo"), "repo")
+        self.assertEqual(self.build._safe_site_path("repo/main"), "repo/main")
+
+    def test_the_planned_layout_includes_what_this_run_builds(self) -> None:
+        """The path follows the run's end state, not the one it starts in."""
+        state = {"refs": {"pair/main": {"status": "ok"}}}
+        decisions = [
+            self.build.Decision("pair", "main", "build"),
+            self.build.Decision("pair", "develop", "build"),
+        ]
+        self.assertEqual(
+            self.build.planned_layout(state, ("main", "develop"), decisions),
+            {"pair": ["main", "develop"]},
+        )
+        # An `absent` branch holds no documentation, so it never names a path.
+        decisions = [
+            self.build.Decision("hold", "main", "build"),
+            self.build.Decision("hold", "develop", "absent"),
+        ]
+        self.assertEqual(
+            self.build.planned_layout({}, ("main", "develop"), decisions),
+            {"hold": ["main"]},
+        )
 
     def test_clock_and_ago_read_the_states_timestamps(self) -> None:
         moment = "2026-11-18T00:46:45+00:00"
@@ -288,6 +555,128 @@ class DocsBuilderTest(unittest.TestCase):
         self.assertEqual(self.build._clock(None), "never")
         self.assertEqual(self.build._clock("not a date"), "not a date")
         self.assertEqual(self.build._ago(None), "never")
+
+    def test_a_path_names_no_branch_when_the_repository_publishes_one(self) -> None:
+        """A repository on one branch is served at `/repo/`, not `/repo/ref/`."""
+        self.assertEqual(self.build.site_path("handbook", "main", ["main"]), "handbook")
+        self.assertEqual(
+            self.build.site_path("homelab", "main", ["main", "develop"]), "homelab/main"
+        )
+        # A ref outside the published list has no site, so it names none.
+        self.assertEqual(
+            self.build.site_path("homelab", "develop", ["main"]), "homelab"
+        )
+
+    def test_the_open_branch_is_the_one_the_repository_publishes(self) -> None:
+        self.assertEqual(self.build.open_ref(["main", "develop"]), "develop")
+        self.assertEqual(self.build.open_ref(["main"]), "main")
+        self.assertEqual(self.build.open_ref(["develop"]), "develop")
+        self.assertIsNone(self.build.open_ref([]))
+
+    def test_the_layout_follows_the_branches_that_have_a_site(self) -> None:
+        """Only a branch with a site takes a segment; `absent` does not.
+
+        A `failed` pair that published before still owns its path, so a bad day
+        does not change a repository's URL shape.
+        """
+        state = {
+            "refs": {
+                "handbook/main": {"status": "ok"},
+                "handbook/develop": {"status": "absent"},
+                "homelab/main": {"status": "ok"},
+                "homelab/develop": {
+                    "status": "failed",
+                    "built_at": "2026-12-01T00:00:00Z",
+                },
+                "gone/main": {"status": "failed"},
+            }
+        }
+        layout = self.build.layout_of(state, ("main", "develop"))
+        self.assertEqual(layout["handbook"], ["main"])
+        self.assertEqual(layout["homelab"], ["main", "develop"])
+        # A pair that never published has no site, so it does not name one.
+        self.assertNotIn("gone", layout)
+
+    def test_a_site_at_the_repository_root_names_its_one_branch(self) -> None:
+        """The one-branch shape is read off the tree, not only off the state.
+
+        A run killed between its two renames leaves a site and no `ok` entry; the
+        shape must not move under it, and the root index belongs to the branch the
+        state names when that is the only one.
+        """
+        self.write_pages("solo/index.html")
+        layout = self.build.layout_of(
+            {"refs": {"solo/main": {"status": "failed"}}},
+            ("main", "develop"),
+            self.site,
+        )
+        self.assertEqual(layout["solo"], ["main"])
+
+    def test_a_root_index_is_not_attributed_to_a_two_branch_repository(self) -> None:
+        """A leftover root index must not invent a third branch-less site."""
+        self.write_pages("pair/index.html", "pair/main/index.html")
+        layout = self.build.layout_of(
+            {
+                "refs": {
+                    "pair/main": {"status": "ok"},
+                    "pair/develop": {"status": "ok"},
+                }
+            },
+            ("main", "develop"),
+            self.site,
+        )
+        self.assertEqual(layout["pair"], ["main", "develop"])
+
+    def test_a_card_title_and_its_rows_agree_on_the_path_shape(self) -> None:
+        """The title must not link `/repo/` above rows linking `/repo/ref/`.
+
+        `published` lags the layout by one build, so sizing the title from it
+        would put the two halves of one card on different paths.
+        """
+        state = {
+            "refs": {
+                "pair/main": {"status": "ok", "built_at": self.build.now_iso()},
+                "pair/develop": {"status": "ok", "built_at": self.build.now_iso()},
+            }
+        }
+        # Only `main` has landed on disk so far: `published` is one branch, the
+        # layout is two, and every link on the card must follow the layout.
+        self.write_pages("pair/main/index.html")
+        self.build.write_index(self.site, state)
+        page = self.read("index.html")
+        self.assertIn('href="/pair/main/"', page, "the card title used the short path")
+        self.assertNotIn('href="/pair/"', page, "the card mixed two path shapes")
+
+    def test_presence_without_a_layout_checks_both_shapes(self) -> None:
+        """Neither shape holding an index is the only thing that means "lost".
+
+        Without a layout the builder still has to be able to say a site is there:
+        reporting a present site as lost would rebuild it every run.
+        """
+        self.write_pages("solo/index.html")
+        self.assertFalse(
+            self.build.published_missing("solo", "main"),
+            "a site at the repository root was read as lost",
+        )
+        self.write_pages("pair/main/index.html")
+        self.assertFalse(
+            self.build.published_missing("pair", "main"),
+            "a site in a branch directory was read as lost",
+        )
+        self.assertTrue(
+            self.build.published_missing("nothing", "main"),
+            "a repository with no site at all was read as present",
+        )
+
+    def test_a_published_site_moves_when_its_layout_collapses(self) -> None:
+        """The served index decides presence, and a collapsed layout reads as lost."""
+        layout = {"solo": ["main"], "pair": ["main", "develop"]}
+        self.write_pages("pair/main/index.html")
+        self.assertFalse(self.build.published_missing("pair", "main", layout))
+        # `solo` publishes one branch, so its site belongs at `site/solo/`, and
+        # a two-level tree left by an earlier run is the loss the rebuild repairs.
+        self.write_pages("solo/main/index.html")
+        self.assertTrue(self.build.published_missing("solo", "main", layout))
 
 
 if __name__ == "__main__":

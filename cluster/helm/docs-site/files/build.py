@@ -910,7 +910,7 @@ def _ensure_index(staging: Path, repo: str, ref: str) -> None:
     MkDocs only writes `index.html` when the documentation root holds
     `index.md` or `README.md`. Most repositories here have neither: their
     `docs/` opens on `README.md` at best and often on nothing, so the site root
-    has no page. Two things then break at once. The served route `/<repo>/<ref>/`
+    has no page. Two things then break at once. The served route for the pair
     answers 403 instead of a page, and `published_missing` — which asks whether
     that same file exists — reads a perfectly good site as lost and rebuilds it
     on every run.
@@ -927,7 +927,8 @@ def _ensure_index(staging: Path, repo: str, ref: str) -> None:
     links = _page_links(staging)
     if links:
         body = "\n".join(
-            f'<li><a href="{html.escape(link)}">{html.escape(link)}</a></li>' for link in links
+            f'<li><a href="{html.escape(link)}">{html.escape(link)}</a></li>'
+            for link in links
         )
         content = f"<ul>\n{body}\n</ul>"
     else:
@@ -1008,29 +1009,46 @@ def _park_failure(
     print(f"# kept the failed build in {failed}", file=sys.stderr)
 
 
-def _publish(repo: str, ref: str, staging: Path, site_root: Path, work_root: Path) -> Path:
+def _publish(
+    repo: str,
+    ref: str,
+    staging: Path,
+    site_root: Path,
+    work_root: Path,
+    published: list[str],
+) -> Path:
     """Move a finished site into the served tree; return where it landed.
 
-    The previous site is renamed aside under `WORK_ROOT` first, so a failed
-    `os.replace` can put it back and the route keeps answering. Renaming a
-    directory is only atomic within one filesystem, which is why the default
-    work root is the site root's sibling.
+    The target follows the repository's layout, not the pair: a repository that
+    publishes one branch is served at `/repo/`, so the path names no branch. A
+    repository that gains or loses one therefore moves its whole tree, and
+    `prune_sites` removes the shape it left behind.
     """
-    target = site_root / repo / ref
+    target = site_dir(site_root, repo, ref, published)
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
-        raise BuildError(f"could not create {target.parent}: {exc}", swap=True) from None
+        raise BuildError(
+            f"could not create {target.parent}: {exc}", swap=True
+        ) from None
 
     aside: Path | None = None
     if target.exists() or target.is_symlink():
-        aside = work_root / REPLACED_DIR_NAME / f"{repo}__{ref}.{run_id()}"
+        aside = (
+            work_root
+            / REPLACED_DIR_NAME
+            / f"{site_path(repo, ref, published)}.{run_id()}"
+        )
+        # A site path may be two levels, so the aside's parent is made the whole
+        # way; a failed run must not lose the previous site to a missing parent.
         try:
             aside.parent.mkdir(parents=True, exist_ok=True)
             shutil.rmtree(aside, ignore_errors=True)
             os.replace(target, aside)
         except OSError as exc:
-            raise BuildError(f"could not move the previous site aside: {exc}", swap=True) from None
+            raise BuildError(
+                f"could not move the previous site aside: {exc}", swap=True
+            ) from None
 
     try:
         os.replace(staging, target)
@@ -1059,8 +1077,18 @@ def _make_dir(path: Path) -> None:
         raise BuildError(f"cannot create {path}: {exc}") from None
 
 
-def build_site(repo: str, ref: str, src: Path, site_root: Path, work_root: Path) -> None:
-    """Render `src` into `<site_root>/<repo>/<ref>/`, atomically.
+def build_site(
+    repo: str,
+    ref: str,
+    src: Path,
+    site_root: Path,
+    work_root: Path,
+    published: list[str],
+) -> None:
+    """Render `src` into the pair's site path, atomically.
+
+    The destination follows `site_path`, so a repository that publishes one
+    branch lands at `<site_root>/<repo>/` rather than `<site_root>/<repo>/<ref>/`.
 
     A repository that carries `mkdocs.yml` at its root is built with it, verbatim:
     it owns its documentation. Everything else gets the shared template, whose
@@ -1103,7 +1131,7 @@ def build_site(repo: str, ref: str, src: Path, site_root: Path, work_root: Path)
 
         _run_mkdocs(config, staging, src)
         _ensure_index(staging, repo, ref)
-        _publish(repo, ref, staging, site_root, work_root)
+        _publish(repo, ref, staging, site_root, work_root, published)
     except BuildError as exc:
         _park_failure(work_root, pair, staging, config, rendered)
         raise
@@ -1121,7 +1149,7 @@ def build_site(repo: str, ref: str, src: Path, site_root: Path, work_root: Path)
 # --------------------------------------------------------------------------- #
 
 # The stylesheet and the mark are published once at /brand/, not once per site: a
-# site is served under /<repo>/<ref>/, and the same files answer for all of them.
+# site is served under /<repo>/ or /<repo>/<ref>/, and the same files answer for all of them.
 # The chart renders them out of `files/` into the builder ConfigMap, and a
 # ConfigMap mounts every key as a file in one directory — so at run time they sit
 # next to this script, exactly as they do in the chart.
@@ -1139,6 +1167,99 @@ REFBAR_REFS_ATTR = "data-ashulab-refs"
 REFBAR_START = "<!-- ashulab-refbar:start -->"
 REFBAR_END = "<!-- ashulab-refbar:end -->"
 REFBAR_SCAN = 16384
+
+
+# --------------------------------------------------------------------------- #
+# The served layout
+# --------------------------------------------------------------------------- #
+#
+# A site's path carries the branch only when the repository has more than one.
+# `handbook` publishes `main` alone, so its pages answer at `/handbook/` and a URL
+# says nothing about branches; `homelab` publishes both, so it keeps
+# `/homelab/main/` and `/homelab/develop/`. The two shapes have to be applied in
+# five places — the publish, the stamp, the chips, the landing page and the
+# presence check — so they are computed once, by `layout_of`, and passed down.
+#
+# The rule must be *stable*: the URL of a repository may not change shape because
+# a single build is having a bad day. A branch counts when a site is or was there,
+# which is what `status == "ok"`, a recorded `built_at`, or a served index says.
+
+
+def site_path(repo: str, ref: str, published: list[str]) -> str:
+    """Where a pair is served, relative to the site root.
+
+    One published branch takes no segment: `/repo/`. Two or more keep the branch:
+    `/repo/ref/`. `published` is the repository's whole list, so a pair missing
+    from it has no site of its own and yields the repository's path.
+    """
+    return repo if len(published) <= 1 else f"{repo}/{ref}"
+
+
+def site_dir(site_root: Path, repo: str, ref: str, published: list[str]) -> Path:
+    """Where a pair's site lives on disk; the served tree mirrors the URL."""
+    return Path(site_root) / site_path(repo, ref, published)
+
+
+def open_ref(published: list[str]) -> str | None:
+    """The branch a reader wants first.
+
+    `develop` is the integration branch and the one the documentation is written
+    against, so it opens when it has a site, then `main`. A repository that
+    publishes neither opens on whatever it has.
+    """
+    for preferred in ("develop", "main"):
+        if preferred in published:
+            return preferred
+    return sorted(published)[0] if published else None
+
+
+def layout_of(
+    state: dict[str, Any], refs: tuple[str, ...], site_root: Path | None = None
+) -> dict[str, list[str]]:
+    """Every repository's published branches, in `REFS` order.
+
+    A branch is published when the state says a site is there (`ok`), when one is
+    being rebuilt over a previous one (`failed` with a `built_at`), or when the
+    served tree holds a site the state has not caught up with — a run killed
+    between its two renames leaves exactly that, and the shape must not move
+    until the rebuild restores it. `absent` never counts: that branch holds no
+    documentation at all.
+
+    The tree is read in both shapes, because either can be the current one: a
+    branch directory, or the repository root for a repository that publishes one
+    branch.
+    """
+    if site_root is None:
+        site_root = load_settings().site_root
+    site_root = Path(site_root)
+    order = {ref: index for index, ref in enumerate(refs)}
+    published: dict[str, set[str]] = {}
+    recorded: dict[str, set[str]] = {}
+    for key, entry in (state.get("refs") or {}).items():
+        repo, _, ref = key.partition("/")
+        if ref not in order or not isinstance(entry, dict):
+            continue
+        recorded.setdefault(repo, set()).add(ref)
+        if entry.get("status") == "ok" or entry.get("built_at"):
+            published.setdefault(repo, set()).add(ref)
+
+    for repo, candidates in recorded.items():
+        repo_dir = site_root / repo
+        for ref in candidates:
+            if (repo_dir / ref / "index.html").is_file():
+                published.setdefault(repo, set()).add(ref)
+        # The one-branch shape keeps the site at the repository root. It can only
+        # be attributed to a branch when the state names exactly one, otherwise
+        # the root index is a leftover of a layout that has already moved.
+        only = [ref for ref in candidates if ref in order]
+        if len(only) == 1 and (repo_dir / "index.html").is_file():
+            published.setdefault(repo, set()).add(only[0])
+
+    return {
+        repo: sorted(branches, key=order.__getitem__)
+        for repo, branches in sorted(published.items())
+        if branches
+    }
 
 
 def brand_stamp() -> str:
@@ -1191,7 +1312,13 @@ def publish_brand(site_root: Path) -> None:
 
 
 def _refbar(
-    repo: str, ref: str, published: list[str], page_path: str, site_root: Path, stamp: str
+    repo: str,
+    ref: str,
+    published: list[str],
+    page_path: str,
+    site_root: Path,
+    stamp: str,
+    layout: dict[str, list[str]],
 ) -> str:
     """The bar's markup for one page, linking to the same page on the other branch.
 
@@ -1199,6 +1326,10 @@ def _refbar(
     that page exists on the other branch the chip opens it; when it does not
     — the two branches document different things — the chip opens that branch's
     start page instead of a 404.
+
+    A repository that publishes one branch has nothing to switch between, so the
+    nav is left out whole: one chip naming the only branch is furniture, and the
+    bar's other job — the way home and the repository's name — stays.
     """
     chips: list[str] = []
     for name in published:
@@ -1207,15 +1338,31 @@ def _refbar(
                 f'<span class="ashulab-refbar__ref" aria-current="true">{html.escape(name)}</span>'
             )
             continue
-        same_page = not page_path or (
-            site_root / repo / name / page_path / "index.html"
-        ).is_file()
+        same_page = (
+            not page_path
+            or (
+                site_dir(site_root, repo, name, layout.get(repo, published))
+                / page_path
+                / "index.html"
+            ).is_file()
+        )
         target = page_path if same_page else ""
-        href = f"/{repo}/{name}/" + (f"{target}/" if target else "")
+        href = f"/{site_path(repo, name, layout.get(repo, published))}/" + (
+            f"{target}/" if target else ""
+        )
         hint = "this page" if same_page else "its start page"
         chips.append(
             f'<a class="ashulab-refbar__ref" href="{html.escape(href)}"'
             f' title="{html.escape(hint)} on {html.escape(name)}">{html.escape(name)}</a>'
+        )
+
+    nav = ""
+    if len(published) > 1:
+        nav = (
+            '<nav class="ashulab-refbar__refs" aria-label="Documentation branch">'
+            '<span class="ashulab-refbar__label">branch</span>'
+            + "".join(chips)
+            + "</nav>\n"
         )
 
     return (
@@ -1226,8 +1373,7 @@ def _refbar(
         '<a class="ashulab-refbar__home" href="/">'
         '<span class="ashulab-refbar__word">AshuLab </span>docs</a>\n'
         f'<span class="ashulab-refbar__repo">{html.escape(repo)}</span>\n'
-        '<nav class="ashulab-refbar__refs" aria-label="Documentation branch">'
-        '<span class="ashulab-refbar__label">branch</span>' + "".join(chips) + "</nav>\n"
+        f"{nav}"
         "</div>\n"
         "</div>\n"
         f"{REFBAR_END}\n"
@@ -1243,6 +1389,7 @@ def _stamp_page(
     site_root: Path,
     stamp: str,
     force: bool,
+    layout: dict[str, list[str]],
 ) -> bool:
     """Put the identity link and the branch bar on one page; True when it was rewritten.
 
@@ -1289,9 +1436,13 @@ def _stamp_page(
     if BRAND_URL not in text.split("</head>", 1)[0]:
         head_end = text.find("</head>")
         if head_end != -1:
-            text = text[:head_end] + f'<link rel="stylesheet" href="{BRAND_URL}">\n' + text[head_end:]
+            text = (
+                text[:head_end]
+                + f'<link rel="stylesheet" href="{BRAND_URL}">\n'
+                + text[head_end:]
+            )
 
-    bar = _refbar(repo, ref, published, page_path, site_root, stamp)
+    bar = _refbar(repo, ref, published, page_path, site_root, stamp, layout)
     header_end = text.find("</header>")
     if header_end != -1:
         cut = header_end + len("</header>")
@@ -1299,9 +1450,12 @@ def _stamp_page(
     else:
         body = re.search(r"<body[^>]*>", text)
         if body is None:
-            print(f"warning: no header or body to carry the branch bar in {page}", file=sys.stderr)
+            print(
+                f"warning: no header or body to carry the branch bar in {page}",
+                file=sys.stderr,
+            )
             return False
-        text = text[: body.end()] + "\n" + bar + text[body.end():]
+        text = text[: body.end()] + "\n" + bar + text[body.end() :]
 
     if text == original:
         return False
@@ -1319,8 +1473,117 @@ def _stamp_page(
     return True
 
 
+def planned_layout(
+    state: dict[str, Any],
+    refs: tuple[str, ...],
+    decisions: list["Decision"],
+    site_root: Path | None = None,
+) -> dict[str, list[str]]:
+    """Every repository's published branches once this run is done.
+
+    The shape has to be the run's *end* state, not the one it starts in: a
+    repository whose `develop` is about to publish for the first time moves its
+    whole tree in this very run, and deciding the path branch by branch would
+    leave `main` at the old place. So a branch counts when it already has a site,
+    or when this run is about to build one — `absent` never counts, since that
+    branch holds no documentation at all.
+    """
+    layout = layout_of(state, refs, site_root)
+    for decision in decisions:
+        if decision.action != "build":
+            continue
+        grouped = layout.setdefault(decision.repo, [])
+        if decision.ref not in grouped:
+            grouped.append(decision.ref)
+    order = {ref: index for index, ref in enumerate(refs)}
+    return {
+        repo: sorted(branches, key=order.__getitem__)
+        for repo, branches in sorted(layout.items())
+    }
+
+
+def prune_sites(
+    site_root: Path,
+    state: dict[str, Any],
+    layout: dict[str, list[str]],
+    rebuilt: set[str],
+    aside_root: Path,
+) -> list[tuple[str, Path]]:
+    """Move a repository's whole tree aside when its published shape has changed.
+
+    A layout is one question with one answer, so a repository that publishes one
+    branch answers at `<repo>/` and one that publishes several at `<repo>/<ref>/`.
+    The other shape is what a previous run left behind, and it is the trap this
+    card exists to remove: `/handbook/main/` must stop answering once `/handbook/`
+    is the site, and `/handbook/` must stop answering once `main` and `develop`
+    both publish.
+
+    The old path cannot be told from a page's own directory by looking at the
+    tree — a page in a directory called `main` renders to `<repo>/main/index.html`,
+    exactly like a leftover branch directory. So the shape each pair was
+    published at is recorded in the state (`path`), and the comparison is against
+    that record. When it moves, the repository's tree goes aside whole, because
+    a partial removal is what leaves the stale page behind.
+
+    It is *moved*, not deleted, and before the builds: the tree must be gone
+    before anything is published into it, but a build that then fails would
+    leave the repository answering nothing at all. The caller puts the aside
+    back when the run published nothing for that repository, which is the same
+    bargain `_publish` strikes with its own aside.
+
+    `layout` is the shape the run is *going* to have, and `rebuilt` the
+    repositories it is publishing: a repository nothing is rebuilding keeps
+    serving what it has, so its tree is left alone. Returns `(repo, aside)`
+    pairs for the caller to finish with.
+    """
+    site_root = Path(site_root)
+    aside_root = Path(aside_root)
+    pruned: list[tuple[str, Path]] = []
+    for repo, published in sorted(layout.items()):
+        try:
+            check_name("repository", repo)
+        except ConfigError:
+            continue
+        if repo not in rebuilt:
+            continue
+        # Compare per pair: where it was published, against where it belongs now.
+        # A state written before `path` was recorded says nothing for that pair,
+        # and the tree cannot be asked — a page in a directory called `main` renders
+        # exactly like a leftover branch directory.
+        stale = False
+        for ref in published:
+            entry = (state.get("refs") or {}).get(f"{repo}/{ref}") or {}
+            recorded = _safe_site_path(entry.get("path"))
+            if recorded and recorded != site_path(repo, ref, published):
+                stale = True
+                break
+        if not stale:
+            continue
+        repo_dir = site_root / repo
+        if not repo_dir.is_dir():
+            continue
+        aside = aside_root / f"{repo}.{run_id()}"
+        try:
+            aside.parent.mkdir(parents=True, exist_ok=True)
+            shutil.rmtree(aside, ignore_errors=True)
+            os.replace(repo_dir, aside)
+        except OSError as exc:
+            print(f"warning: could not move {repo_dir} aside ({exc})", file=sys.stderr)
+            continue
+        pruned.append((repo, aside))
+        print(
+            f"# moved {repo} aside: its shape changed to "
+            f"{sorted(site_path(repo, ref, published) for ref in published)}"
+        )
+    return pruned
+
+
 def stamp_sites(
-    site_root: Path, refs: tuple[str, ...], stamp: str, touched: set[str] | None = None
+    site_root: Path,
+    refs: tuple[str, ...],
+    stamp: str,
+    touched: set[str] | None = None,
+    layout: dict[str, list[str]] | None = None,
 ) -> int:
     """Put the identity and the branch bar on every published page; returns how many.
 
@@ -1332,11 +1595,18 @@ def stamp_sites(
     A repository is `touched` when this run rebuilt one of its branches: the
     other branch's chips then point into a tree whose page list may have
     changed, so its pages are rewritten even though their stamp still matches.
+
+    `layout` is the state's answer for which branches have a site, and it is what
+    makes a single-branch repository sit one level up. Without it the tree is
+    read for the directories that hold an index, which is the same answer for a
+    site that is actually there.
     """
     touched = touched or set()
+    site_root = Path(site_root)
+    known = layout or {}
     written = 0
     try:
-        candidates = sorted(Path(site_root).iterdir())
+        candidates = sorted(site_root.iterdir())
     except OSError as exc:
         print(f"warning: cannot list {site_root} ({exc})", file=sys.stderr)
         return 0
@@ -1348,11 +1618,17 @@ def stamp_sites(
             repo = check_name("repository", repo_dir.name)
         except ConfigError:
             continue
-        published = [ref for ref in refs if (repo_dir / ref / "index.html").is_file()]
+        published = (
+            [ref for ref in known[repo]]
+            if repo in known
+            else [ref for ref in refs if (repo_dir / ref / "index.html").is_file()]
+        )
         if not published:
             continue
         for ref in published:
-            base = repo_dir / ref
+            base = site_dir(site_root, repo, ref, published)
+            if not (base / "index.html").is_file():
+                continue
             for page in sorted(base.rglob("index.html")):
                 page_path = page.parent.relative_to(base).as_posix()
                 if page_path == ".":
@@ -1363,9 +1639,10 @@ def stamp_sites(
                     ref,
                     published,
                     page_path,
-                    Path(site_root),
+                    site_root,
                     stamp,
                     repo in touched,
+                    known,
                 ):
                     written += 1
     return written
@@ -1374,6 +1651,7 @@ def stamp_sites(
 # --------------------------------------------------------------------------- #
 # State
 # --------------------------------------------------------------------------- #
+
 
 def entry_digest(sha: str | None, etag: str | None) -> str:
     """A short fingerprint binding a stored sha to the ETag it came with.
@@ -1420,12 +1698,32 @@ def empty_state() -> dict[str, Any]:
     return {"refs": {}, "last_full": None, "invisible": [], "builder": None}
 
 
-
 def failure_count(entry: dict[str, Any]) -> int:
     """How many runs in a row have failed on this pair, as the entry records it."""
     value = entry.get("failures")
     if isinstance(value, bool) or not isinstance(value, int) or value < 0:
         return 0
+    return value
+
+
+def _safe_site_path(value: Any) -> str:
+    """A recorded publish path, or `""` when it is not one this builder wrote.
+
+    The path is `<repo>` or `<repo>/<ref>`, both names already checked when they
+    are used. Anything else — a third segment, a `..`, a non-string — is dropped:
+    the value is compared against the live layout and a match is what permits a
+    repository's tree to be removed.
+    """
+    if not isinstance(value, str) or not value:
+        return ""
+    parts = value.split("/")
+    if len(parts) > 2:
+        return ""
+    for part in parts:
+        try:
+            check_name("segment", part)
+        except ConfigError:
+            return ""
     return value
 
 
@@ -1456,11 +1754,26 @@ def clean_state(raw: Any) -> dict[str, Any]:
                 continue
             state["refs"][key] = {
                 "sha": entry.get("sha") if isinstance(entry.get("sha"), str) else None,
-                "etag": entry.get("etag") if isinstance(entry.get("etag"), str) else None,
-                "digest": entry.get("digest") if isinstance(entry.get("digest"), str) else None,
-                "built_at": entry.get("built_at") if isinstance(entry.get("built_at"), str) else None,
-                "status": entry.get("status") if entry.get("status") in {"ok", "absent", "failed"} else "failed",
-                "detail": entry.get("detail") if isinstance(entry.get("detail"), str) else "",
+                "etag": entry.get("etag")
+                if isinstance(entry.get("etag"), str)
+                else None,
+                "digest": entry.get("digest")
+                if isinstance(entry.get("digest"), str)
+                else None,
+                "built_at": entry.get("built_at")
+                if isinstance(entry.get("built_at"), str)
+                else None,
+                "status": entry.get("status")
+                if entry.get("status") in {"ok", "absent", "failed"}
+                else "failed",
+                "detail": entry.get("detail")
+                if isinstance(entry.get("detail"), str)
+                else "",
+                # Where the pair was last published. A value that is not one or
+                # two safe segments is dropped rather than trusted: it feeds the
+                # comparison that decides what gets removed, so `../` must never
+                # arrive here from a hand-edited state file.
+                "path": _safe_site_path(entry.get("path")),
                 "failures": failure_count(entry),
             }
 
@@ -1479,7 +1792,10 @@ def clean_state(raw: Any) -> dict[str, Any]:
             try:
                 check_name("repository", name)
             except ConfigError as exc:
-                print(f"warning: dropping invisible entry {name!r} ({exc})", file=sys.stderr)
+                print(
+                    f"warning: dropping invisible entry {name!r} ({exc})",
+                    file=sys.stderr,
+                )
                 continue
             kept.add(name)
         state["invisible"] = sorted(kept)
@@ -1631,7 +1947,9 @@ class Decision:
         return f"{self.action} {self.key}"
 
 
-def published_missing(repo: str, ref: str) -> bool:
+def published_missing(
+    repo: str, ref: str, layout: dict[str, list[str]] | None = None
+) -> bool:
     """True when the pair's published index page is not in the served tree.
 
     A swap renames the old site aside and then moves the new one in. A process
@@ -1647,6 +1965,15 @@ def published_missing(repo: str, ref: str) -> bool:
     documentation has no index page of its own gets a generated one before it is
     published. Looking for any other file would make the answer depend on the
     repository's documentation layout.
+
+    The site path depends on how many branches the repository publishes, so a
+    repository that gains or loses one has its site in the other shape. `layout`
+    is the answer the run already has, which is what makes a collapsed layout
+    read as a lost site and rebuild it. Without a layout, the answer is "missing
+    only when neither shape holds an index": the two shapes are the only places a
+    site is ever published, so looking in both can report a present site but can
+    never invent a lost one — and rebuilding is the safe direction to be wrong in,
+    while skipping a lost site leaves it missing for good.
     """
     try:
         settings = load_settings()
@@ -1654,11 +1981,21 @@ def published_missing(repo: str, ref: str) -> bool:
         check_name("ref", ref)
     except ConfigError:
         return False
-    return not (settings.site_root / repo / ref / "index.html").is_file()
+    published = (layout or {}).get(repo)
+    shapes = [published] if published is not None else [[], [ref]]
+    for shape in shapes:
+        if (site_dir(settings.site_root, repo, ref, shape) / "index.html").is_file():
+            return False
+    return True
 
 
 def decide(
-    repo: str, ref: str, stored: dict[str, Any], full: bool, retry_failed: bool = False
+    repo: str,
+    ref: str,
+    stored: dict[str, Any],
+    full: bool,
+    retry_failed: bool = False,
+    layout: dict[str, list[str]] | None = None,
 ) -> Decision:
     """One conditional head check, turned into one action."""
     # `If-None-Match` is only worth sending for an entry whose sha and etag were
@@ -1707,9 +2044,9 @@ def decide(
     # backoff. Without the `failed` half, a swap failure that recorded `failed`
     # would walk the counter to the limit and then wait forever for a head that
     # nothing in this repository will move.
-    lost = (stored.get("status") == "ok" or bool(stored.get("built_at"))) and published_missing(
-        repo, ref
-    )
+    lost = (
+        stored.get("status") == "ok" or bool(stored.get("built_at"))
+    ) and published_missing(repo, ref, layout)
     rebuild = (
         full
         or not trusted
@@ -1727,12 +2064,13 @@ def collect_plan(
     state: dict[str, Any],
     full: bool,
     retry_failed: bool = False,
+    layout: dict[str, list[str]] | None = None,
 ) -> list[Decision]:
     decisions: list[Decision] = []
     for repo in repos:
         for ref in refs:
             stored = state["refs"].get(f"{repo}/{ref}") or {}
-            decisions.append(decide(repo, ref, stored, full, retry_failed))
+            decisions.append(decide(repo, ref, stored, full, retry_failed, layout))
     return decisions
 
 
@@ -1788,7 +2126,6 @@ def resolve_invisible(state: dict[str, Any], listed: list[str]) -> list[str]:
 
     state["invisible"] = sorted(invisible)
     return readable_again
-
 
 
 # --------------------------------------------------------------------------- #
@@ -1974,16 +2311,27 @@ def _catalogue(
     ]
 
 
-def _ref_item(repo: str, ref: str, entry: dict[str, Any], published: bool) -> str:
+def _ref_item(
+    repo: str,
+    ref: str,
+    entry: dict[str, Any],
+    published: bool,
+    shape: list[str],
+) -> str:
     """One branch row inside a repository card.
 
     `published` is the served tree's answer, not the state's: a swap killed
     between its two renames leaves the state saying `ok` with no site behind it,
     and the page must not offer a link that answers 404.
+
+    `shape` is the repository's published branches, which is what decides the
+    URL: one takes no segment, more than one keeps it. Passing the whole layout
+    with a fallback would render a repository missing from it as the one-branch
+    shape, which is the wrong guess for a repository that has two.
     """
     status = entry.get("status")
     detail = " ".join(str(entry.get("detail") or "").split())
-    url = f"/{repo}/{ref}/"
+    url = f"/{site_path(repo, ref, shape)}/"
     css = ""
     link = ""
     title = ""
@@ -2014,18 +2362,34 @@ def _ref_item(repo: str, ref: str, entry: dict[str, Any], published: bool) -> st
     )
 
 
-def _card(repo: str, pairs: list[tuple[str, dict[str, Any]]], published: set[str]) -> str:
+def _card(
+    repo: str,
+    pairs: list[tuple[str, dict[str, Any]]],
+    published: set[str],
+    layout: dict[str, list[str]],
+) -> str:
     """One repository, its branches, and a link to the branch a reader wants first.
 
     `develop` is the integration branch and the one the documentation is written
-    against, so the card's title opens it when it exists, then `main`.
+    against, so the card's title opens it when it exists, then `main`. The URL
+    drops the branch segment when the repository publishes only one.
+
+    The path shape comes from `layout`, never from `published`: `published` says
+    which rows have an index on disk this minute, and a pair between builds can
+    lag it. Sizing the title's URL from that would link `/repo/` above rows that
+    link `/repo/ref/`, so the two would disagree about the same repository.
     """
-    preferred = next((ref for ref in ("develop", "main") if ref in published), None)
-    if preferred is None and published:
-        preferred = sorted(published)[0]
+    shape = layout.get(repo) or sorted(published)
+    preferred = open_ref(sorted(published))
     name = html.escape(repo)
-    title = f'<a href="/{repo}/{preferred}/">{name}</a>' if preferred else name
-    items = "".join(_ref_item(repo, ref, entry, ref in published) for ref, entry in pairs)
+    title = (
+        f'<a href="/{site_path(repo, preferred, shape)}/">{name}</a>'
+        if preferred
+        else name
+    )
+    items = "".join(
+        _ref_item(repo, ref, entry, ref in published, shape) for ref, entry in pairs
+    )
     count = len(published)
     sites = f"{count} site" + ("" if count == 1 else "s")
     return (
@@ -2055,18 +2419,25 @@ def write_index(site_root: Path, state: dict[str, Any]) -> None:
     except ConfigError:
         schedule, refs = ENV_DEFAULTS["SCHEDULE"], ("main", "develop")
 
+    served = layout_of(state, refs, Path(site_root))
     catalogue = _catalogue(state, refs)
     cards: list[str] = []
     published_total = 0
     for repo, pairs in catalogue:
         published = {
-            ref for ref, _ in pairs if (site_root / repo / ref / "index.html").is_file()
+            ref
+            for ref, _ in pairs
+            if (
+                site_dir(site_root, repo, ref, served.get(repo, [ref])) / "index.html"
+            ).is_file()
         }
         published_total += len(published)
-        cards.append(_card(repo, pairs, published))
+        cards.append(_card(repo, pairs, published, served))
 
     if cards:
-        body = '<h2>Repositories</h2>\n<ul class="cards">\n' + "\n".join(cards) + "\n</ul>"
+        body = (
+            '<h2>Repositories</h2>\n<ul class="cards">\n' + "\n".join(cards) + "\n</ul>"
+        )
     else:
         body = (
             '<h2>Repositories</h2>\n<p class="empty">No build has been recorded yet. '
@@ -2105,7 +2476,10 @@ def write_index(site_root: Path, state: dict[str, Any]) -> None:
         os.chmod(temporary, 0o644)  # nginx serves as uid 101, not as this process
         os.replace(temporary, target)
     except OSError as exc:
-        print(f"warning: could not write the index page ({scrub(str(exc))})", file=sys.stderr)
+        print(
+            f"warning: could not write the index page ({scrub(str(exc))})",
+            file=sys.stderr,
+        )
     finally:
         temporary.unlink(missing_ok=True)
 
@@ -2115,7 +2489,9 @@ def write_index(site_root: Path, state: dict[str, Any]) -> None:
 # --------------------------------------------------------------------------- #
 
 
-def execute(decisions: list[Decision], state: dict[str, Any], settings: Settings) -> int:
+def execute(
+    decisions: list[Decision], state: dict[str, Any], settings: Settings
+) -> int:
     """Carry out the plan: fetch and build what was selected, then persist the state.
 
     One repository's breakage never stops the run, and a build that fails is not
@@ -2128,6 +2504,22 @@ def execute(decisions: list[Decision], state: dict[str, Any], settings: Settings
     # have its tree removed by the run that follows it.
     run_root = settings.work_root / run_id()
     swap_failed = False
+
+    # The layout is decided once, for the run's end state, and every publish
+    # below follows it. A repository whose second branch is publishing for the
+    # first time in this run therefore moves its tree *once*, rather than one
+    # branch landing at `<repo>/` and the other at `<repo>/<ref>/`.
+    layout = planned_layout(state, settings.refs, decisions, settings.site_root)
+    rebuilt = {decision.repo for decision in decisions if decision.action == "build"}
+    set_aside = prune_sites(
+        settings.site_root,
+        state,
+        layout,
+        rebuilt,
+        settings.work_root / REPLACED_DIR_NAME,
+    )
+    put_back: dict[str, Path] = dict(set_aside)
+    published_here: set[str] = set()
 
     for decision in decisions:
         key = decision.key
@@ -2168,8 +2560,14 @@ def execute(decisions: list[Decision], state: dict[str, Any], settings: Settings
                 print(f"# absent {key}: {absent}")
                 continue
 
+            published = layout.get(decision.repo, [decision.ref])
             build_site(
-                decision.repo, decision.ref, fetched, settings.site_root, settings.work_root
+                decision.repo,
+                decision.ref,
+                fetched,
+                settings.site_root,
+                settings.work_root,
+                published,
             )
             state["refs"][key] = {
                 "sha": decision.sha,
@@ -2178,9 +2576,14 @@ def execute(decisions: list[Decision], state: dict[str, Any], settings: Settings
                 "built_at": now_iso(),
                 "status": "ok",
                 "detail": f"built {decision.repo}/{decision.ref}",
+                "path": site_path(decision.repo, decision.ref, published),
                 "failures": 0,
             }
-            print(f"# built {key} -> {settings.site_root / decision.repo / decision.ref}")
+            print(
+                f"# built {key} -> "
+                f"{site_dir(settings.site_root, decision.repo, decision.ref, published)}"
+            )
+            published_here.add(decision.repo)
         except Exception as exc:  # noqa: BLE001 - one repository never stops the run
             # The head that was attempted is recorded, not the one before it:
             # the failure counter can only bound the retries if the comparison
@@ -2188,7 +2591,9 @@ def execute(decisions: list[Decision], state: dict[str, Any], settings: Settings
             # once for the first `FAILURE_LIMIT` runs, because the status says
             # so; the sha is what lets the sixth run wait for the head to move.
             sha = decision.sha if isinstance(decision.sha, str) else stored.get("sha")
-            etag = decision.etag if isinstance(decision.etag, str) else stored.get("etag")
+            etag = (
+                decision.etag if isinstance(decision.etag, str) else stored.get("etag")
+            )
             state["refs"][key] = {
                 "sha": sha,
                 "etag": etag,
@@ -2204,13 +2609,37 @@ def execute(decisions: list[Decision], state: dict[str, Any], settings: Settings
             # the head check already ruled the ref out. The index says so
             # instead of showing a hole.
             if isinstance(exc, GithubError) and exc.status in (403, 404):
-                state["invisible"] = sorted(set(state.get("invisible") or []) | {decision.repo})
+                state["invisible"] = sorted(
+                    set(state.get("invisible") or []) | {decision.repo}
+                )
         finally:
             shutil.rmtree(pair_work, ignore_errors=True)
             try:
                 run_root.rmdir()
             except OSError:
                 pass  # another pair in this same run still has work under it
+
+    # A repository whose tree was moved aside and then published nothing this run
+    # has no site at all right now: the build failed, or the branch turned out to
+    # hold no `docs/`. Putting the old tree back is what keeps the file's promise
+    # that a failed build leaves the previous site serving. A repository that
+    # published *any* branch keeps the new shape: restoring the old tree as well
+    # would answer on both paths at once, which is the state this change removes.
+    for repo, aside in sorted(put_back.items()):
+        if repo in published_here:
+            shutil.rmtree(aside, ignore_errors=True)
+            continue
+        target = settings.site_root / repo
+        try:
+            if target.is_dir():
+                shutil.rmtree(target, ignore_errors=True)
+            os.replace(aside, target)
+            print(f"# restored {repo}: this run published nothing for it")
+        except OSError as exc:
+            print(
+                f"warning: could not restore {repo} ({exc}); it stays under {aside}",
+                file=sys.stderr,
+            )
 
     try:
         save_state(settings.state_path, state)
@@ -2289,12 +2718,16 @@ def main(argv: list[str] | None = None) -> int:
     retry_failed = state.get("builder") != stamp
 
     if full:
-        reason = "--full" if forced else "FULL_REBUILD_AGE elapsed or no previous full run"
+        reason = (
+            "--full" if forced else "FULL_REBUILD_AGE elapsed or no previous full run"
+        )
         print(f"# full rebuild: {reason}")
     if retry_failed:
         print(f"# new builder ({stamp}): failed pairs are retried once")
 
-    decisions = collect_plan(repos, settings.refs, state, full, retry_failed)
+    decisions = collect_plan(
+        repos, settings.refs, state, full, retry_failed, layout_of(state, settings.refs)
+    )
     for decision in decisions:
         print(decision.line())
 
@@ -2319,12 +2752,15 @@ def main(argv: list[str] | None = None) -> int:
 
     # After the builds and before the index: the bar links the served tree, so a
     # repository rebuilt in this run has both of its branches restamped — the
-    # page list on one side may have changed what the other side can offer.
+    # page list on one side may have changed what the other side can offer. The
+    # layout is the one `execute` published with, which is the run's end state.
+    layout = planned_layout(state, settings.refs, decisions, settings.site_root)
     stamped = stamp_sites(
         settings.site_root,
         settings.refs,
         brand_stamp(),
         {decision.repo for decision in decisions if decision.action == "build"},
+        layout,
     )
     if stamped:
         print(f"# stamped {stamped} pages with the branch bar")
@@ -2334,10 +2770,16 @@ def main(argv: list[str] | None = None) -> int:
     counts: dict[str, int] = {}
     for decision in decisions:
         counts[decision.action] = counts.get(decision.action, 0) + 1
-    summary = ", ".join(f"{name} {counts[name]}" for name in ("build", "skip", "absent", "failed") if name in counts)
+    summary = ", ".join(
+        f"{name} {counts[name]}"
+        for name in ("build", "skip", "absent", "failed")
+        if name in counts
+    )
     spent = ""
     if "remaining" in RATE_LIMIT:
-        spent = f", API calls left {RATE_LIMIT['remaining']}/{RATE_LIMIT.get('limit', '?')}"
+        spent = (
+            f", API calls left {RATE_LIMIT['remaining']}/{RATE_LIMIT.get('limit', '?')}"
+        )
     print(f"# {summary or 'nothing to do'}{spent}")
     return code
 

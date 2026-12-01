@@ -10,11 +10,13 @@ minute. A second workload is an unprivileged nginx that serves the resulting dir
 ## What is built
 
 - Only `main` and `develop`. Feature branches, tags and worktrees are out of scope.
-- One site per (repository, ref), served at `/<repo>/<ref>/`. All of them are listed on `/`, as a
-  card per repository with one row per branch, the time of its last build and, when there is no
-  site, why.
+- One site per (repository, ref), served at `/<repo>/<ref>/` — or at `/<repo>/` when the repository
+  publishes one branch only, so that path names no branch. All of them are listed on `/`, as a card
+  per repository with one row per branch, the time of its last build and, when there is no site, why.
 - A failed build never replaces a working site: the previous one keeps serving and the index page
-  says what broke and when.
+  says what broke and when. A repository whose branch count changes moves its whole tree, and the
+  path it left behind is removed — so a URL that names a branch stops answering once that branch is
+  no longer one of several.
 - A repository joins by carrying a `docs/` folder with at least one Markdown file. Nothing is added
   to this repo, the chart or a list — discovery is the GitHub API. A repository leaves by dropping
   the folder.
@@ -40,8 +42,10 @@ class names and no dependency on the repository's configuration.
 
 Under the header, every page carries one bar: the way back to `/`, the repository, and the branch
 chips. Only the branches actually published for that repository appear — usually `main` and
-`develop`, one of them when the other has no `docs/`. A chip opens the same page on the other branch,
-and that branch's start page when the page does not exist there, so the reader never lands on a 404.
+`develop`, one of them when the other has no `docs/` — and a repository that publishes one branch
+carries no chips at all, since there is nothing to switch between. A chip opens the same page on the
+other branch, and that branch's start page when the page does not exist there, so the reader never
+lands on a 404.
 
 Stamping happens after the builds, over the served tree rather than the checkout: what a chip may
 offer depends on the pages that actually exist. A page already carrying the current stamp is left
