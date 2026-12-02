@@ -102,7 +102,11 @@ on the LAN can use the same address (the router's hairpin works).
 
 | Date | Holder stopped | Busy client | Idle client | Keepalive | Notes |
 |---|---|---|---|---|---|
-| 2026-11-27 | — | not measured yet | not measured yet | 10 s | 10 s since 2026-12-02; first live run fills this row |
+| 2026-12-02 | `rbp0` | not measured | not measured | 10 s | address moved in **1.54 s**; no client was connected (last handshake 2026-11-30), so the two client numbers wait for a device. `rbp1` deferred its sync run while it held the address (`ok 1`, exit 0) |
+
+The address move is timed between the two Pis' clocks, both NTP-synced: from `systemctl stop keepalived`
+on the holder to `192.168.1.9/24` answering `ip -4 addr` on the other host. It is the floor under the
+client numbers, not a replacement for them: a device only notices when it next sends or handshakes.
 
 The keepalive is a property of each client's configuration, not of the pair, so the value in that
 column is the one the clients were carrying when the test ran. On 2026-12-02 the three peers and the
