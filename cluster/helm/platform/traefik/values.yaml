@@ -45,6 +45,16 @@ traefik:
           # the Phase 0 gate catches.
           path: /var/log/traefik
           type: DirectoryOrCreate
+      # The bouncer key the `crowdsec` plugin presents to AppSec. A Secret cannot
+      # cross namespaces, so this is a copy of `security/crowdsec-bouncer-key`
+      # key `traefik` in `kube-system` (docs/secrets.md). `items` mounts the one
+      # key, named for the file the middleware's `crowdsecLapiKeyFile` reads.
+      - name: crowdsec-appsec-key
+        secret:
+          secretName: crowdsec-bouncer-key
+          items:
+            - key: traefik
+              path: traefik-bouncer-key
 
   # Recreate, not a rolling update: a rolling one runs both pods together for a
   # few seconds, which is two certificate owners again.
@@ -86,6 +96,17 @@ traefik:
     # one, innocuous private headers included. The startup warning disappears for
     # every entry point at once from this one key.
     aliasHeadersStrategy: delete
+
+  # The AppSec bouncer. It is a Go plugin loaded by Traefik's Yaegi runtime, not
+  # a separately built image, so the official image is enough. `abortOnPluginFailure`
+  # stays false: the router is the house's front door, and a plugin that cannot be
+  # fetched must cost the WAF, not every route.
+  experimental:
+    abortOnPluginFailure: false
+    plugins:
+      crowdsec:
+        moduleName: github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin
+        version: v1.8.2
 
   resources:
     requests:
@@ -150,6 +171,9 @@ traefik:
   additionalVolumeMounts:
     - name: traefik-access-log
       mountPath: /var/log/traefik
+    - name: crowdsec-appsec-key
+      mountPath: /etc/crowdsec
+      readOnly: true
 
   # The chart does not expose serversTransport.maxIdleConnsPerHost, and its v3
   # default of 0 means Go's DefaultMaxIdleConnsPerHost, two idle connections per
