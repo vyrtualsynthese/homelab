@@ -65,7 +65,8 @@ how a card is written.
 | Media | [The media pipeline](how-it-works/media.md) | from finding releases to playback, the storage paths, the two book apps |
 
 Two pages finish the set: [Applications](how-it-works/applications.md) is the catalogue — every
-application with its node, route and protection — and [The shape and why](how-it-works/the-shape-and-why.md)
+application with its node, route and protection — and
+[Why the estate is shaped this way](https://github.com/vyrtualsynthese/handbook/blob/main/docs/estate/why-it-is-shaped-this-way.md)
 explains what failed in 2026 and which constraints became the five rules above.
 
 ## Which page owns which question
@@ -76,7 +77,7 @@ which is why it is here and not with them.
 
 | The question | The page | Kind |
 |---|---|---|
-| Why is the cluster shaped this way? | [the-shape-and-why.md](how-it-works/the-shape-and-why.md) | explanation |
+| Why is the cluster shaped this way? | [why-it-is-shaped-this-way](https://github.com/vyrtualsynthese/handbook/blob/main/docs/estate/why-it-is-shaped-this-way.md) | explanation, in the handbook |
 | Which machine runs this application? | [applications.md](how-it-works/applications.md) | reference |
 | Is this hostname reachable from outside, and what gates it? | [routes.md](reference/routes.md) | reference, generated |
 | Who signs in to what, and how? | [sso-applications.md](reference/sso-applications.md) | reference |

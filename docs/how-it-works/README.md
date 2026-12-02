@@ -72,14 +72,14 @@ consumed, and the one application that does record automation.
    passed as the same anonymous person, so it is the fallback, not the default.
 
 Rules 1 to 3, and what broke in 2026, are argued in
-[The shape and why](the-shape-and-why.md); rule 4 is [Network](network.md), rule 5 is
-[Identity](identity.md).
+[Why the estate is shaped this way](https://github.com/vyrtualsynthese/handbook/blob/main/docs/estate/why-it-is-shaped-this-way.md);
+rule 4 is [Network](network.md), rule 5 is [Identity](identity.md).
 
 ## Where to go next
 
 | Page | Answers |
 |---|---|
-| [The shape and why](the-shape-and-why.md) | what failed, and the constraints that became rules |
+| [Why the estate is shaped this way](https://github.com/vyrtualsynthese/handbook/blob/main/docs/estate/why-it-is-shaped-this-way.md) | what failed, and the constraints that became rules — in the handbook |
 | [Nodes](nodes.md) | which machines exist, placement, heat, what one loss costs |
 | [GitOps](gitops.md) | how a commit becomes a pod, and what to edit for a change |
 | [Storage](storage.md) | `local-path` against NFS, claim naming, Longhorn's corpse |
