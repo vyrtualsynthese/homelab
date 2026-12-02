@@ -192,8 +192,9 @@ Three properties are deliberate:
 
 - **One route.** Only `authentik.kub.home.ashudev.com` attaches it, for the first week. The sign-in
   page is public and is where every SSO flow starts, and it is also where a false positive is a
-  lockout — which is why it is measured first. FileBrowser is not in this slice: the plugin buffers a
-  body to inspect it, and its default cap is 10 MB against multi-gigabyte uploads.
+  lockout — which is why it is measured first. It inspects the whole host, not one path: the OIDC
+  and flow endpoints are part of the same attack surface. FileBrowser is not in this slice, because
+  its uploads are multi-gigabyte and the WAF would look at the first megabyte of each.
 - **Mode `appsec`, not `live`.** The plugin's own IP check is off. The nftables bouncer already drops
   a banned address on every forwarded port, including the ones Traefik never sees; there is one
   enforcement point, and it is the firewall.
@@ -201,18 +202,25 @@ Three properties are deliberate:
   `crowdsec-appsec-outofband` without blocking. A week with no CRS alert from normal use is the
   evidence for phase two, which adds the in-band CVE rules (card #1229).
 
-Every failure knob is `false`: if AppSec is down, unreachable, or cannot buffer a body, the request
-proceeds. A WAF that takes the identity provider down with it is worse than no WAF. The cost of that
-choice is that an AppSec outage is **silent** — the sign-in page keeps working. The visible signal is
-that `cs_features{feature="waf"}` and the `cs_appsec_*` families disappear from Prometheus; the
-component's `/metrics` is scraped on `6060`. `SecurityStackBlind` does not read those yet, so a
-missing `crowdsec-appsec` pod is a manual check until card #1239 adds the term.
+Every AppSec failure knob is `false`: if the component is down, unreachable, or cannot buffer a body,
+the request proceeds. A WAF that takes the identity provider down with it is worse than no WAF. The
+body cap is `1 MiB` rather than the plugin's 10 MB default, because the inspected bytes are buffered
+inside the router: at the default, about twenty-six concurrent 10 MB posts would have exceeded the
+router's 256Mi limit and taken every route down with it. A sign-in form is a few kilobytes, and the
+rest of a larger body is still forwarded unchanged — only what the WAF reads is shortened.
 
-If the **plugin itself** fails to load (the module cannot be downloaded, or the static configuration
-is malformed), the middleware cannot be built and the route that references it answers `500`.
-`abortOnPluginFailure` is `false` on purpose, so the rest of the router survives. The recovery is to
-remove `kube-system-crowdsec-appsec@kubernetescrd` from the authentik route and re-sync: the page comes
-back without the WAF, which is the right trade while the plugin is fixed.
+The cost of that choice is that an AppSec outage is **silent** — the sign-in page keeps working. The
+visible signal is that `cs_features{feature="waf"}` and the `cs_appsec_*` families disappear from
+Prometheus; the component's `/metrics` is scraped on `6060`. `SecurityStackBlind` does not read those
+yet, so a missing `crowdsec-appsec` pod is a manual check until card #1239 adds the term.
+
+The one path that is **not** fail-open is the plugin's own load. If the module cannot be downloaded,
+or the static configuration is malformed, the middleware cannot be built and the route that
+references it answers `500` — that is a Traefik plugin failure, before any AppSec call exists, so no
+knob can catch it. `abortOnPluginFailure` is `false` on purpose, so the rest of the router survives.
+The recovery is to remove `kube-system-crowdsec-appsec@kubernetescrd` from the authentik route and
+re-sync: the page comes back without the WAF, which is the right trade while the plugin is fixed.
+This is the accepted cost of using a plugin at all; vendoring the module is card #1240.
 
 The plugin reads its bouncer key from `/etc/crowdsec/traefik-bouncer-key`, mounted from the
 `kube-system/crowdsec-bouncer-key` Secret; the LAPI holds the same value under the bouncer name

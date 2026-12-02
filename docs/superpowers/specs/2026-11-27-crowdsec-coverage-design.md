@@ -363,6 +363,10 @@ provider available:
 - `crowdsecAppsecFailureBlock: false` and `crowdsecAppsecUnreachableBlock: false` — if AppSec is
   down, the request proceeds. A WAF that takes the login page with it is worse than no WAF.
 - `crowdsecAppsecBodyLimit` stays at the 10 MB default; nothing on this route sends a larger body.
+  **Amended 2026-12-02:** it is set to 1 MiB. The plugin buffers the inspected bytes inside the
+  Traefik process, and the route answers the internet, so the 10 MB default let ~26 concurrent
+  posts exceed the router's 256Mi limit and take every route down. The request is still forwarded
+  whole; only the inspected prefix shortens, and a sign-in form is a few kilobytes.
 - `crowdsecAppsecUnreadableBodyBlock: false` — a body that cannot be buffered is forwarded with its
   headers only.
 

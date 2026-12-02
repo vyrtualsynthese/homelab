@@ -13,9 +13,10 @@ TLS and through `redirect-to-internal-plain` for `pgadmin` and `prometheus`, whi
 
 `crowdsec-appsec` is not a gate. It sends the request to CrowdSec's AppSec component
 (`crowdsec-appsec-service.security:7422`) in mode `appsec` and forwards the answer; the IP check is off
-because the nftables bouncer already drops a banned address on every port. Only the authentik sign-in
-route references it, and every failure knob is false: an AppSec outage must cost the WAF, never the
-identity provider. The key it presents is mounted into the Traefik pod as
+because the nftables bouncer already drops a banned address on every port. Only the authentik route
+references it — the whole host, not one path — and every failure knob is false: an AppSec outage must
+cost the WAF, never the identity provider. The inspected body is capped at 1 MiB so the buffering
+stays bounded in the router's own memory. The key it presents is mounted into the Traefik pod as
 `/etc/crowdsec/traefik-bouncer-key`; it is the `traefik` key of the `kube-system/crowdsec-bouncer-key`
 Secret, and nothing in git holds its value.
 

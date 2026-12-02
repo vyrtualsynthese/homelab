@@ -26,6 +26,13 @@ spec:
       crowdsecAppsecFailureBlock: false
       crowdsecAppsecUnreachableBlock: false
       crowdsecAppsecUnreadableBodyBlock: false
+      # 1 MiB, not the plugin's 10 MB default. The plugin buffers the inspected
+      # bytes in the Traefik process before it calls AppSec, and this route is
+      # public: at the default, ~26 concurrent 10 MB posts would exhaust the
+      # router's 256Mi limit and take every route down with it. A sign-in form
+      # is a few kilobytes; the cap only shortens what is inspected, and the
+      # rest of the body is still forwarded to authentik unchanged.
+      crowdsecAppsecBodyLimit: 1048576
       # The plugin reads the bouncer key from the file the Traefik chart mounts
       # from `kube-system/crowdsec-bouncer-key`; AppSec validates it against the
       # LAPI, so the LAPI holds the same value under the bouncer name `traefik`.
