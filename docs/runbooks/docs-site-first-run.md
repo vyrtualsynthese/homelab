@@ -9,12 +9,15 @@
 > **Sources** `cluster/helm/docs-site/`,
 > [`rebuild-the-docs-site.md`](../running-it/rebuild-the-docs-site.md), `hack/gen_docs.py`
 
-Date: 2026-11-16
+Date: 2026-11-16 — the generator was MkDocs Material that day. The builder moved to Zensical on
+2026-12-02 (board card 1159), which changes two things below: the failure line in the log is
+`# zensical exit <code>:` rather than `# mkdocs exit <code>:`, and the page it renders is the same
+theme under the Zensical engine. The measured output is kept as it was produced.
 
 **Changes the cluster:** creates the `docs` namespace, one Secret, one claim and two workloads. See
 [Rollback](#rollback) for how all of it is removed again.
 
-The docs site renders every repository's `docs/` folder as a MkDocs Material site and serves it at
+The docs site renders every repository's `docs/` folder as a Zensical site and serves it at
 `https://docs.kub.internal`. This procedure is the first start: it creates the GitHub token the builder
 reads with, deploys the chart, runs the builder by hand once, and proves the result over the route.
 
@@ -248,8 +251,8 @@ changes.
   authentik sign-in.
 - Without a session the same address answers `302` to authentik, and from outside the LAN a `403`.
 - The hub lists every repository with docs, and names the ones without, with each branch's last build.
-- `https://docs.kub.internal/homelab/develop/` shows the Material site, and the branch bar under the
-  header switches to `main` without leaving the page being read.
+- `https://docs.kub.internal/homelab/develop/` shows the site in the AshuLab theme, and the branch bar
+  under the header switches to `main` without leaving the page being read.
 - The certificate validates against `local-ca.pem`, `subject CN=kub.local`, `issuer CN=ashulab internal CA`.
 - The first job's log has one line per pair, a closing summary, and no traceback and no token.
 - After a repository gains its second branch, both `https://docs.kub.internal/<repo>/<branch>/`

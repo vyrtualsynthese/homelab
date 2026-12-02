@@ -8,7 +8,7 @@ entries:
         name: ashulab-groups
       required: true
 
-  # Forward auth, not OIDC: the site is static HTML rendered by MkDocs, with no
+  # Forward auth, not OIDC: the site is static HTML rendered by Zensical, with no
   # identity model of its own and no way to accept a token. Every browser that
   # passes the outpost arrives as the same identity, which is acceptable here —
   # nothing on the site knows who is reading.

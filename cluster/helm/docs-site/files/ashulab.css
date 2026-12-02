@@ -192,6 +192,15 @@
   font-weight: 600;
 }
 
+/* The bar is the builder's own markup, so the theme's focus ring does not reach
+ * it: without this the browser default applies, and a keyboard reader gets a
+ * ring in a different colour from every other link on the page. */
+.ashulab-refbar__home:focus-visible,
+.ashulab-refbar__ref:focus-visible {
+  outline: 2px solid var(--ashu-cyan);
+  outline-offset: 2px;
+}
+
 @media screen and (max-width: 30em) {
   .ashulab-refbar__word {
     display: none;

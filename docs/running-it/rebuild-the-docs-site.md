@@ -4,7 +4,7 @@
 > minute of a branch head moving; its index is the only place that says why a page is missing.
 >
 > **Use it when** a page is missing or stale, or a build has to be run by hand · **Verified**
-> 2026-11-30 · **Kind:** how-to
+> 2026-12-02 · **Kind:** how-to
 >
 > **Sources** `cluster/helm/docs-site/`, `hack/gen_docs.py`, `mkdocs.yml`
 
@@ -16,13 +16,13 @@ publishes both branches, which keeps one site per branch at `/<repo>/<ref>/`: th
 branches, not the pair, so a URL never names a branch when there is only one. The root page is a
 catalogue: one `Start here` entry for the handbook, then one row per pair with the verdict.
 
-The builder is a CronJob in namespace `docs` running a Python script in the MkDocs Material image. An
+The builder is a CronJob in namespace `docs` running a Python script in the Zensical image. An
 unprivileged nginx serves the same directory read-only on port 8080. Both are pinned to `nuc0`, where
 the rendered tree sits on a `local-path` claim; a pod moved elsewhere cannot mount it.
 
 No list is maintained in this repository or the chart. A repository joins by carrying a `docs/` folder
 with a Markdown file, discovered through the GitHub API; one shipping its own `mkdocs.yml` is built
-verbatim, the rest with a shared template. The chart and its trust model are in
+from it, with the shared theme added when the file declares none. The chart and its trust model are in
 [the chart's README](../../cluster/helm/docs-site/README.md).
 
 ```mermaid
@@ -30,7 +30,7 @@ flowchart LR
     C[CronJob<br/>every minute] --> G[GitHub API<br/>branch heads]
     G -- moved --> T[Tarball from codeload]
     G -- 304 --> S[Skip the pair]
-    T --> B[mkdocs build<br/>into staging]
+    T --> B[zensical build<br/>into staging]
     B -- ok --> W[Swap into /data/site]
     B -- fail --> K[Keep the last good site]
     W --> N[nginx serves it]
@@ -97,8 +97,9 @@ branch is the last good build, not the last attempt, and the index is written at
 so a run that dies mid-build leaves the previous one standing.
 
 Then the Job's log: one line per pair (`build`, `skip`, `absent`, `failed`) and a closing summary. The
-diagnosis is the `# mkdocs exit <code>:` line; the log keeps the tail of MkDocs output, the index a
-one-line, 400-character cut. A failed build is kept in `/data/work/.failed/` for about fifteen minutes
+diagnosis is the `# zensical exit <code>:` line; the log keeps the first 4,000 characters of the
+builder's output, the index a one-line, 400-character cut taken from its start, which is where Zensical
+puts `Error: …`. A failed build is kept in `/data/work/.failed/` for about fifteen minutes
 (`WORK_SWEEP_SECONDS`).
 
 `403` or `404` on every pair is the token's permissions, not the builder.

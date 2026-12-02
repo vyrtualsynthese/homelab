@@ -24,9 +24,9 @@ spec:
             {{- include "docs-site.selectorLabels" . | nindent 12 }}
         spec:
           restartPolicy: Never
-          # The builder never talks to the cluster, and the pod runs repository
-          # code (`hooks:` in a checkout's mkdocs.yml). No service-account token,
-          # so that code has nothing to reach the API server with.
+          # The builder never talks to the cluster, and the pod processes
+          # repository files (`mkdocs.yml`, Markdown, images). No service-account
+          # token, so nothing in the build path can reach the API server.
           automountServiceAccountToken: false
           nodeSelector:
             kubernetes.io/hostname: {{ .Values.node }}
@@ -88,8 +88,10 @@ spec:
                 capabilities:
                   drop:
                     - ALL
-                  # The build runs as `nobody` so a repository's `hooks:` code
-                  # cannot read the token out of this process's /proc/1/environ.
+                  # The build runs as `nobody` so a same-uid sibling cannot read
+                  # the token out of this process's /proc/1/environ. Zensical
+                  # executes nothing from the checkout, but the checked-out files
+                  # are still untrusted input, and the door stays shut.
                   # Three capabilities come back, and only these:
                   #
                   # - SETUID, SETGID: without them a root process cannot call

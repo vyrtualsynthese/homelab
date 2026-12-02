@@ -29,7 +29,7 @@ data:
         # probe line.
         access_log /dev/stdout combined if=$loggable;
 
-        # A pair's directory holds a static MkDocs site. The builder guarantees
+        # A pair's directory holds a static site. The builder guarantees
         # a root index.html for every published site, so a directory without
         # one is a site that was never built, not a valid empty page.
         location / {

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Discover repositories, notice which branch heads moved, and publish their docs.
 
-The builder runs in a CronJob every minute inside the `squidfunk/mkdocs-material`
-image: Python and MkDocs, but no `git`, no `jq`, no `curl`. Everything below is
-therefore the standard library, plus the PyYAML that MkDocs itself installs —
-the one dependency already in the image.
+The builder runs in a CronJob every minute inside the `zensical/zensical` image:
+the Zensical binary, Python, and the PyYAML it ships with, but no `git`, no
+`jq`, no `curl`. Everything below is therefore the standard library plus that
+one dependency.
 
 The cost of a poll is the request, so every (repository, ref) pair keeps the ETag
 of the last answer and sends it back as `If-None-Match`. A `304 Not Modified`
@@ -12,7 +12,7 @@ means "nothing moved" and is not counted against the GitHub rate limit; that is
 the whole reason this can run once a minute.
 
 This is the whole builder: discovery, the conditional head check, the tarball
-fetch, and the MkDocs build that turns one checkout into one site. A pair is
+fetch, and the Zensical build that turns one checkout into one site. A pair is
 downloaded, built into a staging directory outside the served tree, and only a
 finished site is moved into `SITE_ROOT`.
 
@@ -44,16 +44,16 @@ tree as well: a state file under it is downloadable, and it names repositories,
 shas and the text of their build errors. All three are refused at startup.
 
 A repository owns its own documentation, so a checkout that carries
-`mkdocs.yml` at its root is built with that file verbatim. **That file is
-trusted to run code in this process**: MkDocs executes `hooks:` as Python, and
-a config can point `docs_dir` at any directory it likes. The trust boundary is
-"repositories under the operator's account" — `REPO_OWNER` and `REFS` decide
-what runs here, and nothing else does. Within that boundary the builder still
-gives the build no network identity: `mkdocs` runs as an unprivileged uid
-(`nobody`) with every credential-shaped variable removed from its environment,
-so a hook cannot read the token out of this process's `/proc/1/environ`; and a
-`docs_dir` that resolves outside the checkout fails the pair before MkDocs
-starts.
+`mkdocs.yml` at its root is built with that file. It is not code any more:
+Zensical does not execute `hooks:`, so the file is data. It still decides where
+pages come from, and a `docs_dir` that resolves outside the checkout fails the
+pair before the build starts. The build runs as an unprivileged uid anyway, with
+every credential-shaped variable removed from its environment, so a future
+parser or an image that runs code gains nothing from the checkout.
+
+The identity — mark, favicon, palette, no Google Fonts — is declared once in
+`mkdocs.yml.tpl`. A repository whose own `mkdocs.yml` declares no `theme:` gets
+that one, so a repository states its look in one place or not at all.
 
 The token is never printed and never written to a file. Any message that could
 carry it is scrubbed before it reaches a log line or the state file.
@@ -98,20 +98,10 @@ MAX_LIST_PAGES = 50  # 50 pages of 100 repositories; more than this owner has
 DETAIL_LIMIT = 400  # characters kept in the state and the index, so they stay readable
 LOG_DETAIL_LIMIT = 4000  # characters kept in the pod log, where a reader can act on them
 
-# MkDocs-Material prints an end-of-life notice on every run, boxed, coloured and
-# longer than `DETAIL_LIMIT`. Keeping the *end* of the output and dropping those
-# lines is what lets the real error line survive; keeping the first 400
-# characters recorded the banner and nothing else (2026-11-17).
+# Zensical prints its warnings and errors in colour, which costs characters in
+# the state file and reads as noise in a table cell; the escapes are removed
+# before the message is shortened.
 ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
-NOTICE_TEXT = (
-    "Material for MkDocs reaches end of life",
-    "Critical fixes and security updates",
-    "Zensical is its maintained successor",
-    "Try it alongside MkDocs",
-    "zensical.org/docs/compatibility",
-    "To disable this notice",
-    "NO_MKDOCS_MATERIAL_UPDATES",
-)
 
 WORK_DIR_DEFAULT_NAME = "work"  # sibling of the served tree, never inside it
 # The pre-fix layout put checkouts under `SITE_ROOT/.work`, where nginx served
@@ -564,7 +554,7 @@ def fetch_tarball(repo: str, ref: str, workdir: Path) -> Path:
     unpack = Path(tempfile.mkdtemp(prefix=f".{repo}__{ref}.", dir=workdir))
     # `mkdtemp` makes the directory 0700 — private to the uid that created it,
     # which is this process. The build does not run as this process: it drops to
-    # `nobody`, and a directory it cannot enter makes MkDocs report the docs
+    # `nobody`, and a directory it cannot enter makes the build report the docs
     # folder as non-existent. The archive's own modes are left alone; only this
     # outer directory is opened up, to the same 0755 every other work path has.
     os.chmod(unpack, 0o755)
@@ -626,13 +616,20 @@ class BuildError(Exception):
 
 TEMPLATE_PATH = Path(__file__).resolve().with_name("mkdocs.yml.tpl")
 
+# Zensical requires `docs_dir` and `site_dir` to be relative to the config file
+# and inside that project root, and it writes its cache there too. The checkout
+# is disposable and nginx never serves it, so the config and the built site live
+# beside the repository files and the finished site is moved out to staging.
+BUILD_CONFIG_NAME = ".docs-site-build.yml"
+BUILD_SITE_DIR_NAME = ".site"
+
 
 def _yaml_escaped(value: str) -> str:
     """`value` as the inside of a double-quoted YAML scalar.
 
-    The template wraps every substitution in quotes, and one of them is a path
-    taken from the environment. A backslash or a quote there would end the
-    scalar early and turn a site build into a parse error nobody can read.
+    The template wraps every substitution in quotes. A backslash or a quote in
+    one of them would end the scalar early and turn a site build into a parse
+    error nobody can read.
     """
     return value.replace("\\", "\\\\").replace('"', '\\"')
 
@@ -641,7 +638,8 @@ def render_config(destination: Path, site_name: str, docs_dir: Path, site_dir: P
     """Render `mkdocs.yml.tpl` to `destination` and return it.
 
     Used only for a repository that carries no `mkdocs.yml` of its own: the
-    common case, where a `docs/` folder is all a repository has to provide.
+    common case, where a `docs/` folder is all a repository has to provide. Both
+    directories are relative to the config, as Zensical requires.
     """
     try:
         body = TEMPLATE_PATH.read_text(encoding="utf-8")
@@ -669,27 +667,26 @@ def render_config(destination: Path, site_name: str, docs_dir: Path, site_dir: P
 def build_env() -> dict[str, str]:
     """This process's environment with every credential-shaped variable gone.
 
-    A repository's `mkdocs.yml` may declare `hooks:`, which MkDocs imports and
-    runs in the build process; so the checkout is code and the environment it
-    sees is part of the attack surface. The build needs none of these: no
-    network identity, no registry login, no cloud key.
+    Zensical does not execute anything from the checkout, so there is no
+    repository code to hand an environment to. The strip stays anyway: the build
+    is a parser fed a repository's files, and the cost of the rule is one dict
+    comprehension. The build needs none of these: no network identity, no
+    registry login, no cloud key.
     """
     return {name: value for name, value in os.environ.items() if not CREDENTIAL_ENV.search(name)}
 
 
-# The uid and gid MkDocs runs as when the builder is root (`nobody`, 65534 in
-# every image that matters). Stripping the token from the child's environment is
-# not enough on its own: a `hooks:` module is arbitrary Python in the same
-# container, and a process of the same uid can read `/proc/1/environ` — the
-# builder's own environment, token included — no matter what the child was
-# given. A different uid cannot open that file, so the token is out of reach
-# from the code the checkout supplies.
+# The uid and gid the build runs as when the builder is root (`nobody`, 65534 in
+# every image that matters). A sibling process of the same uid can read
+# `/proc/1/environ` — the builder's own environment, token included — no matter
+# what environment the child was given. A different uid cannot open that file,
+# so the token is out of reach of anything the build turns out to run.
 BUILD_UID = 65534
 BUILD_GID = 65534
 
 
 def build_identity() -> tuple[int, int] | None:
-    """The uid/gid to drop to for the MkDocs child, or None when already unprivileged.
+    """The uid/gid to drop to for the build child, or None when already unprivileged.
 
     Only root can change uid, and only root needs to: a builder that is already
     running unprivileged has no token worth protecting from a sibling of the
@@ -703,10 +700,10 @@ def build_identity() -> tuple[int, int] | None:
 class _ConfigLoader(yaml.SafeLoader):
     """`SafeLoader` that keeps the payload of a tag it does not know.
 
-    A MkDocs config may carry a Python object tag (`!!python/name:...`), which
-    `SafeLoader` refuses because plain data does not have such a value. MkDocs
-    itself accepts the file, so the tag is not a reason to stop reading it: the
-    payload is taken as it stands, and only `docs_dir` is ever looked at.
+    A MkDocs-format config may carry a Python object tag (`!!python/name:...`),
+    which `SafeLoader` refuses because plain data does not have such a value.
+    Zensical reads the file, so the tag is not a reason to stop reading it: the
+    payload is taken as it stands, and only a few keys are ever looked at.
     """
 
 
@@ -721,22 +718,33 @@ def _keep_unknown_tag(loader: yaml.SafeLoader, tag: str, node: yaml.Node) -> Any
 _ConfigLoader.add_multi_constructor("", _keep_unknown_tag)
 
 
-def declared_docs_dir(config: Path) -> str | None:
-    """The `docs_dir` in `config`, as MkDocs would read it, or None.
-
-    None covers every case this function has no better answer for than MkDocs
-    does: a file it cannot read, YAML it cannot parse, a document that is not a
-    mapping, and a `docs_dir` that is missing or not a scalar.
-    """
-    try:
-        text = config.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return None
+def _parse_text(text: str) -> dict[str, Any] | None:
+    """`text` as a YAML mapping, or None when it does not parse to one."""
     try:
         parsed = yaml.load(text, Loader=_ConfigLoader)
     except yaml.YAMLError:
         return None
-    if not isinstance(parsed, dict):
+    return parsed if isinstance(parsed, dict) else None
+
+
+def _parse_config(config: Path) -> dict[str, Any] | None:
+    """`config` as a mapping, or None when it cannot be read or is not one."""
+    try:
+        text = config.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    return _parse_text(text)
+
+
+def declared_docs_dir(config: Path) -> str | None:
+    """The `docs_dir` in `config`, as the builder reads it, or None.
+
+    None covers every case this function has no better answer for than the
+    builder does: a file it cannot read, YAML it cannot parse, a document that
+    is not a mapping, and a `docs_dir` that is missing or not a scalar.
+    """
+    parsed = _parse_config(config)
+    if parsed is None:
         return None
     declared = parsed.get("docs_dir")
     if declared is None or isinstance(declared, (dict, list)):
@@ -744,24 +752,130 @@ def declared_docs_dir(config: Path) -> str | None:
     return declared if isinstance(declared, str) else str(declared)
 
 
+def declared_theme(config: Path) -> Any:
+    """The `theme` mapping in `config`, or None when the file declares none."""
+    parsed = _parse_config(config)
+    return parsed.get("theme") if parsed is not None else None
+
+
+def declared_hooks(config: Path) -> bool:
+    """True when `config` declares a non-empty `hooks:` list.
+
+    Zensical has no hook support and ignores the key. A repository that relies
+    on a hook would lose it silently, so the pair fails with a reason instead.
+    """
+    parsed = _parse_config(config)
+    return bool(parsed.get("hooks")) if parsed is not None else False
+
+
+def shared_theme() -> dict[str, Any] | None:
+    """The one theme, read from `mkdocs.yml.tpl`.
+
+    The template is the single home of the identity. A repository that brings
+    its own `mkdocs.yml` keeps it, but a file that declares no `theme:` gets
+    this one, so the look is stated once and a repository does not fall back to
+    the generator's default.
+    """
+    parsed = _parse_config(TEMPLATE_PATH)
+    theme = parsed.get("theme") if parsed is not None else None
+    return theme if isinstance(theme, dict) else None
+
+
+# A top-level `site_dir:` line, so a repository that sets one is overridden
+# rather than given a duplicate key.
+SITE_DIR_LINE = re.compile(r"site_dir[ \t]*:")
+
+
+def _set_site_dir(text: str) -> str:
+    """Point the config's `site_dir` at the builder's own directory.
+
+    A line rewrite, not a parse and re-dump: the file may carry a tag
+    (`!!python/name:...`) that a dump cannot reproduce, and reformatting a
+    repository's config is not this builder's business.
+    """
+    line = f'site_dir: "{BUILD_SITE_DIR_NAME}"'
+    written: list[str] = []
+    replaced = False
+    for old in text.splitlines():
+        if SITE_DIR_LINE.match(old):
+            if not replaced:
+                written.append(line)
+                replaced = True
+            continue  # a second key would not parse as one mapping
+        written.append(old)
+    if not replaced:
+        written.append(line)
+    return "\n".join(written) + "\n"
+
+
+def config_for_build(config: Path, src: Path) -> Path:
+    """Write the config Zensical builds from, beside the repository's own.
+
+    The file has to stay in the checkout: Zensical resolves `docs_dir` and
+    `site_dir` against the config file, requires both to be inside that project
+    root, and writes its cache there. The checkout is disposable and never
+    served, so a generated config and the site directory inside it cost nothing;
+    the finished site is moved out afterwards.
+
+    Three things change from the repository's file, and nothing else: the site
+    directory points at `BUILD_SITE_DIR_NAME`, a non-empty `hooks:` is refused
+    because Zensical ignores it, and the shared theme is appended when the file
+    declares none.
+    """
+    try:
+        text = config.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise BuildError(f"cannot read {config.name}: {exc}") from None
+    if declared_hooks(config):
+        raise BuildError(
+            "this repository's mkdocs.yml declares hooks:, which Zensical does not run; "
+            "remove the hooks before the site can be published"
+        )
+    text = _set_site_dir(text)
+    if declared_theme(config) is None:
+        theme = shared_theme()
+        if theme is not None:
+            text = (
+                text.rstrip("\n")
+                + "\n\n"
+                + yaml.safe_dump({"theme": theme}, sort_keys=False, allow_unicode=True)
+            )
+    # The rewrite above is textual, and Zensical only ever sees the result, so a
+    # config it cannot take has to fail here, with a reason, rather than as a
+    # parse error in the pod log. A root written as a flow mapping (`{...}`) is
+    # the case this catches: keys cannot be added to it line by line.
+    parsed = _parse_text(text)
+    if parsed is None or parsed.get("site_dir") != BUILD_SITE_DIR_NAME:
+        raise BuildError(
+            f"cannot set site_dir: in {config.name}: its top level has to be a "
+            "block mapping, one key per line"
+        )
+    destination = Path(src) / BUILD_CONFIG_NAME
+    try:
+        destination.write_text(text, encoding="utf-8")
+    except OSError as exc:
+        raise BuildError(f"cannot write {destination}: {exc}") from None
+    return destination
+
+
 def check_docs_dir(config: Path, src: Path) -> None:
     """Refuse a repository config whose `docs_dir` leaves the checkout.
 
-    MkDocs reads the key itself, so this only has to answer one question: does
-    the directory it names resolve inside the checkout it came from? An absolute
-    `docs_dir: /etc`, or a relative one that walks out with `..`, would publish
-    whatever this container can read.
+    The builder reads the key itself, so this only has to answer one question:
+    does the directory it names resolve inside the checkout it came from? An
+    absolute `docs_dir: /etc`, or a relative one that walks out with `..`, would
+    publish whatever this container can read.
 
-    The key is read by parsing the file as YAML, because the value MkDocs sees
-    is the parsed one: a quoted key, a flow mapping or a block scalar is written
-    differently and means the same thing, and a line scan sees three forms it
-    does not recognise. A config this function cannot parse is left for MkDocs
-    to report. It is a refusal only, and not the trust boundary: `mkdocs.yml` is
-    code either way (see the module docstring).
+    The key is read by parsing the file as YAML, because the value the builder
+    sees is the parsed one: a quoted key, a flow mapping or a block scalar is
+    written differently and means the same thing, and a line scan sees three
+    forms it does not recognise. A config this function cannot parse is left for
+    the build to report. It is a guardrail, not the boundary: what runs is which
+    repositories are in scope.
     """
     declared = declared_docs_dir(config)
     if not declared:
-        return  # no key, or an empty one: MkDocs' own default, `docs`
+        return  # no key, or an empty one: the builder's own default, `docs`
 
     root = Path(src).resolve()
     try:
@@ -780,8 +894,8 @@ def missing_docs(src: Path) -> str | None:
 
     A repository with its own `mkdocs.yml` decides for itself where its pages
     live — `docs_dir: documentation` is legal and common — so the gate steps
-    aside and lets MkDocs answer. Only a repository without a config is held to
-    the `docs/` convention the shared template uses.
+    aside and lets the build answer. Only a repository without a config is held
+    to the `docs/` convention the shared template uses.
     """
     if (Path(src) / "mkdocs.yml").is_file():
         return None
@@ -794,81 +908,63 @@ def missing_docs(src: Path) -> str | None:
 
 
 def summarize_failure(output: str) -> str:
-    """What MkDocs said, in one readable line for the state file and the index.
+    """What the builder said, in one readable line for the state file and the index.
 
-    The output is captured whole but stored short, and the interesting part is
-    at the end: a traceback's last line is the error, while the box-drawn
-    end-of-life notice MkDocs-Material prints on every run is at the start and
-    longer than the limit. So the notice is dropped and the end is kept — with
-    colour escapes removed, because they cost characters and read as noise in a
-    table cell.
-
-    A failure whose whole output is the notice is real (an exit code is an exit
-    code) but says nothing, so it says that instead of quoting the banner.
+    The output is captured whole but stored short. Zensical puts the diagnosis
+    first (`Error: ...`), so the start is the part worth keeping; colour escapes
+    are removed because they cost characters and read as noise in a table cell.
     """
     clean = ANSI_ESCAPE.sub("", output)
-    lines = [line.strip() for line in clean.splitlines() if line.strip()]
-    kept = [line for line in lines if not _is_notice(line)]
-    if not kept:
-        return "the build failed and printed only the tool's own notices"
-    message = " ".join(" ".join(kept).split())
+    message = " ".join(clean.split())
+    if not message:
+        return "the build failed and printed nothing"
     if len(message) > DETAIL_LIMIT:
-        message = "\u2026 " + message[-(DETAIL_LIMIT - 2):]
+        message = message[: DETAIL_LIMIT - 2] + " \u2026"
     return message
 
 
-def _is_notice(line: str) -> bool:
-    """True for the box-drawn end-of-life banner MkDocs-Material prints."""
-    return line.startswith(("\u2502", "\u256d", "\u2570", "\u2500")) or any(
-        notice in line for notice in NOTICE_TEXT
-    )
+def _run_zensical(config: Path, src: Path) -> None:
+    """Build the site named by `config` inside `src`, or raise `BuildError`.
 
-
-def _run_mkdocs(config: Path, staging: Path, src: Path) -> None:
-    """Build `config` into `staging`, or raise `BuildError` with what MkDocs said.
+    The output lands in `src / BUILD_SITE_DIR_NAME`, because Zensical requires
+    the site directory to sit inside the project root; `build_site` moves it out
+    to staging.
 
     `--strict` is deliberately absent: a repository that wants warnings to fail
-    its build sets `strict: true` in its own `mkdocs.yml`. Putting it here would
-    let one broken link in one repository stop that repository from publishing
-    for good, with no way to opt out.
+    its build sets `strict: true` in its own `mkdocs.yml`. Putting `-s` here
+    would let one broken link in one repository stop that repository from
+    publishing for good, with no way to opt out.
 
-    Two things happen to the child, because the config may run `hooks:` — Python
-    from the checkout, in this container:
-
-    - its environment is `build_env()`, never the inherited one, so no credential
-      is handed to it;
-    - when the builder is root, it runs as `nobody` (see `build_identity`),
-      because a sibling of the same uid would read the token straight out of
-      `/proc/1/environ` whatever its environment says. The staging directory is
-      handed to that uid for the duration of the build, which is the only thing
-      the build writes.
+    The child still gets a stripped environment and, when the builder is root,
+    runs as `nobody` (see `build_identity`): Zensical runs no code from the
+    checkout, but a sibling of the same uid could read the token out of
+    `/proc/1/environ`. The checkout is made writable for the build user because
+    Zensical writes its cache and the site directory there.
     """
-    command = ["mkdocs", "build", "-f", str(config), "-d", str(staging), "--quiet"]
+    command = ["zensical", "build", "-f", str(config)]
     identity = build_identity()
     if identity is not None:
-        # The child has to be able to create its site directory inside the
-        # staging parent. `chown` would be the obvious way to hand it over, and
-        # it is the one that does not work here: the container drops every
-        # capability, `CAP_CHOWN` included, so `chown` answers EPERM however
-        # root the process is. Making the directory writable needs no capability
-        # at all, and the child owns everything it writes inside it.
+        # The checkout is disposable and nginx never serves it. Handing it to
+        # the build user needs a mode change, not `chown`: the container drops
+        # every capability, `CAP_CHOWN` included. The child owns everything it
+        # creates, and the parent's DAC_OVERRIDE lets it move the site out.
         try:
-            os.chmod(staging.parent, 0o777)
+            os.chmod(src, 0o777)
         except OSError as exc:
-            raise BuildError(f"cannot open {staging.parent} to the build user: {exc}") from None
+            raise BuildError(f"cannot open {src} to the build user: {exc}") from None
     env = build_env()
     if identity is not None:
-        # `nobody` has no home of its own, and MkDocs (and a hook that writes a
-        # cache) must land somewhere it can write: the staging tree.
-        env["HOME"] = str(staging.parent)
-        env["XDG_CACHE_HOME"] = str(staging.parent / ".cache")
+        # `nobody` has no home of its own, and Zensical's cache must land
+        # somewhere it can write: the checkout.
+        env["HOME"] = str(src)
+        env["XDG_CACHE_HOME"] = str(src / ".cache")
     switch: dict[str, object] = {}
     if identity is not None:
         switch = {"user": identity[0], "group": identity[1], "extra_groups": []}
     try:
         subprocess.run(
             command,
-            cwd=str(src),  # hooks and extra assets resolve as the repository expects
+            cwd=str(src),  # relative paths resolve as the repository expects
             env=env,
             capture_output=True,
             text=True,
@@ -876,34 +972,32 @@ def _run_mkdocs(config: Path, staging: Path, src: Path) -> None:
             **switch,
         )
     except FileNotFoundError:
-        raise BuildError("mkdocs is not on PATH") from None
+        raise BuildError("zensical is not on PATH") from None
     except subprocess.CalledProcessError as exc:
         text = f"{exc.stderr or ''}\n{exc.stdout or ''}"
         # The state and the index keep one line; the pod log keeps the rest, up
-        # to a bound. Without this, diagnosing a build meant guessing, because
-        # the one-line summary is a summary of the tool's own notice more often
-        # than of its error (2026-11-17).
+        # to a bound, so diagnosing a build does not mean guessing.
         print(
-            f"# mkdocs exit {exc.returncode}: {scrub(text)[:LOG_DETAIL_LIMIT]}",
+            f"# zensical exit {exc.returncode}: {scrub(text)[:LOG_DETAIL_LIMIT]}",
             file=sys.stderr,
         )
-        detail = summarize_failure(text) or f"mkdocs build exited {exc.returncode}"
+        detail = summarize_failure(text) or f"zensical build exited {exc.returncode}"
         raise BuildError(detail) from None
     except OSError as exc:
-        raise BuildError(f"could not run mkdocs: {exc}") from None
+        raise BuildError(f"could not run zensical: {exc}") from None
 
 
 LANDING_MARKER = "docs-site-landing"
 
 
 def _page_links(staging: Path) -> list[str]:
-    """Every page MkDocs produced, as a link relative to the site root.
+    """Every page the build produced, as a link relative to the site root.
 
-    MkDocs writes `use_directory_urls: true` by default (`notes.md` becomes
+    Zensical writes `use_directory_urls: true` by default (`notes.md` becomes
     `notes/index.html`, linked as `notes/`) and a repository's own config may
     turn that off (`notes.html`). Both are read here so the generated landing
-    page works either way. The 404 page is MkDocs' own furniture and is not a
-    document.
+    page works either way. The 404 page is the generator's own furniture and is
+    not a document.
     """
     links: list[str] = []
     for page in staging.rglob("*.html"):
@@ -920,9 +1014,9 @@ def _page_links(staging: Path) -> list[str]:
 
 
 def _ensure_index(staging: Path, repo: str, ref: str) -> None:
-    """Give a finished site a root `index.html`, generating one if MkDocs did not.
+    """Give a finished site a root `index.html`, generating one if the build did not.
 
-    MkDocs only writes `index.html` when the documentation root holds
+    The generator writes `index.html` when the documentation root holds
     `index.md` or `README.md`. Most repositories here have neither: their
     `docs/` opens on `README.md` at best and often on nothing, so the site root
     has no page. Two things then break at once. The served route for the pair
@@ -997,7 +1091,7 @@ def _park_failure(
     the way out. Keeping the wreckage is a convenience; it must never turn into
     a second failure.
 
-    A failure before MkDocs ran — an unrenderable template, a refused
+    A failure before the build ran — an unrenderable template, a refused
     `docs_dir` — has nothing to keep. Saying so is better than creating an empty
     directory and printing that the wreckage was kept.
     """
@@ -1005,7 +1099,7 @@ def _park_failure(
     own_config = config is not None and config.is_file()
     has_config = (rendered is not None and rendered.exists()) or own_config
     if not has_site and not has_config:
-        print(f"# nothing to keep for {pair}: the build stopped before MkDocs wrote anything")
+        print(f"# nothing to keep for {pair}: the build stopped before the site was written")
         return
 
     failed = work_root / FAILED_DIR_NAME / pair
@@ -1105,16 +1199,17 @@ def build_site(
     The destination follows `site_path`, so a repository that publishes one
     branch lands at `<site_root>/<repo>/` rather than `<site_root>/<repo>/<ref>/`.
 
-    A repository that carries `mkdocs.yml` at its root is built with it, verbatim:
-    it owns its documentation. Everything else gets the shared template, whose
-    only inputs are the checkout's `docs/` directory and the staging path. A
-    repository's config is trusted to run code (MkDocs executes `hooks:`), so it
-    is given an environment without credentials and its `docs_dir` must resolve
-    inside the checkout.
+    A repository that carries `mkdocs.yml` at its root is built from that file:
+    it owns its documentation, its navigation and its extensions. The builder
+    adds what the build needs and the file cannot state portably — the site
+    directory — and the shared theme when the file declares none. Everything
+    else gets the shared template. The config is data, not code (Zensical runs
+    no `hooks:`), but its `docs_dir` must still resolve inside the checkout, and
+    a `hooks:` list is refused rather than silently ignored.
 
     The build happens entirely under `work_root`, which nginx never serves. Only
     a complete site is moved into place, so a failure leaves the previous site
-    answering and raises `BuildError` with MkDocs' own first lines.
+    answering and raises `BuildError` with the builder's own words.
     """
     check_name("repository", repo)
     check_name("ref", ref)
@@ -1130,21 +1225,32 @@ def build_site(
         _make_dir(staging_parent)
         own_config = src / "mkdocs.yml"
         if own_config.is_file():
-            config = own_config  # the repository's own configuration, used as it stands
-            # A config is code (hooks), but a `docs_dir` is also a filesystem
-            # read, and MkDocs would happily publish /etc. Checked before the
-            # build, so the pair is `failed` and nothing is written.
+            config = own_config  # the repository's own configuration
+            # A `docs_dir` is a filesystem read, and the build would happily
+            # publish /etc. Checked before the build, so the pair is `failed`
+            # and nothing is written.
             check_docs_dir(config, src)
+            build_config = config_for_build(config, src)
         else:
             rendered = render_config(
-                staging_parent / f"{pair}.yml",
+                src / BUILD_CONFIG_NAME,
                 site_name=f"{repo} {ref}",
-                docs_dir=src / "docs",
-                site_dir=staging,
+                docs_dir=Path("docs"),
+                site_dir=Path(BUILD_SITE_DIR_NAME),
             )
             config = rendered
+            build_config = rendered
 
-        _run_mkdocs(config, staging, src)
+        _run_zensical(build_config, src)
+        built = src / BUILD_SITE_DIR_NAME
+        if not built.is_dir():
+            raise BuildError(
+                f"zensical reported success but wrote no site to {built}"
+            )
+        try:
+            shutil.move(str(built), str(staging))
+        except OSError as exc:
+            raise BuildError(f"cannot move the built site into {staging}: {exc}") from None
         _ensure_index(staging, repo, ref)
         _publish(repo, ref, staging, site_root, work_root, published)
     except BuildError as exc:
@@ -1449,7 +1555,7 @@ def _stamp_page(
     try:
         text = raw.decode("utf-8")
     except UnicodeDecodeError:
-        # A page that is not UTF-8 is not something MkDocs produced; rewriting it
+        # A page that is not UTF-8 is not something the build produced; rewriting it
         # would replace its bytes with replacement characters.
         print(f"warning: {page} is not UTF-8; left as it is", file=sys.stderr)
         return False
@@ -2106,7 +2212,7 @@ def classify(
     #
     # `failed` is retried at once — a network blip heals on the next run — but
     # only for the first `FAILURE_LIMIT` attempts. Past that the failure is the
-    # repository's (a config MkDocs cannot parse, a docs_dir that was refused),
+    # repository's (a config the build cannot parse, a docs_dir that was refused),
     # and nothing but the head moving can change the answer. `retry_failed` is
     # the exception: a new build of this script retries them once, because the
     # failure may have been the script's (see `builder_stamp`).
@@ -2918,7 +3024,7 @@ def execute(
 def _failure_detail(exc: BaseException) -> str:
     """What the state records for one failed pair.
 
-    A `BuildError` already carries MkDocs' own words, cut to length; anything
+    A `BuildError` already carries the builder's own words, cut to length; anything
     else gets its type, which is the part that says where to look.
     """
     if isinstance(exc, BuildError):
