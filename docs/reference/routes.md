@@ -38,7 +38,7 @@ On the allowlist, meant to answer the internet.
 |---|---|---|---|---|---|
 | `ashudev.com` | ashudev | `ashudev` | `security`, `security-static`, `redirect-https` | Let's Encrypt | yes |
 | `ashuvidz.com` | ashuvidz | `ashuvidz` | `security`, `security-static`, `redirect-https` | Let's Encrypt | yes |
-| `authentik.kub.home.ashudev.com` | authentik | `authentik` | `security`, `redirect-https` | Let's Encrypt | yes |
+| `authentik.kub.home.ashudev.com` | authentik | `authentik` | `crowdsec-appsec`, `security`, `redirect-https` | Let's Encrypt | yes |
 | `dashy.ashudev.com` | dashy | `dashy` | `authentik-forwardauth`, `security`, `redirect-https` | Let's Encrypt | yes |
 | `filebrowser.kub.home.ashudev.com` | filebrowser | `filebrowser` | `security` | Let's Encrypt | yes |
 | `plex.kub.home.ashudev.com` | plex | `media-stack` | `doc-plex-security`, `doc-plex-ratelimit`, `doc-plex-redirect-https` | Let's Encrypt | yes |
