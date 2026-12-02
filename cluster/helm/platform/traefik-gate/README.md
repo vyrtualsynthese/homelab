@@ -9,6 +9,16 @@ send it to its `*.kub.internal` replacement, through `redirect-to-internal-tls` 
 TLS and through `redirect-to-internal-plain` for `pgadmin` and `prometheus`, which have no
 `websecure` router.
 
+## The AppSec middleware
+
+`crowdsec-appsec` is not a gate. It sends the request to CrowdSec's AppSec component
+(`crowdsec-appsec-service.security:7422`) in mode `appsec` and forwards the answer; the IP check is off
+because the nftables bouncer already drops a banned address on every port. Only the authentik sign-in
+route references it, and every failure knob is false: an AppSec outage must cost the WAF, never the
+identity provider. The key it presents is mounted into the Traefik pod as
+`/etc/crowdsec/traefik-bouncer-key`; it is the `traefik` key of the `kube-system/crowdsec-bouncer-key`
+Secret, and nothing in git holds its value.
+
 ## Why it exists
 
 The home router forwards TCP 80 and 443 to the cluster's Traefik load balancer, and Traefik picks a
