@@ -118,7 +118,7 @@ release lands; only then does the nightly run pick it up. The pull requests them
 Validate a change before committing it (this is the same Renovate version the cluster runs):
 
 ```bash
-npx --yes --package renovate@45.6.4 renovate-config-validator .github/renovate.json
+npx --yes --package renovate@45.11.2 renovate-config-validator .github/renovate.json
 ```
 
 The validator catches a removed or renamed key and prints the migration for it. It does not catch a
@@ -130,7 +130,7 @@ working copy. `newValue` in the output is what Renovate would write into the fil
 
 ```bash
 RENOVATE_HOST_RULES="$(node -e 'console.log(JSON.stringify([{hostType:"github",matchHost:"api.github.com",token:process.env.GITHUB_PERSONAL_ACCESS_TOKEN}]))')" \
-  npx --yes --package renovate@45.6.4 renovate --platform=local --dry-run=lookup \
+  npx --yes --package renovate@45.11.2 renovate --platform=local --dry-run=lookup \
   --include-paths='cluster/helm/n8n/values.yaml' --base-branch-patterns='.*'
 ```
 
