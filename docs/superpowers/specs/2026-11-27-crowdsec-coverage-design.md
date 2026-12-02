@@ -2,9 +2,11 @@
 
 2026-11-27.
 
-> **Status: A merged; B and C not planned.** Workstream A is built and live, with the blocklist
-> filter corrected in PR #1672; proof 5 passed on 2026-11-27 and proofs 1–4 are outstanding. The
-> plans for B and C follow (`docs/superpowers/plans/`).
+> **Status: A merged; B implemented, its proof outstanding; C not planned.** Workstream A is built
+> and live, with the blocklist filter corrected in PR #1672; proof 5 passed on 2026-11-27 and proofs
+> 1–4 are outstanding. Workstream B is on its branch, planned in
+> `docs/superpowers/plans/2026-12-02-crowdsec-authentik-brute-force.md`; proof 6 is what is left. C
+> is not planned yet.
 
 ## Intent
 
