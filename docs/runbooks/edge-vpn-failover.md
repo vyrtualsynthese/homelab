@@ -97,11 +97,18 @@ on the LAN can use the same address (the router's hairpin works).
    standby. The address staying on the other host for a few minutes is not a fault.
 4. Record both numbers here, with the date and the panel's `PersistentKeepalive` value. The target is
    **in use ≤ 15 s, idle ≤ 30 s**. The protocol retries a handshake 15 s after data goes unanswered,
-   and an idle client waits for its own keepalive first, which the panel sets to 10 s.
+   and an idle client waits for its own keepalive first — so the keepalive the clients actually
+   carry is half of that bound (the note under the table says where it stands).
 
 | Date | Holder stopped | Busy client | Idle client | Keepalive | Notes |
 |---|---|---|---|---|---|
-| 2026-11-27 | — | not measured yet | not measured yet | 10 s | first live run fills this row |
+| 2026-11-27 | — | not measured yet | not measured yet | 25 s | 10 s once the panel field changes; first live run fills this row |
+
+The keepalive is a property of each client's configuration, not of the pair, so the value in that
+column is the one the clients were carrying when the test ran. As installed on 2026-12-02 the three
+peers carry **25 s**: the design's 10 s (`PersistentKeepalive`) belongs with the one-time config
+reissue and had not been applied yet. An idle tunnel is therefore up to 25 s out plus one handshake
+until that field is changed, which is inside the target but with no margin to spare.
 
 A number outside the target is written down as measured, never rounded to it. The session cannot
 move with the address: the new host has not seen the old session, so recovery always costs one
