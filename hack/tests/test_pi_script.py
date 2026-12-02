@@ -5,6 +5,7 @@ import pathlib
 import re
 import sqlite3
 import subprocess
+import time
 
 import yaml
 
@@ -2774,6 +2775,45 @@ def test_the_sync_defers_while_this_host_holds_the_address(tmp_path):
     assert out.returncode == 0, out.stderr
     assert "docker" not in logs["docker"].read_text()
     assert logs["ssh"].read_text() == "", "the address holder fetches nothing"
+
+
+def test_the_fetch_never_asks_for_a_pty(tmp_path):
+    """A pty rewrites a binary database on the way through, and ssh asks for one
+    whenever a person runs the script from an interactive session — which is how
+    the first by-hand run on rbp1 went ("PTY allocation request failed", harmless
+    only because the authority refuses a pty)."""
+    script, root, logs, env = _sync_fixture(tmp_path)
+    out = subprocess.run([str(script)], capture_output=True, text=True, env=env)
+    assert out.returncode == 0, out.stderr
+    ssh_calls = logs["ssh"].read_text().splitlines()
+    assert ssh_calls, "the fetch never ran"
+    assert " -T " in f" {ssh_calls[0]} ", ssh_calls[0]
+
+
+def test_a_second_run_while_the_first_holds_the_lock_does_nothing(tmp_path):
+    """Both runs write the same `incoming.db`. On rbp1 the timer's refusal deleted
+    the fetched copy under the by-hand `--force` run, which then reported that the
+    database the authority sent could not be read."""
+    script, root, logs, env = _sync_fixture(tmp_path)
+    lock = root / "var/lib/wg-easy-sync/sync.lock"
+    ready = tmp_path / "held"
+    holder = subprocess.Popen(
+        ["flock", str(lock), "bash", "-c", 'echo held > "$1"; sleep 10', "bash", str(ready)]
+    )
+    try:
+        for _ in range(200):
+            if ready.exists():
+                break
+            time.sleep(0.05)
+        assert ready.exists(), "the lock holder never started"
+        out = subprocess.run([str(script)], capture_output=True, text=True, env=env)
+    finally:
+        holder.kill()
+        holder.wait()
+    assert out.returncode == 0, out.stderr
+    assert logs["ssh"].read_text() == "", "a run that holds no lock must not fetch"
+    assert logs["docker"].read_text() == ""
+    assert not (root / SYNC_PROM).exists(), "a skipped run publishes nothing"
 
 
 def test_the_forced_copy_overwrites_a_diverged_standby(tmp_path):
