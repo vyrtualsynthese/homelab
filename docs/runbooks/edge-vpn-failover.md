@@ -5,9 +5,10 @@
 >
 > **Use it when** a VPN client stops reconnecting, nobody seems to hold `192.168.1.9`, the standby's
 > copy of the panel refuses to update, or the router's forward has to be pointed or read back ·
-> **Verified** 2026-12-02 for the rendering and the two firewall paths (the name on `rbp0`'s ufw
-> 0.36.2, the protocol number in `before.rules` on `rbp1`'s 0.36.1) and the repository checks; the
-> acceptance numbers are filled in by the first live run · **Kind:** how-to
+> **Verified** 2026-12-02 for the rendering, the two firewall paths (the name on `rbp0`'s ufw
+> 0.36.2, the protocol number in `before.rules` on `rbp1`'s 0.36.1) and both keepalived paths, with
+> the numbers below measured at the shared address; the public endpoint stays untimed until the
+> router's forward lands on it (card #1197) · **Kind:** how-to
 >
 > **Sources** `ansible/pi/hosts-pi.sh`,
 > `ansible/playbooks/templates/runners/keepalived.conf`,
@@ -69,13 +70,18 @@ wg_vpn_vrrp_master
 
 It is `1` on the holder and `0` on the other host, with the Pi's `instance` label. A missing series
 means node-exporter is not reading the textfile directory, not that the address is free. The
-expected state is **exactly one** host at `1`; two at `1` is the split brain described below.
+expected state is **exactly one** host at `1`. Both at `1` in the same sample is the handover and
+not the split brain: each host is scraped once a minute, so the old holder's last sample can still
+say `1` while the new holder's first one already does. Both at `1` across several scrapes is the
+split brain described below.
 
 ## The acceptance test
 
 The test stops keepalived on the holder, which is what a dead Pi does, and times how long a client
 takes to come back. Run it from a client that dials `80.14.57.209:51821` through the router; a client
-on the LAN can use the same address (the router's hairpin works).
+on the LAN can use the same address (the router's hairpin works). Until the router's forward has been
+moved to `192.168.1.9` (card #1197), a client that dials `192.168.1.9` directly measures the same
+handover without the router, one hop shorter.
 
 1. Note the holder and its recovery number before you start. On the holder:
 
@@ -85,7 +91,10 @@ on the LAN can use the same address (the router's hairpin works).
 
 2. Time a **busy** client — one with a terminal session or traffic flowing — from the stop until it
    answers again. Then time an **idle** client, one that is connected but has sent nothing for a
-   while. The idle client rehandshakes at its next keepalive, so it is always the slower number.
+   while. A busy client comes back on the protocol's retry, 15 s after its data goes unanswered. An
+   idle client sends keepalives and nothing else, and a keepalive does not start a handshake: it comes
+   back at its next rekey, which the protocol schedules 120 s after the session was established. Its
+   delay is therefore set by when its last handshake was, and it is always the slower number.
 3. Put the pair back on the authority:
 
    ```bash
@@ -96,16 +105,41 @@ on the LAN can use the same address (the router's hairpin works).
    That is the design: a Pi coming out of a reboot must not steal the address from a healthy
    standby. The address staying on the other host for a few minutes is not a fault.
 4. Record both numbers here, with the date and the panel's `PersistentKeepalive` value. The target is
-   **in use ≤ 15 s, idle ≤ 30 s**. The protocol retries a handshake 15 s after data goes unanswered,
-   and an idle client waits for its own keepalive first, which the panel sets to 10 s.
+   **in use ≤ 15 s**. An idle tunnel has no such target: its own bound is the 120 s rekey, no
+   keepalive setting moves it, and it costs nothing while nothing is sent — the moment something is,
+   the busy retry above starts.
 
 | Date | Holder stopped | Busy client | Idle client | Keepalive | Notes |
 |---|---|---|---|---|---|
-| 2026-11-27 | — | not measured yet | not measured yet | 10 s | first live run fills this row |
+| 2026-12-02 | `keepalived` on `rbp1` | 14.9 s | — | 10 s | client at `192.168.1.9`, `ping` every 0.2 s: the last reply before the move and the first after it are 15.7 s apart, of which 14.9 s follow the stop (`systemctl stop` itself takes 3.8 s) |
+| 2026-12-02 | `keepalived` on `rbp0` | — | 62 s | 10 s | the same client, idle: the address moved (`stop` on `rbp0`, `master` on `rbp1` 40 s later), then the client stayed silent until the rekey 120 s after its previous handshake, which fell 62 s after the stop |
+| 2026-12-02 | `wg-easy` on `rbp0` | not measured | not measured | 10 s | the track-script path: the state read `fault` within 12 s, `rbp1` held the address, restarting the panel left `rbp0` in `backup`, and it preempted back at five minutes |
 
 A number outside the target is written down as measured, never rounded to it. The session cannot
 move with the address: the new host has not seen the old session, so recovery always costs one
 handshake.
+
+### Measuring it without a device in hand
+
+The 2026-12-02 rows were timed from a throwaway peer, so no phone or laptop had to be borrowed:
+mint one on `rbp0`'s panel (`POST /api/client` with `{"name": "failover-test", "expiresAt": null}`),
+read its file from `GET /api/client/<id>/configuration`, and delete the peer with
+`DELETE /api/client/<id>` when the drill is over. The panel's account is `vronteix`, its password is
+`WGEASY_RBP0_PASSWORD`, and `POST /api/auth/password` wants `username`, `password` and `remember`
+with it — `admin` is refused. The file runs in any container with `NET_ADMIN` and `wireguard-tools`;
+its `Address`, `MTU` and `DNS` lines are `wg-quick`'s, so strip them for `wg setconf`:
+
+```bash
+ip link add wg0 type wireguard
+wg setconf wg0 <the file, stripped of Address, MTU and DNS>
+ip addr add <its Address>/32 dev wg0 && ip link set wg0 up
+ip route add 10.8.0.0/24 dev wg0
+ping -i 0.2 -D 10.8.0.1        # -D stamps every reply, so the gap is the busy number
+wg show wg0 latest-handshakes   # poll it for the idle number
+```
+
+Point the peer's `Endpoint` at `192.168.1.9` while the router still forwards elsewhere, and give the
+container `--cap-add NET_ADMIN`; nothing on the host changes.
 
 ## When the two databases disagree
 
@@ -201,8 +235,12 @@ sudo docker compose -f ~/dockers/docker-compose.yml start wg-easy
 ```
 
 Restarting the panel makes this host eligible again, and `preempt_delay 300` keeps it in `backup` for
-up to five minutes. A host that keeps `master` with its panel stopped is a broken track script, and
-the failure is the worst kind: it holds `192.168.1.9` while serving nothing.
+up to five minutes. It held `backup` for the full five and then took the address back, on
+2026-12-02. A host that keeps `master` with its panel stopped is a broken track script, and the
+failure is the worst kind: it holds `192.168.1.9` while serving nothing.
+
+Do this with `sudo -n docker stop wg-easy` from an `ansible` SSH session when `vronteix`'s password is
+not at hand; it is the same container and the same check.
 
 ## The router
 
