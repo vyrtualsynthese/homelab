@@ -243,6 +243,40 @@ class ChartTests(unittest.TestCase):
             self.assertNotIn("NodePort", spec, path.name)
             self.assertNotIn("nodePort", spec, path.name)
 
+    def test_appsec_is_enabled_on_nas_with_the_designed_size(self):
+        appsec = self.crowdsec["appsec"]
+        self.assertTrue(appsec["enabled"])
+        self.assertEqual(appsec["nodeSelector"], {"kubernetes.io/hostname": "nas"})
+        self.assertEqual(appsec["replicas"], 1)
+        self.assertEqual(appsec["strategy"]["type"], "Recreate")
+        self.assertEqual(appsec["resources"]["requests"]["cpu"], "100m")
+        self.assertEqual(appsec["resources"]["requests"]["memory"], "192Mi")
+        self.assertEqual(appsec["resources"]["limits"]["memory"], "768Mi")
+        # `null` removes the upstream 500m CPU limit the design does not set.
+        self.assertIsNone(appsec["resources"]["limits"]["cpu"])
+
+    def test_appsec_listens_on_7422_with_the_crs_config(self):
+        acquisitions = self.crowdsec["appsec"]["acquisitions"]
+        self.assertEqual(len(acquisitions), 1)
+        acquisition = acquisitions[0]
+        self.assertEqual(acquisition["source"], "appsec")
+        self.assertEqual(acquisition["listen_addr"], "0.0.0.0:7422")
+        self.assertEqual(acquisition["appsec_config"], "crowdsecurity/crs")
+
+    def test_only_the_out_of_band_crs_collection_is_installed(self):
+        env = {e["name"]: e.get("value") for e in self.crowdsec["appsec"]["env"]}
+        self.assertEqual(env["COLLECTIONS"], "crowdsecurity/appsec-crs")
+
+    def test_appsec_metrics_are_scraped_by_annotation(self):
+        annotations = self.crowdsec["appsec"]["podAnnotations"]
+        self.assertEqual(annotations["prometheus.io/scrape"], "true")
+        self.assertEqual(annotations["prometheus.io/port"], "6060")
+
+    def test_the_traefik_bouncer_key_is_a_secret_key_not_a_value(self):
+        env = {e["name"]: e for e in self.crowdsec["lapi"]["env"]}
+        ref = env["BOUNCER_KEY_traefik"]["valueFrom"]["secretKeyRef"]
+        self.assertEqual((ref["name"], ref["key"]), ("crowdsec-bouncer-key", "traefik"))
+
     def test_auto_registration_is_open_to_the_agents_node_subnets_only(self):
         # A registered machine can push alerts that become decisions, so the
         # addresses allowed to register are the agent pods' node CIDRs and no

@@ -196,6 +196,17 @@ crowdsec:
           secretKeyRef:
             name: crowdsec-bouncer-key
             key: api-key
+      # The bouncer key the Traefik plugin presents to AppSec. AppSec validates
+      # it against the LAPI, so the LAPI has to know it under the bouncer name
+      # `traefik`; the image's entrypoint registers every `BOUNCER_KEY_<name>`
+      # from its environment. The value is the `traefik` key of the same
+      # hand-made Secret as the firewall key, and a copy lives in `kube-system`
+      # because a Secret does not cross namespaces (docs/secrets.md).
+      - name: BOUNCER_KEY_traefik
+        valueFrom:
+          secretKeyRef:
+            name: crowdsec-bouncer-key
+            key: traefik
       # CAPI is on, and this comment is the record of what that means. The LAPI
       # registers itself on its next start and writes
       # `online_api_credentials.yaml` to the config claim below, which is a backup
@@ -229,6 +240,54 @@ crowdsec:
         memory: 512Mi
     metrics:
       enabled: true
+
+  # The WAF component, in the same release and on the same node as the LAPI. It
+  # is stateless (its state is the LAPI's decision list), so it needs no claim.
+  # The body of a request is buffered in Traefik and sent here for inspection;
+  # the LAPI is local, so the AppSec component's own authentication call never
+  # leaves the node.
+  appsec:
+    enabled: true
+    replicas: 1
+    nodeSelector:
+      kubernetes.io/hostname: nas
+    strategy:
+      type: Recreate
+    # Upstream asks 500m / 250Mi. This is the design's starting point, to be
+    # replaced by the first night's measurement.
+    resources:
+      requests:
+        cpu: 100m
+        memory: 192Mi
+      limits:
+        # `null` deletes the upstream 500m CPU limit at merge time; the design
+        # sets a memory limit only. A WAF throttled at half a core slows every
+        # sign-in, and the node's own memory pressure is the real bound.
+        cpu: null
+        memory: 768Mi
+    # Phase one: the out-of-band OWASP CRS only. The collection installs the
+    # `crowdsecurity/crs` appsec config and the `crowdsec-appsec-outofband`
+    # scenario; every CRS rule is evaluated and raises an alert, and none
+    # blocks. In-band virtual-patching and generic rules are a later decision
+    # after a week with zero false positives (design §6.3).
+    env:
+      - name: COLLECTIONS
+        value: crowdsecurity/appsec-crs
+    acquisitions:
+      # The listener the Traefik plugin calls. `path: /` is the plugin's default
+      # and matches `crowdsecAppsecPath` in the middleware.
+      - source: appsec
+        listen_addr: "0.0.0.0:7422"
+        path: /
+        appsec_config: crowdsecurity/crs
+        labels:
+          type: appsec
+    # Prometheus scrapes pods by annotation. This pod's `/metrics` is where
+    # `cs_features{feature="waf"}` is published; the LAPI reports `lapi` and
+    # `capi`, never `waf`.
+    podAnnotations:
+      prometheus.io/scrape: "true"
+      prometheus.io/port: "6060"
 
   agent:
     # A DaemonSet, restricted to the two nodes that write a log this agent reads:
