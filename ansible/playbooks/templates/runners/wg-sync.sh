@@ -132,6 +132,19 @@ fail() {
 # is the failure the alert is watching.
 mkdir -p "$(dirname "$DL")" "$(dirname "$PROM")"
 
+# One run at a time. systemd starts no second copy of a oneshot, but a by-hand
+# `vpn-sync` overlaps the tick, and both write the same $DL: on rbp1's first
+# forced run the timer's refusal deleted the fetched copy while the manual run
+# was still reading it, and the manual run reported "the database ... sent could
+# not be read". The second run waits for nothing: the first is doing its work,
+# and exiting quietly leaves the series describing the last run that finished.
+LOCK="@WG_SYNC_DIR@/sync.lock"
+exec 9>>"$WG_ROOT$LOCK"
+if ! flock -n 9; then
+    echo "sync: another run holds $WG_ROOT$LOCK; nothing to do" >&2
+    exit 0
+fi
+
 # The host that holds the address is the host clients are using. Fetching is
 # harmless, but the swap stops the Panel, and that drops every tunnel this host
 # is carrying. So it defers, and reports healthy: the copy it has is as current
@@ -145,7 +158,11 @@ fi
 # The authority hands out one file through one restricted key: the account's
 # authorized_keys runs `cat` on the snapshot and nothing else, so a range of
 # addresses and a command are the whole of what this connection can do.
-if ! ssh -i "$KEY" -o BatchMode=yes -o StrictHostKeyChecking=accept-new \
+# `-T` is not decoration: ssh asks for a pty when a person runs this from an
+# interactive session, and a pty rewrites a binary database on the way through
+# (line endings, echo). The timer's stdin is /dev/null and never asks, so the
+# corruption would only ever appear on a by-hand run.
+if ! ssh -T -i "$KEY" -o BatchMode=yes -o StrictHostKeyChecking=accept-new \
     -o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 \
     "wg-sync@$AUTHORITY" > "$DL"; then
     fail 0 "could not fetch the database from wg-sync@$AUTHORITY"
