@@ -46,7 +46,9 @@ The two edge Pis serve one VPN, not two look-alikes.
   the standby is refused, never erased silently.
 
 The full reasoning, the alternatives and the rollout order are in
-[the design](../superpowers/specs/2026-11-26-edge-vpn-failover-design.md).
+[the design](../superpowers/specs/2026-11-26-edge-vpn-failover-design.md). One decision the first
+drill did not bear out is D12's estimate that an idle tunnel comes back in 15–25 s; the measurement
+below replaces it.
 
 ## Who holds the address
 
@@ -94,7 +96,8 @@ handover without the router, one hop shorter.
    while. A busy client comes back on the protocol's retry, 15 s after its data goes unanswered. An
    idle client sends keepalives and nothing else, and a keepalive does not start a handshake: it comes
    back at its next rekey, which the protocol schedules 120 s after the session was established. Its
-   delay is therefore set by when its last handshake was, and it is always the slower number.
+   delay is therefore set by how long before the move its last handshake fell — anywhere up to
+   120 s, and usually the slower of the two numbers.
 3. Put the pair back on the authority:
 
    ```bash
@@ -105,19 +108,16 @@ handover without the router, one hop shorter.
    That is the design: a Pi coming out of a reboot must not steal the address from a healthy
    standby. The address staying on the other host for a few minutes is not a fault.
 4. Record both numbers here, with the date and the panel's `PersistentKeepalive` value. The target is
-   **in use ≤ 15 s**. An idle tunnel has no such target: its own bound is the 120 s rekey, no
-   keepalive setting moves it, and it costs nothing while nothing is sent — the moment something is,
-   the busy retry above starts.
+   **in use ≤ 15 s**; an idle tunnel has none, because there is nothing waiting on it — the busy
+   retry starts the moment something is sent.
 
 | Date | Holder stopped | Busy client | Idle client | Keepalive | Notes |
 |---|---|---|---|---|---|
-| 2026-12-02 | `keepalived` on `rbp1` | 14.9 s | — | 10 s | client at `192.168.1.9`, `ping` every 0.2 s: the last reply before the move and the first after it are 15.7 s apart, of which 14.9 s follow the stop (`systemctl stop` itself takes 3.8 s) |
-| 2026-12-02 | `keepalived` on `rbp0` | — | 62 s | 10 s | the same client, idle: the address moved (`stop` on `rbp0`, `master` on `rbp1` 40 s later), then the client stayed silent until the rekey 120 s after its previous handshake, which fell 62 s after the stop |
+| 2026-12-02 | `keepalived` on `rbp1` | 14.9 s | — | 10 s | client at `192.168.1.9`, `ping` every 0.2 s: the last reply before the silence lands 0.8 s before `systemctl stop` returns, and replies resume 14.9 s after it returns, so the silence is 15.7 s |
+| 2026-12-02 | `keepalived` on `rbp0` | — | 62 s | 10 s | the same client, idle: `rbp1` read `master` when checked 40 s after the stop, then the client stayed silent until the rekey 120 s after its previous handshake, which fell 62 s after the stop |
 | 2026-12-02 | `wg-easy` on `rbp0` | not measured | not measured | 10 s | the track-script path: the state read `fault` within 12 s, `rbp1` held the address, restarting the panel left `rbp0` in `backup`, and it preempted back at five minutes |
 
-A number outside the target is written down as measured, never rounded to it. The session cannot
-move with the address: the new host has not seen the old session, so recovery always costs one
-handshake.
+A number outside the target is written down as measured, never rounded to it.
 
 ### Measuring it without a device in hand
 
@@ -279,7 +279,8 @@ To undo it, point `webui_wireguard0` back at `192.168.1.22` and recreate a `5182
   `192.168.1.9` if the LAN ever lets them answer each other's advertisements, which is the split
   brain. On one switched segment this cannot happen — a host that cannot hear its peer cannot reach
   the router either — but a segmented LAN or a second path between them would need a different
-  design. Look for two hosts at `wg_vpn_vrrp_master 1` before assuming a single holder.
+  design. Look for two hosts at `wg_vpn_vrrp_master 1` across several scrapes — one is the handover
+  lag described above — before assuming a single holder.
 - **Only the shared address is supported.** Both hosts use the same server key, so a LAN client that
   dials a Pi's own address (`192.168.1.22` or `192.168.1.38`) bypasses the pair and gets that host's
   answer. Hand out configs that name `80.14.57.209:51821` only.
