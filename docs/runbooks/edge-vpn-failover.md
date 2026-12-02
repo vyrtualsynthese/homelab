@@ -5,8 +5,9 @@
 >
 > **Use it when** a VPN client stops reconnecting, nobody seems to hold `192.168.1.9`, the standby's
 > copy of the panel refuses to update, or the router's forward has to be pointed or read back ·
-> **Verified** 2026-11-27 for the rendering, the rules and the repository checks; the acceptance
-> numbers are filled in by the first live run · **Kind:** how-to
+> **Verified** 2026-12-02 for the rendering and the two firewall paths (the name on `rbp0`'s ufw
+> 0.36.2, the protocol number in `before.rules` on `rbp1`'s 0.36.1) and the repository checks; the
+> acceptance numbers are filled in by the first live run · **Kind:** how-to
 >
 > **Sources** `ansible/pi/hosts-pi.sh`,
 > `ansible/playbooks/templates/runners/keepalived.conf`,
@@ -151,8 +152,8 @@ host is the copy and not an edit.
 ## Before the first `setup` on a Pi
 
 The firewall rule for VRRP has no port. VRRP is IP protocol `112`, and `ufw` takes the protocol by
-name; a `112/udp` rule would match nothing and still read as protection. Prove this `ufw` build
-accepts the name before `setup` applies it:
+name; a `112/udp` rule would match nothing and still read as protection. The dry run says which path
+this host takes, and changes nothing:
 
 ```bash
 # on rbp0, allowing the other Pi's advertisements
@@ -162,9 +163,16 @@ sudo ufw --dry-run allow from 192.168.1.38 proto vrrp
 sudo ufw --dry-run allow from 192.168.1.22 proto vrrp
 ```
 
-The dry run prints the rule it would add and changes nothing. `setup` then writes one rule per peer
-address in each direction, so an advertisement from a host's own address can never be accepted as a
-second master.
+It prints the rule it would add on a build that knows the name. On a build that does not —
+`rbp1` runs 22.04, whose ufw 0.36.1 has no `vrrp` in its list, and the number `112` is refused by the
+same check — it prints `ERROR: Unsupported protocol 'vrrp'`, and that is not a stop: `setup` writes
+the same match by number, `-A ufw-before-input -p 112 -s <peer> -j ACCEPT`, into
+`/etc/ufw/before.rules` between two marker lines instead, and reloads ufw. `verify` reads that block
+as well as the rule list, so a host that lost either one is named. A host whose ufw later learns the
+name loses the block on its next `setup`; the rule moves into the list and is not applied twice.
+
+`setup` then writes one rule per peer address in each direction, so an advertisement from a host's
+own address can never be accepted as a second master.
 
 Two more checks belong to that first run:
 
