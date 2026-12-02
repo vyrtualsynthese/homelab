@@ -102,13 +102,14 @@ on the LAN can use the same address (the router's hairpin works).
 
 | Date | Holder stopped | Busy client | Idle client | Keepalive | Notes |
 |---|---|---|---|---|---|
-| 2026-11-27 | — | not measured yet | not measured yet | 25 s | 10 s once the panel field changes; first live run fills this row |
+| 2026-11-27 | — | not measured yet | not measured yet | 10 s | 10 s since 2026-12-02; first live run fills this row |
 
 The keepalive is a property of each client's configuration, not of the pair, so the value in that
-column is the one the clients were carrying when the test ran. As installed on 2026-12-02 the three
-peers carry **25 s**: the design's 10 s (`PersistentKeepalive`) belongs with the one-time config
-reissue and had not been applied yet. An idle tunnel is therefore up to 25 s out plus one handshake
-until that field is changed, which is inside the target but with no margin to spare.
+column is the one the clients were carrying when the test ran. On 2026-12-02 the three peers and the
+new-client default were set to the design's **10 s** through the panel's own API
+(`POST /api/client/<id>`, `POST /api/admin/userconfig`), so a reissued file carries it; a device still
+holding an older file keeps the 25 s it was minted with, and the column records what was current when
+the test ran.
 
 A number outside the target is written down as measured, never rounded to it. The session cannot
 move with the address: the new host has not seen the old session, so recovery always costs one

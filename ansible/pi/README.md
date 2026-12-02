@@ -74,9 +74,13 @@ rest of it. `verify` names a difference in any of them, the netplan file include
   above it decides. `00-homelab.conf` is numbered to sort ahead of it, and cloud-init's file is left
   as it is: a later boot may rewrite it, and ours wins either way.
 - **`X11Forwarding` is off**, the second directive in the same drop-in. It was `yes` on both Pis.
-- **The `%admins` passwordless grant is gone**, and the `admins` group with it, so `sudo` asks for the
-  account's password — the point of the change. `%sudo` stays as Ubuntu ships it. There is no
-  automation account on a Pi yet, so no unattended run is root there.
+- **The `%admins` passwordless grant is gone**, and the `admins` group with it, so `sudo` asks the
+  human account for its password — the point of the change. `%sudo` stays as Ubuntu ships it. The one
+  passwordless grant that survives is `roles/automation`'s, `ansible ALL=(ALL) NOPASSWD: ALL` in
+  `/etc/sudoers.d/00-homelab-automation`; `playbooks/site.yml` covers `hosts: all`, the `edge` group
+  included, so both Pis carry it. A run that logs in as `ansible` therefore installs, verifies and
+  pulls with no password (`ssh ansible@rbp1.local 'sudo -n true'` exits 0, measured 2026-12-02), and
+  the operator's own account keeps its prompt.
 - **`/etc/sudoers.d/90-cloud-init-users` is removed** when it is present: it grants the retired
   `ubuntu` account root without a password.
 
