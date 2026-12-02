@@ -6,7 +6,7 @@
 > adding a tool.
 >
 > **Use it when** an application's sign-in surprises you, you are choosing how to protect a new one,
-> or a hostname answers 404 from authentik · **Verified** 2026-11-19 · **Kind:** reference
+> or a hostname answers 404 from authentik · **Verified** 2026-12-02 · **Kind:** reference
 >
 > **Sources** `cluster/helm/authentik/files/*.yaml`, `docs/secrets.md`,
 > `cluster/helm/authentik/values.yaml`
@@ -42,7 +42,7 @@ absent from this table has no single sign-on at all — no provider, no gate —
 | VPN panel (wg-easy) | none, by decision | local login only: no OIDC provider exists and none is created, because the edge must open with the cluster down ([the record](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-26-edge-pis-local-auth-only.md)). TLS ends on the Pi itself (Caddy, 8443) | `vpn-rbp0.kub.local:8443`, `vpn-rbp1.kub.local:8443` |
 | Bazarr | forward-auth gate | configured; its own login is off; `/api` exempt | `bazarr.kub.internal` |
 | Bazarr (anime) | forward-auth gate | configured; no login of its own; `/api` exempt | `bazarr-anime.kub.internal` |
-| Docs site (MkDocs) | forward-auth gate | live since 2026-11-17 — blueprint `app-docs`, Admins only | `docs.kub.internal` |
+| Docs site (Zensical) | forward-auth gate | live since 2026-11-17 — blueprint `app-docs`, Admins only | `docs.kub.internal` |
 | Lidarr | forward-auth gate | configured; its own login is off; `/api` exempt | `lidarr.kub.internal` |
 | Loki | forward-auth gate | configured 2026-11-22 — blueprint `app-loki`, Admins only; no `/api` exemption, because the query API is exactly what the gate protects; the tile opens Grafana's Logs Drilldown, since Loki serves no page at `/ui` | `loki.kub.internal` |
 | Maintainerr | forward-auth gate | **to verify** before the next touch — it has no login of its own; `/api` exempt since 2026-11-15 | `maintainerr.kub.internal` |

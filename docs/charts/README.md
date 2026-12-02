@@ -4,7 +4,7 @@
 > `autobrr` is the worked example of what meeting it looks like.
 >
 > **Use it when** you are writing a chart, reviewing one against the list it has to satisfy, or
-> looking for the reason a rule exists · **Verified** 2026-11-20 · **Kind:** reference
+> looking for the reason a rule exists · **Verified** 2026-12-02 · **Kind:** reference
 >
 > **Sources** `cluster/helm/media-stack/autobrr` (the reference chart), `hack/check-charts.sh`,
 > `hack/check-app-version.sh`, `hack/config-key-checks.yaml`, `hack/check-docs.sh`
@@ -78,7 +78,7 @@ A chart that pins no versioned tag states why on an `# appVersion-check: exempt 
 | Chart | Why the check does not read it |
 |---|---|
 | `argocd` | the controller image belongs to the `argo-cd` dependency; only the sidecars are pinned here |
-| `docs-site` | two images pinned as full strings, mkdocs-material builds and nginx serves; neither owns the version |
+| `docs-site` | two images pinned as full strings, zensical builds and nginx serves; neither owns the version |
 | `monitoring/mktxp` | upstream publishes no semver tag, only `latest` |
 | `platform/gpu-operator` | upstream pins every image with its own `version:` key, so the only `tag:` is the node-feature-discovery operand, not the operator this chart deploys |
 | `platform/traefik-gate` | runs no image; its `appVersion` names the Traefik release the middlewares target |

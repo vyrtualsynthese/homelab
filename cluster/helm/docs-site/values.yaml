@@ -22,13 +22,14 @@ headline:
 builder:
   # Docker Hub. The project publishes no other registry, so this is the §8.7
   # exception recorded in the design document. Pinned by tag, never `latest`.
-  image: squidfunk/mkdocs-material:9.8.2
+  # Zensical is the Material for MkDocs team's MIT successor.
+  image: zensical/zensical:0.1.4
   # Bump when anything about the build *environment* changes — the pod's
   # capabilities, the mount layout, the image — not only the script. The
   # builder records this in its state so a deploy retries the pairs the
   # previous build failed; without it, a manifest-only fix would leave them
   # parked until each branch head moved.
-  revision: "5"
+  revision: "6"
   resources:
     requests:
       cpu: 100m

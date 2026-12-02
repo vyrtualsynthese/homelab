@@ -7,7 +7,7 @@ Run from the repository root:
 
 The builder ships inside a Helm chart (`cluster/helm/docs-site/files/build.py`) and runs from a
 ConfigMap; it is imported here by path so the functions that touch the served tree can be exercised
-without GitHub, MkDocs or a cluster. Three properties are load-bearing and each has a test:
+without GitHub, Zensical or a cluster. Three properties are load-bearing and each has a test:
 
 - the identity link and the bar are written once, not stacked;
 - a chip points at the same page on the other branch when that page exists, and at that branch's
@@ -501,6 +501,100 @@ class DocsBuilderTest(unittest.TestCase):
             config.write_text(text, encoding="utf-8")
             with self.subTest(case=name):
                 self.build.check_docs_dir(config, src)
+
+    def test_a_repository_config_is_built_in_the_checkout_with_the_site_dir_rewritten(
+        self,
+    ) -> None:
+        """Zensical resolves both directories against the config, inside the project root.
+
+        So the config the build reads is a copy, beside the repository's own
+        files, and whatever `site_dir` the repository asked for is replaced
+        rather than left to point at a path Zensical would refuse.
+        """
+        src = self.tmp / "own-config"
+        src.mkdir(exist_ok=True)
+        config = src / "mkdocs.yml"
+        config.write_text(
+            "site_name: x\nsite_dir: /var/www/site\ndocs_dir: docs\n", encoding="utf-8"
+        )
+        built = self.build.config_for_build(config, src)
+        self.assertEqual(built.parent, src, "the build config must sit in the checkout")
+        text = built.read_text(encoding="utf-8")
+        self.assertIn(f'site_dir: "{self.build.BUILD_SITE_DIR_NAME}"', text)
+        self.assertNotIn("/var/www/site", text)
+        self.assertEqual(text.count("site_dir:"), 1, "a duplicate key would not parse")
+        self.assertIn("docs_dir: docs", text, "the repository's own docs_dir is left alone")
+
+    def test_a_config_without_a_theme_gets_the_shared_one(self) -> None:
+        """The look is stated once, in the shared template, and inherited."""
+        src = self.tmp / "no-theme"
+        src.mkdir(exist_ok=True)
+        config = src / "mkdocs.yml"
+        config.write_text("site_name: x\n", encoding="utf-8")
+        built = self.build.config_for_build(config, src)
+        parsed = self.build._parse_config(built)
+        self.assertIsNotNone(parsed)
+        self.assertEqual(parsed["theme"], self.build.shared_theme())
+
+    def test_a_config_with_its_own_theme_keeps_it(self) -> None:
+        src = self.tmp / "own-theme"
+        src.mkdir(exist_ok=True)
+        config = src / "mkdocs.yml"
+        config.write_text("site_name: x\ntheme:\n  name: readthedocs\n", encoding="utf-8")
+        built = self.build.config_for_build(config, src)
+        parsed = self.build._parse_config(built)
+        self.assertEqual(parsed["theme"], {"name": "readthedocs"})
+
+    def test_a_config_declaring_hooks_is_refused_rather_than_silently_dropped(
+        self,
+    ) -> None:
+        """Zensical runs no hooks, so a site built from one would have lost its work."""
+        src = self.tmp / "hooks"
+        src.mkdir(exist_ok=True)
+        config = src / "mkdocs.yml"
+        config.write_text("site_name: x\nhooks:\n  - hooks.py\n", encoding="utf-8")
+        with self.assertRaises(self.build.BuildError) as raised:
+            self.build.config_for_build(config, src)
+        self.assertIn("hooks", raised.exception.detail)
+        # An empty list is not a hook, and must not stop a repository.
+        config.write_text("site_name: x\nhooks: []\n", encoding="utf-8")
+        self.build.config_for_build(config, src)
+
+    def test_a_duplicate_site_dir_collapses_and_a_flow_root_is_refused(self) -> None:
+        """The rewrite is textual, so a config it cannot take has to say so."""
+        src = self.tmp / "site-dir-cases"
+        src.mkdir(exist_ok=True)
+        config = src / "mkdocs.yml"
+        config.write_text(
+            "site_name: x\nsite_dir: /one\nsite_dir: /two\n", encoding="utf-8"
+        )
+        built = self.build.config_for_build(config, src)
+        parsed = self.build._parse_config(built)
+        self.assertEqual(parsed["site_dir"], self.build.BUILD_SITE_DIR_NAME)
+
+        config.write_text("{site_name: x}\n", encoding="utf-8")
+        with self.assertRaises(self.build.BuildError) as raised:
+            self.build.config_for_build(config, src)
+        self.assertIn("block mapping", raised.exception.detail)
+
+    def test_the_shared_template_is_the_one_home_of_the_identity(self) -> None:
+        """One theme, the brand mark at /brand/, and no Google Fonts request."""
+        template = BUILDER.with_name("mkdocs.yml.tpl").read_text(encoding="utf-8")
+        self.assertEqual(template.count("\ntheme:"), 1)
+        rendered = self.tmp / "rendered.yml"
+        self.build.render_config(rendered, "repo ref", Path("docs"), Path(".site"))
+        text = rendered.read_text(encoding="utf-8")
+        for expected in (
+            'docs_dir: "docs"',
+            'site_dir: ".site"',
+            "logo: /brand/ashulab-badge-transparent.svg",
+            "favicon: /brand/ashulab-badge.svg",
+            "font: false",
+            "extra_css:\n  - /brand/ashulab.css",
+        ):
+            self.assertIn(expected, text)
+        parsed = self.build._parse_config(rendered)
+        self.assertEqual(parsed["theme"], self.build.shared_theme())
 
     def test_a_failed_pair_that_lost_its_site_is_rebuilt_past_the_failure_limit(
         self,

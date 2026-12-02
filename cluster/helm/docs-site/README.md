@@ -1,7 +1,7 @@
 # docs-site
 
-Every repository under `vyrtualsynthese` that carries a `docs/` folder, rendered as a MkDocs
-Material site and served on the intranet at `https://docs.kub.internal`.
+Every repository under `vyrtualsynthese` that carries a `docs/` folder, rendered as a Zensical
+site and served on the intranet at `https://docs.kub.internal`.
 
 This chart is self-contained (pattern A): there is no upstream chart for it. The builder is a Python
 script shipped in the chart (`files/build.py`), rendered into a ConfigMap, and run by a CronJob every
@@ -28,10 +28,14 @@ minute. A second workload is an unprivileged nginx that serves the resulting dir
 - A repository joins by carrying a `docs/` folder with at least one Markdown file. Nothing is added
   to this repo, the chart or a list — discovery is the GitHub API. A repository leaves by dropping
   the folder.
-- A repository that ships its own `mkdocs.yml` is built with it, verbatim. Otherwise the shared
-  template in `files/mkdocs.yml.tpl` is used: Material, search, Mermaid, navigation from the file
-  tree, so adding a page needs no nav edit. A site whose documentation has no `index.md` gets a
-  generated landing page listing its pages.
+- A repository that ships its own `mkdocs.yml` is built from it. Otherwise the shared template in
+  `files/mkdocs.yml.tpl` is used: the shared theme, search, Mermaid, navigation from the file tree, so
+  adding a page needs no nav edit. A site whose documentation has no `index.md` gets a generated
+  landing page listing its pages.
+- The theme is stated once, in `files/mkdocs.yml.tpl`. A repository whose own config declares no
+  `theme:` gets that block appended at build time, so a repository states its look in one place or
+  not at all. `theme.name: material` maps to Zensical's built-in theme; the identity (mark, favicon,
+  palette, no Google Fonts request) is in that block.
 
 ## The identity and the branch bar
 
@@ -44,9 +48,9 @@ script cannot reach `assets/`.
 
 The builder publishes all three at `/brand/` before it builds anything, so they answer even on a run
 that builds nothing, and every page links them at that absolute path. The shared template declares
-them; for a repository whose own `mkdocs.yml` the builder does not touch, the builder adds the
-stylesheet link and the bar to the rendered HTML instead. That is also why the bar carries its own
-class names and no dependency on the repository's configuration.
+them; for a repository built from its own config, the builder adds the stylesheet link and the bar to
+the rendered HTML instead. That is also why the bar carries its own class names and no dependency on
+the repository's configuration.
 
 Under the header, every page carries one bar: the way back to `/`, the repository, and the branch
 chips. Only the branches actually published for that repository appear — usually `main` and
@@ -62,24 +66,34 @@ one side may have changed what the other side can offer. Delete a page by hand a
 leaves a stale chip until that branch is rebuilt — a cosmetic loss, not a broken link, because the
 fallback is the branch root.
 
-The bar is attached after `</header>`, which is Material's markup, not a documented extension point.
-A theme that renames the header still gets the bar after `<body>`; one that removes both gets a line
-in the pod log and leaves the page as MkDocs wrote it.
+The bar is attached after `</header>`, which is the theme's markup, not a documented extension point;
+Zensical keeps the `md-` class names and the header the stylesheet targets. A theme that renames the
+header still gets the bar after `<body>`; one that removes both gets a line in the pod log and leaves
+the page as the builder wrote it.
 
-`--strict` is never passed on the command line. Repositories link to files outside `docs/`, and a
-strict build would fail on them forever; a repository that wants warnings to fail sets `strict: true`
-in its own `mkdocs.yml`.
+`--strict` (or `-s`) is never passed on the command line. Repositories link to files outside `docs/`,
+and a strict build would fail on them forever; a repository that wants warnings to fail sets
+`strict: true` in its own `mkdocs.yml`.
 
-## The build runs repository code
+Zensical resolves `docs_dir` and `site_dir` against the config file and requires both to sit inside
+that project root, so the builder writes the config it builds from into the checkout
+(`.docs-site-build.yml`): `docs_dir` is the repository's own or `docs`, `site_dir` is `.site`, and the
+finished site is moved out to the staging directory afterwards. The checkout is disposable and nginx
+never serves it.
 
-A repository's own `mkdocs.yml` is trusted code: MkDocs executes its `hooks:` as Python in the builder
-container. The trust boundary is therefore "repositories under the operator's account", and the
-builder keeps the blast radius inside it: `mkdocs` runs as an unprivileged uid with every
-credential-shaped variable stripped from its environment, so a hook cannot read the GitHub token out
-of the builder's `/proc/1/environ`, and the pod mounts no service-account token, so a hook cannot
-reach the API server either. `docs_dir` is also checked against the checkout before the build, by
-reading the config as YAML and refusing a value that resolves outside it; that check is a guardrail,
-not the boundary, which remains which repositories are in scope.
+## The build processes repository files, not repository code
+
+Zensical is not MkDocs: it runs no `hooks:` and imports no Python from the checkout. A repository's
+`mkdocs.yml` is data — pages, navigation, extensions, theme — and the builder refuses a non-empty
+`hooks:` rather than accept a site that silently lost what the hook did.
+
+The builder still keeps the blast radius small, because the checked-out files are untrusted input:
+the build runs as an unprivileged uid with every credential-shaped variable stripped from its
+environment, so nothing in the build can read the GitHub token out of the builder's
+`/proc/1/environ`, and the pod mounts no service-account token, so nothing can reach the API server
+either. `docs_dir` is also checked against the checkout before the build, by reading the config as
+YAML and refusing a value that resolves outside it; that check is a guardrail, not the boundary,
+which remains which repositories are in scope.
 
 ## Change detection
 
