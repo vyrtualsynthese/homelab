@@ -131,6 +131,15 @@ PANEL_CIDR="172.30.0.0/24"
 # set by `main()`; the tests set it in the environment of the sourced script.
 EDGE_ADDRESSES="192.168.1.22 192.168.1.38"
 FIREWALL_HOST="${FIREWALL_HOST:-}"
+# Where ufw reads raw iptables. A build with no name for a protocol refuses the
+# rule however it is spelled, so that rule is written here instead: VRRP on
+# 22.04, where ufw 0.36.1 has no `vrrp` in its list and 24.04's 0.36.2 has.
+# The tests point this at a fixture, the same way PI_RESTIC stands in for restic.
+UFW_BEFORE_RULES="${PI_UFW_BEFORE_RULES:-/etc/ufw/before.rules}"
+# The names ufw will accept, when a test has to answer for a build that is not
+# the one running: `vrrp` is absent on 0.36.1 and present on 0.36.2. Unset in a
+# real run, where ufw itself is asked.
+UFW_PROTOCOLS="${PI_UFW_PROTOCOLS:-}"
 # The WireGuard listener, one number for both hosts: they share one panel
 # database, so a config minted on either names this port and a client keeps
 # dialling it whichever Pi answers.
@@ -1222,11 +1231,185 @@ ufw_rule_line() {
         "$address" "$port" "$proto" "$comment"
 }
 
+# The rules ufw takes by name, in the form `ufw show added` keeps them. The
+# portless row whose protocol the build has no name for is not one of them: it
+# lives in before.rules, and `firewall_drift` reads it there.
 desired_firewall_commands() {
     local address port proto comment
     while IFS='|' read -r address port proto comment; do
         ufw_rule_line "$address" "$port" "$proto" "$comment"
     done < <(firewall_entries)
+}
+
+# ufw names protocols from a fixed list, and the list moved between releases:
+# 0.36.2 (Ubuntu 24.04) carries `vrrp`, 0.36.1 (22.04) does not. On 0.36.1 the
+# rule is refused however it is spelled — `proto 112` is not a name either, and
+# that is the check that fails — so a host that cannot name it gets the rule in
+# before.rules, by number, instead.
+#
+# The list is asked from ufw's own module, which is the list ufw validates
+# against (`common.set_protocol` reads it): a dry run says the same thing but
+# insists on root, and `render` runs without it. The dry run stays as the last
+# answer for a host where the module cannot be imported.
+ufw_names_protocol() {
+    local proto="$1" supported
+    if [ -n "$UFW_PROTOCOLS" ]; then
+        case " $UFW_PROTOCOLS " in *" $proto "*) return 0 ;; *) return 1 ;; esac
+    fi
+    if supported="$(python3 -c 'import ufw.util
+print(" ".join(ufw.util.supported_protocols))' 2>/dev/null)" &&
+        [ -n "$supported" ]; then
+        case " $supported " in *" $proto "*) return 0 ;; *) return 1 ;; esac
+    fi
+    ufw --dry-run allow from 192.0.2.1 proto "$proto" >/dev/null 2>&1
+}
+
+# The number the kernel carries, from /etc/protocols: `vrrp` is 112. A protocol
+# that is in neither ufw's list nor this file cannot be written at all, and the
+# run stops naming it rather than writing a rule that matches nothing.
+protocol_number() {
+    local number
+    number="$(getent protocols "$1" 2>/dev/null | awk '{print $2; exit}')"
+    if [ -z "$number" ]; then
+        echo "protocol '$1' is in neither ufw's list nor /etc/protocols; it cannot be written as a rule" >&2
+        exit 1
+    fi
+    printf '%s\n' "$number"
+}
+
+# The rows ufw has no name for: address|proto|comment, one per entry. Only a
+# portless row can be in this position — a port rule always names tcp or udp.
+firewall_raw_entries() {
+    local address port proto comment
+    while IFS='|' read -r address port proto comment; do
+        [ -z "$port" ] || continue
+        ufw_names_protocol "$proto" && continue
+        printf '%s|%s|%s\n' "$address" "$proto" "$comment"
+    done < <(firewall_entries)
+}
+
+# The rules ufw takes by name, in the form `ufw show added` keeps them. The
+# portless rows whose protocol the build has no name for are not among them:
+# they live in before.rules, and `firewall_drift` reads them there.
+desired_ufw_commands() {
+    local address port proto comment
+    while IFS='|' read -r address port proto comment; do
+        if [ -z "$port" ] && ! ufw_names_protocol "$proto"; then
+            continue
+        fi
+        ufw_rule_line "$address" "$port" "$proto" "$comment"
+    done < <(firewall_entries)
+}
+
+before_rules_begin="### BEGIN edge-failover (ansible/pi/hosts-pi.sh, not hand-edited)"
+before_rules_end="### END edge-failover"
+
+# The block's body: the comment naming the rule, then the same match by number.
+# `-A ufw-before-input` puts it at the end of the chain ufw reads first, where an
+# ACCEPT is reached by anything the earlier rules did not already decide.
+before_rules_block() {
+    local address proto comment
+    while IFS='|' read -r address proto comment; do
+        printf '# %s\n' "$comment"
+        printf -- '-A ufw-before-input -p %s -s %s -j ACCEPT\n' \
+            "$(protocol_number "$proto")" "$address"
+    done < <(firewall_raw_entries)
+}
+
+# The block the file carries now, read back the way `render_before_rules` would
+# write it. Empty when there is no block, which is what a host whose ufw names
+# every protocol should have.
+current_before_rules_block() {
+    [ -f "$UFW_BEFORE_RULES" ] || return 0
+    awk -v begin="$before_rules_begin" -v end="$before_rules_end" '
+        $0 == begin { inside = 1; next }
+        $0 == end { inside = 0; next }
+        inside { print }
+    ' "$UFW_BEFORE_RULES"
+}
+
+# The file with exactly one block, or none. An existing block is dropped and a
+# fresh one inserted before the filter table's COMMIT, so a second run replaces
+# nothing twice, and a host whose ufw learns the name loses the block on its next
+# setup instead of carrying it beside the rule it duplicates.
+render_before_rules() {
+    local file="$1" body
+    body="$(mktemp)"
+    before_rules_block > "$body"
+    awk -v blockfile="$body" -v have="$([ -s "$body" ] && echo 1 || echo 0)" \
+        -v begin="$before_rules_begin" -v end="$before_rules_end" '
+        $0 == begin {
+            if (trailing != "") { printf "%s", trailing; trailing = "" }
+            skip = 1
+            next
+        }
+        $0 == end { skip = 0; next }
+        skip { next }
+        # Held back so the block lands above the note that belongs to COMMIT,
+        # rather than between it and the line it warns about.
+        /^[ \t]*(#|$)/ { trailing = trailing $0 "\n"; next }
+        have == 1 && !inserted && in_filter && $0 == "COMMIT" {
+            print begin
+            while ((getline line < blockfile) > 0) print line
+            close(blockfile)
+            print end
+            printf "%s", trailing
+            trailing = ""
+            inserted = 1
+            in_filter = 0
+            print
+            next
+        }
+        { if (trailing != "") { printf "%s", trailing; trailing = "" } print }
+        /^\*filter/ { in_filter = 1 }
+        $0 == "COMMIT" { in_filter = 0 }
+        END {
+            if (trailing != "") printf "%s", trailing
+            if (have == 1 && !inserted) exit 3
+        }
+    ' "$file"
+    rm -f "$body"
+}
+
+# Write the block, take it away, or leave the file alone, and reload when it
+# moved. before.rules is ufw's own extension point: `ufw reload` re-reads it, and
+# first enable does too, so a host that is not up yet needs no reload here.
+ensure_before_rules() {
+    local file="$UFW_BEFORE_RULES" rendered raw
+    raw="$(firewall_raw_entries)"
+    if [ -z "$raw" ]; then
+        # Nothing for this file: leave a host that never had one alone, and take
+        # away a block a previous run wrote only if one is still there.
+        [ -f "$file" ] || return 0
+        grep -qxF -- "$before_rules_begin" "$file" 2>/dev/null || return 0
+    elif [ ! -f "$file" ]; then
+        echo "firewall: $file is missing, so the rule ufw cannot name has nowhere to go" >&2
+        exit 1
+    fi
+    rendered="$(mktemp)"
+    if ! render_before_rules "$file" > "$rendered"; then
+        rm -f "$rendered"
+        echo "firewall: $file has no *filter table ending in COMMIT, so the rule ufw cannot name has nowhere to go" >&2
+        exit 1
+    fi
+    if cmp -s "$file" "$rendered"; then
+        rm -f "$rendered"
+        return 0
+    fi
+    cat "$rendered" > "$file"
+    chmod 0640 "$file"
+    rm -f "$rendered"
+    CHANGED=$((CHANGED + 1))
+    if [ -n "$raw" ]; then
+        echo "firewall: wrote the rule ufw cannot name into $file"
+    else
+        echo "firewall: removed the block ufw no longer needs from $file"
+    fi
+    if [ -z "$ROOT" ] &&
+        grep -qx 'Status: active' <<<"$(ufw status verbose 2>/dev/null || true)"; then
+        ufw reload >/dev/null
+        echo "firewall: reloaded ufw, so the new rule is live"
+    fi
 }
 
 # Rules first, then the defaults, then enable: a host that takes the default
@@ -1252,6 +1435,9 @@ ensure_firewall() {
     added="$(ufw show added 2>/dev/null || true)"
     while IFS='|' read -r address port proto comment; do
         rule="$(ufw_rule_line "$address" "$port" "$proto" "$comment")"
+        if [ -z "$port" ] && ! ufw_names_protocol "$proto"; then
+            continue        # written by number into before.rules, below
+        fi
         if ! grep -qxF "$rule" <<<"$added"; then
             if [ -z "$port" ]; then
                 ufw allow from "$address" proto "$proto" comment "$comment" >/dev/null
@@ -1265,6 +1451,13 @@ ensure_firewall() {
             fi
         fi
     done < <(firewall_entries)
+
+    # The rows ufw has no name for, by number, in the file ufw reads first. It
+    # comes after the named rules so both records stay in one place when the
+    # build can write them, and before the defaults and the enable for the same
+    # reason those wait: a rule that is not loaded yet must not be the only thing
+    # between this run and the session it is adding rules from.
+    ensure_before_rules
 
     status="$(ufw status verbose 2>/dev/null || true)"
     if ! grep -qx 'Default: deny (incoming), allow (outgoing), allow (routed)' <<<"$status"; then
@@ -1284,7 +1477,7 @@ ensure_firewall() {
 # included, which is the form the script applies and the form the operator reads;
 # `status` is what makes it live.
 firewall_drift() {
-    local status added rule problems=0
+    local status added rule expected actual problems=0
 
     if [ -n "$ROOT" ]; then
         echo "firewall: not checked (PI_ROOT is set)"
@@ -1305,7 +1498,16 @@ firewall_drift() {
             echo "MISSING $rule"
             problems=1
         fi
-    done < <(desired_firewall_commands)
+    done < <(desired_ufw_commands)
+    if [ -n "$(firewall_raw_entries)" ]; then
+        expected="$(before_rules_block)"
+        actual="$(current_before_rules_block)"
+        if [ "$expected" != "$actual" ]; then
+            echo "DIFFERS $UFW_BEFORE_RULES is not the rule ufw cannot name:"
+            printf '%s\n' "$expected" | sed 's/^/  /'
+            problems=1
+        fi
+    fi
     [ "$problems" -eq 0 ]
 }
 
@@ -1866,6 +2068,12 @@ cmd_render() {
     echo "--- ufw (the host firewall, enabled by setup on a real host)"
     echo "default: deny incoming, allow outgoing, allow routed (the containers keep egress)"
     desired_firewall_commands
+    echo "where ufw has no name for a protocol, by number, in $UFW_BEFORE_RULES:"
+    if [ -n "$(firewall_raw_entries)" ]; then
+        before_rules_block
+    else
+        echo "nothing: ufw names every protocol in this set, so setup applies the rules above"
+    fi
     echo "never reaches ufw: $WG_UDP_PORT/udp (wg-easy), 8443/tcp (caddy) and"
     echo "9902/tcp (smartctl-exporter) are published by Docker, which DNATs in NAT"
     echo "and FORWARD before INPUT; a ufw rule for them would filter nothing"

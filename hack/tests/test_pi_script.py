@@ -1319,6 +1319,10 @@ def test_ensure_firewall_applies_every_rule_and_is_idempotent(tmp_path):
         UFW_STATE=str(state),
         SSH_CLIENT="",
         FIREWALL_HOST="rbp0",
+        # Both pinned so the run does not depend on the ufw of the machine the
+        # tests run on, nor on a before.rules that machine may not have.
+        PI_UFW_PROTOCOLS="tcp udp ipv6 esp ah igmp gre vrrp",
+        PI_UFW_BEFORE_RULES=str(tmp_path / "before.rules"),
     )
     code = (
         f'source "{SCRIPT}"; ROOT=""; CHANGED=0; '
@@ -1338,6 +1342,99 @@ def test_ensure_firewall_applies_every_rule_and_is_idempotent(tmp_path):
         "allow routed",
     ]
     assert (state / "active").exists()
+
+
+BEFORE_RULES_SKELETON = """\
+*filter
+:ufw-before-input - [0:0]
+:ufw-not-local - [0:0]
+-A ufw-before-input -i lo -j ACCEPT
+-A ufw-before-input -m conntrack --ctstate INVALID -j DROP
+-A ufw-before-input -j ufw-not-local
+COMMIT
+# don't delete the 'COMMIT' line or these rules won't be processed
+"""
+
+
+def ufw_stub_env(tmp_path, protocols, host="rbp1"):
+    """The stub `ufw` and the two pinned facts, so a run of ensure_firewall needs
+    neither root nor the machine's own ufw: `protocols` is the name list the
+    build under test carries, and `before_rules` is a file it may write."""
+    state = tmp_path / "state"
+    state.mkdir(exist_ok=True)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    stub = bin_dir / "ufw"
+    stub.write_text(UFW_STUB)
+    stub.chmod(0o755)
+    before_rules = tmp_path / "before.rules"
+    if not before_rules.exists():
+        before_rules.write_text(BEFORE_RULES_SKELETON)
+    return dict(
+        os.environ,
+        PATH=f"{bin_dir}:{os.environ['PATH']}",
+        UFW_STATE=str(state),
+        SSH_CLIENT="",
+        FIREWALL_HOST=host,
+        PI_UFW_PROTOCOLS=protocols,
+        PI_UFW_BEFORE_RULES=str(before_rules),
+    )
+
+
+def run_ensure_firewall(env, times=1):
+    code = f'source "{SCRIPT}"; ROOT=""; CHANGED=0; '
+    for turn in range(times):
+        code += f'ensure_firewall >/dev/null; echo turn{turn}=$CHANGED; CHANGED=0; '
+    out = subprocess.run(["bash", "-c", code], capture_output=True, text=True, env=env)
+    assert out.returncode == 0, out.stderr
+    return out.stdout
+
+
+def test_a_protocol_ufw_has_no_name_for_is_written_by_number_into_before_rules(tmp_path):
+    """rbp1's ufw 0.36.1 has no `vrrp` in its list and refuses the rule however
+    it is spelled, so `setup` stops at the VRRP allow and the rest of the run
+    never happens. The rule is written into before.rules by number instead, once,
+    and a host whose ufw learns the name loses the block again."""
+    env = ufw_stub_env(tmp_path, "tcp udp ipv6 esp ah igmp gre")
+    before_rules = tmp_path / "before.rules"
+    state = tmp_path / "state"
+
+    out = run_ensure_firewall(env, times=2)
+    text = before_rules.read_text()
+
+    assert "turn0=22" in out, out  # 19 named rules, the block, the defaults, the enable
+    assert "turn1=0" in out, out
+    assert text.count("### BEGIN") == 1, text
+    assert "-A ufw-before-input -p 112 -s 192.168.1.22 -j ACCEPT" in text, text
+    assert "# VRRP advertisements from the other edge host" in text, text
+    assert "### END edge-failover" in text, text
+    assert text.index("### BEGIN") < text.index("### END") < text.index("COMMIT"), text
+    assert "proto vrrp" not in (state / "added").read_text(), "ufw cannot take it"
+
+    # The same host after an ufw upgrade: the rule ufw can name replaces the block,
+    # so the packet is accepted once and the file keeps no second copy.
+    env["PI_UFW_PROTOCOLS"] = "tcp udp ipv6 esp ah igmp gre vrrp"
+    out = run_ensure_firewall(env)
+    assert "turn0=2" in out, out  # the named rule, and the block it replaces
+    assert "###" not in before_rules.read_text()
+    assert VRRP_LINE % "192.168.1.22" in (state / "added").read_text()
+    assert before_rules.read_text() == BEFORE_RULES_SKELETON, "the file is back to the stock bytes"
+
+
+def test_verify_names_a_before_rules_block_that_does_not_match(tmp_path):
+    """The block is a second record, so `verify` reads it: a host that is otherwise
+    converged and lost the rule must not report clean."""
+    env = ufw_stub_env(tmp_path, "tcp udp ipv6 esp ah igmp gre")
+    code = f'source "{SCRIPT}"; ROOT=""; firewall_drift'
+    out = subprocess.run(["bash", "-c", code], capture_output=True, text=True, env=env)
+    assert out.returncode == 1
+    assert "not the rule ufw cannot name" in out.stdout, out.stdout
+    assert "-A ufw-before-input -p 112 -s 192.168.1.22 -j ACCEPT" in out.stdout
+
+    run_ensure_firewall(env)
+    out = subprocess.run(["bash", "-c", code], capture_output=True, text=True, env=env)
+    assert out.returncode == 0, out.stdout
+    assert "DIFFERS" not in out.stdout
 
 
 BACKUP_EXCLUDED = ("pihole-FTL.db", "pihole-FTL.db-wal", "listsCache", "gravity_old.db")

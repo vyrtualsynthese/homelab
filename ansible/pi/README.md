@@ -115,7 +115,12 @@ one record alone fails a test rather than leaving half the fleet on the other.
   `INPUT` is consulted, so a ufw rule for them would filter nothing.
 - **VRRP is a protocol, not a port.** keepalived's advertisements are IP protocol `112`, so the rule
   reads `proto vrrp` with no port, one rule per peer address and one in each direction. A `112/udp`
-  rule would match nothing; `setup` applies the rule and `verify` reads it back.
+  rule would match nothing; `setup` applies the rule and `verify` reads it back. `ufw 0.36.1`
+  (Ubuntu 22.04, so `rbp1`) has no `vrrp` in its list of protocol names and refuses the rule however
+  it is spelled, so on that build `setup` writes the same match by number into
+  `/etc/ufw/before.rules`, between `### BEGIN edge-failover` and `### END edge-failover`, and `verify`
+  compares that block too. The build's own answer decides: the list ufw validates against is read
+  from its module, so the check needs no root and no version table.
 - **The record.** `roles/firewall/vars/main.yml` holds the rule set; this script carries a copy
   because it runs on the host, and `test_the_pi_and_the_ansible_layer_allow_the_same_ports` compares
   the commands they resolve to. `verify` reads `ufw status verbose` and `ufw show added`, and names a
