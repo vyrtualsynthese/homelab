@@ -1,18 +1,20 @@
 # The upstream chart's values, all of them under the dependency's name.
 #
-# Two workloads and a separation that is not a preference: the **agent** must
-# run on `streaming`, because the file it reads is a hostPath that only exists
-# there; the **LAPI** lives on `nas` with the rest of the observability stack,
-# because its SQLite is state (decisions and registered bouncer keys) and
-# `nas` is where state is backed up.
+# Two workloads and a separation that is not a preference: the **agent** is a
+# DaemonSet on the two nodes that write the logs it reads — the router's on
+# `streaming`, authentik's on `nuc0`; the **LAPI** lives on `nas` with the rest
+# of the observability stack, because its SQLite is state (decisions and
+# registered bouncer keys) and `nas` is where state is backed up.
 crowdsec:
   image:
     repository: crowdsecurity/crowdsec
     tag: "v1.8.2"
 
-  # Only the file source below is used. There is no pod-log acquisition, so this
-  # key is inert; it is set to the runtime that writes the container logs anyway,
-  # so a future acquisition does not silently claim the wrong parser.
+  # The chart mounts `/var/lib/docker/containers` when this says `docker` and
+  # nothing when it says `containerd`; the container logs the agent reads are
+  # mounted below as explicit hostPaths, and the acquisition that reads them
+  # carries its own `type: containerd` label. This key therefore only keeps the
+  # chart from mounting a docker directory that does not exist here.
   container_runtime: containerd
 
   config:
@@ -109,10 +111,11 @@ crowdsec:
     #
     # `allowed_ranges` is the list of addresses that may register a machine, and
     # a registered machine can push alerts that become decisions — so it names
-    # the agent and nothing else. One agent runs, as one Deployment pinned to
-    # `streaming`, and its registration reaches the LAPI from its pod address
+    # the agent pods and nothing else. The agent registers from its pod address
     # rather than from the node's: the LAPI's log shows `10.42.3.x` on the
-    # `watchers` calls (read 2026-11-26). `10.42.3.0/24` is therefore all of it.
+    # `watchers` calls (read 2026-11-26). There are two pods now, one per node
+    # the DaemonSet runs on, so the list is the two nodes' pod CIDRs and no
+    # more: `10.42.3.0/24` for `streaming` and `10.42.2.0/24` for `nuc0`.
     #
     # The first version allowed `192.168.0.0/16` and `10.0.0.0/8` — the whole
     # LAN, the WireGuard tunnel inside it, and every pod and Service address.
@@ -120,11 +123,16 @@ crowdsec:
     # device in the house. Loopback went with them, because nothing registers
     # from it — the LAPI's own client logs in with the credential it already has.
     #
-    # This is a snapshot of the node's pod CIDR
-    # (`kubectl get node streaming -o jsonpath='{.spec.podCIDR}'`). It moves only
-    # if the CNI renumbers the node, and that failure is loud rather than quiet:
-    # the agent's `wait-for-lapi-and-register` init container crash-loops, the
-    # pod never becomes Ready, and the security rules report the stack blind.
+    # Widening by one `/24` is not the same choice as widening to `10.42.0.0/16`:
+    # that would admit every other node, every host-network pod and every
+    # Service address, and only one of the four nodes runs an agent.
+    #
+    # Each entry is a snapshot of a node's pod CIDR
+    # (`kubectl get node streaming nuc0 -o custom-columns=NAME:.metadata.name,PODCIDR:.spec.podCIDR`;
+    # answered 2026-12-02). It moves only if the CNI renumbers the node, and
+    # that failure is loud rather than quiet: the agent's
+    # `wait-for-lapi-and-register` init container crash-loops, the pod never
+    # becomes Ready, and the security rules report the stack blind.
     config.yaml.local: |
       api:
         server:
@@ -138,6 +146,7 @@ crowdsec:
             token: "${REGISTRATION_TOKEN}"
             allowed_ranges:
               - "10.42.3.0/24"
+              - "10.42.2.0/24"
       prometheus:
         # The default binds 127.0.0.1, which the kubelet's scrape cannot reach.
         # Prometheus here scrapes pods by annotation, so the listener has to be
@@ -222,21 +231,42 @@ crowdsec:
       enabled: true
 
   agent:
-    # A DaemonSet would land on rbp2 (ARM64) and on `nas`, where the file does
-    # not exist. One Deployment, one node, the one that owns the file.
-    isDeployment: true
-    replicas: 1
-    nodeSelector:
-      kubernetes.io/hostname: streaming
+    # A DaemonSet, restricted to the two nodes that write a log this agent reads:
+    # `streaming` holds the router's access log, `nuc0` runs authentik. The
+    # restriction is an affinity rather than a nodeSelector because a selector
+    # names one hostname. It matters: a DaemonSet with no restriction would land
+    # on `nas` and on `rbp2` (ARM64), where one of the two files does not exist.
+    #
+    # The chart ships this template for exactly this case, and it names each pod
+    # after itself (`USERNAME` is `metadata.name`), so two pods are two machines
+    # and the registration does not collide.
+    isDeployment: false
+    affinity:
+      nodeAffinity:
+        # `requiredDuringScheduling`, not `preferred`: a typo in a hostname should
+        # leave the pods Pending, where `SecurityStackBlind` reports it, rather
+        # than quietly schedule a blind agent on a third node.
+        requiredDuringSchedulingIgnoredDuringExecution:
+          nodeSelectorTerms:
+            - matchExpressions:
+                - key: kubernetes.io/hostname
+                  operator: In
+                  values:
+                    - streaming
+                    - nuc0
     # Helm replaces lists, so this looks like a clobber — but the chart renders its own env
     # first and appends this list, so `LOCAL_API_URL` and the registration token survive it.
     env:
       # `crowdsecurity/traefik` pulls `crowdsecurity/traefik-logs` and
       # `crowdsecurity/base-http-scenarios` (probing, crawl, bad user agent,
-      # generic brute force, path traversal). The image itself only ships
-      # `crowdsecurity/linux` and the whitelists.
+      # generic brute force, path traversal). `firix/authentik` installs
+      # `firix/authentik-logs` and its two leaky scenarios (`firix/authentik-bf`
+      # and `_user-enum`), which is what turns a failed sign-in into a decision.
+      # The image itself only ships `crowdsecurity/linux`, the whitelists and —
+      # unconditionally, at `/docker_start.sh:222` — `crowdsecurity/cri-logs`,
+      # the parser that unpacks the CRI envelope for the second acquisition.
       - name: COLLECTIONS
-        value: crowdsecurity/traefik
+        value: crowdsecurity/traefik firix/authentik
     additionalAcquisition:
       - source: file
         filenames:
@@ -247,23 +277,49 @@ crowdsec:
           # for everything else it does.
           type: traefik
           program: traefik
+      # authentik's own stdout on `nuc0`, as containerd writes it. A failed
+      # sign-in re-renders the form with `200`, so the access log above shows
+      # nothing; the readable evidence is the `Created Event` line, which
+      # `firix/authentik-logs` reads as `action: login_failed` and
+      # `client_ip`. `type: containerd` is the label `crowdsecurity/cri-logs`
+      # filters on; it hands the envelope's `message` on to that parser.
+      # The glob matches the server and the worker pod alike; the worker has no
+      # failed sign-in to report, so its lines are read and dropped.
+      - source: file
+        filenames:
+          - /var/log/pods/authentik_*/*/*.log
+        labels:
+          type: containerd
+          program: authentik-server
     extraVolumes:
+      # `DirectoryOrCreate` because this directory exists on `streaming` only;
+      # on `nuc0` it becomes empty and nothing writes to it.
       - name: traefik-logs
         hostPath:
           path: /var/log/traefik
+          type: DirectoryOrCreate
+      - name: pod-logs
+        hostPath:
+          path: /var/log/pods
           type: Directory
     extraVolumeMounts:
+      # Two paths, not the machine: the image's own /var/log mount stays off, so
+      # the agent reads these two directories and nothing else on the host.
       - name: traefik-logs
         mountPath: /var/log/traefik
         readOnly: true
-    # No mount of the host's whole /var/log: this agent reads one file, and the
-    # default `true` would hand it every log on the machine for nothing.
+      - name: pod-logs
+        mountPath: /var/log/pods
+        readOnly: true
+    # No mount of the host's whole /var/log: this agent reads two directories,
+    # and the default `true` would hand it every log on the machine for nothing.
     hostVarLog: false
     # The image's entrypoint is not a non-root one: it rsyncs
     # /staging/etc/crowdsec into /etc/crowdsec, runs `cscli hub update` and
-    # installs the collection there, then writes /var/lib/crowdsec. Forcing a
+    # installs the collections there, then writes /var/lib/crowdsec. Forcing a
     # uid would produce a CrashLoop on the first sync. The trade is accepted and
-    # narrow: root inside one pod, no host mount but the one file, read-only.
+    # narrow: root inside the container, and two host directories mounted
+    # read-only — no writable host path, and no mount of the host's /var/log.
     # If a later image supports it, set podSecurityContext here and prove the
     # collection still installs.
     podSecurityContext: {}

@@ -1,10 +1,12 @@
 """The chart's values, checked where a wrong value is expensive.
 
-Three of them are load bearing and silent when wrong: the agent must be a
-Deployment pinned to the node that owns the log file, the acquisition must set
-the label the Traefik parser filters on, and the whitelist must cover the four
-ranges and the four node addresses before any of this bans the operator's own
-LAN.
+Three of them are load bearing and silent when wrong: the agent must run on the
+two nodes that write the logs it reads, the acquisitions must set the labels
+their parsers filter on, and the whitelist must cover the four ranges and the
+four node addresses before any of this bans the operator's own LAN.
+
+`AuthentikLogLevelTests` lives here for the same reason: the authentik parser
+is silent without that level, and nothing else would notice.
 """
 
 import ipaddress
@@ -37,32 +39,58 @@ class ChartTests(unittest.TestCase):
         self.assertEqual(self.chart["appVersion"], "1.8.2")
         self.assertEqual(self.crowdsec["image"]["tag"], "v1.8.2")
 
-    def test_the_agent_is_a_deployment_on_streaming_with_the_log_mounted(self):
+    def test_the_agent_runs_on_the_two_nodes_that_write_the_logs(self):
         agent = self.crowdsec["agent"]
-        self.assertTrue(agent["isDeployment"])
-        self.assertEqual(agent["replicas"], 1)
-        self.assertEqual(agent["nodeSelector"], {"kubernetes.io/hostname": "streaming"})
+        self.assertFalse(agent["isDeployment"])
+        terms = agent["affinity"]["nodeAffinity"][
+            "requiredDuringSchedulingIgnoredDuringExecution"
+        ]["nodeSelectorTerms"]
+        hosts = terms[0]["matchExpressions"][0]
+        self.assertEqual(hosts["key"], "kubernetes.io/hostname")
+        self.assertEqual(set(hosts["values"]), {"streaming", "nuc0"})
+        # Placement is an affinity, not a nodeSelector: a selector can only name
+        # one hostname, and this workload has to run on two.
+        self.assertNotIn("nodeSelector", agent)
+
+    def test_the_two_host_mounts_are_narrow_and_read_only(self):
+        agent = self.crowdsec["agent"]
         volumes = {v["name"]: v for v in agent["extraVolumes"]}
         self.assertEqual(volumes["traefik-logs"]["hostPath"]["path"], "/var/log/traefik")
+        # `DirectoryOrCreate` because /var/log/traefik exists on `streaming`
+        # only; on `nuc0` it is an empty directory nothing writes to.
+        self.assertEqual(volumes["traefik-logs"]["hostPath"]["type"], "DirectoryOrCreate")
+        self.assertEqual(volumes["pod-logs"]["hostPath"]["path"], "/var/log/pods")
         mounts = {m["name"]: m for m in agent["extraVolumeMounts"]}
-        self.assertTrue(mounts["traefik-logs"]["readOnly"])
-        # One file, not the machine: the image's own /var/log mount is off.
+        self.assertEqual(set(mounts), {"traefik-logs", "pod-logs"})
+        self.assertTrue(all(m["readOnly"] for m in mounts.values()))
+        # The mount path is what the acquisition's `filenames` resolve against: a
+        # typo here leaves the parser watching an empty directory while every
+        # other assertion passes.
+        self.assertEqual(mounts["traefik-logs"]["mountPath"], "/var/log/traefik")
+        self.assertEqual(mounts["pod-logs"]["mountPath"], "/var/log/pods")
+        # Two files, not the machine: the image's own /var/log mount is off.
         self.assertFalse(agent["hostVarLog"])
-        self.assertEqual(len(agent["extraVolumeMounts"]), 1)
 
-    def test_the_acquisition_sets_the_label_the_traefik_parser_filters_on(self):
-        acquisition = self.crowdsec["agent"]["additionalAcquisition"]
-        self.assertEqual(len(acquisition), 1)
-        entry = acquisition[0]
-        self.assertEqual(entry["filenames"], ["/var/log/traefik/access.log"])
+    def test_the_acquisitions_name_the_files_and_the_parsers(self):
+        acquisition = {
+            a["labels"]["program"]: a for a in self.crowdsec["agent"]["additionalAcquisition"]
+        }
+        self.assertEqual(acquisition["traefik"]["filenames"], ["/var/log/traefik/access.log"])
         # `crowdsecurity/traefik-logs` filters on `evt.Parsed.program startsWith
         # 'traefik'`; the label is what fills that field for a file source.
-        self.assertEqual(entry["labels"]["program"], "traefik")
-        self.assertEqual(entry["labels"]["type"], "traefik")
+        self.assertEqual(acquisition["traefik"]["labels"]["type"], "traefik")
+        authentik = acquisition["authentik-server"]
+        # The CRI envelope is unpacked by `crowdsecurity/cri-logs`, which the
+        # image installs itself (`/docker_start.sh:222`) and which filters on
+        # `type: containerd`; `program` is what `firix/authentik-logs` matches.
+        self.assertEqual(authentik["labels"]["type"], "containerd")
+        self.assertEqual(authentik["filenames"], ["/var/log/pods/authentik_*/*/*.log"])
 
-    def test_the_collection_that_supplies_the_parser_is_installed(self):
+    def test_the_collections_that_supply_the_parsers_are_installed(self):
         env = {e["name"]: e.get("value") for e in self.crowdsec["agent"]["env"]}
-        self.assertIn("crowdsecurity/traefik", env["COLLECTIONS"])
+        self.assertEqual(
+            set(env["COLLECTIONS"].split()), {"crowdsecurity/traefik", "firix/authentik"}
+        )
 
     def test_the_lapi_keeps_its_state_on_local_path(self):
         lapi = self.crowdsec["lapi"]
@@ -215,15 +243,53 @@ class ChartTests(unittest.TestCase):
             self.assertNotIn("NodePort", spec, path.name)
             self.assertNotIn("nodePort", spec, path.name)
 
-    def test_auto_registration_is_open_to_the_agents_node_subnet_only(self):
+    def test_auto_registration_is_open_to_the_agents_node_subnets_only(self):
         # A registered machine can push alerts that become decisions, so the
-        # addresses allowed to register are the agent's and no others: not the
-        # LAN, not the tunnel inside it, not the pod network at large.
+        # addresses allowed to register are the agent pods' node CIDRs and no
+        # others: not the LAN, not the tunnel inside it, not the pod network at
+        # large.
         config = yaml.safe_load(self.crowdsec["config"]["config.yaml.local"])
         ranges = config["api"]["server"]["auto_registration"]["allowed_ranges"]
-        self.assertEqual(ranges, ["10.42.3.0/24"])
-        for wide in ("192.168.0.0/16", "10.0.0.0/8", "172.16.0.0/12", "127.0.0.1/32"):
+        self.assertEqual(set(ranges), {"10.42.3.0/24", "10.42.2.0/24"})
+        for wide in (
+            "192.168.0.0/16",
+            "10.0.0.0/8",
+            "172.16.0.0/12",
+            "127.0.0.1/32",
+            "10.42.0.0/16",
+        ):
             self.assertNotIn(wide, ranges)
+
+
+class AuthentikLogLevelTests(unittest.TestCase):
+    """The level is the other half of the detector: `Created Event` is INFO.
+
+    It lives beside the CrowdSec tests because the parser is what needs it. The
+    worker keeps `warning`: its info lines are task logs nobody reads, and
+    `docs/authentik-worker-deadlocks.md` depends on the quiet.
+    """
+
+    def setUp(self):
+        path = ROOT / "cluster/helm/authentik/values.yaml"
+        self.authentik = yaml.safe_load(path.read_text())["authentik"]
+
+    def _level(self, block):
+        env = block.get("env") or []
+        levels = [e.get("value") for e in env if e.get("name") == "AUTHENTIK_LOG_LEVEL"]
+        self.assertLessEqual(len(levels), 1, "one entry per workload, or the name repeats")
+        return levels[0] if levels else None
+
+    def test_the_server_logs_the_event_the_parser_reads(self):
+        self.assertEqual(self._level(self.authentik["server"]), "info")
+
+    def test_the_worker_stays_quiet(self):
+        self.assertEqual(self._level(self.authentik["worker"]), "warning")
+
+    def test_the_level_appears_once_per_workload(self):
+        # `global.env` is prepended to both workloads' lists, so a level there
+        # and another in `server.env` puts the same name in one container twice.
+        global_env = self.authentik["global"]["env"]
+        self.assertNotIn("AUTHENTIK_LOG_LEVEL", {e["name"] for e in global_env})
 
 
 if __name__ == "__main__":
