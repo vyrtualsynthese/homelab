@@ -34,7 +34,7 @@ describes an older cluster.
   of applications: start at [How it works](../how-it-works/README.md).
 - **Where the work stands** — the board at [vikunja.kub.internal](https://vikunja.kub.internal), LAN only.
   How work moves is the contract in `~/.config/opencode/AGENTS.md` §Task board, with the long form on
-  [The board and worktrees](https://docs.kub.internal/config/develop/agent/board-and-worktrees/).
+  [The board and worktrees](https://docs.kub.internal/handbook/sessions/board-and-worktrees/).
 - **Why a decision was made** — the dated records: [the decisions](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/index.md) and the
   audit set ([hosts](../audit/ansible-hosts.md), [ArgoCD](../audit/argocd-helm.md),
   [storage](../audit/observability-storage.md)) argue; they do not instruct.

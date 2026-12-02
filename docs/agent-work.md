@@ -136,7 +136,7 @@ state, a site that is the reading, and alerts that become a queue instead of a s
 | [Documentation for the operator](superpowers/plans/2026-11-17-docs-for-the-operator.md) | the seven-tab site built in four pull requests, each merged before the next starts | 2026-11-17 |
 
 The board the plans are read beside is
-[The board and worktrees](https://docs.kub.internal/config/develop/agent/board-and-worktrees/), the long
+[The board and worktrees](https://docs.kub.internal/handbook/sessions/board-and-worktrees/), the long
 form of the contract every session reads.
 
 ## One-offs
