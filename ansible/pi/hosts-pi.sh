@@ -330,14 +330,6 @@ desired_hostname() {
 
 # rbp0 is the source of truth and keeps the address while it is up; rbp1 is the
 # backup. A host this script does not know is refused by `check_host`.
-vrrp_state() {
-    case "$1" in
-        rbp0) printf 'MASTER\n' ;;
-        rbp1) printf 'BACKUP\n' ;;
-        *) check_host "$1" ;;
-    esac
-}
-
 vrrp_priority() {
     case "$1" in
         rbp0) printf '150\n' ;;
@@ -346,14 +338,16 @@ vrrp_priority() {
     esac
 }
 
-# The VRRP instance, rendered per host: the state, the priority, and the two
-# addresses differ; everything else is shared, so the two files differ only in
-# what they must. preempt_delay keeps a rebooted rbp0 from taking the address
-# back from a healthy rbp1 the moment it starts advertising.
+# The VRRP instance, rendered per host: the priority and the two addresses
+# differ; everything else is shared, so the two files differ only in what they
+# must. Both say `state BACKUP` on purpose: keepalived clears `preempt_delay` on
+# an instance whose initial state is MASTER (it logs "preempt delay will not work
+# with initial state MASTER - clearing"), and that delay is what stops a rebooted
+# rbp0 from taking the address back from a healthy rbp1 the moment it starts
+# advertising. Priority 150 wins the election once both are up.
 desired_keepalived() {
     local host="$1"
     sed -e "s/@HOST@/$host/g" \
-        -e "s/@VRRP_STATE@/$(vrrp_state "$host")/g" \
         -e "s/@VRRP_PRIORITY@/$(vrrp_priority "$host")/g" \
         -e "s/@OWN_ADDRESS@/$(host_address "$host")/g" \
         -e "s/@PEER_ADDRESS@/$(peer_address "$host")/g" \
