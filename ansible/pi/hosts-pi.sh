@@ -1643,9 +1643,20 @@ ensure_snapshot() {
 ensure_sync_account() {
     local host="$1" entry path mode user group
 
+    # The group first, then the account into it. `ensure_snapshot` runs before
+    # this and makes `wg-sync` so the snapshot it publishes can be owned by it,
+    # and `useradd` will not create a user whose own group already exists: it
+    # answers "group wg-sync exists - if you want to add this user to that
+    # group, use -g" and exits 1. That stopped the first real run on rbp1 on
+    # 2026-12-02, before the key and the timer this step was there to place.
+    if [ -z "$ROOT" ] && ! getent group wg-sync >/dev/null 2>&1; then
+        groupadd --system wg-sync
+        CHANGED=$((CHANGED + 1))
+        echo "sync: created the wg-sync group on $host"
+    fi
     if [ -z "$ROOT" ] && ! getent passwd wg-sync >/dev/null 2>&1; then
-        useradd --system --create-home --home-dir "$WG_SYNC_ACCOUNT_HOME" \
-            --shell /bin/sh wg-sync
+        useradd --system --gid wg-sync --create-home \
+            --home-dir "$WG_SYNC_ACCOUNT_HOME" --shell /bin/sh wg-sync
         CHANGED=$((CHANGED + 1))
         echo "sync: created the wg-sync account on $host"
     fi
