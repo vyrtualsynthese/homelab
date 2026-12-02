@@ -36,7 +36,7 @@ class ChartTests(unittest.TestCase):
         self.assertEqual(self.chart["name"], "crowdsec-web-ui")
         self.assertNotIn("dependencies", self.chart)
         tag = self.values["image"]["tag"]
-        self.assertEqual(tag, "2026.11.12")
+        self.assertEqual(tag, "2026.11.14")
         self.assertEqual(self.chart["appVersion"], tag)
 
     def test_the_image_is_not_a_floating_tag(self):
