@@ -38,25 +38,37 @@ authentik:
       # Base URL system setting on first start. Matches the issuer used by apps.
       - name: AUTHENTIK_WEB__BASE_URL
         value: "https://authentik.kub.home.ashudev.com"
-      # The default level logs one line per request, health probes included. The
-      # chart contract (docs/charts/README.md, Logs) asks for warnings and errors;
-      # sign-ins and admin actions stay in authentik's own Events table, which is
-      # the record the UI reads, so nothing an operator acts on is lost.
-      # Measured 2026-11-22: server 28,386 lines / 16.3 MB and worker 23,508 /
-      # 12.4 MB over 24 h, 17,267 of them the health checks — 24.6 % of every
-      # byte Loki stored that day.
-      #
-      # The upstream chart also writes `AUTHENTIK_LOG_LEVEL: info` into the
-      # generated env Secret (`authentik-env`). An explicit `env` entry takes
-      # precedence over `envFrom`, so this value is the one the process reads,
-      # for both the server and the worker, which share this block.
-      - name: AUTHENTIK_LOG_LEVEL
-        value: "warning"
+      # No `AUTHENTIK_LOG_LEVEL` here on purpose. `global.env` is prepended to
+      # both workloads' lists, so a level written here would sit in the server's
+      # container env twice beside the one under `server.env`. The server and the
+      # worker want opposite answers anyway — see the two blocks below.
     addPrometheusAnnotations: false
     nodeSelector:
       kubernetes.io/hostname: nuc0
 
   server:
+    env:
+      # `info`, against the chart contract's "warnings and errors" (docs/charts/README.md,
+      # Logs), and for one line: a failed sign-in writes `Created Event` with
+      # `action: login_failed` and `client_ip` at INFO, and that is the only
+      # evidence a wrong password leaves — the form re-renders with 200, so the
+      # router's access log shows nothing. CrowdSec's `firix/authentik-logs`
+      # reads exactly that line (card 1227).
+      #
+      # Measured 2026-11-22: 28,386 lines / 16.3 MB a day, 17,267 of them health
+      # checks — 13.9 % of the 117.0 MB day. If that turns out to hurt, the move
+      # is a Fluent Bit filter dropping `/-/health/` for this container, not a
+      # redesign; the level cannot go back down without the detector going blind.
+      # `docs/reference/log-budget.md` holds the query and the day behind these
+      # numbers.
+      #
+      # The upstream chart also writes this key into the generated env Secret
+      # (`authentik-env`) from `authentik.log_level`, which defaults to `info`
+      # there. An explicit `env` entry wins over `envFrom`, so this is the value
+      # the process reads. It is written here rather than resting on the default
+      # so a chart bump cannot change the level under the detector.
+      - name: AUTHENTIK_LOG_LEVEL
+        value: "info"
     # Replaced by templates/ingressroute.yaml: the repo uses Traefik CRDs, not
     # networking.k8s.io Ingress.
     ingress:
@@ -78,6 +90,18 @@ authentik:
     # collides again, and every other task queues behind it.
     # Evidence and the runbook: docs/authentik-worker-deadlocks.md.
     env:
+      # The server is at `info` for the brute-force detector; the worker stays
+      # at `warning`, and this entry is what holds it there. The upstream chart's
+      # generated Secret carries `AUTHENTIK_LOG_LEVEL: info` from its own
+      # `authentik.log_level`, and `envFrom` would hand it to this workload: an
+      # explicit entry is what overrides it.
+      #
+      # It stays quiet on purpose. The worker's info lines are task logs nobody
+      # reads — 23,508 lines / 12.4 MB a day measured 2026-11-22 — and
+      # `docs/authentik-worker-deadlocks.md` reads this log for the deadlock
+      # signature, which is a warning; a flood of task lines would bury it.
+      - name: AUTHENTIK_LOG_LEVEL
+        value: "warning"
       - name: AUTHENTIK_WORKER__THREADS
         value: "1"
     # Recreate, not RollingUpdate. A rollout otherwise keeps the old worker
