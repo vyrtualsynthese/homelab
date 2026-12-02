@@ -23,7 +23,7 @@ whichever pod reads it, so one library serves them all.
 A `local-path` directory is a path on one node's filesystem, so a pod elsewhere cannot mount it —
 hence the pinning rule in [nodes.md](nodes.md). NFS serves one copy to many readers; replicated
 storage, the same volume on two machines, was Longhorn, gone for the reason in
-[the-shape-and-why.md](the-shape-and-why.md).
+[Why the estate is shaped this way](https://github.com/vyrtualsynthese/handbook/blob/main/docs/estate/why-it-is-shaped-this-way.md).
 
 There is one third case, and only one: a pod that runs **on the machine exporting the data** can mount
 the export root as a host path, so its writes never go through an NFS client. `qbittorrent` does that
