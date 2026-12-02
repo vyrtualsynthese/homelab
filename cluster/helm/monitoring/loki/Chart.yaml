@@ -3,7 +3,7 @@ name: loki
 description: Loki - observability
 type: application
 version: 0.1.0
-appVersion: "3.7.10"
+appVersion: "3.7.11"
 dependencies:
   - name: loki
     version: 21.6.4
