@@ -113,7 +113,7 @@ jobs. A failure exits non-zero so `kubectl get jobs` shows it; no alert rule wat
 | The `CronJob`, values and ConfigMap entry | the same chart | the same pull request |
 | The permissions | Vikunja, by hand | the runbook's four calls |
 | The procedure and the ladder | `docs/runbooks/alert-relay.md`, `docs/reference/alerts.md` | the same pull request |
-| The `alerts` carve-out in the global board rules | `config` repo, `docs/agent/board-and-worktrees.md` | **not this session** — project boundaries forbid it; the operator opens a `config` session |
+| The `alerts` carve-out in the global board rules | the handbook, `docs/sessions/board-and-worktrees.md` | **not this session** — project boundaries forbid it; the operator opens a `handbook` session |
 
 ## 8. Verification
 

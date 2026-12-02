@@ -12,7 +12,7 @@ The board is Vikunja at [vikunja.kub.internal](https://vikunja.kub.internal), LA
 the work; a plan is not. The rules — which column may hold what, who may move a card, what a card
 carries and where it sits in its column — are the contract every session reads,
 `~/.config/opencode/AGENTS.md` §Task board, with the long form on
-[The board and worktrees](https://docs.kub.internal/config/develop/agent/board-and-worktrees/). This
+[The board and worktrees](https://docs.kub.internal/handbook/sessions/board-and-worktrees/). This
 page is the walkthrough: what you will see, and what your own moves are.
 
 ## Columns
@@ -90,7 +90,7 @@ pr: [#<number>](https://github.com/owner/repository/pull/<number>)
   distinguishable from "not filled in". A change that landed without one carries `commit:` instead.
 
 The shapes to copy, and the rule behind them, are on
-[The board and worktrees](https://docs.kub.internal/config/develop/agent/board-and-worktrees/).
+[The board and worktrees](https://docs.kub.internal/handbook/sessions/board-and-worktrees/).
 
 ## The saved filters
 
