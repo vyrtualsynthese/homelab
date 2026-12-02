@@ -20,6 +20,10 @@ spec:
         - name: authentik-server
           port: http
       middlewares:
+        # The WAF, on this host and no other for the first week: the sign-in
+        # page is the highest-value public target and the route where a false
+        # positive is a lockout, so it is the one measured first.
+        - name: kube-system-crowdsec-appsec@kubernetescrd
         - name: kube-system-security@kubernetescrd
   tls:
     # Served by the ashudev.com wildcard; its anchor is the ashudev.com route.
