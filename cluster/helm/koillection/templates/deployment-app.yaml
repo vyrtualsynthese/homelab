@@ -39,6 +39,23 @@ spec:
           # Credentials come from the `koillection` Secret through secretKeyRef.
           # The image writes all of these into /app/public/.env.local at start.
           env:
+            # Mandatory since 1.9.0: the entrypoint exits before anything else
+            # when either is empty, so a missing key here is a CrashLoopBackOff
+            # with one log line naming both. APP_SECRET is Symfony's signing
+            # secret; JWT_PASSPHRASE protects the keypair the entrypoint
+            # generates into /app/public/config/jwt on every start (that path is
+            # not a volume, so rotating the passphrase costs a login, nothing
+            # else).
+            - name: APP_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: koillection
+                  key: APP_SECRET
+            - name: JWT_PASSPHRASE
+              valueFrom:
+                secretKeyRef:
+                  name: koillection
+                  key: JWT_PASSPHRASE
             - name: DB_DRIVER
               value: "pdo_pgsql"
             - name: DB_NAME
