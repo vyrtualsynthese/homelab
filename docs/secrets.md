@@ -74,7 +74,7 @@ keys at all.
 | `bazarr`, `bazarr-anime` | `media-stack` | `secret` → exportarr APIKEY (only when `exportarr.enabled`; off until exportarr v3) |
 | `autobrr-oidc` | `media-stack` | `client-secret` → `AUTOBRR__OIDC_CLIENT_SECRET`, the authentik provider's client secret |
 | `crowdsec-web-ui` | `security` | `lapi-password` → `CONFIG_INSTANCES_0_LAPI_AUTH_PASSWORD`, the watcher credential `cscli machines add` issues in the LAPI; `oidc-client-secret` → `CONFIG_AUTH_OIDC_CLIENT_SECRET`, the authentik provider's client secret (the same value as `CROWDSEC_CLIENT_SECRET` in `authentik-sso`) |
-| `crowdsec-bouncer-key` | `security` | `api-key` → `BOUNCER_KEY_firewall` on the LAPI, which registers the host bouncer's key at start-up; the same value is the `CROWDSEC_BOUNCER_KEY` line of `~/.config/secrets/homelab.env`, which `ansible/roles/crowdsec` reads, and it reaches `/etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml` on `streaming` |
+| `crowdsec-bouncer-key` | `security`, `kube-system` | `api-key` → `BOUNCER_KEY_firewall` on the LAPI, which registers the host bouncer's key at start-up; the same value is the `CROWDSEC_BOUNCER_KEY` line of `~/.config/secrets/homelab.env`, which `ansible/roles/crowdsec` reads, and it reaches `/etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml` on `streaming`. `traefik` → `BOUNCER_KEY_traefik` on the LAPI, and the same value in the `kube-system` copy, which the Traefik pod mounts as `/etc/crowdsec/traefik-bouncer-key` for the `crowdsec` plugin. The two namespaces hold the same key because a Secret does not cross namespaces |
 | `crowdsec-lapi-secrets` | `security` | `csLapiSecret` → `CS_LAPI_SECRET` and `registrationToken` → `REGISTRATION_TOKEN`, on both the LAPI and the agent. Made by hand and read through the chart's `secrets.externalSecret.name`: the chart mints neither, because it can only mint them with `lookup`, which ArgoCD cannot answer |
 | `security-exporter-authentik` | `security` | `token` → `AUTHENTIK_TOKEN`, a read-only authentik token for the events endpoint that feeds the sign-in counts; `address-salt` → `AUTHENTIK_ADDRESS_SALT`, the salt that turns an address into the `source` label of `homelab_authentik_signins_15m_by_source` (`openssl rand -hex 32`). Both references are `optional`: no token means posture only, no salt means no per-source family |
 | `freshrss-oidc` | `news` | `client-secret` → `OIDC_CLIENT_SECRET`, the authentik provider's client secret; `client-crypto-key` → `OIDC_CLIENT_CRYPTO_KEY`, the module's own encryption key |
@@ -193,6 +193,28 @@ its data is untouched, and from then on it is the operator's like `crowdsec-boun
 # the trailing dash is what removes the key
 kubectl -n security annotate secret crowdsec-lapi-secrets argocd.argoproj.io/tracking-id-
 ```
+
+### The AppSec bouncer key
+
+The `crowdsec` Traefik plugin presents a bouncer key to AppSec, and AppSec validates it against the
+LAPI. One value, two namespaces: `traefik` in the existing `security/crowdsec-bouncer-key`, and a copy
+in `kube-system` that the Traefik pod mounts as `/etc/crowdsec/traefik-bouncer-key`. Generate it once
+and write both before the sync that needs them; a missing `kube-system` Secret is a Traefik pod stuck
+at container-create, and a missing `security` key is a plugin whose every request AppSec answers
+`401`:
+
+```bash
+TRAEFIK_KEY="$(openssl rand -hex 32)"
+kubectl -n security patch secret crowdsec-bouncer-key --type merge \
+  -p "$(printf '{"data":{"traefik":"%s"}}' "$(printf %s "$TRAEFIK_KEY" | openssl base64 -A)")"
+kubectl -n kube-system create secret generic crowdsec-bouncer-key \
+  --from-literal=traefik="$TRAEFIK_KEY"
+```
+
+The image's entrypoint registers every `BOUNCER_KEY_<name>` only when that name is not already in the
+LAPI. Rotating the key therefore needs the old bouncer removed first:
+`kubectl -n security exec deploy/crowdsec-lapi -- cscli bouncers delete traefik`, then restart the
+LAPI so the new value is registered.
 
 ## The restic repositories (`backup` namespace)
 

@@ -2,26 +2,31 @@
 
 > **In one line.** The agent reads two logs, `/var/log/traefik/access.log` on `streaming` and
 > authentik's pod log on `nuc0`; the LAPI holds the decisions on `nas`, and the firewall bouncer
-> writes them into `nftables` on `streaming` so a ban covers every forwarded port.
+> writes them into `nftables` on `streaming` so a ban covers every forwarded port. A separate AppSec
+> component on `nas` inspects the authentik sign-in request itself.
 >
 > **Use it when** a chatty address is being refused, a legitimate visitor was banned, the sign-in
-> page is being hammered, or the `SecurityStackBlind` alert says the stack has stopped seeing
-> anything · **Verified** partly: proof 5 ran on 2026-11-27, proofs 1–4 and 6 have not ·
-> **Kind:** how-to
+> page is being hammered, a WAF alert needs reading, or the `SecurityStackBlind` alert says the stack
+> has stopped seeing anything · **Verified** partly: proof 5 ran on 2026-11-27, proofs 1–4, 6 and 7
+> have not · **Kind:** how-to
 >
 > **Sources** `cluster/helm/security/crowdsec/values.yaml`, `cluster/helm/authentik/values.yaml`
-> (the server's log level), `ansible/roles/crowdsec/tasks/main.yml`,
-> `ansible/roles/crowdsec/templates/bouncer.yaml.j2`, `cluster/helm/monitoring/prometheus/values.yaml`
+> (the server's log level), `cluster/helm/platform/traefik/values.yaml` and
+> `cluster/helm/platform/traefik-gate/templates/appsec.yaml` (the plugin and the middleware),
+> `ansible/roles/crowdsec/tasks/main.yml`, `ansible/roles/crowdsec/templates/bouncer.yaml.j2`,
+> `cluster/helm/monitoring/prometheus/values.yaml`
 
-**Status: pending — proof 5 was run on 2026-11-27; proofs 1–4 and 6 have not been run.**
+**Status: pending — proof 5 was run on 2026-11-27; proofs 1–4, 6 and 7 have not been run.**
 
-Three pieces do the work. The **agent** reads logs and turns a pattern it recognises into a
+Four pieces do the work. The **agent** reads logs and turns a pattern it recognises into a
 **decision** (CrowdSec's instruction to refuse one address for a while). The **LAPI** (CrowdSec's
 local API) is the database of decisions and the endpoint every enforcer reads. The **firewall
-bouncer** is the host service that turns a decision into a dropped packet. The agent is a DaemonSet
+bouncer** is the host service that turns a decision into a dropped packet. The **AppSec component**
+is a WAF: it looks at the request Traefik sends it, not at the address's behaviour, and in this first
+phase it alerts without blocking. The agent is a DaemonSet
 with one pod on each node that writes a log it reads — the router's on `streaming`, authentik's on
-`nuc0` — and the bouncer runs on `streaming` because that is where the routing is; the LAPI runs on
-`nas` because its SQLite is state, and `nas` is where state is backed up.
+`nuc0` — and the bouncer runs on `streaming` because that is where the routing is; the LAPI and
+AppSec run on `nas` because the LAPI's SQLite is state, and `nas` is where state is backed up.
 
 ## What is where
 
@@ -29,6 +34,8 @@ with one pod on each node that writes a log it reads — the router's on `stream
 |---|---|---|
 | Agent | DaemonSet `crowdsec-agent`: one pod on `streaming`, one on `nuc0` | `kubectl -n security logs ds/crowdsec-agent` — add `-c crowdsec-agent` only if the pod ever gains a sidecar |
 | LAPI | Deployment `crowdsec-lapi`, node `nas` | `kubectl -n security logs deploy/crowdsec-lapi` |
+| AppSec (the WAF) | Deployment `crowdsec-appsec`, node `nas`, Service `crowdsec-appsec-service:7422` | `kubectl -n security logs deploy/crowdsec-appsec`; `cs_features{feature="waf"}` reads `1` on the pod's `/metrics` while it runs |
+| What the WAF has seen | the LAPI's alert list, scenario `crowdsec-appsec-outofband` | `kubectl -n security exec deploy/crowdsec-lapi -- cscli alerts list`; the web UI's Alerts tab reads the same list |
 | What the agent reads | `/var/log/traefik/access.log` on `streaming`, and the authentik pods' CRI files under `/var/log/pods` on `nuc0` | `kubectl -n security exec ds/crowdsec-agent -- cat /etc/crowdsec/acquis.yaml`; `cscli metrics` on the same pod lists the sources it parsed |
 | Decisions | LAPI's SQLite, `local-path` claim on `nas` | `kubectl -n security exec deploy/crowdsec-lapi -- cscli decisions list` |
 | Whether CAPI is registered, and when it last pulled | the LAPI | `kubectl -n security exec deploy/crowdsec-lapi -- cscli capi status` for the registration; `cs_capi_last_pull_timestamp` in Prometheus for the pull, which reads `0` on a new pod until its first pull — a restart does not cost the identity, only that reading |
@@ -41,7 +48,8 @@ with one pod on each node that writes a log it reads — the router's on `stream
 Two ports, and they are not interchangeable: `60601` is the bouncer's own metrics listener, the one
 Prometheus scrapes from `nas`; `6060` is the metrics listener inside each pod. The web UI reads the
 LAPI's copy through `crowdsec-service:6060` for its Metrics tab, which is why that tab works without
-Grafana. The LAPI's API is
+Grafana. The AppSec listener is `7422`, and only the Traefik plugin calls it; it is a `ClusterIP`, not
+a NodePort, so it answers the router and nothing on the LAN. The LAPI's API is
 `8080`, and the bouncer reaches it at a ClusterIP pinned for it in the chart
 (`crowdsec-lapi-host`), not at a NodePort: the NodePort that came first answered on every node's LAN
 address, and a registration endpoint every device in the house can reach is a surface that can be
@@ -108,10 +116,24 @@ the burst in proof 3 come from a LAN machine.
    runs on the node whose disk holds that line. A wrong password re-renders the form with `200`, so
    the router's access log is not evidence and `crowdsecurity/http-bf` cannot see the attempt. Undo
    the decision with the command below, or the phone stays refused for the decision's four hours.
+7. **The WAF sees the sign-in and does not block in phase one.** Four checks. First, the component:
+   `kubectl -n security get pods -l type=appsec` is `Running` and `cs_features{feature="waf"}` reads
+   `1` on its `/metrics` (`kubectl -n security exec deploy/crowdsec-appsec -- curl -s
+   127.0.0.1:6060/metrics | grep 'cs_features.*waf'`). Second, a benign request keeps its answer:
+   `curl -s -o /tmp/a -w '%{http_code}' https://authentik.kub.home.ashudev.com/` returns the same
+   status as before the middleware (a `302` to the sign-in flow, not a `403`), and
+   `cs_appsec_reqs_total` on the AppSec pod rose. Third, a probe alerts without blocking: send one
+   request with a path-traversal sequence in the path or query
+   (`curl -s -o /dev/null -w '%{http_code}' --path-as-is 'https://authentik.kub.home.ashudev.com/../../etc/passwd'`);
+   the status is the app's own, not `403`, `cs_appsec_rule_hits{type="outofband"}` rises, and
+   `cscli alerts list` names `crowdsec-appsec-outofband` with the phone's address. Fourth, in a
+   browser: the sign-in page renders, a real sign-in succeeds, and a wrong password re-renders the
+   form rather than a `403` or a blank page. The fourth is the operator's, because it needs a browser;
+   the first three can run from a phone on mobile data.
 
 ## When these were last run
 
-Proof 5 was run on 2026-11-27, with its command and its output under it. Proofs 1–4 and 6 have not
+Proof 5 was run on 2026-11-27, with its command and its output under it. Proofs 1–4, 6 and 7 have not
 been run, so apart from proof 5 nothing above has been observed on this cluster: it is what the code
 is meant to do, not a record of a ban. When the others are run, the operator writes one dated line
 per proof under the list above with the command and the output it gave, and the shelf row's status
@@ -156,6 +178,44 @@ The address in a decision is the one authentik recorded as `client_ip`, which Tr
 `X-Forwarded-For` — the real client, not the router pod. When a mobile phone's address is banned it
 usually changes carrier on the next connection, so the ban expires on its own; the undo above is for
 the case where it does not.
+
+## The WAF
+
+The AppSec component looks at the request, not at the address's behaviour: the CRS rules know what a
+path-traversal or an injection looks like, which `crowdsecurity/http-bf` cannot. It is on `nas` and
+only the Traefik plugin calls it. The plugin is in the router's static configuration
+(`cluster/helm/platform/traefik/values.yaml`) and the middleware that uses it is
+`kube-system-crowdsec-appsec`, in `cluster/helm/platform/traefik-gate/templates/appsec.yaml`.
+
+Three properties are deliberate:
+
+- **One route.** Only `authentik.kub.home.ashudev.com` attaches it, for the first week. The sign-in
+  page is public and is where every SSO flow starts, and it is also where a false positive is a
+  lockout — which is why it is measured first. FileBrowser is not in this slice: the plugin buffers a
+  body to inspect it, and its default cap is 10 MB against multi-gigabyte uploads.
+- **Mode `appsec`, not `live`.** The plugin's own IP check is off. The nftables bouncer already drops
+  a banned address on every forwarded port, including the ones Traefik never sees; there is one
+  enforcement point, and it is the firewall.
+- **Out-of-band only.** `crowdsecurity/appsec-crs` is installed, and its CRS rules alert through
+  `crowdsec-appsec-outofband` without blocking. A week with no CRS alert from normal use is the
+  evidence for phase two, which adds the in-band CVE rules (card #1229).
+
+Every failure knob is `false`: if AppSec is down, unreachable, or cannot buffer a body, the request
+proceeds. A WAF that takes the identity provider down with it is worse than no WAF. The cost of that
+choice is that an AppSec outage is **silent** — the sign-in page keeps working. The visible signal is
+that `cs_features{feature="waf"}` and the `cs_appsec_*` families disappear from Prometheus; the
+component's `/metrics` is scraped on `6060`. `SecurityStackBlind` does not read those yet, so a
+missing `crowdsec-appsec` pod is a manual check until card #1239 adds the term.
+
+If the **plugin itself** fails to load (the module cannot be downloaded, or the static configuration
+is malformed), the middleware cannot be built and the route that references it answers `500`.
+`abortOnPluginFailure` is `false` on purpose, so the rest of the router survives. The recovery is to
+remove `kube-system-crowdsec-appsec@kubernetescrd` from the authentik route and re-sync: the page comes
+back without the WAF, which is the right trade while the plugin is fixed.
+
+The plugin reads its bouncer key from `/etc/crowdsec/traefik-bouncer-key`, mounted from the
+`kube-system/crowdsec-bouncer-key` Secret; the LAPI holds the same value under the bouncer name
+`traefik`. Both are made by hand, and the key is in `docs/secrets.md`.
 
 ## Turn the whole layer off
 
