@@ -78,7 +78,7 @@ the volume. The Job status and the arr settings the sync changes carry the outco
 As of 2026-11-19: the second batch-job case, and the first wrapper chart over a chart whose values
 name their own root. Two objects — ConfigMap `renovate-config` and CronJob `renovate` — no listener,
 no probes, no Service, no ingress; the exit status and the run's log are the health signal. The
-wrapper pins upstream `renovate` 46.443.0 and the image at 44.251.0, which is also its `appVersion`.
+wrapper pins upstream `renovate` 47.5.3 and the image at 45.6.4, which is also its `appVersion`.
 The chart version now lives in `Chart.yaml`'s dependency and nowhere else; the Application points at
 the directory, so Renovate's `helmv3` manager owns the chart and its `docker` manager owns the tag.
 
