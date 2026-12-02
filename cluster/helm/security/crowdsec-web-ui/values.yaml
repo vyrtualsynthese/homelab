@@ -164,6 +164,24 @@ env:
   CONFIG_INSTANCES_0_METRICS_0_NAME: "CrowdSec LAPI"
   CONFIG_INSTANCES_0_METRICS_0_URL: "http://crowdsec-service:6060/metrics"
 
+  # The AppSec engine's own listener, and it is a second entry because the LAPI
+  # publishes none of its families. The LAPI is the server: it runs no AppSec
+  # engine, no parser and no scenario bucket, so the Metrics tab's AppSec,
+  # parser and scenario sections read "No ... metrics were exposed by CrowdSec"
+  # when the LAPI is the only source. The engine publishes `cs_appsec_*` and a
+  # `cs_parser_hits` row labelled `source="appsec"` from its own pod, which this
+  # URL reads. A ClusterIP on the pod network, like the LAPI's: no route names
+  # it and no NodePort publishes it.
+  CONFIG_INSTANCES_0_METRICS_1_NAME: "CrowdSec AppSec"
+  CONFIG_INSTANCES_0_METRICS_1_URL: "http://crowdsec-appsec-service:6060/metrics"
+
+  # The parser and scenario families (`cs_parser_hits`, `cs_bucket_*`,
+  # `cs_parsing_time_seconds`) are on the two agent pods and nowhere else. They
+  # are deliberately not a third entry: the one Service that fronts the
+  # DaemonSet round-robins each scrape between two engines that read different
+  # logs, so a single URL would make those counters jump from pod to pod. They
+  # are read per pod in Prometheus, where the pod is the label.
+
   # The app's own OIDC against authentik. The issuer is the public name: the
   # browser is sent there, and the pod reads its discovery document through the
   # same DNS. The client id and redirect are fixed public strings.

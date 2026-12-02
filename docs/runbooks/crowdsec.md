@@ -221,6 +221,13 @@ visible signal is that `cs_features{feature="waf"}` and the `cs_appsec_*` famili
 Prometheus; the component's `/metrics` is scraped on `6060`. `SecurityStackBlind` does not read those
 yet, so a missing `crowdsec-appsec` pod is a manual check until card #1239 adds the term.
 
+The web UI shows the same numbers on its Metrics tab, and it needs the endpoint named for that: its
+AppSec, parser and scenario sections only display what the `/metrics` URLs it is given publish, and
+the LAPI publishes none of those families. The chart lists the LAPI and `crowdsec-appsec-service:6060`
+(`CONFIG_INSTANCES_0_METRICS_0` and `_1`). The agents' parser and bucket counters are deliberately not
+listed: the one Service in front of the DaemonSet round-robins each scrape between two engines that
+read different logs, so those counts would jump from pod to pod — Prometheus keeps them per pod.
+
 The one path that is **not** fail-open is the plugin's own load. If the module cannot be downloaded,
 or the static configuration is malformed, the middleware cannot be built and the route that
 references it answers `500` — that is a Traefik plugin failure, before any AppSec call exists, so no
