@@ -1,8 +1,8 @@
 # renovate
 
 Renovate opens the pull requests that bump every pinned image and chart version in this repo. This
-chart is a wrapper over the upstream `renovate` chart **47.5.3** from
-`https://docs.renovatebot.com/helm-charts`, pinned to app version **45.6.4**. It is a batch job,
+chart is a wrapper over the upstream `renovate` chart **47.9.1** from
+`https://docs.renovatebot.com/helm-charts`, pinned to app version **45.11.2**. It is a batch job,
 not a service: there is no port, no Service, no probe and no ingress, and a run's exit status is its
 health signal — the same shape as `media-stack/recyclarr`.
 
