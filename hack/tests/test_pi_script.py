@@ -1266,6 +1266,20 @@ def test_setup_adds_every_rule_before_it_enables_the_firewall():
     )
 
 
+def test_the_sync_account_is_created_into_the_group_the_snapshot_step_makes():
+    """`ensure_snapshot` runs first and makes `wg-sync`, so the account step may
+    not ask `useradd` to make it again: useradd answers "group wg-sync exists - if
+    you want to add this user to that group, use -g" and exits 1, and `set -e`
+    ends the run there. It did on rbp1 on 2026-12-02, after keepalived and the
+    snapshot timer had landed and before the key and the sync timer did."""
+    text = SCRIPT.read_text()
+    body = text[text.index("ensure_sync_account()") :]
+    body = body[: body.index("\n}\n") + 3]
+    assert "groupadd --system wg-sync" in body, "the group may be missing on a host that never ran snapshot"
+    assert "useradd --system --gid wg-sync" in body, body
+    assert "--create-home" in body and "$WG_SYNC_ACCOUNT_HOME" in body, body
+
+
 UFW_STUB = """#!/bin/bash
 # The three calls ensure_firewall makes, with the state they change.
 case "$1" in
