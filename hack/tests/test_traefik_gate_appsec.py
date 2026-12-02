@@ -37,9 +37,10 @@ class AppSecMiddlewareTests(unittest.TestCase):
         self.assertIs(self.plugin["crowdsecAppsecFailureBlock"], False)
         self.assertIs(self.plugin["crowdsecAppsecUnreachableBlock"], False)
         self.assertIs(self.plugin["crowdsecAppsecUnreadableBodyBlock"], False)
-        # The 10 MB default is the design's choice; an explicit value here would
-        # silently change what is inspected.
-        self.assertNotIn("crowdsecAppsecBodyLimit", self.plugin)
+        # The cap is 1 MiB rather than the 10 MB default: the plugin buffers
+        # what it inspects inside the router process, and this route answers
+        # the internet. See the template's comment.
+        self.assertEqual(self.plugin["crowdsecAppsecBodyLimit"], 1048576)
 
     def test_the_key_comes_from_the_mounted_file(self):
         self.assertEqual(
