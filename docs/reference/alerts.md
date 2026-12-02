@@ -610,7 +610,10 @@ token exists, so card 768 is the artifact this repository keeps.
 deploy/crowdsec-agent --replicas=0` removed the agent, `cs_parser_hits_ok_total` went stale five
 minutes later, the rule went `pending` and then fired, and scaling it back resolved it. That is the
 one proof that is not an expression, and it is the one worth doing: it shows that a dead detector
-reaches a person.
+reaches a person. The agent is a DaemonSet since 2026-12-02 (card 1227), so that command no longer
+applies — a DaemonSet has no replica count. The same proof is now a patch of its `nodeAffinity` to a
+hostname no node carries, which leaves both pods Pending and stops the parsing; ArgoCD's self-heal
+reverts the patch, so the proof is a window rather than a state you can leave behind.
 
 **Silences** (each has an expiry and a comment):
 
