@@ -111,11 +111,19 @@ crowdsec:
     #
     # `allowed_ranges` is the list of addresses that may register a machine, and
     # a registered machine can push alerts that become decisions — so it names
-    # the agent pods and nothing else. The agent registers from its pod address
-    # rather than from the node's: the LAPI's log shows `10.42.3.x` on the
-    # `watchers` calls (read 2026-11-26). There are two pods now, one per node
-    # the DaemonSet runs on, so the list is the two nodes' pod CIDRs and no
-    # more: `10.42.3.0/24` for `streaming` and `10.42.2.0/24` for `nuc0`.
+    # the pods that register and nothing else. They register from their pod
+    # address rather than from the node's: the LAPI's log shows `10.42.3.x` on
+    # the `watchers` calls (read 2026-11-26). Three pods register today: the
+    # agent on each node whose logs it reads, and the AppSec component beside
+    # the LAPI. The list is those three nodes' pod CIDRs and no more:
+    # `10.42.3.0/24` for `streaming`, `10.42.2.0/24` for `nuc0` and
+    # `10.42.1.0/24` for `nas`.
+    #
+    # AppSec is the third, and it was missed when the component was added: it
+    # runs the same `wait-for-lapi-and-register` init container as an agent, so
+    # without its node's CIDR that container answers `401 IP not in allowed
+    # range`, the component never starts, and the sign-in route keeps going
+    # uninspected because every failure knob is open.
     #
     # The first version allowed `192.168.0.0/16` and `10.0.0.0/8` — the whole
     # LAN, the WireGuard tunnel inside it, and every pod and Service address.
@@ -125,12 +133,13 @@ crowdsec:
     #
     # Widening by one `/24` is not the same choice as widening to `10.42.0.0/16`:
     # that would admit every other node, every host-network pod and every
-    # Service address, and only one of the four nodes runs an agent.
+    # Service address, and three of the four nodes run a component that
+    # registers; `rbp2` runs none.
     #
     # Each entry is a snapshot of a node's pod CIDR
-    # (`kubectl get node streaming nuc0 -o custom-columns=NAME:.metadata.name,PODCIDR:.spec.podCIDR`;
+    # (`kubectl get node streaming nuc0 nas -o custom-columns=NAME:.metadata.name,PODCIDR:.spec.podCIDR`;
     # answered 2026-12-02). It moves only if the CNI renumbers the node, and
-    # that failure is loud rather than quiet: the agent's
+    # that failure is loud rather than quiet: a registering component's
     # `wait-for-lapi-and-register` init container crash-loops, the pod never
     # becomes Ready, and the security rules report the stack blind.
     config.yaml.local: |
@@ -147,6 +156,7 @@ crowdsec:
             allowed_ranges:
               - "10.42.3.0/24"
               - "10.42.2.0/24"
+              - "10.42.1.0/24"
       prometheus:
         # The default binds 127.0.0.1, which the kubelet's scrape cannot reach.
         # Prometheus here scrapes pods by annotation, so the listener has to be
