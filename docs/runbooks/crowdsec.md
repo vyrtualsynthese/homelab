@@ -188,6 +188,13 @@ only the Traefik plugin calls it. The plugin is in the router's static configura
 (`cluster/helm/platform/traefik/values.yaml`) and the middleware that uses it is
 `kube-system-crowdsec-appsec`, in `cluster/helm/platform/traefik-gate/templates/appsec.yaml`.
 
+It registers itself with the LAPI at start-up, the way an agent does: its
+`wait-for-lapi-and-register` init container calls the registration endpoint from its own pod address on
+`nas`. That address is in `lapi.config.allowed_ranges` (`10.42.1.0/24`); without it the container
+answers `401 IP not in allowed range`, the component never starts, and the route keeps going
+uninspected because every failure knob is open. That is why the range names three pod CIDRs — the two
+agent nodes and `nas` — and nothing else.
+
 Three properties are deliberate:
 
 - **One route.** Only `authentik.kub.home.ashudev.com` attaches it, for the first week. The sign-in

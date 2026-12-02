@@ -277,14 +277,15 @@ class ChartTests(unittest.TestCase):
         ref = env["BOUNCER_KEY_traefik"]["valueFrom"]["secretKeyRef"]
         self.assertEqual((ref["name"], ref["key"]), ("crowdsec-bouncer-key", "traefik"))
 
-    def test_auto_registration_is_open_to_the_agents_node_subnets_only(self):
+    def test_auto_registration_is_open_to_the_registering_pods_node_subnets_only(self):
         # A registered machine can push alerts that become decisions, so the
-        # addresses allowed to register are the agent pods' node CIDRs and no
-        # others: not the LAN, not the tunnel inside it, not the pod network at
-        # large.
+        # addresses allowed to register are the registering pods' node CIDRs and
+        # no others: not the LAN, not the tunnel inside it, not the pod network
+        # at large. Two agents and the AppSec component register, one per node;
+        # `rbp2` runs nothing that registers.
         config = yaml.safe_load(self.crowdsec["config"]["config.yaml.local"])
         ranges = config["api"]["server"]["auto_registration"]["allowed_ranges"]
-        self.assertEqual(set(ranges), {"10.42.3.0/24", "10.42.2.0/24"})
+        self.assertEqual(set(ranges), {"10.42.3.0/24", "10.42.2.0/24", "10.42.1.0/24"})
         for wide in (
             "192.168.0.0/16",
             "10.0.0.0/8",
