@@ -149,6 +149,12 @@ leaves the same refusal with nothing edited here: the database is the authority'
 old one. `--force` is the answer for that case too, once you have checked that the database on this
 host is the copy and not an edit.
 
+One run at a time. The script takes `/var/lib/wg-easy-sync/sync.lock` before it fetches, and a second
+run exits quietly without touching anything. Without it a by-hand `--force` and the minute's tick
+write the same `incoming.db`, and the tick's refusal deletes the file the manual run is still reading
+— which is how the first forced run on `rbp1` (2026-12-02) ended with "the database … sent could not
+be read" while the timer's own run reported the missing stamp.
+
 ## Before the first `setup` on a Pi
 
 The firewall rule for VRRP has no port. VRRP is IP protocol `112`, and `ufw` takes the protocol by
