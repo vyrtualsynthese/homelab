@@ -1,0 +1,33 @@
+{{- if .Values.appsec.enabled }}
+{{- $appsec := required "appsec.host must name the AppSec Service" .Values.appsec.host }}
+{{- $key := required "appsec.keyFile must name the mounted bouncer key" .Values.appsec.keyFile }}
+apiVersion: {{ .Values.traefik.apiVersion }}
+kind: Middleware
+metadata:
+  name: crowdsec-appsec
+  namespace: kube-system
+  labels:
+    app.kubernetes.io/name: traefik-gate
+    app.kubernetes.io/instance: {{ .Release.Name }}
+spec:
+  plugin:
+    crowdsec:
+      enabled: true
+      # `appsec`, not `live`: the nftables bouncer already drops a banned
+      # address on every port, including the ones Traefik never sees. One
+      # enforcement point, not two.
+      crowdsecMode: appsec
+      crowdsecAppsecEnabled: true
+      crowdsecAppsecHost: {{ $appsec | quote }}
+      crowdsecAppsecPath: "/"
+      # All three false: a WAF that takes the sign-in page down with it is worse
+      # than no WAF. The trade is silent protection loss, which the AppSec
+      # metrics endpoint is where to see.
+      crowdsecAppsecFailureBlock: false
+      crowdsecAppsecUnreachableBlock: false
+      crowdsecAppsecUnreadableBodyBlock: false
+      # The plugin reads the bouncer key from the file the Traefik chart mounts
+      # from `kube-system/crowdsec-bouncer-key`; AppSec validates it against the
+      # LAPI, so the LAPI holds the same value under the bouncer name `traefik`.
+      crowdsecLapiKeyFile: {{ $key | quote }}
+{{- end }}
