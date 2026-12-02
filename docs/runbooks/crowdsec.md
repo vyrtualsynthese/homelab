@@ -63,7 +63,7 @@ commands run on `streaming`, not on a laptop; the `kubectl` ones run from a lapt
 kubeconfig. The burst in proof 1 comes from a phone on mobile data; the LAN-side check in proof 2 and
 the burst in proof 3 come from a LAN machine.
 
-## The five proofs, run once when each piece was built
+## The seven proofs, run once when each piece was built
 
 1. **A decision is created.** From an address outside the LAN — a phone on mobile data, against
    `https://ashuvidz.com` — request ten paths that do not exist, inside about ten seconds
@@ -118,8 +118,9 @@ the burst in proof 3 come from a LAN machine.
    the decision with the command below, or the phone stays refused for the decision's four hours.
 7. **The WAF sees the sign-in and does not block in phase one.** Four checks. First, the component:
    `kubectl -n security get pods -l type=appsec` is `Running` and `cs_features{feature="waf"}` reads
-   `1` on its `/metrics` (`kubectl -n security exec deploy/crowdsec-appsec -- curl -s
-   127.0.0.1:6060/metrics | grep 'cs_features.*waf'`). Second, a benign request keeps its answer:
+   `1` on its `/metrics` (`kubectl -n security exec deploy/crowdsec-appsec -- wget -qO-
+   127.0.0.1:6060/metrics | grep 'cs_features.*waf'`; the image is Alpine and has `wget`, not
+   `curl`). Second, a benign request keeps its answer:
    `curl -s -o /tmp/a -w '%{http_code}' https://authentik.kub.home.ashudev.com/` returns the same
    status as before the middleware (a `302` to the sign-in flow, not a `403`), and
    `cs_appsec_reqs_total` on the AppSec pod rose. Third, a probe alerts without blocking: send one
