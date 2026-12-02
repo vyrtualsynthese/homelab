@@ -70,6 +70,26 @@ class ChartTests(unittest.TestCase):
         self.assertTrue(crowdsec["crowdsec"]["lapi"]["metrics"]["enabled"])
         self.assertIn("listen_port: 6060", crowdsec["crowdsec"]["config"]["config.yaml.local"])
 
+    def test_the_appsec_engine_is_a_second_metrics_source(self):
+        values = env(self.values["env"])
+        # The LAPI's `/metrics` carries `lapi` and `capi` and none of the engine
+        # families, so the AppSec, parser and scenario sections of the Metrics
+        # tab read empty while it is the only source. The AppSec engine answers
+        # on the Service the crowdsec chart renders beside it, on the port its
+        # own annotations name.
+        self.assertEqual(
+            values["CONFIG_INSTANCES_0_METRICS_1_URL"],
+            "http://crowdsec-appsec-service:6060/metrics",
+        )
+        crowdsec = yaml.safe_load(
+            (ROOT / "cluster/helm/security/crowdsec/values.yaml").read_text()
+        )
+        self.assertTrue(crowdsec["crowdsec"]["appsec"]["enabled"])
+        self.assertEqual(
+            crowdsec["crowdsec"]["appsec"]["podAnnotations"]["prometheus.io/port"],
+            "6060",
+        )
+
     def test_the_two_secrets_come_from_a_secret_and_never_from_values(self):
         references = {
             entry["name"]: entry["valueFrom"]["secretKeyRef"]
