@@ -2338,11 +2338,11 @@ NOTIFY_HEADER = "--- /usr/local/lib/wg-vpn/wg-vrrp-notify.sh\n"
 TRACK_HEADER = "--- /usr/local/lib/wg-vpn/wg-easy-running.sh\n"
 
 
-def test_the_master_and_the_backup_differ_only_in_state_and_priority():
+def test_the_master_and_the_backup_differ_only_in_priority_and_address():
     rbp0 = rendered_section("rbp0", KEEPALIVED_HEADER)
     rbp1 = rendered_section("rbp1", KEEPALIVED_HEADER)
     for line, block in (
-        ("state MASTER", rbp0),
+        ("state BACKUP", rbp0),
         ("priority 150", rbp0),
         ("unicast_src_ip 192.168.1.22", rbp0),
         ("state BACKUP", rbp1),
@@ -2397,13 +2397,30 @@ def test_the_notify_script_records_the_state_and_the_series(tmp_path):
     assert series.stat().st_mode & 0o777 == 0o644
 
 
+def test_neither_host_starts_in_the_master_state():
+    """keepalived clears `preempt_delay` when the instance's initial state is
+    MASTER — "Warning - preempt delay will not work with initial state MASTER -
+    clearing" — and that delay is what keeps a rebooted rbp0 from taking the
+    address back from a healthy rbp1. Measured on 2026-12-02: rbp0 came back and
+    took it 4 s later, with the warning in its journal. The priority is what
+    decides the election; the state only says how each host starts."""
+    for host in ("rbp0", "rbp1"):
+        block = rendered_section(host, KEEPALIVED_HEADER)
+        assert "state BACKUP" in block, host
+        # The template's own comment quotes the keepalived warning, so the
+        # assertion is about the directive, not the text of the file.
+        assert not re.search(r"^\s*state\s+MASTER\s*$", block, re.M), host
+        assert "preempt_delay 300" in block, host
+
+
 def test_setup_places_keepalived_and_refuses_to_guess_its_values(tmp_path):
     root = tmp_path / "pi"
     _pi_fixture(root)
     out = run("setup", "rbp0", root=root)
     assert out.returncode == 0, out.stderr
     conf = root / "etc/keepalived/keepalived.conf"
-    assert "state MASTER" in conf.read_text()
+    assert "state BACKUP" in conf.read_text()
+    assert "priority 150" in conf.read_text()
     assert (root / "usr/local/lib/wg-vpn/wg-vrrp-notify.sh").exists()
 
 
