@@ -82,6 +82,7 @@ keys at all.
 | `qbittorrent-exporter` | `media-stack` | `username`, `password` |
 | `cross-seed` | `media-stack` | mounted as a file (`conf.secretName`) |
 | `recyclarr` | `media-stack` | mounted as a file |
+| `recyclarr-api-key` | `media-stack` | `api-key` → `RECYCLARR_API_KEY_FILE`; 32+ characters, created by hand, required by the v9 server (`openssl rand -hex 32`) |
 | `filebrowser-oidc` | `filebrowser` | `CLIENTSECRET` → `FILEBROWSER_OIDC_CLIENT_SECRET`, the authentik OAuth2 provider's client secret |
 | `vikunja-oidc` | `vikunja` | `CLIENTSECRET` → `VIKUNJA_AUTH_OPENID_PROVIDERS_AUTHENTIK_CLIENTSECRET`, the authentik OAuth2 provider's client secret; the same value is `VIKUNJA_CLIENT_SECRET` in `authentik-sso` |
 | `koillection` | `koillection` | `APP_SECRET`, `JWT_PASSPHRASE`, `DB_NAME`, `DB_HOST`, `DB_USER`, `DB_PASSWORD` |

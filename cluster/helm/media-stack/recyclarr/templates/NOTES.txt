@@ -1,17 +1,29 @@
-{{ include "app.fullname" . }} has been deployed as a CronJob, not a service. It
-runs `recyclarr sync` on the schedule {{ .Values.schedule }} ({{ .Values.timeZone }}).
+{{ .Chart.Name }} is now a server, not a CronJob.
 
-Run one sync now and read the result:
+It syncs every day at 06:00 Paris (the cron expression is in the chart's
+settings, the timezone in the TZ variable). Health probes and Prometheus metrics
+are on port 7983; the API is on 7982. Nothing publishes either outside the
+cluster.
 
-  kubectl -n {{ .Release.Namespace }} create job --from=cronjob/{{ include "app.fullname" . }} {{ include "app.fullname" . }}-manual
-  kubectl -n {{ .Release.Namespace }} logs job/{{ include "app.fullname" . }}-manual
+Before the first sync, two Secrets must exist in {{ .Release.Namespace }}:
 
-Configuration is mounted read-only from Secret {{ .Values.configFile.secretName }}
-at {{ .Values.configFile.mountPath }}. The chart does not create or validate it.
+  recyclarr          key recyclarr.yml  (already there)
+  recyclarr-api-key  key api-key        (created for v9, 32+ characters)
 
-State (downloaded resources, logs and the state directory) lives in the claim
-{{ include "app.configClaimName" . }}.
-{{- if not .Values.storage.existingClaim }}
+Create the second one with:
 
-That claim is created by this chart, so deleting the release deletes it too.
-{{- end }}
+  kubectl -n {{ .Release.Namespace }} create secret generic recyclarr-api-key \
+    --from-literal=api-key="$(openssl rand -hex 32)"
+
+State lives in the claim {{ .Values.configClaim.name }} at /state. v9 mounts the
+claim root; the v8 state sat in a `state/` subdirectory of the same claim, so
+the server adopts the Sonarr and Radarr resources again by name on first start.
+Downloaded guides are ephemeral and start empty.
+
+Trigger a sync now and read the result:
+
+  kubectl -n {{ .Release.Namespace }} exec deploy/{{ .Values.recyclarr.fullnameOverride }} -- \
+    recyclarr sync
+
+The API key file is readable inside the pod, so the CLI in the container uses it
+without any extra flag.

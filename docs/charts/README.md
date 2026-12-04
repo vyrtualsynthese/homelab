@@ -200,7 +200,8 @@ or exposes an endpoint that reports dependency health, and steps aside only for 
 
 A batch workload is the other exception, and it is a stronger one: a `CronJob` has no long-running
 process and no listener, so a probe has nothing to check. The Job's exit status and `backoffLimit` are
-the health signal, and the run's logs are the record. `recyclarr` is the worked example.
+the health signal, and the run's logs are the record. `renovate` is the worked example; `recyclarr`
+was the other until it became a server on 2026-12-04.
 
 ### Changing the UID breaks the config volume
 
@@ -253,7 +254,7 @@ Two habits follow:
 | `prowlarr` | yes, on `/ping` | seccomp, no privilege escalation; capabilities kept for the LinuxServer init | **no — the image starts as root, then drops to 1100** |
 | `sonarr` | yes, on `/ping` | seccomp, no privilege escalation; capabilities kept for the LinuxServer init | **no — the image starts as root, then drops to 1100** |
 | `sonarr-anime` | yes, on `/ping` | seccomp, no privilege escalation; capabilities kept for the LinuxServer init | **no — the image starts as root, then drops to 1100** |
-| `recyclarr` | n/a (batch job) | capabilities dropped, seccomp, no privilege escalation, no API token | **yes — 1000**, the image's default and the claim's existing owner |
+| `recyclarr` | yes, `/livez` and `/readyz` on the management port 7983 (upstream chart) | capabilities dropped, seccomp, no privilege escalation, no API token, read-only root filesystem | **yes — 1000**, the image's default and the claim's existing owner |
 | `tautulli` | yes, on `/status` | capabilities dropped except `CHOWN`/`SETUID`/`SETGID`, which the image's root init needs; seccomp; no privilege escalation | **no — the image starts as root, then drops to 1100** |
 | `radarr` | yes, on `/ping` | seccomp, no privilege escalation; capabilities kept for the LinuxServer init | **no — the image starts as root, then drops to 1100** |
 | `radarr-anime` | yes, on `/ping` | seccomp, no privilege escalation; capabilities kept for the LinuxServer init | **no — the image starts as root, then drops to 1100**; `PUID` moved from 0 |

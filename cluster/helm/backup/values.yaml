@@ -241,6 +241,8 @@ nodes:
       # 120 KB, attachments. The board's cards are in PostgreSQL.
       - {claim: vikunja-data, namespace: vikunja, kind: files}
       # 157.7 MB → 0.07: resources/ is the Trash Guides cache the app re-downloads.
+      # Since recyclarr 9 (2026-12-04) the claim holds the server's state at its root and
+      # data (resources/, logs/) is an emptyDir; the old subdirectories are left in place.
       - {claim: recyclarr-config, namespace: media-stack, kind: files, exclude: ["resources/", "logs/"]}
 
   streaming:

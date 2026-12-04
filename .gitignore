@@ -38,6 +38,10 @@ cluster/helm/vikunja/Chart.lock
 cluster/helm/dashy/charts/
 cluster/helm/dashy/Chart.lock
 
+# Built by ArgoCD at sync time (recyclarr is a wrapper around the OCI chart)
+cluster/helm/media-stack/recyclarr/charts/
+cluster/helm/media-stack/recyclarr/Chart.lock
+
 # Built by ArgoCD at sync time
 cluster/helm/renovate/charts/
 cluster/helm/renovate/Chart.lock

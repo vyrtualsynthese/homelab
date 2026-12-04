@@ -64,14 +64,23 @@ and an API client cannot complete a sign-in redirect. `sonarr-anime` follows the
 
 ### recyclarr
 
-As of 2026-11-13: the batch-job case. Three objects, no listener, no probes, no metrics.
-The CronJob's schedule, timezone, concurrency policy and deadlines are values; the Secret holding
-`recyclarr.yml` is mounted read-only at `/config/recyclarr.yml` instead of being copied into the claim
-by an init container; the claim is derived from the release and stays on `nuc0`, where its PV lives.
-It runs as UID 1000, the image's own default and the claim's existing owner, so enabling non-root cost
-no node-side `chown` and needs no runbook. Since 2026-11-19 `args` carries `--log warn`: a redirected
-stdout switches recyclarr to log mode at `info` by itself, and a run's progress lines are not worth
-the volume. The Job status and the arr settings the sync changes carry the outcome.
+The batch case until 2026-12-04, when it became a wrapper over the upstream chart and a server.
+Recyclarr 9 runs a long-lived process: API on 7982, `/livez` and `/readyz` plus Prometheus metrics on
+7983, and the syncs on its own cron schedule. The wrapper (pattern D) pins the upstream chart to
+9.0.0 and adds only what upstream does not: the `recyclarr.yml` Secret mounted over
+`/config/recyclarr.yml`, the PVC that keeps the old state claim alive, the node pin on `nuc0`, the
+scrape annotations and the resource ceiling. It is the first wrapper whose dependency shares the
+parent's name, so the dependency repository is written one level up (`oci://ghcr.io/recyclarr/charts`)
+— Helm appends the chart name, and the full path would append it twice.
+
+The schedule moved from a CronJob to `settings.yml`; `TZ=Europe/Paris` makes `0 6 * * *` mean 06:00
+Paris rather than 06:00 UTC. The claim is the v8 one, `recyclarr-config`, mounted at `/state`; v8's
+`state/` subdirectory is now ignored and the server re-adopts the *arr resources by name. Data (guide
+clones, logs) is an `emptyDir`, so it starts empty. It runs as UID 1000, the image's default and the
+claim's owner, so no node-side `chown` was needed. `logging.files: false` stops the server writing a
+second log copy into the data directory; the level has no knob in v9 and is recorded as debt in the
+chart README. The KSM-based `RecyclarrNotSucceeding` alert lost its CronJob source and its replacement
+(to be built on `recyclarr.sync.job.duration`) is pending in Grafana.
 
 ### renovate
 
