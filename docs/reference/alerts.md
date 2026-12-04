@@ -175,7 +175,7 @@ confirmed by the first read-back):**
 | `HostSshBruteForce` | more than 10 failed SSH passwords on one host in 10 minutes | 5m | warning | inactive |
 | `HostFirewallBlockBurst` | more than 200 `UFW BLOCK` lines on one host in 5 minutes | 5m | warning | inactive |
 | `SecurityExposureDrift` | an ungated route, or the public-host or privileged-controller count off its expected value | 10m | critical | inactive |
-| `SecurityStackBlind` | the exporter stale or a family gone, or no access-log line in 10 minutes (`noDataState: Alerting`) | 5m | critical | inactive |
+| `SecurityStackBlind` | the exporter stale or a family gone, an agent pod not ready, or no access-log line in 10 minutes (`noDataState: Alerting`) | 5m | critical | inactive |
 | `SecurityBouncerStalled` | the bouncer's decision-stream requests flat for 10 minutes | 5m | critical | inactive |
 
 The **four edge VPN rules** (2026-11-27) are one story in four pieces: two hosts answering for one
@@ -560,7 +560,7 @@ check.
 | `HostSshBruteForce` | `{source="journal", unit="ssh"}` filtered to failed passwords | 4 in 24 hours across the whole cluster on the day it was written |
 | `HostFirewallBlockBurst` | `{source="journal", unit="kernel"}` filtered to `UFW BLOCK` | about eight per five minutes per node is the background; 200 is a scan |
 | `SecurityExposureDrift` | the exporter's three posture gauges | expected 0 ungated, 9 public hosts, 7 privileged controllers |
-| `SecurityStackBlind` | the exporter's age, three families, and the access-log count | ten minutes — no ten-minute window has ever held zero lines |
+| `SecurityStackBlind` | the exporter's age, three families, the `crowdsec-agent` DaemonSet's ready count, and the access-log count | ten minutes — no ten-minute window has ever held zero lines |
 | `SecurityBouncerStalled` | `rate(cs_lapi_bouncer_requests_total[10m])`, Prometheus | 0.1 req/s is the normal poll, one every 10 s; zero across ten minutes is a dead stream, not a quiet one |
 
 **`SecurityBouncerStalled`** (2026-11-26) is the half `SecurityStackBlind` cannot see. The bouncer's
@@ -578,8 +578,21 @@ so the message cannot name a host; the action is the bouncer's systemd unit on `
 **`SecurityStackBlind` is the rule that makes the other six believable**: each of them reports an
 event, and this one reports that nobody is watching for events. It is the only rule here with two
 datasources, so it is a classic condition over two queries rather than one expression —
-`A > 0 || B < 1`, where `A` is the Prometheus half (exporter older than 600 s, or a family missing)
-and `B` the Loki half (access-log lines in 10 minutes).
+`A > 0 || B < 1`, where `A` is the Prometheus half (exporter older than 600 s, a family missing, or
+an agent pod of the `crowdsec-agent` DaemonSet not ready) and `B` the Loki half (access-log lines in
+10 minutes).
+
+The agent term was added on **2026-12-04**, after the failure it exists for had already happened. On
+2026-12-03 at 01:54 the `streaming` agent pod died; its `wait-for-lapi-and-register` init container
+then re-ran `cscli lapi register` under the pod's old machine name and the LAPI answered
+`403 Forbidden: user 'crowdsec-agent-dnqj7': user already exist` for forty hours. Every family below
+stayed green: the AppSec pod on `nas` was still publishing `cs_parser_hits_ok_total`, so the
+family-wide `absent()` could not see that one of two agents had stopped parsing the router's log.
+`SecurityBanBurst` cannot cover it either — it reads this installation's decisions, and a set of zero
+bans is the normal state, not a fault. The rule now compares the DaemonSet's ready count against its
+desired count, which follows a third node on its own, and alerts when kube-state-metrics publishes no
+ready count at all. The provocation is in
+[`runbooks/crowdsec.md`](../runbooks/crowdsec.md#an-agent-that-will-not-start).
 
 Both halves end in `or vector(0)`, and that is not decoration. On the first evaluation the rule sat
 **Pending (NoData) on a healthy cluster**: `A` returns nothing when everything is fine, a classic

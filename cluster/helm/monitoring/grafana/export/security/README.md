@@ -1,22 +1,30 @@
 # Security dashboard: an export, not a source
 
 Grafana's database is the authority for `Homelab · Security`. This file is a **snapshot taken on
-2026-11-25 and corrected on 2026-11-27**, committed so the panels and their expressions can be read in a pull request and restored
+2026-11-25, corrected on 2026-11-27 and again on 2026-12-04**, committed so the panels and their
+expressions can be read in a pull request and restored
 by hand if the database is lost. Nothing in this repository applies it: there is no configmap, no
 sidecar and no provisioning entry, and Grafana never reads this directory — the same rule the Traefik
 export beside it states, for the same reason (two sources of truth in one folder).
 
 | File | What it holds |
 |---|---|
-| `dashboard.json` | A direct `POST /api/dashboards/db` body: `{dashboard, folderUid: "homelab", overwrite: true}`. Nine panels, uid `homelab-security`, version 11. |
+| `dashboard.json` | A direct `POST /api/dashboards/db` body: `{dashboard, folderUid: "homelab", overwrite: true}`. Nine panels, uid `homelab-security`, version 12. |
 | `rules.json` | The eight security rules, as `GET /api/v1/provisioning/alert-rules` returns them, in that order. Seven are in `homelab-core-fast`, `SecurityExposureDrift` in `homelab-core`. `SecurityAttackSustained` was deleted from the database on 2026-11-26 and is no longer in this copy; `AuthentikSignInSuccessAfterBurst` was added the same day. |
+
+The 2026-12-04 correction removed one defect and one blind spot. `Bans active` now carries *local
+bans* (`cs_active_decisions{origin="crowdsec"}`) and *blocklist* (`fw_bouncer_banned_ips`) as two
+named values, because the second is about fifteen thousand CAPI entries whenever it exists and was
+being read as an incident count. The danger state dropped `sum(fw_bouncer_banned_ips) > 0`, which
+pinned the tile at 1 forever, and gained the `crowdsec-agent` DaemonSet's ready count, because the
+AppSec pod kept `cs_parser_hits_ok_total` alive through a forty-hour agent outage on 2026-12-03.
 
 ## What the nine panels read
 
 | Panel | Datasource | Reads |
 |---|---|---|
-| Danger state | Prometheus | `fw_bouncer_banned_ips`, the three `homelab_security_*` posture gauges, `homelab_security_exporter_last_success_timestamp_seconds`, `cs_active_decisions`, `cs_parser_hits_ok_total`, `traefik_router_requests_total`, `homelab_authentik_signins_15m` |
-| Bans active | Prometheus | `fw_bouncer_banned_ips`, scraped from the host bouncer on `streaming:60601` |
+| Danger state | Prometheus | the three `homelab_security_*` posture gauges, `homelab_security_exporter_last_success_timestamp_seconds`, `cs_active_decisions`, `cs_parser_hits_ok_total`, the `crowdsec-agent` DaemonSet's ready count, `traefik_router_requests_total`, `homelab_authentik_signins_15m` |
+| Bans active | Prometheus | `cs_active_decisions{origin="crowdsec"}` (*local bans*) and `fw_bouncer_banned_ips` (*blocklist*), the latter scraped from the host bouncer on `streaming:60601` |
 | Posture | Prometheus | `homelab_security_{ingress_routes,ungated_routes,public_hosts,privileged_workloads}`, `homelab_security_exporter_last_success_timestamp_seconds` |
 | Requests per host, 24 h | Loki | `{job="fluent-bit", source="accesslog"}` with `\| json`, grouped by `RequestHost` |
 | Rejected share | Prometheus | `traefik_router_requests_total`, 4xx over all, 15-minute rate |
@@ -38,8 +46,9 @@ was created:
   pipeline is blind, or refusals above 85 % of everything. Proved by stopping the detector for real:
   `kubectl -n security scale deploy/crowdsec-agent --replicas=0` took the tile red within a minute of
   the agent's series going stale, and scaling it back turned it orange again.
-- **1** — any ban active, or more than 20 failed sign-ins in 15 minutes. Live at creation: three bans
-  were in force.
+- **1** — a ban this installation created is active, or more than 20 failed sign-ins in 15 minutes.
+  Live at creation: three bans were in force. The blocklist's size is deliberately not a term; it is
+  true whenever a blocklist exists, so it made calm unreachable.
 - **0** — none of the above; the ban term was neutralised and the tile read green.
 
 The first version's top term counted `ALERTS{alertname=~"Security.*"}` and was dead on arrival:
@@ -56,7 +65,8 @@ wrong.
 
 - **Top addresses refused is who was *answered* 401–499, not who the bouncer dropped.** A dropped
   request never reaches Traefik, so it has no line in the access log. The exact ban list is
-  `cscli decisions list`, and the count is `Bans active`.
+  `cscli decisions list`, and the count is the *local bans* row of `Bans active`; the *blocklist*
+  row beside it is the CAPI set, not this installation's decisions.
 - **Sign-in outcomes carry no address.** The exporter reads authentik's event API and publishes a
   count per outcome; it never publishes who. `homelab_authentik_signins_15m_by_source`, added for the
   success-after-a-burst rule, is not the exception it looks like: its `source` is a salted hash of the

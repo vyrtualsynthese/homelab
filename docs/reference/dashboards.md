@@ -145,8 +145,12 @@ clamp_max(
   + 2 * (((time() - homelab_security_exporter_last_success_timestamp_seconds > 600)
           or absent(homelab_security_exporter_last_success_timestamp_seconds)
           or absent(fw_bouncer_banned_ips) or absent(cs_active_decisions)
-          or absent(cs_parser_hits_ok_total) or vector(0)) > bool 0)
-  + (sum(fw_bouncer_banned_ips) > bool 0 or vector(0))
+          or absent(cs_parser_hits_ok_total)
+          or (kube_daemonset_status_number_ready{namespace="security",daemonset="crowdsec-agent"}
+              < kube_daemonset_status_desired_number_scheduled{namespace="security",daemonset="crowdsec-agent"})
+          or absent(kube_daemonset_status_number_ready{namespace="security",daemonset="crowdsec-agent"})
+          or vector(0)) > bool 0)
+  + (sum(cs_active_decisions{origin="crowdsec"}) > bool 0 or vector(0))
   + (100 * sum(rate(traefik_router_requests_total{code=~"4.."}[15m]))
       / sum(rate(traefik_router_requests_total[15m])) > bool 85 or vector(0))
   + (sum(homelab_authentik_signins_15m{outcome="failure"} > bool 20) or vector(0)),
@@ -154,9 +158,19 @@ clamp_max(
 ```
 
 **Level 2 means act now**: more than 20 decisions created here in an hour, the posture counts moved,
-the security pipeline is blind (the exporter stale or a family it publishes gone, including the
-agent's), or refusals above 85 % of everything. **Level 1 means watch**: any ban is active, or more
-than 20 sign-ins failed in 15 minutes.
+the security pipeline is blind (the exporter stale or a family it publishes gone, or one agent pod of
+the `crowdsec-agent` DaemonSet not ready), or refusals above 85 % of everything. **Level 1 means
+watch**: a ban this installation created is active, or more than 20 sign-ins failed in 15 minutes.
+
+The CAPI blocklist's size is **not** a term. Until 2026-12-04 one was
+`sum(fw_bouncer_banned_ips) > bool 0`, which is true for as long as a blocklist exists — about fifteen
+thousand entries — so the tile could never show calm. The *Bans active* panel now carries two named
+values for the two sets: *local bans* (`cs_active_decisions{origin="crowdsec"}`, the decisions this
+installation made) and *blocklist* (`fw_bouncer_banned_ips`, the kernel set the CAPI pull fills). The
+agent-readiness term was added the same day, after one agent spent forty hours dead while this tile
+stayed green: the AppSec pod publishes `cs_parser_hits_ok_total`, so the family-level `absent()` could
+not see a single missing agent. The recovery is in
+[`runbooks/crowdsec.md`](../runbooks/crowdsec.md#an-agent-that-will-not-start).
 
 The first version had a top term that counted `ALERTS{alertname=~"Security.*"}` — and it was dead
 on arrival. **Grafana evaluates every rule in this cluster**, so Prometheus's `ALERTS` family is
@@ -177,7 +191,8 @@ the decision count is a gauge.
 **Top addresses refused shows who was *answered* 401–499, not who the bouncer dropped.** A dropped
 request never reaches Traefik and has no line in the access log, so an address that is banned and an
 address that is merely being refused look the same in the log and not the same here. The exact ban
-list is `cscli decisions list`, and the count is the *Bans active* tile. **Sign-in outcomes is a count
+list is `cscli decisions list`, and the count is the *Bans active* tile's *local bans* row; the
+*blocklist* row beside it is the CAPI set the kernel also holds, which is not an incident count. **Sign-in outcomes is a count
 per result, never the address**: the exporter reads authentik's event API and publishes a total per
 result, plus a per-source family whose `source` is a salted pseudonym — [the design](../superpowers/specs/2026-11-25-security-detection-design.md)
 §6.5 says why the address itself stays out, and the salt is the difference between a pseudonym and a
