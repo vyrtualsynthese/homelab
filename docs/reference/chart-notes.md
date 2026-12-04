@@ -79,8 +79,9 @@ Paris rather than 06:00 UTC. The claim is the v8 one, `recyclarr-config`, mounte
 clones, logs) is an `emptyDir`, so it starts empty. It runs as UID 1000, the image's default and the
 claim's owner, so no node-side `chown` was needed. `logging.files: false` stops the server writing a
 second log copy into the data directory; the level has no knob in v9 and is recorded as debt in the
-chart README. The KSM-based `RecyclarrNotSucceeding` alert lost its CronJob source and its replacement
-(to be built on `recyclarr.sync.job.duration`) is pending in Grafana.
+chart README. `RecyclarrNotSucceeding` moved off the CronJob's KSM series and now reads the server's
+`recyclarr_sync_job_duration_seconds_count`; `allow-recyclarr` opens 7983 to the monitoring
+Prometheus, which the default-deny otherwise blocks.
 
 ### renovate
 

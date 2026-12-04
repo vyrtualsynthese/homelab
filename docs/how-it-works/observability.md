@@ -106,9 +106,9 @@ Health.
   only.
 - **No metrics for the NFS provisioners or the Pi-hole resolver itself**, only its exporter.
 - **Coverage outside pods and restarts is thin**: replica checks cover the core namespaces and
-  `media-stack`; elsewhere only pod rules fire. The CronJob staleness check that watched recyclarr
-  lost its source when recyclarr became a server on 2026-12-04; its replacement reads the server's
-  own metric and is still pending.
+  `media-stack`; elsewhere only pod rules fire. Recyclarr is no longer a CronJob; its staleness rule
+  reads the server's own `recyclarr_sync_job_duration_seconds_count` since 2026-12-04, and a missing
+  series (a server that is down) is left to the pod rules.
 - **Alerting is one point**: if Grafana, Prometheus or `nas` goes down, no message is sent; accepted.
 - **Two accepted faults are silenced, not fixed**: [`streaming`
   overheating](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-13-streaming-overheating-deferred.md) and [`nuc0`

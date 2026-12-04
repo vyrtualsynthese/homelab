@@ -140,7 +140,7 @@ confirmed by the first read-back):**
 | `OOMKilled` | terminated by OOM in the last hour | 5m | warning | inactive |
 | `JobFailed` | any Job with a failed pod, no success, and younger than 2 h | 5m | warning | inactive |
 | `ArgoAppRenderFailing` | an Application carrying a `ComparisonError` — Argo CD could not render it, so it no longer reports sync state | 10m | warning | inactive |
-| `RecyclarrNotSucceeding` | no successful recyclarr run in 26 h — **no source since 2026-12-04**, when recyclarr became a server with no CronJob; replacement pending | 5m | warning | inactive |
+| `RecyclarrNotSucceeding` | no successful recyclarr sync in 26 h, read from the server's own `recyclarr_sync_job_duration_seconds_count` (since 2026-12-04) | 5m | warning | inactive |
 | `BackupStreamStale` | a CronJob in namespace `backup` whose last success is older than its window — 26 h nightly, 8 days for the weekly `backup-prune` | 10m | warning | **firing** on `backup-nfs` |
 | `BackupJobAbsent` | a backup CronJob with no `kube_cronjob_status_last_successful_time` series, so it is gone or has never succeeded | 5m | warning | inactive |
 | `PostgresDumpStale` | the `databases/postgres-dump` CronJob's last success is more than 26 h old | 10m | warning | inactive |
@@ -220,21 +220,25 @@ The metric is not free: the controller publishes no condition at all until
 does not exist went `pending` → `firing`, the summary named it, and deleting it cleared the rule;
 `for: 10m` is what keeps a render that fails once and succeeds on the retry quiet.
 
-**`RecyclarrNotSucceeding`** used to cover the other half: a run that never starts or
-never finishes leaves no failure to alert on. It fires when
-`kube_cronjob_status_last_successful_time` is more than 26 h old — one daily slot
-plus two hours of slack — and resolves on the next successful run. It was scoped
-to recyclarr because KSM 2.20 no longer publishes `kube_cronjob_spec_schedule`,
-so a generic rule cannot know how often each CronJob should succeed.
+**`RecyclarrNotSucceeding`** covers the other half: a server that runs but never
+finishes a sync leaves no failure to alert on. Recyclarr 9 has no CronJob, so
+since 2026-12-04 the rule reads the server's own counter instead:
 
-**It has no source since 2026-12-04.** Recyclarr 9 runs as a server with its own
-cron schedule, so the CronJob and its `kube_cronjob_status_last_successful_time`
-series are gone; the rule goes inactive rather than firing falsely. The
-replacement reads the server's own `recyclarr.sync.job.duration` metric
-(`recyclarr_sync_job_duration_seconds` after Prometheus sanitizes it) with its
-`status` attribute; it lives in Grafana's database, not in git, so changing it
-is a hand step after the chart syncs. Until then a sync that silently stops is
-unalerted.
+```
+sum(increase(recyclarr_sync_job_duration_seconds_count{recyclarr_sync_job_status="succeeded"}[26h])) < 1
+```
+
+`for: 5m`, and `NoData` is OK on purpose: a missing series means the server is
+not being scraped, which the pod rules cover, not a silent sync failure. The
+counter also carries `recyclarr_sync_job_trigger` (`manual` or `scheduled`); the
+rule ignores it because a manual sync is a success too. The 26 h window is one
+daily slot plus two hours of slack, the same margin the CronJob rule used.
+
+**It was a CronJob rule before that.** Until 2026-12-04 it fired when
+`kube_cronjob_status_last_successful_time{namespace="media-stack",cronjob="recyclarr"}`
+was more than 26 h old. It was scoped to recyclarr because KSM 2.20 no longer
+publishes `kube_cronjob_spec_schedule`, so a generic rule cannot know how often
+each CronJob should succeed.
 
 **`BackupStreamStale`** (2026-11-20) is the same condition for the backup jobs, and it can be
 generic because everything it watches lives in one namespace:
@@ -780,10 +784,9 @@ reports `firing` on the Health dashboard.
   pod, and a second was dropped when its abandoned app was deleted instead of
   rebuilt. A broken app in any other namespace shows up through
   `PodCrashLooping`, `PodPending`, `PodNotStarting` or `RestartStorm`, not through a replica
-  check. `JobFailed` covers every Job, but the per-schedule staleness rule that
-  watched `recyclarr` lost its source when recyclarr became a server on
-  2026-12-04; the other CronJobs fail loudly but a run that never starts
-  is silent.
+  check. `JobFailed` covers every Job; recyclarr is no longer one, and its
+  staleness rule now reads the server's own counter (2026-12-04). The other
+  CronJobs fail loudly but a run that never starts is silent.
 - **A failed Argo CD sync is still unalerted.** `ArgoAppRenderFailing` watches
   comparison: an Application whose manifests cannot be generated. A sync operation that runs and fails
   leaves `operationState.phase: Failed` and is visible on the Applications dashboard, but Argo CD
