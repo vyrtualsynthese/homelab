@@ -127,14 +127,19 @@ outage never restarts the pod — it shows up as a failed sync in the job histor
 The management port also serves Prometheus metrics at `/metrics` without a key. Prometheus in this
 cluster discovers pods by annotation (no Operator, so the chart's `serviceMonitor` stays off), and the
 wrapper sets the five `prometheus.io/*` annotations. They are on the 5-minute job (`scrape_slow`)
-because the only recyclarr series is a sync duration that changes at most once a day.
+because the only recyclarr series is a sync duration that changes at most once a day. The
+`allow-recyclarr` NetworkPolicy opens 7983 to the monitoring Prometheus only; without it the target
+came up and stayed down against `default-deny-ingress`.
 
-**The old `RecyclarrNotSucceeding` alert no longer has a source.** It read
-`kube_cronjob_status_last_successful_time` for the CronJob this chart removed, so after the upgrade it
-stops producing a series and goes inactive rather than firing falsely. The replacement should read
-recyclarr's own `recyclarr.sync.job.duration` metric (`recyclarr_sync_job_duration_seconds` once
-Prometheus sanitizes it) with its `status` attribute. That rule lives in Grafana's database, not in
-git, so it is a hand step after the sync; until it is done, a sync that silently stops is unalerted.
+**`RecyclarrNotSucceeding` reads the server's own counter since 2026-12-04**, not the CronJob KSM
+series the old chart had:
+
+```
+sum(increase(recyclarr_sync_job_duration_seconds_count{recyclarr_sync_job_status="succeeded"}[26h])) < 1
+```
+
+`NoData` is OK: a missing series means the server is not scraped, and the pod rules cover that. The
+rule lives in Grafana's database, not in git.
 
 **Log level is a known debt.** The contract asks for warnings and errors. Version 9's `settings.yml`
 has `server.logging` with `format` and `files` only — there is no level key, and the environment has
@@ -143,17 +148,14 @@ documented ones). The server logs at its own default. `logging.files: false` kee
 of the data directory; Fluent Bit ships stdout to Loki. Recorded here rather than adding a variable
 that does nothing.
 
-## Known data debt
+## Configuration health
 
-These come from the Secret's content, not from the chart, and are recorded so the next reader does not
-look for a template bug:
-
-- `replace_existing_custom_formats` is printed as deprecated four times. Version 8 removed the option;
-  delete it from the four instance blocks in `recyclarr.yml`.
-- `movie-anime`: profile `Original` fails with `` `qualities` is required when creating profiles for
-  the first time ``. The profile does not exist on that Radarr instance and the config does not define
-  its qualities, so the guide cannot create it. Add the quality list or remove the profile from the
-  config.
+Checked on 2026-12-04, the first day v9 ran: the live `recyclarr.yml` validates against upstream's v9
+config schema with no errors, and `recyclarr sync` finished all four instances (series, anime, movie,
+movie-anime) with status `Succeeded` and no changes. Two debts the v8 page recorded are gone — the
+deprecated `replace_existing_custom_formats` key is no longer in the Secret, and `movie-anime`'s
+`Original` profile exists on its Radarr. If either returns, it is a change in the Secret, not the
+chart.
 
 ## Upgrading
 
