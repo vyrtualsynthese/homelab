@@ -155,6 +155,19 @@ class PostureTests(unittest.TestCase):
         self.assertEqual(counted.public, 2)
         self.assertEqual(counted.ungated, 0)
 
+    def test_an_ingressroute_with_no_host_is_still_an_object(self):
+        exporter = self.load()
+        # Two redirect-only objects (`legacy-internal-redirect` and its TLS twin)
+        # carry no `Host()` match. `expected.ingressRoutes` is the object count
+        # `kubectl get ingressroute | wc -l` prints, so the metric must count them
+        # too — on 2026-12-04 it read 76 against a constant of 78, and the two
+        # missing objects were exactly those two.
+        documents = [
+            {"spec": {"routes": [{"match": "Host(`a.kub.local`)", "middlewares": []}]}},
+            {"spec": {"routes": [{"match": "PathPrefix(`/`)", "middlewares": []}]}},
+        ]
+        self.assertEqual(exporter.posture(documents, set()).routes, 2)
+
     def test_a_host_two_objects_serve_is_one_host(self):
         # The plain-HTTP twin of a `websecure` router is a second object on the
         # same name. Both are real objects, and the name is still one name.

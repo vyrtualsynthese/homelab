@@ -171,11 +171,14 @@ def posture(documents, public: set[str]) -> Posture:
 
     Three grains, and each number means exactly one thing:
 
-    * `routes` is `IngressRoute` objects that publish at least one host, so it is
-      the same unit `kubectl get ingressroute | wc -l` counts and the constant in
-      values.yaml is written in. Counting host matches instead would inflate one
-      object that routes `/` and `/api` on one name, and one name that two objects
-      serve (a `websecure` router and its `web` redirect twin).
+    * `routes` is every live `IngressRoute` object, the same unit
+      `kubectl get ingressroute | wc -l` counts and the constant in values.yaml is
+      written in. An object that publishes no host still exists and is still
+      counted: the `legacy-internal-redirect` pair carries no `Host()` match, and
+      leaving them out made the gauge read 76 against a constant of 78 (2026-12-04).
+      Counting host matches instead would inflate one object that routes `/` and
+      `/api` on one name, and one name that two objects serve (a `websecure` router
+      and its `web` redirect twin).
     * `published` is the allowlisted **hostnames** that are live: the intersection,
       so a name served by two objects counts once.
     * `ungated` is the **hostnames** nobody declared that have at least one router
@@ -191,7 +194,7 @@ def posture(documents, public: set[str]) -> Posture:
     header, and calling it "internal" because DNS says so is the assumption
     `hack/check_exposure.py` exists to refuse.
     """
-    objects = 0
+    objects = len(documents)
     live: set[str] = set()
     ungated_hosts: set[str] = set()
     for document in documents:
@@ -201,8 +204,6 @@ def posture(documents, public: set[str]) -> Posture:
             seen.extend(route_hosts)
             if LAN_GATE not in _middleware_names(route):
                 ungated_hosts.update(route_hosts)
-        if seen:
-            objects += 1
         live.update(seen)
     return Posture(objects, len(ungated_hosts - public), len(public & live))
 
@@ -511,7 +512,7 @@ def render(state: Snapshot) -> str:
     if state.last_success <= 0:
         return "\n".join([*FRESHNESS, "homelab_security_exporter_last_success_timestamp_seconds 0", ""])
     lines = [
-        "# HELP homelab_security_ingress_routes Live IngressRoute objects that publish a host.",
+        "# HELP homelab_security_ingress_routes Live IngressRoute objects, whether or not they publish a host.",
         "# TYPE homelab_security_ingress_routes gauge",
         f"homelab_security_ingress_routes {state.routes}",
         "# HELP homelab_security_ungated_routes Live hosts with no LAN gate that are not on the allowlist.",
