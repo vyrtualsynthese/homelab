@@ -7,8 +7,8 @@
 >
 > **Use it when** a chatty address is being refused, a legitimate visitor was banned, the sign-in
 > page is being hammered, a WAF alert needs reading, or the `SecurityStackBlind` alert says the stack
-> has stopped seeing anything · **Verified** partly: proof 5 ran on 2026-11-27, proofs 1–4, 6 and 7
-> have not · **Kind:** how-to
+> has stopped seeing anything · **Verified** partly: proof 5 ran on 2026-11-27, the reboot recovery on
+> 2026-12-05, proofs 1–4, 6 and 7 have not · **Kind:** how-to
 >
 > **Sources** `cluster/helm/security/crowdsec/values.yaml`, `cluster/helm/authentik/values.yaml`
 > (the server's log level), `cluster/helm/platform/traefik/values.yaml` and
@@ -289,11 +289,27 @@ refused, and the init container retries forever. It is upstream
 [crowdsecurity/helm-charts#252](https://github.com/crowdsecurity/helm-charts/issues/252), open, and
 the chart exposes no way to make the init container conditional.
 
+**Why the chart's own escape is not used here.** Upstream does select an idempotent `wait-for-lapi`
+init container instead of the registering one, but only when `tls.enabled` and
+`tls.agent.tlsClientAuth` are both true. That path needs a certificate for the LAPI and a client
+certificate for the agents; there is no cert-manager in this cluster, and the chart mounts one Secret
+into the whole DaemonSet, so every agent would present the same client certificate — one machine
+identity in the LAPI instead of one per node. The fix is
+[pull request #266](https://github.com/crowdsecurity/helm-charts/pull/266), still open, and
+`cluster/helm/security/crowdsec/Chart.yaml` pins 0.24.3, the latest release. When a release carries
+it, bump the pin (pattern D) and delete this section after one node has rebooted without the
+failure — a pod delete cannot test it, because a pod delete renames the pod, which is exactly what
+hides the bug.
+
 **Recovery: delete the pod.** A new pod gets a new name, registers under it, and starts:
 
 ```bash
 kubectl -n security delete pod <agent-pod>
 ```
+
+Confirm both ends rather than the pod's phase alone: the replacement's init log prints
+`Successfully registered to Local API (LAPI)`, and `up{job="kubernetes-pods", pod=~"crowdsec-agent.*"}`
+reads `1` for every agent pod. `ScrapeTargetDown` clears once its `for` has elapsed again.
 
 That leaves the old machine in the LAPI's list, heartbeating nothing. It is harmless — the whole
 instance is gone — but it can be removed once the new pod is `1/1 Running`:
@@ -318,10 +334,10 @@ outage is not silent from 2026-12-04 onward.
 an agent pod of the DaemonSet is not ready, when the LAPI is unreachable, or when the bouncer's
 listener is down. In order:
 
-1. `kubectl -n security get pods` — an `Init:0/1` agent is `wait-for-lapi`, so check the LAPI first.
-   If its init log says `403 ... user already exist`, it is the registration trap:
-   [delete the pod](#an-agent-that-will-not-start). Two agent pods are expected, one per node; one
-   missing is the node's file, not the detector.
+1. `kubectl -n security get pods` — an `Init:0/1` agent is normally `wait-for-lapi`, so check the LAPI
+   first; if its init log says `403 ... user already exist`, nothing is wrong with the LAPI and it is
+   the registration trap: [delete the pod](#an-agent-that-will-not-start). Two agent pods are
+   expected, one per node; one missing is the node's file, not the detector.
 2. `kubectl -n security logs ds/crowdsec-agent | grep -i 'file\|parse\|acquis'` — a parser that
    matches nothing says so once and then stays quiet.
 3. `tail -c 200 /var/log/traefik/access.log` on `streaming` — no recent timestamp means the router
