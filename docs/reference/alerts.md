@@ -18,8 +18,8 @@ The overview — what runs where, its sizing, and how to query the stack:
 ## Alerting
 
 Grafana unified alerting, folder `Homelab`, **two rule groups split by cadence
-on 2026-11-18**: `homelab-core-fast` at **60 s** (29 rules) and `homelab-core` at
-**300 s** (32 rules). **61 rules**, **two contact points**, and four child routes: two by severity and
+on 2026-11-18**: `homelab-core-fast` at **60 s** (30 rules) and `homelab-core` at
+**300 s** (32 rules). **62 rules**, **two contact points**, and four child routes: two by severity and
 two on `board=card` — one to each contact point.
 
 The split rule is the `for` duration: a rule sits in the fast group when its `for`
@@ -32,8 +32,8 @@ checked every five minutes: `CertificateExpiring`, `CloudTlsCertificateExpiring`
 `RestoreDrillOverdue` (`for: 1h`), the three disk-fill predictions (`for: 30m`), the temperature and
 SLO-ish checks (`for: 10m` and above). The slowest ratio is the `for: 10m` rules in
 `homelab-core`: half their own `for` between checks, so an alert is delayed by up to five
-minutes and never by more than that. At 61 rules the load is **35.4 evaluations a minute** —
-29 rules every 60 s plus 32 every 300 s — just above 35.0 when the split was made, with all 35 rules
+minutes and never by more than that. At 62 rules the load is **36.4 evaluations a minute** —
+30 rules every 60 s plus 32 every 300 s — just above 35.0 when the split was made, with all 35 rules
 of that day on the fast cadence.
 
 **Delivery**: contact point `discord-homelab` (type `discord`).
@@ -175,6 +175,7 @@ confirmed by the first read-back):**
 | `AuthentikSignInSuccessAfterBurst` | a sign-in that worked, from a source with more than 20 failures in the same 15 minutes | 5m | critical | inactive |
 | `HostSshBruteForce` | more than 10 failed SSH passwords on one host in 10 minutes | 5m | warning | inactive |
 | `HostFirewallBlockBurst` | more than 200 `UFW BLOCK` lines on one host in 5 minutes | 5m | warning | inactive |
+| `HostMachineCheck` | a kernel `Machine check events logged` line on any host, in the last 15 min (2026-12-05) | 0s | critical | inactive |
 | `SecurityExposureDrift` | an ungated route, or the public-host or privileged-controller count off its expected value | 10m | critical | inactive |
 | `SecurityStackBlind` | the exporter stale or a family gone, an agent pod not ready, or no access-log line in 10 minutes (`noDataState: Alerting`) | 5m | critical | inactive |
 | `SecurityBouncerStalled` | the bouncer's decision-stream requests flat for 10 minutes | 5m | critical | inactive |
@@ -441,6 +442,21 @@ own exporter was unreachable, which no scrape ever observes. Planned switch work
 is the one expected fire: silence it for the window rather than weakening the
 rule.
 
+**`HostMachineCheck` (2026-12-05) reads the same journal for a fault no metric can see.** A machine
+check is the processor reporting an error it found in itself; an uncorrectable one resets the
+machine, and the kernel's error registers survive that reset, so the line
+`mce: [Hardware Error]: Machine check events logged` appears at the head of the boot that follows.
+`streaming` did this at every reset between 2026-11-06 and 2026-12-03 — 11-06, 11-16, 11-17, 11-22,
+12-01 and 12-03 — and each time the stack saw only `NodeDown` five minutes later. `node_edac_*`
+cannot report it (it reads the memory controllers, not the processor's error banks) and `rasdaemon`
+is not installed, so the journal is the only record. The rule counts that line over fifteen minutes,
+groups by host taken from `_HOSTNAME`, and is `for: 0s` in the fast group like `NodeLinkDown`: a
+reboot then names its own cause instead of arriving as an unexplained outage. A corrected error logs
+the same line and does not reset the node; it is the same fault seen earlier, which is why the
+severity is critical. Replayed for 2026-12-01 03:46 and 2026-12-03 02:53 the expression reads `1` for
+`streaming`, and it returns nothing across the whole night of 2026-12-02; a temporary copy of the
+rule with a query matching live `k3s` lines went `pending` → `firing` and was deleted afterwards.
+
 **The drive rules split on 2026-11-25: one asks, one pages.** `DriveWorn` reads
 life under 10 % or smartctl's exit bit 32 — a history of errors, with SMART still passing and no
 sector waiting to be remapped — and tells a person once, because a worn drive can be replaced on a
@@ -686,8 +702,9 @@ reports `firing` on the Health dashboard.
 
 - **The host journal reaches Loki, and the node is not a label.** Since 2026-11-25 Fluent Bit reads
   each node's own journal, selected to `sshd` (`unit="ssh"`) and to kernel messages (`unit="kernel"`,
-  which is where ufw logs) — the change that added the security detection, and the two rules that
-  read it are above. Two things are still out: the two edge Pis run compose stacks rather than the
+  which is where ufw logs) — the change that added the security detection, and the rules that
+  read it are above (`NodeLinkDown`, `HostMachineCheck`, `HostSshBruteForce`,
+  `HostFirewallBlockBurst`). Two things are still out: the two edge Pis run compose stacks rather than the
   DaemonSet, so their journals and their Docker logs are nowhere in the cluster — the one exception
   is the backup unit, whose journal the host pushes itself under `{job="pi-diagnostics", host=...}`
   on a failed run and when `hosts-pi.sh logs` is run on it — and the hostname inside each line
