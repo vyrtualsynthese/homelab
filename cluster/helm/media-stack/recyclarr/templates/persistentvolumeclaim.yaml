@@ -1,15 +1,24 @@
-{{- if and .Values.storage.enabled (not .Values.storage.existingClaim) }}
+{{- /*
+The state claim the server mounts at /state. The upstream chart only accepts an
+existing claim name, so this wrapper renders the object: without it ArgoCD would
+see the claim as no longer desired and prune it from under the running pod.
+
+The name, storage class and size are the claim the v8 CronJob wrote, so the
+volume is kept rather than rebuilt. The spec must not change while the claim is
+bound: storageClassName is immutable.
+*/ -}}
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: {{ include "app.configClaimName" . }}
+  name: {{ .Values.configClaim.name }}
   labels:
-    {{- include "app.labels" . | nindent 4 }}
+    app.kubernetes.io/name: {{ .Chart.Name }}
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
 spec:
   accessModes:
-    {{- toYaml .Values.storage.accessModes | nindent 4 }}
-  storageClassName: {{ .Values.storage.className }}
+    - {{ .Values.configClaim.accessMode }}
+  storageClassName: {{ .Values.configClaim.storageClass }}
   resources:
     requests:
-      storage: {{ .Values.storage.size }}
-{{- end }}
+      storage: {{ .Values.configClaim.size }}

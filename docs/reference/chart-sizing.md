@@ -4,7 +4,11 @@
 > confirmed adequate; anything absent sets a request and a limit nobody has checked.
 >
 > **Use it when** you are setting a memory request or limit, or an audit asks which numbers are
-> evidence and which are guesses · **Verified** 2026-11-22 · **Kind:** living page
+> evidence and which are guesses · **Verified** 2026-11-22 · **Kind:** reference
+>
+> **Sources** the Prometheus samples named under each table, read from the cluster
+> `container_memory_working_set_bytes` on the dates in the headings, and the `values.yaml` of each
+> chart under `cluster/helm/`
 
 Requirement 14 is a floor, not a target. This table is the record of which charts have actually been
 measured against Prometheus, so a later audit can tell a settled number from an unexamined one
@@ -66,7 +70,7 @@ protection ceiling only, with the reason next to the values.
 | `media-stack/plex` | 2Gi / 4Gi | A 30-day sample on the same workload is better evidence than this 5-day window: p95 2.19GiB, peak 2.37GiB. The recent window reads lower because the current pod's file cache is still filling |
 | `media-stack/qbittorrent` | 6Gi / 12Gi | 9.5Gi p95 is download page cache; RSS was 0.24Gi on 2026-11-13. The request stays at RSS, the limit at 12Gi |
 | `media-stack/qbittorrent-exporter` | 32Mi / 128Mi | 86Mi peak sits inside the 128Mi limit; re-measure after the next image bump |
-| `media-stack/recyclarr` | 128Mi / 1Gi | A CronJob run is shorter than the scrape interval, so it has no steady state to measure |
+| `media-stack/recyclarr` | 256Mi / 512Mi | Recyclarr 9 is a resident server, so the old 128Mi request no longer fits. Upstream measured one server syncing a Sonarr and a Radarr at ~280Mi peak (~150Mi reclaimable file cache); this is its starting point, not a cluster measurement yet. Re-measure from Prometheus after the first week |
 
 ## Measured on 2026-11-19
 

@@ -1,17 +1,27 @@
 apiVersion: v2
 name: recyclarr
-description: Syncs TRaSH Guide quality profiles, custom formats and naming into Radarr and Sonarr on a schedule.
+description: Syncs TRaSH Guide quality profiles, custom formats and naming into Radarr and Sonarr. Recyclarr 9 runs as a long-running server, not a one-shot command.
 type: application
 # Chart version. It moves independently of the image.
-version: 1.0.0
+version: 2.0.0
 # Must equal image.tag in values.yaml.
-appVersion: "8.8.1"
+appVersion: "9.0.0"
 icon: https://recyclarr.dev/img/recyclarr.png
 home: https://recyclarr.dev/
 sources:
   - https://github.com/recyclarr/recyclarr
+  - https://github.com/recyclarr/charts
 keywords:
   - radarr
   - sonarr
   - trash-guides
   - automation
+
+# The way this repo consumes an external chart (pattern D in AGENTS.md). The
+# wrapper adds the config-file mount, the PVC that holds the state claim, and
+# the node pin; everything else, including the server and its probes, is
+# upstream's.
+dependencies:
+  - name: recyclarr
+    version: 9.0.0
+    repository: oci://ghcr.io/recyclarr/charts
