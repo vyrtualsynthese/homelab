@@ -28,9 +28,10 @@
 #
 # Infrastructure callers:
 #   Traefik     every IngressRoute in the namespace, one web port each
-#   Prometheus  the prometheus.io/* annotations on ten pods (active targets read
-#               from the API: autobrr 9074, flaresolverr 8192, five *arrs and
-#               prowlarr 9707, plex 9594, qbittorrent-exporter 8090)
+#   Prometheus  the prometheus.io/* annotations on eleven pods (active targets
+#               read from the API: autobrr 9074, flaresolverr 8192, five *arrs and
+#               prowlarr 9707, plex 9594, qbittorrent-exporter 8090, recyclarr
+#               7983)
 #
 # Not in the matrix because nothing calls them: Kavita and
 # Calibre-Web-Automated (external metadata only), Unpackerr (no listener), and
@@ -198,6 +199,18 @@ accept:
       - podSelector:
           app.kubernetes.io/name: cross-seed
         ports: [9696]
+
+  - name: recyclarr
+    podSelector:
+      app.kubernetes.io/name: recyclarr
+    from:
+      # Only the management port. The API on 7982 is called from inside the pod
+      # by the CLI, and nothing outside the cluster calls it.
+      - namespace: monitoring
+        podSelector:
+          app.kubernetes.io/name: prometheus
+          app.kubernetes.io/component: server
+        ports: [7983]
 
   - name: qbittorrent
     podSelector:
