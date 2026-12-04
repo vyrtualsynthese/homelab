@@ -5,10 +5,10 @@
 > nobody watches.
 >
 > **Use it when** an alert fired and you want to know what it means, you are writing or editing a
-> rule, or you are asking whether something is monitored at all · **Verified** 2026-11-29 · **Kind:** reference
+> rule, or you are asking whether something is monitored at all · **Verified** 2026-12-05 · **Kind:** reference
 >
 > **Sources** the live rules and the two contact points, read from Grafana's API on 2026-11-26,
-> 2026-11-27, 2026-11-28 and 2026-11-29 ·
+> 2026-11-27, 2026-11-28, 2026-11-29 and 2026-12-05 ·
 > `cluster/helm/monitoring/grafana/values.yaml`, `docs/observability-conventions.md`, and the two
 > exports under `cluster/helm/monitoring/grafana/export/{traefik,security}/rules.json`
 
@@ -105,7 +105,8 @@ read fails that alert card loudly rather than closing it early.
 2026-11-20, the counts and `GpuNotAllocatable` on 2026-11-22,
 `ArgoAppRenderFailing` added and proved on 2026-11-22, the two `Postgres*` rows
 added on 2026-11-22, the `DriveWorn`/`DriveFailing` split and the `DiskTooHot` / `BackupStreamStale`
-threshold corrections on 2026-11-25, and
+threshold corrections on 2026-11-25, the two Traefik rules retuned to a request
+count and `CloudDnsCheckFailing` to a sustained failure on 2026-12-05, and
 `SnapraidParityStale`, which is created through Grafana's provisioning API after
 its metric reached `develop` — the state below is the state it was written with,
 confirmed by the first read-back):**
@@ -149,8 +150,8 @@ confirmed by the first read-back):**
 | `SnapraidParityStale` | no completed snapraid sync on `nas` for 7 days, or no marker at all | 10m | warning | inactive |
 | `FluentBitDroppingLogs` | output batches abandoned after retries, or records dropped from the logger queue | 10m | warning | inactive |
 | `CertificateExpiring` | newest Traefik cert per SAN <21 days | 1h | warning | inactive |
-| `TraefikRouterErrorRate` | 5xx share above 10 % per router, with a 0.01 req/s floor so one failed probe on an idle router cannot fire it | 10m | warning | inactive |
-| `TraefikRouterLatencyHigh` | p95 above 1 s per router, same request floor | 10m | warning | inactive |
+| `TraefikRouterErrorRate` | 5xx share above 10 % per router, on a router handling at least 50 requests in 5 minutes (2026-12-05) | 10m | warning | inactive |
+| `TraefikRouterLatencyHigh` | more than half a router's requests above 1 s, on a router handling at least 50 requests in 5 minutes (2026-12-05) | 10m | warning | inactive |
 | `TraefikConfigReloadFailing` | at least one Traefik configuration-error line in Loki over 15 min | 10m | warning, `board: card` | inactive |
 | `PodCrashLooping` | CrashLoopBackOff | 15m | warning | **firing, silenced** ×3 |
 | `PodPending` | Pending, created <2 h ago | 15m | warning | **firing** on `databases/pgadmin-67c5f5c85` (missing Secret, 2026-11-14) |
@@ -167,7 +168,7 @@ confirmed by the first read-back):**
 | `EdgeVpnSnapshotStale` | `time() - wg_vpn_snapshot_timestamp_seconds > 600` on the authority, or the series absent — the copy stops advancing and a failover would serve an old peer set | 10m | warning | inactive |
 | `EdgeVpnStandbyStale` | `time() - maximum(wg_vpn_sync_timestamp_seconds) > 900`, or the series absent on the standby — the pull has stopped; the timestamp only moves on a run that ended current | 10m | warning | inactive |
 | `EdgeVpnSyncDiverged` | `wg_vpn_sync_diverged == 1` — the standby's copy was edited locally and the sync refuses to overwrite it, so the two disagree until somebody decides | 10m | warning | inactive |
-| `CloudDnsCheckFailing` | `1 - probe_success{job="blackbox-dns"}` — a zone's check failed at one authoritative server | 10m | critical | inactive |
+| `CloudDnsCheckFailing` | `1 - max_over_time(probe_success{job="blackbox-dns"}[20m])` — every probe for one check failed across 20 minutes (2026-12-05) | 10m | critical | inactive |
 | `CloudTlsCertificateExpiring` | days to the earliest public certificate, firing below 21 | 1h | warning | inactive |
 | `SecurityBanBurst` | more than 20 new decisions created here in 10 minutes | 5m | warning | inactive |
 | `AuthentikSignInFailures` | more than 20 failed authentik sign-ins in 15 minutes | 5m | warning | inactive |
@@ -485,7 +486,13 @@ certificate is not an outage.
 
 `CloudDnsCheckFailing` asserts the records mail needs (MX, SPF, DKIM, DMARC) at **every**
 authoritative server the zone publishes, because a dead secondary is invisible to a probe that only
-asks the primary. `dns_ns_ashuvidz` is the exception: it asserts only that `ashuvidz.com`'s
+asks the primary. It requires the failure to be **sustained in the metric**: `max_over_time` across
+20 minutes, which is four probes at the 5-minute interval. The signatures on 2026-12-03 and
+2026-12-04 were single failed probes out of roughly 670 a week (99.85 % success); Prometheus holds a
+failed sample for five minutes, so the earlier `1 - probe_success` form saw two evaluations and
+cleared `for: 10m` on one scrape. The 20-minute window keeps a real outage — the `ashuvidz.com`
+nameservers answered nothing for two hours on 2026-11-27 — while a public resolver's transient
+does not page. `dns_ns_ashuvidz` is the exception: it asserts only that `ashuvidz.com`'s
 delegation answers, not which provider answers it. The zone moved to OVHcloud on 2026-11-21 and the
 probes followed on 2026-11-27; asserting the provider stays a separate decision, and the runbook
 owns the target-list edit for a future move.
@@ -504,16 +511,19 @@ was the only Traefik rule before them.
 - **`TraefikRouterErrorRate`** is the 5xx share per router. The ratio is built inside the PromQL and
   the 10 % comparison is inside the expression too, because the condition only tests "above 0" —
   a rule whose expression returns the raw ratio would fire on every router with any traffic, the trap
-  under *The rule pattern matters*. The `0.01` request-per-second floor (0.6 requests a minute) is
-  what keeps a single failed health probe on an idle internal router out of the page: below the floor
-  the router is excluded from the result entirely rather than reported as 100 % failed.
-- **`TraefikRouterLatencyHigh`** is a p95 above 1 s, per router. Measured the day it was written: the
-  busiest router averaged **76 ms**, so 1 s is an order of magnitude above normal and catches a
-  backend that is queueing rather than slow by a little. The threshold is **provisional** by design:
-  before 2026-11-21 Prometheus dropped `traefik_.*_bucket`, so no percentile existed to tune against,
-  and the number was chosen the same evening the buckets first arrived. Re-read the panel after a
-  week. Traefik itself adds microseconds, so a firing here is the app behind the route, not the
-  router.
+  under *The rule pattern matters*. Since 2026-12-05 the router must have handled **at least 50
+  requests** in the 5-minute window: the earlier `0.01` request-per-second floor (0.6 a minute) admitted
+  routers where one failure was a large share, and on 2026-12-04 one 5xx among nine Plex requests
+  read as 11 % and fired. Below the count floor the router is excluded entirely rather than reported
+  as 100 % failed.
+- **`TraefikRouterLatencyHigh`** was a p95 above 1 s; since 2026-12-05 it is the **share of requests
+  above 1 s**, on a router with at least 50 requests in the window. A percentile needs enough
+  observations to mean something, and these routers carry very little traffic: on 2026-12-03 one
+  request over 10 s out of 15 put the p95 at Traefik's top bucket and fired the rule four times in
+  a quarter of an hour, while a busy router could have 5 % of its requests over 1 s and never trip a
+  50 % share. The number to reach for is still "the app behind the route is queueing": Traefik itself
+  adds microseconds. The p95 remains on the Traefik dashboard for the detail; the original 1 s
+  threshold and the `76 ms` measurement behind it are unchanged.
 - **`TraefikConfigReloadFailing`** reads the router's own error log in Loki, not Prometheus, and this
   is the part that changed on 2026-11-28. A refused configuration is a **dynamic** object Traefik
   read and could not resolve — a `Middleware`, an `IngressRoute` or a certificate resolver — and
