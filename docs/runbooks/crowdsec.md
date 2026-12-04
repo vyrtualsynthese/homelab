@@ -221,6 +221,15 @@ visible signal is that `cs_features{feature="waf"}` and the `cs_appsec_*` famili
 Prometheus; the component's `/metrics` is scraped on `6060`. `SecurityStackBlind` does not read those
 yet, so a missing `crowdsec-appsec` pod is a manual check until card #1239 adds the term.
 
+The `cs_appsec_*` families attribute traffic to the **caller**, not the visitor:
+`cs_appsec_reqs_total` and `cs_appsec_rule_hits` carry `source` = the address of the component that
+called the AppSec API — the Traefik pod — because upstream labels them with `RemoteAddrNormalized`.
+A per-source WAF count therefore names the router, and the same number can split across Traefik pods
+after a rollout. The address that matters is in the alert instead: the plugin sends the visitor's
+address in `X-Crowdsec-Appsec-Ip`, and the scenario that raises the alert records it as the event's
+source, which is the IP a decision would target. Read alerts (the LAPI's list or the web UI) to learn
+who a CRS rule caught; read the `cs_appsec_*` families only for volume.
+
 The web UI shows the same numbers on its Metrics tab, and it needs the endpoint named for that: its
 AppSec, parser and scenario sections only display what the `/metrics` URLs it is given publish, and
 the LAPI publishes none of those families. The chart lists the LAPI and `crowdsec-appsec-service:6060`
@@ -256,13 +265,63 @@ choose while a false positive is being understood, rather than deleting decision
 Re-enable by starting the service again: the bouncer re-reads the current decisions, including any
 that accumulated while it was stopped.
 
+## An agent that will not start
+
+An agent pod stuck at `Init:0/1` is not a LAPI problem. Read the init container:
+
+```bash
+kubectl -n security get pods -l type=agent
+kubectl -n security logs <agent-pod> -c wait-for-lapi-and-register --tail=20
+```
+
+If the log ends in
+
+```
+api client register: api register (...) http 403 Forbidden:
+API error: user 'crowdsec-agent-abcde': user already exist
+```
+
+then the pod restarted after its credentials were lost. The chart's init container runs
+`cscli lapi register --machine "$USERNAME"` on every start, with `$USERNAME` set to the pod name, and
+the credentials it writes live on an `emptyDir` inside the pod — a container restart keeps them only
+while the pod object survives. The LAPI still holds a machine with that name, so the registration is
+refused, and the init container retries forever. It is upstream
+[crowdsecurity/helm-charts#252](https://github.com/crowdsecurity/helm-charts/issues/252), open, and
+the chart exposes no way to make the init container conditional.
+
+**Recovery: delete the pod.** A new pod gets a new name, registers under it, and starts:
+
+```bash
+kubectl -n security delete pod <agent-pod>
+```
+
+That leaves the old machine in the LAPI's list, heartbeating nothing. It is harmless — the whole
+instance is gone — but it can be removed once the new pod is `1/1 Running`:
+
+```bash
+kubectl -n security exec deploy/crowdsec-lapi -- cscli machines list
+kubectl -n security exec deploy/crowdsec-lapi -- cscli machines delete crowdsec-agent-abcde
+```
+
+The same trap hits `crowdsec-appsec` and `crowdsec-lapi`: any pod whose name is its machine name and
+that restarts in place hits it. The symptom on those two is the same `403 ... user already exist` in
+the `wait-for-lapi-and-register` log, and the recovery is the same deletion.
+
+While an agent is down, `cs_active_decisions{origin="crowdsec"}` is zero or absent and every ban the
+dashboard shows comes from the CAPI blocklist; the router's access log is not being parsed at all.
+`SecurityStackBlind` reads the `crowdsec-agent` DaemonSet's ready count and fires on this, so the
+outage is not silent from 2026-12-04 onward.
+
 ## When a rule says the stack is blind
 
 `SecurityStackBlind` fires when no new line reaches the log, when the agent has not parsed one, when
-the LAPI is unreachable, or when the bouncer's listener is down. In order:
+an agent pod of the DaemonSet is not ready, when the LAPI is unreachable, or when the bouncer's
+listener is down. In order:
 
 1. `kubectl -n security get pods` — an `Init:0/1` agent is `wait-for-lapi`, so check the LAPI first.
-   Two agent pods are expected, one per node; one missing is the node's file, not the detector.
+   If its init log says `403 ... user already exist`, it is the registration trap:
+   [delete the pod](#an-agent-that-will-not-start). Two agent pods are expected, one per node; one
+   missing is the node's file, not the detector.
 2. `kubectl -n security logs ds/crowdsec-agent | grep -i 'file\|parse\|acquis'` — a parser that
    matches nothing says so once and then stays quiet.
 3. `tail -c 200 /var/log/traefik/access.log` on `streaming` — no recent timestamp means the router
