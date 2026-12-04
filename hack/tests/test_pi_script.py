@@ -511,6 +511,14 @@ def _pi_fixture(root):
     (stack / "certs/tls.pem").write_text("-----BEGIN CERTIFICATE-----\n")
     (stack / "certs/tls-key.pem").write_text("-----BEGIN PRIVATE KEY-----\n")
     (stack / "certs/pihole.pem").write_text("-----BEGIN CERTIFICATE-----\n")
+    # The modes the runbook's copy leaves behind, written out rather than
+    # inherited from the umask: under `umask 077` these four paths are created at
+    # 0700/0600 already, `ensure_cert_modes` then has nothing to change and prints
+    # none of its `certs:` lines, and the test that reads them passed or failed on
+    # the caller's umask instead of on the script.
+    (stack / "certs").chmod(0o755)
+    for leaf in ("tls.pem", "tls-key.pem", "pihole.pem"):
+        (stack / "certs" / leaf).chmod(0o644)
     (root / "home/vronteix/.ssh").mkdir(parents=True)
     (root / "home/vronteix/.ssh/authorized_keys").write_text(
         "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBIltfI3EkKuIHapGzdy1weSV5AiBigks/Pm4zR9Xqd5 valentin@laptop\n"
