@@ -15,8 +15,9 @@
 > Prometheus and Grafana on 2026-11-25.
 
 The general practice — how to choose a threshold, lay out a screen, verify a panel — lives in the
-project skill at `.opencode/skills/observability-and-alerting/SKILL.md`. This file only records what
-is true **here** and would be wrong elsewhere.
+`observability-and-alerting` skill the agent stack ships; this repository names it in
+`.opencode/opencode.json`. This file only records what is true **here** and would be wrong
+elsewhere.
 
 Each fact carries its measurement date: the sizing below and the counts behind
 [`reference/metrics.md`](reference/metrics.md) were taken on 2026-11-13 against the live cluster,
