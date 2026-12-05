@@ -367,7 +367,7 @@ vueTorrent:
   # -- Release to install, without the `v` its tag carries. The template re-adds
   # -- it, so a value written either way produces the same URL.
   # renovate: datasource=github-releases depName=VueTorrent/VueTorrent
-  version: "2.37.0"
+  version: "2.38.0"
   # -- Tag of the `alpine` image the installer runs in. It is pinned because the
   # -- installer needs `apk`, which `busybox` does not carry.
   # renovate: datasource=docker depName=alpine
