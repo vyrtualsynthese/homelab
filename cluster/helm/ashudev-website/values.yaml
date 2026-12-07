@@ -34,7 +34,7 @@ content:
   intervalSeconds: 60
   image:
     repository: alpine/git
-    tag: "2.54.1"
+    tag: "v2.56.1"
     pullPolicy: IfNotPresent
 
 serviceAccount:
