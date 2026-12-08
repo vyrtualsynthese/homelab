@@ -5,10 +5,10 @@
 > nobody watches.
 >
 > **Use it when** an alert fired and you want to know what it means, you are writing or editing a
-> rule, or you are asking whether something is monitored at all · **Verified** 2026-12-05 · **Kind:** reference
+> rule, or you are asking whether something is monitored at all · **Verified** 2026-12-08 · **Kind:** reference
 >
 > **Sources** the live rules and the two contact points, read from Grafana's API on 2026-11-26,
-> 2026-11-27, 2026-11-28, 2026-11-29 and 2026-12-05 ·
+> 2026-11-27, 2026-11-28, 2026-11-29, 2026-12-05 and 2026-12-08 ·
 > `cluster/helm/monitoring/grafana/values.yaml`, `docs/observability-conventions.md`, and the two
 > exports under `cluster/helm/monitoring/grafana/export/{traefik,security}/rules.json`
 
@@ -225,7 +225,8 @@ finishes a sync leaves no failure to alert on. Recyclarr 9 has no CronJob, so
 since 2026-12-04 the rule reads the server's own counter instead:
 
 ```
-sum(increase(recyclarr_sync_job_duration_seconds_count{recyclarr_sync_job_status="succeeded"}[26h])) < 1
+sum(increase(recyclarr_sync_job_duration_seconds_count{recyclarr_sync_job_status="succeeded"}[26h]))
+  unless (time() - max(recyclarr_sync_job_duration_seconds_created{recyclarr_sync_job_status="succeeded"}) < bool 93600)
 ```
 
 `for: 5m`, and `NoData` is OK on purpose: a missing series means the server is
@@ -233,6 +234,17 @@ not being scraped, which the pod rules cover, not a silent sync failure. The
 counter also carries `recyclarr_sync_job_trigger` (`manual` or `scheduled`); the
 rule ignores it because a manual sync is a success too. The 26 h window is one
 daily slot plus two hours of slack, the same margin the CronJob rule used.
+
+**The `unless` clause survived a false positive on 2026-12-08.** The counter is
+per pod and its series only appears at `1` after the first sync, so when the
+recyclarr pod restarts the new pod's series starts at `1` with no `0 → 1`
+transition for `increase()` to see: the real success became invisible and the
+rule fired for a sync that had just happened. The `unless` drops the result
+while the process is younger than the window, using
+`recyclarr_sync_job_duration_seconds_created` (the process/series start time) as
+the clock. A pod that restarted was never judgeable, and once it is 26 h old the
+counter is back in view; a pod that has run longer than 26 h and stopped syncing
+still fires.
 
 **It was a CronJob rule before that.** Until 2026-12-04 it fired when
 `kube_cronjob_status_last_successful_time{namespace="media-stack",cronjob="recyclarr"}`

@@ -338,6 +338,16 @@ The same trap hits `crowdsec-appsec` and `crowdsec-lapi`: any pod whose name is 
 that restarts in place hits it. The symptom on those two is the same `403 ... user already exist` in
 the `wait-for-lapi-and-register` log, and the recovery is the same deletion.
 
+**The deletion is automated since 2026-12-08.** `templates/agent-guard.yaml` in the same wrapper
+chart runs a CronJob every five minutes that deletes any pod in `security` whose
+`wait-for-lapi-and-register` init container has restarted three or more times and is still not
+Ready — exactly the trap above, whether it is the agent or AppSec. A new pod gets a new name,
+registers under it, and starts, so a node reboot now heals itself instead of waiting for a person.
+The guard is a workaround for the upstream bug, not a fix: when the chart pin moves to a release
+that carries #266, delete `templates/agent-guard.yaml`, the `guard:` block in `values.yaml`, this
+paragraph, and the "Why the chart's own escape" section above. The manual delete below remains for
+the case where the guard is disabled.
+
 While an agent is down, `cs_active_decisions{origin="crowdsec"}` is zero or absent and every ban the
 dashboard shows comes from the CAPI blocklist; the router's access log is not being parsed at all.
 `SecurityStackBlind` reads the `crowdsec-agent` DaemonSet's ready count and fires on this, so the
@@ -351,8 +361,10 @@ listener is down. In order:
 
 1. `kubectl -n security get pods` — an `Init:0/1` agent is normally `wait-for-lapi`, so check the LAPI
    first; if its init log says `403 ... user already exist`, nothing is wrong with the LAPI and it is
-   the registration trap: [delete the pod](#an-agent-that-will-not-start). Two agent pods are
-   expected, one per node; one missing is the node's file, not the detector.
+   the registration trap: [delete the pod](#an-agent-that-will-not-start). The `agent-guard` CronJob
+   deletes such a pod within about five minutes on its own; if it is still there after ten, suspect
+   the guard (see its Job logs) before deleting by hand. Two agent pods are expected, one per node;
+   one missing is the node's file, not the detector.
 2. `kubectl -n security logs ds/crowdsec-agent | grep -i 'file\|parse\|acquis'` — a parser that
    matches nothing says so once and then stays quiet.
 3. `tail -c 200 /var/log/traefik/access.log` on `streaming` — no recent timestamp means the router

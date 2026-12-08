@@ -406,3 +406,19 @@ crowdsec:
 
   # tls stays disabled: no cert-manager, no mutual TLS between two pods on the
   # same cluster, and a bouncer outside that would need it has a CA to install.
+
+# Our own value, not the upstream chart's: the self-healing guard in
+# templates/agent-guard.yaml. The upstream chart only reads the `crowdsec:`
+# subtree, so it ignores this key. Remove both when the chart pin moves to a
+# release that carries crowdsecurity/helm-charts#266.
+guard:
+  enabled: true
+  # Frequently enough to beat the alerts' `for` (5 m and 15 m) after a reboot,
+  # sparing enough that an idle cluster runs 12 tiny pods an hour.
+  schedule: "*/5 * * * *"
+  image:
+    # renovate: datasource=docker depName=alpine/k8s
+    repository: alpine/k8s
+    # Matches the cluster's K3s (v1.36.6), so the client is not older than the
+    # API server it talks to. The image carries `sh`, `awk` and `kubectl`.
+    tag: "1.36.2"
