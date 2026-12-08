@@ -7,8 +7,8 @@
 >
 > **Use it when** a chatty address is being refused, a legitimate visitor was banned, the sign-in
 > page is being hammered, a WAF alert needs reading, or the `SecurityStackBlind` alert says the stack
-> has stopped seeing anything · **Verified** partly: proof 5 ran on 2026-11-27, the reboot recovery on
-> 2026-12-05, proofs 1–4, 6 and 7 have not · **Kind:** how-to
+> has stopped seeing anything · **Verified** partly: proof 5 ran on 2026-11-27 and was re-checked on
+> 2026-12-08, the reboot recovery on 2026-12-05, proofs 1–4, 6 and 7 have not · **Kind:** how-to
 >
 > **Sources** `cluster/helm/security/crowdsec/values.yaml`, `cluster/helm/authentik/values.yaml`
 > (the server's log level), `cluster/helm/platform/traefik/values.yaml` and
@@ -16,7 +16,8 @@
 > `ansible/roles/crowdsec/tasks/main.yml`, `ansible/roles/crowdsec/templates/bouncer.yaml.j2`,
 > `cluster/helm/monitoring/prometheus/values.yaml`
 
-**Status: pending — proof 5 was run on 2026-11-27; proofs 1–4, 6 and 7 have not been run.**
+**Status: pending — proof 5 was run on 2026-11-27 and re-checked on 2026-12-08; proofs 1–4, 6 and 7
+have not been run.**
 
 Four pieces do the work. The **agent** reads logs and turns a pattern it recognises into a
 **decision** (CrowdSec's instruction to refuse one address for a while). The **LAPI** (CrowdSec's
@@ -101,6 +102,20 @@ the burst in proof 3 come from a LAN machine.
    why this line, and not the list, is the check that the file is read at all. The list then answered
    `no guarded address` for all four ranges, and `fw_bouncer_banned_ips{origin="CAPI"}` stood at
    14,653.
+
+   **2026-12-08 — one week on, still held.** The LAPI had been up five days, so its startup line was
+   gone to log rotation; a `kubectl -n security rollout restart deploy/crowdsec-lapi` re-emitted it
+   and the fresh pod printed `loaded capi whitelist from /etc/crowdsec_data/capi_whitelists.yaml:
+   4 IPs, 4 CIDRs`, then `crowdsecurity/community-blocklist : added 15000 entries, deleted 14982
+   entries`. `cs_features{feature="capi"}` read `1` on the LAPI pod, `cs_capi_last_pull_timestamp`
+   advanced every two hours (re-checked over 48 h before the restart, and repopulated at the first
+   pull after it), `sum by (origin) (cs_active_decisions)` still named `CAPI`, and
+   `cscli decisions list --origin CAPI -o json` held 15,171 addresses with none in `192.168.1.0/24`,
+   `10.8.0.0/24`, `10.42.0.0/16` or `10.43.0.0/16`. `fw_bouncer_banned_ips{origin="CAPI"}` read
+   14,555 on the bouncer's `60601` listener. The `nft list set` read on `streaming` was not
+   repeated — the host name did not resolve from the laptop — but the bouncer's own exported count
+   is scraped from that same process. `cluster/helm/security/crowdsec/values.yaml` still carries the
+   path and the four ranges, so no rollback had happened.
 6. **A failed sign-in becomes a decision.** From an address outside the LAN — the same mobile-data
    phone — sign in to `https://authentik.kub.home.ashudev.com` six times with the wrong password,
    inside about a minute. Six rather than five: the scenario's bucket holds five and leaks one every
@@ -134,14 +149,14 @@ the burst in proof 3 come from a LAN machine.
 
 ## When these were last run
 
-Proof 5 was run on 2026-11-27, with its command and its output under it. Proofs 1–4, 6 and 7 have not
-been run, so apart from proof 5 nothing above has been observed on this cluster: it is what the code
-is meant to do, not a record of a ban. When the others are run, the operator writes one dated line
-per proof under the list above with the command and the output it gave, and the shelf row's status
-becomes `proved <date>`; in the same commit this opening sentence becomes the dated result, and the
-banner's **Verified** and this page's **Status:** line are replaced by that date, so a `proved` shelf
-row never sits above a body that still says the proofs were never run. One proof that fails is a fix
-to the chart or the role, not a note here.
+Proof 5 was run on 2026-11-27 and re-checked a week later, on 2026-12-08, with its command and its
+output under it. Proofs 1–4, 6 and 7 have not been run, so apart from proof 5 nothing above has been
+observed on this cluster: it is what the code is meant to do, not a record of a ban. When the others
+are run, the operator writes one dated line per proof under the list above with the command and the
+output it gave, and the shelf row's status becomes `proved <date>`; in the same commit this opening
+sentence becomes the dated result, and the banner's **Verified** and this page's **Status:** line are
+replaced by that date, so a `proved` shelf row never sits above a body that still says the proofs were
+never run. One proof that fails is a fix to the chart or the role, not a note here.
 
 ## Undo a ban
 
