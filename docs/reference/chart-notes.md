@@ -80,7 +80,8 @@ clones, logs) is an `emptyDir`, so it starts empty. It runs as UID 1000, the ima
 claim's owner, so no node-side `chown` was needed. `logging.files: false` stops the server writing a
 second log copy into the data directory; the level has no knob in v9 and is recorded as debt in the
 chart README. `RecyclarrNotSucceeding` moved off the CronJob's KSM series and now reads the server's
-`recyclarr_sync_job_duration_seconds_count`; `allow-recyclarr` opens 7983 to the monitoring
+`recyclarr_sync_job_duration_seconds_count`, summed by namespace before `increase` so a `Recreate`
+rollout's counter reset is not read as a missed sync; `allow-recyclarr` opens 7983 to the monitoring
 Prometheus, which the default-deny otherwise blocks.
 
 ### renovate
