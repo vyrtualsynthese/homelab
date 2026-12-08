@@ -481,6 +481,11 @@ the same line and does not reset the node; it is the same fault seen earlier, wh
 severity is critical. Replayed for 2026-12-01 03:46 and 2026-12-03 02:53 the expression reads `1` for
 `streaming`, and it returns nothing across the whole night of 2026-12-02; a temporary copy of the
 rule with a query matching live `k3s` lines went `pending` → `firing` and was deleted afterwards.
+It has since fired for real: at `2026-12-08T01:37:30Z`, 30 s after `streaming` reset again, with
+`A=1` and `host=streaming`, and it returned to normal at `01:52:30Z` when the fifteen-minute window
+closed. The whole boot was in Loki that time — 1624 kernel lines for `streaming` in
+01:37:01–01:40:00Z, the same count `journalctl -k -b 0` gives on the host, the machine check
+included.
 
 **The drive rules split on 2026-11-25: one asks, one pages.** `DriveWorn` reads
 life under 10 % or smartctl's exit bit 32 — a history of errors, with SMART still passing and no
@@ -734,6 +739,10 @@ reports `firing` on the Health dashboard.
   (`_HOSTNAME`) is not a stream label, so a rule has to extract it. The other units
   on every node stay unshipped by decision, and the volume is sized in
   [`log-budget.md`](log-budget.md#the-host-journal-first-numbers).
+  `node` exists only on the container streams, so `{node="streaming", unit="kernel"}` matches
+  **nothing** — a query on the journal selects on `unit` and `source`, then filters `_HOSTNAME`
+  after `| json`. Reading it by `node` cost one investigation its premise on 2026-12-08: the line was
+  already in Loki and `HostMachineCheck` had fired on it.
 - **The bouncer rule proves a poll, not an accepted one.** `SecurityBouncerStalled` fires when
   `rate(cs_lapi_bouncer_requests_total[10m])` reaches zero, which is the bouncer process gone or
   hung. The metric carries `bouncer`, `route` and `method` and no status, so a bouncer holding a
