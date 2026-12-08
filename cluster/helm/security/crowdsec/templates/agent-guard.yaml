@@ -20,6 +20,19 @@
 # instantaneous `CrashLoopBackOff` reason is not used: between retries the
 # container sits in `terminated`, so the reason reads empty half the time.)
 #
+# The registration count must be tested as a number. A pod without that init
+# container — the LAPI, AppSec's siblings, this guard's own pod, the exporter —
+# renders an empty second field and the Ready condition as the third, so a bare
+# `$2 >= 3` compares the *string* "True"/"False" against 3 and every not-Ready
+# pod matches. The first version deleted its own pod on every run, the Job
+# retried twice, and `JobFailed` fired; `crowdsec-lapi` matched too and was only
+# spared because the guard deleted itself first. `$2 ~ /^[0-9]+$/` keeps the
+# test to the pods that actually hold that counter.
+#
+# `--wait=false` because the Role allows get/list/delete and not watch:
+# `kubectl delete` waits by watching the object, which answers 403 here, so a
+# delete that did its job still exited non-zero.
+#
 # This is a workaround, not a fix. When the chart pin moves to a release with
 # #266, delete this file, its `guard` values, and the matching paragraph in
 # docs/runbooks/crowdsec.md.
@@ -102,14 +115,14 @@ spec:
                   set -eu
                   # name, init restart count, Ready status — one line per pod.
                   stuck=$(kubectl -n "$NAMESPACE" get pods -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.initContainerStatuses[?(@.name=="wait-for-lapi-and-register")].restartCount}{" "}{.status.conditions[?(@.type=="Ready")].status}{"\n"}{end}' \
-                    | awk '$2 >= 3 && $3 != "True" {print $1}')
+                    | awk '$2 ~ /^[0-9]+$/ && $2 + 0 >= 3 && $3 != "True" {print $1}')
                   if [ -z "$stuck" ]; then
                     echo "no pod stuck in the registration trap"
                     exit 0
                   fi
                   for pod in $stuck; do
                     echo "deleting ${pod}: registration init container keeps failing"
-                    kubectl -n "$NAMESPACE" delete pod "$pod" --ignore-not-found
+                    kubectl -n "$NAMESPACE" delete pod "$pod" --ignore-not-found --wait=false
                   done
               env:
                 - name: NAMESPACE

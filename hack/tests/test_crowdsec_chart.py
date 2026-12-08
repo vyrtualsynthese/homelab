@@ -12,6 +12,7 @@ is silent without that level, and nothing else would notice.
 import ipaddress
 import pathlib
 import re
+import subprocess
 import unittest
 
 import yaml
@@ -254,10 +255,41 @@ class ChartTests(unittest.TestCase):
         spec = without_comments((CHART / "templates/agent-guard.yaml").read_text())
         self.assertIn("kind: CronJob", spec)
         self.assertIn("wait-for-lapi-and-register", spec)
-        self.assertIn("$2 >= 3", spec)
+        # The count is tested as a number, never as a bare `$2 >= 3`: a pod
+        # without that init container renders the Ready status into $2, and awk
+        # compares the string "False" against 3, which is true. The first
+        # version matched every not-Ready pod, its own included.
+        self.assertIn("$2 ~ /^[0-9]+$/", spec)
+        self.assertIn("$2 + 0 >= 3", spec)
+        self.assertNotIn("$2 >= 3", spec)
         self.assertIn('$3 != "True"', spec)
         self.assertIn("delete pod", spec)
         self.assertIn("--ignore-not-found", spec)
+        # The Role grants get/list/delete, not watch; a waiting delete answers
+        # 403 because of it.
+        self.assertIn("--wait=false", spec)
+
+    def test_the_registration_guard_matches_only_the_stuck_pods(self):
+        # Run the guard's own awk program over the shapes `kubectl get pods`
+        # produces, so a change to the selector is proven rather than described.
+        spec = without_comments((CHART / "templates/agent-guard.yaml").read_text())
+        program = re.search(r"awk '([^']+)'", spec).group(1)
+        cases = {
+            "crowdsec-agent-abc 0 True": False,
+            "crowdsec-agent-abc 2 False": False,
+            "crowdsec-agent-abc 3 False": True,
+            "crowdsec-agent-abc 7 False": True,
+            "crowdsec-agent-abc 3 True": False,
+            # No registering init container: the Ready status lands in $2.
+            "crowdsec-agent-guard-abc  False": False,
+            "crowdsec-lapi-abc  True": False,
+            "crowdsec-web-ui-abc  False": False,
+        }
+        for line, expected in cases.items():
+            result = subprocess.run(
+                ["awk", program], input=line + "\n", capture_output=True, text=True, check=True
+            )
+            self.assertEqual(bool(result.stdout.strip()), expected, line)
 
     def test_the_registration_guard_can_only_delete_pods_in_its_namespace(self):
         # A workaround should not carry more privilege than its job. It is a
