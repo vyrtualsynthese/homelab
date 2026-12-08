@@ -479,8 +479,10 @@ machine, and the kernel's error registers survive that reset, so the line
 `mce: [Hardware Error]: Machine check events logged` appears at the head of the boot that follows.
 `streaming` did this at every reset between 2026-11-06 and 2026-12-03 — 11-06, 11-16, 11-17, 11-22,
 12-01 and 12-03 — and each time the stack saw only `NodeDown` five minutes later. `node_edac_*`
-cannot report it (it reads the memory controllers, not the processor's error banks) and `rasdaemon`
-is not installed, so the journal is the only record. The rule counts that line over fifteen minutes,
+cannot report it (it reads the memory controllers, not the processor's error banks), and `rasdaemon`
+records nothing: it is installed (0.6.7) and running on `streaming`, but `ras-mc-ctl --status`
+answers `drivers not loaded` because only `edac_mce_amd` is loaded, not `amd64_edac`. The journal is
+therefore the only record. The rule counts that line over fifteen minutes,
 groups by host taken from `_HOSTNAME`, and is `for: 0s` in the fast group like `NodeLinkDown`: a
 reboot then names its own cause instead of arriving as an unexplained outage. A corrected error logs
 the same line and does not reset the node; it is the same fault seen earlier, which is why the
