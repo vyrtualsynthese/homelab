@@ -61,9 +61,11 @@ The host it runs on: AMD Ryzen 7 5800X, Gigabyte B550 AORUS ELITE AX, BIOS F16 (
 
 - You can reach the host and it answers with passwordless sudo:
   `ssh -i ~/.ssh/homelab_live ansible@192.168.1.46 'sudo -n true'` prints nothing and exits 0.
-- You have the UEFI screen. A BIOS flash and the overclock settings have no remote path on this
-  board; an agent cannot do them. A reboot is needed for `memtest86+` too.
-- You have a FAT32 USB stick for the BIOS file, and the previous BIOS version downloaded beside it.
+- You can reach the machine's rear panel. **The BIOS flash needs no display or keyboard** — Q-Flash
+  Plus does it from the soft-off state. The memory profile and PBO settings in Step 3, and the memtest
+  choice in Step 4, still need the UEFI or GRUB screen.
+- You have a FAT32 USB stick for the BIOS files, and the previous version downloaded beside the new
+  one.
 
 Agent-doable steps are marked **agent**; the rest need you at the machine.
 
@@ -94,21 +96,35 @@ The `HostMachineCheck` rule ([`reference/alerts.md`](../reference/alerts.md)) re
 Loki and fires within one evaluation, so a reboot names its own cause instead of surfacing only as
 `NodeDown` five minutes later.
 
-## Step 2 — Move the firmware to the current release (you, UEFI)
+## Step 2 — Move the firmware to the current release (you, Q-Flash Plus)
 
 On 2026-12-08 the board runs F16 (2023-06-08). Gigabyte's page for the B550 AORUS ELITE AX (rev. 1.0)
 lists **F21d, 2026-11-16, AGESA ComboV2 1.2.0.12, checksum 4714** as the newest. The moves between
 F16 and F21d include AGESA 1.2.0.B through 1.2.0.12, which carry CPU microcode and errata fixes — the
 part of the platform that decides how the execution unit behaves under boost.
 
-1. Download F21d and keep the F16 file on the same USB stick.
-2. Enter the UEFI (Del at POST), open **Q-Flash**, and flash F21d from the USB stick. Do not power
-   off during the flash.
-3. Let it reboot, enter the UEFI again, and **Load Optimized Defaults**.
-4. Confirm the version at the next boot: `sudo dmidecode -t bios | grep -E 'Version|Release Date'`.
+This board has **Q-Flash Plus**: it flashes from the S5 (soft-off) state, without a CPU, memory,
+graphics card, display or keyboard. You still need your hands at the rear panel, but no screen.
 
-If the board will not POST after the flash, put the F16 file back with Q-Flash (or let Gigabyte's
-backup BIOS recover the board). This is the way back for this step.
+1. Download F21d and keep the F16 file. Extract both archives; rename the F21d image to
+   `GIGABYTE.bin` (Gigabyte's required name for Q-Flash Plus). Copy it to the root of a FAT32 USB
+   stick, and keep F16 on the stick under its original name for Q-Flash.
+2. Shut the host down to S5 (`sudo poweroff`) and leave the power supply connected. Q-Flash Plus
+   needs standby power; if the UEFI's **ErP** setting is enabled it cuts that power (the default is
+   Disabled, so this is usually fine).
+3. Insert the stick into the **Q-Flash Plus port** — the USB 3.2 Gen 1 port the manual labels callout
+   `g`, immediately left of the two red USB 3.2 Gen 2 ports — then press the **Q-Flash Plus** button
+   on the rear panel. The **QFLED** blinks while the board matches and flashes the file and stops
+   when it finishes. Do not switch off the power during this.
+4. Power on. Enter the UEFI and **Load Optimized Defaults**, then continue with Step 3. Confirm the
+   version at the next boot: `sudo dmidecode -t bios | grep -E 'Version|Release Date'`.
+
+If Q-Flash Plus does not start, check the three usual causes before falling back: ErP cutting standby
+power, the stick in the wrong USB port, or the file not named `GIGABYTE.bin` on a FAT32 partition. The
+fallback is Q-Flash from the UEFI screen, which needs a display and keyboard.
+
+If the board will not POST after the flash, put the F16 file back with Q-Flash (or rename F16 to
+`GIGABYTE.bin` and use Q-Flash Plus again). This is the way back for this step.
 
 ## Step 3 — Run the CPU and memory at stock (you, UEFI)
 
