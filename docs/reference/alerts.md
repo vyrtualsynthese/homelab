@@ -225,26 +225,32 @@ finishes a sync leaves no failure to alert on. Recyclarr 9 has no CronJob, so
 since 2026-12-04 the rule reads the server's own counter instead:
 
 ```
-sum(increase(recyclarr_sync_job_duration_seconds_count{recyclarr_sync_job_status="succeeded"}[26h]))
-  unless (time() - max(recyclarr_sync_job_duration_seconds_created{recyclarr_sync_job_status="succeeded"}) < bool 93600)
+increase(sum by (namespace, recyclarr_sync_job_status)
+  (recyclarr_sync_job_duration_seconds_count{recyclarr_sync_job_status="succeeded"})[26h:5m]) < 1
 ```
 
 `for: 5m`, and `NoData` is OK on purpose: a missing series means the server is
 not being scraped, which the pod rules cover, not a silent sync failure. The
 counter also carries `recyclarr_sync_job_trigger` (`manual` or `scheduled`); the
-rule ignores it because a manual sync is a success too. The 26 h window is one
+`sum by` drops it because a manual sync is a success too. The 26 h window is one
 daily slot plus two hours of slack, the same margin the CronJob rule used.
 
-**The `unless` clause survived a false positive on 2026-12-08.** The counter is
-per pod and its series only appears at `1` after the first sync, so when the
-recyclarr pod restarts the new pod's series starts at `1` with no `0 → 1`
-transition for `increase()` to see: the real success became invisible and the
-rule fired for a sync that had just happened. The `unless` drops the result
-while the process is younger than the window, using
-`recyclarr_sync_job_duration_seconds_created` (the process/series start time) as
-the clock. A pod that restarted was never judgeable, and once it is 26 h old the
-counter is back in view; a pod that has run longer than 26 h and stopped syncing
-still fires.
+**The counter is per pod, so the sum happens before the increase** (2026-12-08).
+The Deployment uses `Recreate`, so a rollout starts a new pod with a new
+`pod`/`instance` label and a counter that begins at zero. `increase` on the raw
+counter is computed per series: the old pod's series is flat at its last value,
+and the new pod's first sample is already `1`, so neither shows a step. The rule
+therefore fired about 26 h after the last counted sync even though the daily sync
+was succeeding. `sum by (namespace, recyclarr_sync_job_status)` collapses the pods
+into one series first, so the new counter is read as a reset, which `increase`
+counts. Detection keeps its full 26 h window across a rollout.
+
+**The `_created` amnesty it replaces (2026-12-08).** The first attempt added
+`unless (time() - max(recyclarr_sync_job_duration_seconds_created{…}) < bool 93600)`,
+which dropped the result while the process was younger than 26 h. It stopped the
+false positive but made every restarted pod unjudgeable for a day, so a real
+failure that began right after a rollout went unreported. The aggregation above
+removes that blind spot, and the amnesty is gone.
 
 **It was a CronJob rule before that.** Until 2026-12-04 it fired when
 `kube_cronjob_status_last_successful_time{namespace="media-stack",cronjob="recyclarr"}`

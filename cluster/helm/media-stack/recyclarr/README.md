@@ -135,11 +135,18 @@ came up and stayed down against `default-deny-ingress`.
 series the old chart had:
 
 ```
-sum(increase(recyclarr_sync_job_duration_seconds_count{recyclarr_sync_job_status="succeeded"}[26h])) < 1
+increase(sum by (namespace, recyclarr_sync_job_status)
+  (recyclarr_sync_job_duration_seconds_count{recyclarr_sync_job_status="succeeded"})[26h:5m]) < 1
 ```
 
 `NoData` is OK: a missing series means the server is not scraped, and the pod rules cover that. The
 rule lives in Grafana's database, not in git.
+
+The counter carries a per-pod label, and the Deployment rolls with `Recreate`, so a new pod starts the
+counter from zero. The `sum by` runs **before** `increase` for that reason: the old pod's flat series
+plus the new pod's first sample otherwise add up to no visible step, and the rule fired about 26 h
+after the last counted sync on 2026-12-08 while daily syncs were succeeding. Aggregating first makes
+the new counter read as a reset, which `increase` counts, so a rollout no longer opens a blind spot.
 
 **Log level is a known debt.** The contract asks for warnings and errors. Version 9's `settings.yml`
 has `server.logging` with `format` and `files` only — there is no level key, and the environment has
