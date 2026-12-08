@@ -243,6 +243,34 @@ class ChartTests(unittest.TestCase):
             self.assertNotIn("NodePort", spec, path.name)
             self.assertNotIn("nodePort", spec, path.name)
 
+    def test_the_registration_guard_is_enabled_and_targets_the_trap(self):
+        # The chart's init container re-registers on every start and answers
+        # `403 ... already exist` after an in-place restart (helm-charts#252,
+        # fix #266 unmerged). The guard must replace exactly that pod: the
+        # registering init container, restarted repeatedly, on a pod that never
+        # became Ready — and nothing else.
+        guard = yaml.safe_load((CHART / "values.yaml").read_text())["guard"]
+        self.assertTrue(guard["enabled"])
+        spec = without_comments((CHART / "templates/agent-guard.yaml").read_text())
+        self.assertIn("kind: CronJob", spec)
+        self.assertIn("wait-for-lapi-and-register", spec)
+        self.assertIn("$2 >= 3", spec)
+        self.assertIn('$3 != "True"', spec)
+        self.assertIn("delete pod", spec)
+        self.assertIn("--ignore-not-found", spec)
+
+    def test_the_registration_guard_can_only_delete_pods_in_its_namespace(self):
+        # A workaround should not carry more privilege than its job. It is a
+        # namespaced Role with three verbs on pods, never a ClusterRole, and it
+        # names no Secret: an agent that could read the LAPI secrets would be a
+        # worse bug than the one being papered over.
+        spec = without_comments((CHART / "templates/agent-guard.yaml").read_text())
+        self.assertIn("kind: Role", spec)
+        self.assertNotIn("kind: ClusterRole", spec)
+        self.assertIn('resources: ["pods"]', spec)
+        self.assertIn('verbs: ["get", "list", "delete"]', spec)
+        self.assertNotIn("secrets", spec.lower())
+
     def test_appsec_is_enabled_on_nas_with_the_designed_size(self):
         appsec = self.crowdsec["appsec"]
         self.assertTrue(appsec["enabled"])

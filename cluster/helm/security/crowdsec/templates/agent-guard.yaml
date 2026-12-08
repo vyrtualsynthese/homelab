@@ -1,0 +1,138 @@
+# A self-healing guard for the upstream registration trap.
+#
+# The chart's `wait-for-lapi-and-register` init container runs
+# `cscli lapi register --machine <pod name>` on every container start. When the
+# container restarts in place — a node reboot resumes the same pod object with
+# the same name — the LAPI still holds that machine, the registration answers
+# `403 ... user already exist`, and the init retries forever. The pod never
+# becomes Ready, the agent stops parsing the access log, and
+# `SecurityStackBlind` fires. The broad strokes are upstream
+# crowdsecurity/helm-charts#252; the fix is PR #266, unmerged as of chart
+# 0.24.3, so there is no values key that makes the container conditional.
+#
+# Until a release carries it, this CronJob does what a human would: delete an
+# agent or AppSec pod whose registration init container has restarted three or
+# more times and whose pod is still not Ready. A new pod gets a new name,
+# registers under it, and starts. The window is narrow on purpose — a healthy
+# start never restarts its init container, and a slow image pull never crashes
+# it — so only a container that is retrying and getting nowhere is replaced.
+# Deleting such a pod is always safe: it was not serving anything. (The
+# instantaneous `CrashLoopBackOff` reason is not used: between retries the
+# container sits in `terminated`, so the reason reads empty half the time.)
+#
+# This is a workaround, not a fix. When the chart pin moves to a release with
+# #266, delete this file, its `guard` values, and the matching paragraph in
+# docs/runbooks/crowdsec.md.
+{{- if .Values.guard.enabled }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ .Release.Name }}-agent-guard
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: {{ .Chart.Name }}
+---
+# Namespace-scoped, and only the three verbs the guard uses. It can delete the
+# pods in `security`; it cannot read a Secret or reach another namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ .Release.Name }}-agent-guard
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: {{ .Chart.Name }}
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ .Release.Name }}-agent-guard
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: {{ .Chart.Name }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ .Release.Name }}-agent-guard
+subjects:
+  - kind: ServiceAccount
+    name: {{ .Release.Name }}-agent-guard
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ .Release.Name }}-agent-guard
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: {{ .Chart.Name }}
+spec:
+  schedule: {{ .Values.guard.schedule | quote }}
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 60
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 120
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: {{ .Chart.Name }}
+        spec:
+          serviceAccountName: {{ .Release.Name }}-agent-guard
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: guard
+              image: "{{ .Values.guard.image.repository }}:{{ .Values.guard.image.tag }}"
+              imagePullPolicy: IfNotPresent
+              command:
+                - /bin/sh
+                - -c
+                - |
+                  set -eu
+                  # name, init restart count, Ready status — one line per pod.
+                  stuck=$(kubectl -n "$NAMESPACE" get pods -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.initContainerStatuses[?(@.name=="wait-for-lapi-and-register")].restartCount}{" "}{.status.conditions[?(@.type=="Ready")].status}{"\n"}{end}' \
+                    | awk '$2 >= 3 && $3 != "True" {print $1}')
+                  if [ -z "$stuck" ]; then
+                    echo "no pod stuck in the registration trap"
+                    exit 0
+                  fi
+                  for pod in $stuck; do
+                    echo "deleting ${pod}: registration init container keeps failing"
+                    kubectl -n "$NAMESPACE" delete pod "$pod" --ignore-not-found
+                  done
+              env:
+                - name: NAMESPACE
+                  value: {{ .Release.Namespace | quote }}
+                # kubectl caches discovery under $HOME; /tmp is the only writable
+                # place once the root filesystem is read-only.
+                - name: HOME
+                  value: /tmp
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 32Mi
+                limits:
+                  memory: 64Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: tmp
+              emptyDir: {}
+{{- end }}
