@@ -20,7 +20,7 @@ strategy: Recreate
 image:
   repository: ghcr.io/theduffman85/crowdsec-web-ui
   # -- Pin the tag. Never a rolling tag. Renovate manages this.
-  tag: "2026.12.2"
+  tag: "2026.12.3"
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []
