@@ -681,16 +681,14 @@ reverts the patch, so the proof is a window rather than a state you can leave be
   and the action it would ask for (a new node) is already the plan.
   `NodeTemperatureHigh` is one host-agnostic rule, so a silence per host beats
   narrowing the expression.
-- Until 2026-12-09: `alertname="ScrapeTargetDown"` with
-  `app_kubernetes_io_instance="qbittorrent-exporter"` — the exporter cannot be scraped while
-  qBittorrent's Web UI is stalled. Measured 2026-11-25: 627 failed scrapes in 24 h, the target down
-  28 % of 48 h, every scrape pinned at the exporter's 5 s timeout, and 106 firing/resolved
-  transitions in four days as the stall crossed the rule's 15-minute gate. The rule is right and the
-  target is the fault. The config claim's move off NFS on 2026-11-25 did not clear it; the app itself
-  moved to `nas` the same evening so its download path is local, and the exporter answered in 0.086 s
-  again from 23:43
-  ([`docs/qbittorrent-webui-stalls.md`](../qbittorrent-webui-stalls.md), board card 777). Remove the
-  silence once that move has passed its 24-hour gate, or renew it with a new end date.
+- **Removed 2026-12-08 — the qbittorrent-exporter silence was no longer needed.** Until then it read
+  `alertname="ScrapeTargetDown"` with `app_kubernetes_io_instance="qbittorrent-exporter"` and hid 106
+  firing/resolved transitions in four days while qBittorrent's Web UI stalled (2026-11-25: 627
+  failed scrapes in 24 h, the target down 28 % of 48 h, every scrape at the exporter's 5 s timeout).
+  The app moved to `nas` that evening and the exporter answered in 0.086 s again from 23:43, so the
+  24-hour gate was met long before the silence's 2026-12-09 end. On 2026-12-08 the slowest scrape of
+  the last 24 h was 0.16 s and none failed, so it was deleted
+  ([`docs/qbittorrent-webui-stalls.md`](../qbittorrent-webui-stalls.md), board card 777).
 - **Removed 2026-11-25 — the silence on `DriveNeedsReplacement` went with the rule.** The drive
   `nas /dev/sdf` is still known dead and waiting on a replacement
   ([`docs/audit/ansible-hosts.md`](../audit/ansible-hosts.md)), but it is now a `DriveWorn` warning
