@@ -3,7 +3,7 @@ name: blackbox-exporter
 description: Blackbox probes for the public cloud services
 type: application
 version: 0.1.0
-appVersion: 0.29.1
+appVersion: "0.30.0"
 dependencies:
   - name: prometheus-blackbox-exporter
     alias: blackbox
