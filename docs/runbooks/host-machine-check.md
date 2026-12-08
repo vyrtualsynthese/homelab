@@ -119,6 +119,13 @@ graphics card, display or keyboard. You still need your hands at the rear panel,
 4. Power on. Enter the UEFI and **Load Optimized Defaults**, then continue with Step 3. Confirm the
    version at the next boot: `sudo dmidecode -t bios | grep -E 'Version|Release Date'`.
 
+**Load Optimized Defaults is a menu item, so this one action needs a keyboard and monitor.** The
+screen-free equivalent is the board's `CLR_CMOS` jumper: unplug the power, short the two pins for a
+few seconds, and the CMOS returns to factory values — the same stock state, with XMP off and PBO and
+Curve Optimizer at their defaults. It also erases the boot order, though: if the firmware no longer
+finds Ubuntu, you need the screen to pick the disk. Step 4's memtest needs the screen in any case, so
+treat the first boot after the flash as a session at the machine.
+
 If Q-Flash Plus does not start, check the three usual causes before falling back: ErP cutting standby
 power, the stick in the wrong USB port, or the file not named `GIGABYTE.bin` on a FAT32 partition. The
 fallback is Q-Flash from the UEFI screen, which needs a display and keyboard.
