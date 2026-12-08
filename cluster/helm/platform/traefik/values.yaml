@@ -68,7 +68,7 @@ traefik:
 
   image:
     repository: traefik
-    tag: "v3.8.0"
+    tag: "v3.8.1"
 
   priorityClassName: system-cluster-critical
 
