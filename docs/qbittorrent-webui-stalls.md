@@ -769,11 +769,12 @@ empty and used by nothing, and it is gone from the chart (board #540).
   session is stuck, so it passes and nothing restarts. A different stall would bring the same gamble
   back.
 
-The stopgap that went in on 2026-11-25 is a **silence**, not a rule change: `ScrapeTargetDown`
-matched on `app_kubernetes_io_instance="qbittorrent-exporter"` until 2026-12-09. The rule is
+The stopgap that went in on 2026-11-25 was a **silence**, not a rule change: `ScrapeTargetDown`
+matched on `app_kubernetes_io_instance="qbittorrent-exporter"` until 2026-12-09. The rule was
 correct; silencing it is what stopped the flap reaching Discord while card 758 scheduled the
-migration. Remove the silence when the card closes, or renew it with a new end date — do not widen
-`ScrapeTargetDown`, because that would hide a media exporter that has really died.
+migration. It was deleted on 2026-12-08, after the gate below held: the slowest scrape of the last
+24 hours was 0.16 s and none failed. Do not widen `ScrapeTargetDown`, because that would hide a
+media exporter that has really died.
 
 ## How to confirm it is happening again
 

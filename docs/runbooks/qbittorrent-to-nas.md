@@ -379,8 +379,9 @@ authority.
   `/mnt/ssd0/pvc-46192a70-1727-468a-9b2a-d21a30984e16_media-stack_qbittorrent-vpn-config`. They are
   root-owned on the node; they are the last copy of the config, so removing them is the end of the
   rollback.
-- The `ScrapeTargetDown` silence on the qBittorrent exporter runs to 2026-12-09. It comes off when
-  this is observed, not before: see [`../qbittorrent-webui-stalls.md`](../qbittorrent-webui-stalls.md).
+- The `ScrapeTargetDown` silence on the qBittorrent exporter ran to 2026-12-09 and was removed on
+  2026-12-08, once the 24-hour gate held (slowest scrape 0.16 s, none failed): see
+  [`../qbittorrent-webui-stalls.md`](../qbittorrent-webui-stalls.md).
 - Card 769 retires the `nfs-qbittorrent-config` export, its Application and its row in
   `ansible/roles/nfs/templates/exports.j2`.
 
