@@ -36,10 +36,11 @@ line of the old boot is followed by the next boot in 30–110 seconds, which is 
 | 2026-12-05 02:51:53 | 12 | 5 | `bea0000000000108` | `0x0108` |
 | 2026-12-08 02:36:09 | 12 | 5 | `bea0000001000108` | `0x0108` |
 
-The interval fell from eleven days to two, then to 52 minutes. Seven of the eight name CPU 12 (APIC ID
-9); one names CPU 4. A fault that moves between cores is still one package.
+The interval between resets fell from eleven days to two. The last one came 52 minutes after a clean
+shutdown and reboot, so the fault no longer waited for the nightly window. Seven of the eight name
+CPU 12 (APIC ID 9); one names CPU 4. A fault that moves between cores is still one package.
 
-The register word decodes as follows. `MISC` carries the SMCA hardware id, `0xB0` (MCA type 5,
+The register word decodes as follows. `MCA_IPID` carries the SMCA hardware id, `0xB0` (MCA type 5,
 execution unit), which is the unit Windows reports as **Cache Hierarchy Error**. The address varies;
 it is a physical address, not a module.
 
@@ -111,7 +112,7 @@ backup BIOS recover the board). This is the way back for this step.
 
 ## Step 3 — Run the CPU and memory at stock (you, UEFI)
 
-DOCP (Gigabyte's name for the memory profile; Intel calls it XMP) is on today: the four DIMMs are
+XMP (the memory profile; some boards label their AMD version DOCP) is on today: the four DIMMs are
 Corsair `CMK32GX4M4B3200C16`, whose SPD profile is 2133 MT/s at 1.2 V, but `dmidecode` reads them
 configured at 3200 MT/s. That 3200 is the kit's tested overclock at 1.35 V, not a JEDEC default.
 
