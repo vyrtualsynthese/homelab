@@ -93,7 +93,7 @@ grafana:
   image:
     registry: docker.io
     repository: grafana/grafana
-    tag: 13.3.2-distroless
+    tag: 13.4.0-distroless
   initChownData:
     image:
       registry: docker.io
