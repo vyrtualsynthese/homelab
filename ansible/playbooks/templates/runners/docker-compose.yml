@@ -17,8 +17,34 @@ services:
       # reads on the VPN panel side; this file is pihole.pem, named by
       # FTLCONF_webserver_tls_cert in pihole.settings.
       - './certs:/certs:ro'
+      # FTL writes its operational log to /var/log/pihole inside the container;
+      # the shipper below reads it from the host. The rate-limit line lives here
+      # and nowhere in the exporter's metrics.
+      - './logs/pihole:/var/log/pihole'
     cap_add:
       - NET_ADMIN # Required if you are using Pi-hole as your DHCP server, else not needed
+    restart: unless-stopped
+  fluent-bit:
+    # The one thing Prometheus cannot see: Pi-hole rate-limiting a client. The
+    # config keeps only those lines and pushes them to the Loki route the Pis
+    # already reach; it is rendered per host so the stream carries `host`.
+    image: cr.fluentbit.io/fluent/fluent-bit:5.2.1
+    container_name: fluent-bit
+    # It reads one file and writes its position database. Nothing else, so it
+    # needs no capability and cannot gain one by exec.
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - './logs/pihole:/var/log/pihole:ro'
+      - './fluent-bit.conf:/fluent-bit/etc/fluent-bit.conf:ro'
+      # The internal root, mounted at the path the config names. The whole
+      # directory, not the file: Docker creates a directory when a file mount's
+      # source is missing, which would break `monitor --ca`. Written by
+      # `hosts-pi.sh monitor --ca`, and `verify` names it when it is missing.
+      - '/usr/local/share/ca-certificates:/etc/ssl/internal-ca:ro'
+      - './logs/fluent-bit:/var/lib/fluent-bit'
     restart: unless-stopped
   wg-easy:
     # 15 keeps its settings — host, port, DNS, allowed IPs, peers — in its own

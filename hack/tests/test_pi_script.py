@@ -928,7 +928,7 @@ def test_every_setup_flag_is_initialised():
     }
     for flag in sorted(used):
         assert f"{flag}=0" in local, flag
-    assert "--force-recreate wg-easy caddy smartctl-exporter" in text
+    assert "--force-recreate wg-easy caddy smartctl-exporter fluent-bit" in text
 
 
 def test_the_shared_settings_turn_on_the_dnsmasq_include():
@@ -2843,3 +2843,70 @@ def test_the_authority_carries_no_sync_timer(tmp_path):
         assert not (root / unit).exists(), f"setup left {unit}"
     _plant_sync_keys(root)  # the authority's half is the authorized_keys line
     assert run("verify", "rbp0", root=root).returncode == 0
+
+
+FLUENT_CONFIG_HEADER = "--- /home/vronteix/dockers/fluent-bit.conf\n"
+
+
+def rendered_fluent_bit(host):
+    """The Fluent Bit config block as render prints it."""
+    return rendered_section(host, FLUENT_CONFIG_HEADER)
+
+
+def test_the_edge_compose_runs_a_fluent_bit_shipper():
+    """The FTL log has the rate-limit line and the exporter does not, so a
+    shipper reads it on the host and pushes it to Loki. The pihole container has
+    to expose the directory first: the log lives inside the container's own
+    filesystem, not on a mounted volume."""
+    compose = yaml.safe_load(
+        (REPO / "ansible/playbooks/templates/runners/docker-compose.yml").read_text()
+    )
+    shipper = compose["services"]["fluent-bit"]
+    assert shipper["image"].endswith("fluent/fluent-bit:5.2.1")
+    assert "./logs/pihole:/var/log/pihole:ro" in shipper["volumes"]
+    assert (
+        "/usr/local/share/ca-certificates:/etc/ssl/internal-ca:ro"
+    ) in shipper["volumes"]
+    assert shipper["cap_drop"] == ["ALL"]
+    assert "no-new-privileges:true" in shipper["security_opt"]
+    assert "./fluent-bit.conf:/fluent-bit/etc/fluent-bit.conf:ro" in shipper["volumes"]
+    assert "./logs/pihole:/var/log/pihole" in compose["services"]["pihole"]["volumes"]
+
+
+def test_the_shipper_config_keeps_only_rate_limit_lines_and_verifies_tls():
+    """The query log is high volume and stays out; only the rate-limit lines are
+    shipped, under a label set a rule can select on. TLS is verified against the
+    internal root, never skipped."""
+    config = rendered_fluent_bit("rbp0")
+    assert "Path /var/log/pihole/FTL.log" in config
+    assert "job=pihole-ftl" in config
+    assert "host=rbp0" in config
+    assert "@EDGE_HOST@" not in config
+    assert "tls.ca_file /etc/ssl/internal-ca/ashulab-internal-ca.crt" in config
+    assert "tls.verify On" in config
+    assert "insecure_skip_verify" not in config
+    assert "Rate-limiting|rate-limitation" in config
+    # `log` is the tail record's key but not a value this output accepts; the
+    # start-up check fails if it is used.
+    assert "Drop_Single_Key raw" in config
+    assert "Drop_Single_Key log" not in config
+    # The second host names itself, so a rule can say which Pi answered.
+    assert "host=rbp1" in rendered_fluent_bit("rbp1")
+
+
+def test_setup_places_the_shipper_config_and_verify_names_a_different_one(tmp_path):
+    root = tmp_path / "pi"
+    stack = _pi_fixture(root)
+    assert run("setup", "rbp1", root=root).returncode == 0
+    # The bind-mount sources exist before the stack starts, so the mount lands
+    # on a directory and the log the shipper reads has a place.
+    assert (stack / "logs/pihole").is_dir()
+    assert (stack / "logs/fluent-bit").is_dir()
+    placed = stack / "fluent-bit.conf"
+    assert placed.read_text() == rendered_fluent_bit("rbp1")
+
+    placed.write_text("[SERVICE]\n")
+    out = run("verify", "rbp1", root=root)
+
+    assert out.returncode == 1
+    assert f"DIFFERS {placed}" in out.stdout
