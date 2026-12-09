@@ -59,7 +59,7 @@ spec:
       restartPolicy: Never
       containers:
         - name: kubectl
-          image: registry.k8s.io/kubectl:v1.37.3
+          image: registry.k8s.io/kubectl:v1.37.4
           command:
             - kubectl
             - -n
