@@ -62,10 +62,11 @@
   `[OUTPUT] loki` as the spec fixes; write `desired_fluent_bit` as a `sed` of `@EDGE_HOST@`; write,
   render and verify the file in `hosts-pi.sh`; add the service and the pihole log mount.
 - [ ] **Step 4: Run the tests; expect PASS.**
-- [ ] **Step 5: Validate the config with the real image:**
-  `docker run --rm -v "$PWD/...:/cfg" cr.fluentbit.io/fluent/fluent-bit:5.2.1 --dry-run -c /cfg`
-  expecting exit 0 and no config error. Then a run with `[OUTPUT] stdout` against a sample FTL log,
-  confirming only rate-limit lines are emitted.
+- [ ] **Step 5: Validate the config with the real image:** `--dry-run -c` expecting exit 0, then a
+  run against a sample FTL log with a `[OUTPUT] loki` pointed at a throwaway Loki container,
+  confirming the stored line is the message alone (that is what proves `Drop_Single_Key raw`; a
+  `stdout` output never exercises the Loki line packing). `Drop_Single_Key log` was measured on
+  2026-12-09 to fail start-up with `invalid 'drop_single_key' value`.
 - [ ] **Step 6: Commit.**
 
 ### Task 2: The Grafana alert rules
@@ -80,10 +81,13 @@
 - [ ] **Step 1: Query Loki** for the stream; before the shipper is deployed it returns nothing, so
   validate the LogQL syntax with `POST /api/ds/query` and expect no parse error.
 - [ ] **Step 2: Create `PiholeRateLimitSustained`** in `homelab-core-fast`, condition
-  `count_over_time(... | regexp "Rate-limiting (?P<client>[0-9.]+) for at least (?P<secs>[0-9]+) seconds" | secs >= 10 [5m]) > 0`,
-  `for: 1m`, warning.
+  `sum by (client, host) (count_over_time({job="pihole-ftl"} |= "Rate-limiting" | regexp "Rate-limiting (?P<client>[0-9a-fA-F:.]+) for at least (?P<secs>[0-9]+) seconds" | secs >= 10 [5m])) > 0`,
+  `for: 1m`, warning. The `sum by` drops the captured `secs` from the series identity, and the
+  address capture accepts IPv6.
 - [ ] **Step 3: Create `PiholeRateLimitRepeated`** with
-  `count_over_time(... |= "Rate-limiting" | regexp "..." [5m]) > 2`, `for: 1m`, warning.
+  `sum by (client, host) (count_over_time({job="pihole-ftl"} |= "Rate-limiting" | regexp "Rate-limiting (?P<client>[0-9a-fA-F:.]+) for at least (?P<secs>[0-9]+) seconds" [5m])) > 2`,
+  `for: 1m`, warning. Without the `sum by`, three episodes of different durations are three series
+  of one and never cross the threshold.
 - [ ] **Step 4: Read both back** and confirm the queries parse and the labels are as set. A live
   firing test waits for the operator's `setup` run, because the session has no root shell on a Pi.
 

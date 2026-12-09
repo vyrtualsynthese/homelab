@@ -33,6 +33,7 @@ PI_ROOT=/tmp/fake-pi ./hosts-pi.sh setup rbp0
 | Path | Owned | Why |
 |---|---|---|
 | `/home/vronteix/dockers/docker-compose.yml` | yes | one template in `playbooks/templates/runners/`, the same bytes on both hosts: the tunnel port is the literal `51821`, because the pair shares one panel database and one client config |
+| `fluent-bit.conf` | yes | the log shipper's config, rendered per host from `playbooks/templates/runners/fluent-bit.conf` because the Loki stream carries the host name. It tails Pi-hole's FTL log, keeps the rate-limit lines and pushes them to Loki; the compose file mounting it stays identical |
 | `Caddyfile` | yes | the VPN panel's TLS endpoint, rendered per host from `playbooks/templates/runners/Caddyfile`: the panel's name is the only per-host value. `setup` force-recreates `caddy` when it writes it, because a bind mount is resolved at container start |
 | `etc-pihole-updatelists/pihole-updatelists.conf` | yes | the file Pi-hole's list updater reads; without it Docker makes the source a directory |
 | `etc-dnsmasq.d/02-my-wildcard-dns.conf` | yes | the wildcard names the LAN resolves through this Pi-hole: `*.kub.internal`, and `*.kub.local` for as long as the soak lasts |
@@ -125,6 +126,24 @@ one record alone fails a test rather than leaving half the fleet on the other.
   because it runs on the host, and `test_the_pi_and_the_ansible_layer_allow_the_same_ports` compares
   the commands they resolve to. `verify` reads `ufw status verbose` and `ufw show added`, and names a
   missing rule, a default that moved, or a firewall that is off.
+
+### The log shipper, and the one thing the exporter cannot see
+
+A client that sends more than 1000 queries a minute is rate-limited by Pi-hole, and every query from
+it (and from anything behind its NAT) is refused until the limit clears. `pihole-exporter` cannot see
+it: the stats summary carries no per-client rate-limit state. Pi-hole's own FTL log can, as
+`Rate-limiting <ip> for at least <n> seconds` followed later by `Ending rate-limitation of <ip>`.
+
+A Fluent Bit service in the compose tails `/var/log/pihole/FTL.log` — the pihole container mounts that
+directory to `./logs/pihole` — keeps only those two shapes, and pushes them to
+`https://loki.kub.internal/loki/api/v1/push` under `{job="pihole-ftl", host="<host>"}`. The push route
+already allow-lists both Pis for the backup diagnostics, so there is no new door, and TLS is verified
+against the internal root at `/usr/local/share/ca-certificates/ashulab-internal-ca.crt`, installed by
+`monitor --ca`. The config is rendered per host (like `Caddyfile`) so the compose file stays
+byte-identical, and `setup` recreates the shipper when it writes a new one. Grafana's
+`PiholeRateLimitSustained` and `PiholeRateLimitRepeated` rules read the stream.
+
+The query log is not shipped: it is every query, and the alert needs the event.
 
 ### The two Pi-holes are one configuration
 

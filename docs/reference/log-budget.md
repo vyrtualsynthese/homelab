@@ -195,6 +195,12 @@ The 2026-11-22 pass filed cards 627–636. Their fixes, in one line each:
 - Fluent Bit's own metrics are scraped, so a dropped line is visible.
 - CoreDNS's two glob warnings are gone: `cluster/infrastructure/coredns/custom.yaml` gives the
   `import` globs a file to match.
+- **The edge Pis' FTL rate-limit lines arrive from 2026-12-09**, under `{job="pihole-ftl"}` from a
+  Fluent Bit service on each Pi, once `hosts-pi.sh setup` has run there. Only the `Rate-limiting` and
+  `Ending rate-limitation` lines are kept, so the volume follows episodes rather than queries. It is
+  **not measured yet**: no episode has been shipped since the change. Measure it with
+  `sum(count_over_time({job="pihole-ftl"}[24h]))` after the first one and put the number in the day
+  above.
 
 Re-measure a week after these land. The expected shape is under 300,000 lines a day, with
 `docs/builder`, Traefik and maintainerr as the largest honest sources.

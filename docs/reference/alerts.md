@@ -5,10 +5,10 @@
 > nobody watches.
 >
 > **Use it when** an alert fired and you want to know what it means, you are writing or editing a
-> rule, or you are asking whether something is monitored at all · **Verified** 2026-12-08 · **Kind:** reference
+> rule, or you are asking whether something is monitored at all · **Verified** 2026-12-09 · **Kind:** reference
 >
 > **Sources** the live rules and the two contact points, read from Grafana's API on 2026-11-26,
-> 2026-11-27, 2026-11-28, 2026-11-29, 2026-12-05 and 2026-12-08 ·
+> 2026-11-27, 2026-11-28, 2026-11-29, 2026-12-05, 2026-12-08 and 2026-12-09 ·
 > `cluster/helm/monitoring/grafana/values.yaml`, `docs/observability-conventions.md`, and the two
 > exports under `cluster/helm/monitoring/grafana/export/{traefik,security}/rules.json`
 
@@ -18,8 +18,8 @@ The overview — what runs where, its sizing, and how to query the stack:
 ## Alerting
 
 Grafana unified alerting, folder `Homelab`, **two rule groups split by cadence
-on 2026-11-18**: `homelab-core-fast` at **60 s** (30 rules) and `homelab-core` at
-**300 s** (32 rules). **62 rules**, **two contact points**, and four child routes: two by severity and
+on 2026-11-18**: `homelab-core-fast` at **60 s** (32 rules) and `homelab-core` at
+**300 s** (32 rules). **64 rules**, **two contact points**, and four child routes: two by severity and
 two on `board=card` — one to each contact point.
 
 The split rule is the `for` duration: a rule sits in the fast group when its `for`
@@ -32,8 +32,8 @@ checked every five minutes: `CertificateExpiring`, `CloudTlsCertificateExpiring`
 `RestoreDrillOverdue` (`for: 1h`), the three disk-fill predictions (`for: 30m`), the temperature and
 SLO-ish checks (`for: 10m` and above). The slowest ratio is the `for: 10m` rules in
 `homelab-core`: half their own `for` between checks, so an alert is delayed by up to five
-minutes and never by more than that. At 62 rules the load is **36.4 evaluations a minute** —
-30 rules every 60 s plus 32 every 300 s — just above 35.0 when the split was made, with all 35 rules
+minutes and never by more than that. At 64 rules the load is **38.4 evaluations a minute** —
+32 rules every 60 s plus 32 every 300 s — just above 35.0 when the split was made, with all 35 rules
 of that day on the fast cadence.
 
 **Delivery**: contact point `discord-homelab` (type `discord`).
@@ -179,6 +179,8 @@ confirmed by the first read-back):**
 | `SecurityExposureDrift` | an ungated route, or the public-host or privileged-controller count off its expected value | 10m | critical | inactive |
 | `SecurityStackBlind` | the exporter stale or a family gone, an agent pod not ready, or no access-log line in 10 minutes (`noDataState: Alerting`) | 5m | critical | inactive |
 | `SecurityBouncerStalled` | the bouncer's decision-stream requests flat for 10 minutes | 5m | critical | inactive |
+| `PiholeRateLimitSustained` | a client rate-limited by an edge Pi for at least 10 s in the last 5 min (Loki, `{job="pihole-ftl"}`) | 1m | warning | inactive |
+| `PiholeRateLimitRepeated` | the same stream, at least three rate-limit lines for one client in 5 min | 1m | warning | inactive |
 
 The **four edge VPN rules** (2026-11-27) are one story in four pieces: two hosts answering for one
 address, a database copy that must keep arriving, and a refusal that must be seen when it fires. Each
@@ -639,8 +641,36 @@ returns no sample, which this rule reports as NoData and stays quiet about, beca
 is `SecurityStackBlind`'s case — one fault, one message. The metric carries one series for the cluster,
 so the message cannot name a host; the action is the bouncer's systemd unit on `streaming`.
 
-**`SecurityStackBlind` is the rule that makes the other six believable**: each of them reports an
-event, and this one reports that nobody is watching for events. It is the only rule here with two
+**The two Pi-hole rate-limit rules** (2026-12-09) watch the edge Pis, which sit outside the cluster.
+`pihole-exporter` cannot see the event: its `/api/stats/summary` and `/api/info/metrics` carry no
+per-client rate-limit state. Pi-hole's own FTL log does, as `Rate-limiting <ip> for at least <n>
+seconds`; a Fluent Bit service on each Pi tails `/var/log/pihole/FTL.log`, keeps only those lines and
+their `Ending rate-limitation` pair, and pushes them to Loki under `{job="pihole-ftl", host="rbp0"|
+"rbp1"}` (`ansible/pi/hosts-pi.sh` renders the config, the push route's allow-list already names both
+Pis). Two rules rather than one because one LogQL query cannot say "one long episode or three short
+ones" without a cross-query join. The expressions are:
+
+```logql
+# PiholeRateLimitSustained — one episode lasting at least ten seconds
+sum by (client, host) (count_over_time({job="pihole-ftl"} |= "Rate-limiting"
+  | regexp "Rate-limiting (?P<client>[0-9a-fA-F:.]+) for at least (?P<secs>[0-9]+) seconds"
+  | secs >= 10 [5m])) > 0
+
+# PiholeRateLimitRepeated — three short episodes for the same client
+sum by (client, host) (count_over_time({job="pihole-ftl"} |= "Rate-limiting"
+  | regexp "Rate-limiting (?P<client>[0-9a-fA-F:.]+) for at least (?P<secs>[0-9]+) seconds"
+  [5m])) > 2
+```
+
+The `sum by (client, host)` is what drops the captured `secs` from the series identity: without it,
+three episodes of 10, 20 and 60 seconds are three series of one, and the repeated rule never crosses
+its threshold. The client capture accepts IPv6 as well as IPv4, because the Pis listen on `::` too.
+The 10-second floor is what stays quiet for a burst that crosses the 1000 queries/minute limit at the
+end of a window; both name the client in the annotation and the Pi in `host`. The stream starts when
+the operator runs `sudo hosts-pi.sh setup rbp0` and `rbp1`, so until that run the rules read no data
+and stay quiet (`noDataState: OK`).
+
+**`SecurityStackBlind` is the rule that makes the other six believable**: each of them reports an event, and this one reports that nobody is watching for events. It is the only rule here with two
 datasources, so it is a classic condition over two queries rather than one expression —
 `A > 0 || B < 1`, where `A` is the Prometheus half (exporter older than 600 s, a family missing, or
 an agent pod of the `crowdsec-agent` DaemonSet not ready) and `B` the Loki half (access-log lines in
@@ -831,7 +861,8 @@ reports `firing` on the Health dashboard.
   Grafana, Prometheus or `nas` goes down, no message is sent. The operator
   accepts this risk (watchdog declined on 2026-11-12).
 - **No metrics for the NFS provisioners or the Pi-hole resolver itself** (only its
-  exporter).
+  exporter). A rate-limit episode is the exception, and it is an event rather than a metric:
+  `PiholeRateLimitSustained` and `PiholeRateLimitRepeated` read the FTL log through Loki.
 - **Two switches are covered, and their identity strings are wrong.** The CRS326
   calls itself `CR326` and the CRS309 keeps the default `MikroTik`, so the rules
   and the Network dashboard map `routerboard_address`, not the identity. Any
