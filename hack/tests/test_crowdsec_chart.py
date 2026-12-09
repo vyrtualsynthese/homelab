@@ -37,8 +37,8 @@ class ChartTests(unittest.TestCase):
     def test_the_chart_pins_the_upstream_version_and_the_image(self):
         dep = self.chart["dependencies"][0]
         self.assertEqual((dep["name"], dep["version"]), ("crowdsec", "0.24.3"))
-        self.assertEqual(self.chart["appVersion"], "1.8.2")
-        self.assertEqual(self.crowdsec["image"]["tag"], "v1.8.2")
+        self.assertEqual(self.chart["appVersion"], "1.8.3")
+        self.assertEqual(self.crowdsec["image"]["tag"], "v1.8.3")
 
     def test_the_agent_runs_on_the_two_nodes_that_write_the_logs(self):
         agent = self.crowdsec["agent"]
