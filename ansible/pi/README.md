@@ -129,9 +129,10 @@ one record alone fails a test rather than leaving half the fleet on the other.
 
 ### The log shipper, and the one thing the exporter cannot see
 
-A client that sends more than 1000 queries a minute is rate-limited by Pi-hole, and every query from
-it (and from anything behind its NAT) is refused until the limit clears. `pihole-exporter` cannot see
-it: the stats summary carries no per-client rate-limit state. Pi-hole's own FTL log can, as
+A client that sends more than the configured queries a minute (10000 since 2026-12-10, raised from the
+1000 default after a client was refused for 35 minutes) is rate-limited by Pi-hole, and every query
+from it (and from anything behind its NAT) is refused until the limit clears. `pihole-exporter` cannot
+see it: the stats summary carries no per-client rate-limit state. Pi-hole's own FTL log can, as
 `Rate-limiting <ip> for at least <n> seconds` followed later by `Ending rate-limitation of <ip>`.
 
 A Fluent Bit service in the compose tails `/var/log/pihole/FTL.log` — the pihole container mounts that

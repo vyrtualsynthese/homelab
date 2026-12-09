@@ -669,7 +669,7 @@ def test_both_pis_get_the_same_pihole_settings():
     for line in (
         "FTLCONF_dns_upstreams=86.54.11.100;86.54.11.200",
         "FTLCONF_dns_blockTTL=2",
-        "FTLCONF_dns_rateLimit_count=1000",
+        "FTLCONF_dns_rateLimit_count=10000",
         "FTLCONF_dns_listeningMode=ALL",
         "FTLCONF_dns_revServers=true,192.168.1.0/24,192.168.1.1,local",
     ):

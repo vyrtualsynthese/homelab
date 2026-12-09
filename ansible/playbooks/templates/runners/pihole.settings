@@ -19,9 +19,15 @@ FTLCONF_dns_upstreams=86.54.11.100;86.54.11.200
 # means a site unblocked this morning still fails tonight. rbp0 carried 86400.
 FTLCONF_dns_blockTTL=2
 
-# Queries per client per minute. The default; the two hosts carried 1000 and
-# 10000, and the LAN's peak is about 20.
-FTLCONF_dns_rateLimit_count=1000
+# Queries per client per minute. Raised from the 1000 default on 2026-12-10, and
+# rbp0 had carried 10000 before the two hosts were given one file. The limit is
+# not a throttle: the window is fixed and a client that keeps sending while
+# blocked is carried into the next one, so a burst over 1000/min is REFUSED until
+# the client stops asking — 35 minutes on 2026-12-03, and again for 39 s at
+# 00:30 on 2026-12-10. Measured over that day, the busiest minute from any client
+# was 1009 (the one that tripped it); the next was 176. 10000 is 167/s, ten times
+# the demand that deadlocked it, and still a backstop against a runaway host.
+FTLCONF_dns_rateLimit_count=10000
 
 # Answer on every address the host holds, including the moving address the
 # failover design puts in front of the pair, so that change needs nothing here.
