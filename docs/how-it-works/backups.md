@@ -81,11 +81,12 @@ process cannot hold two S3 accounts at once, so the primary is read as S3 and th
 through rclone. `restic copy` re-encrypts as it writes, so the mirror has its **own password** — a
 stolen OVH key does not open the copy, and the mirror's key does not open the primary.
 
-What it costs: 75 GB of storage and 75 GB of egress free per month, and the whole copy is about
-25 GB, so today it is inside the free tier; above it, €0.00803/GB-month for One Zone or
-€0.01606/GB-month Multi-AZ. The bucket is Multi-AZ, which removes one availability zone from the
-failure list. What it would cost at the ceiling: the four repositories' budgets in `values.yaml` add
-up to 55 GiB, so even an estate at every ceiling stays under €0.90/month.
+What it costs: 75 GB of storage and 75 GB of egress free per month; the filled mirror measured
+**9.46 GiB in 730 objects** on 2026-12-10, so today it is inside the free tier. Above it,
+€0.00803/GB-month for One Zone or €0.01606/GB-month Multi-AZ, and the bucket is Multi-AZ, which
+removes one availability zone from the failure list. What it would cost at the ceiling: the four
+repositories' budgets in `values.yaml` add up to 55 GiB, so even an estate at every ceiling stays
+under €0.90/month.
 
 The undo window: the bucket keeps **versioning**, and a replaced or pruned object's older version
 stays for 30 days. Object lock is off — it cannot be enabled after the bucket exists, and a locked

@@ -65,11 +65,14 @@ The bucket is card #534's, merged in `infra-main`: `ashudev-homelab-backup-2`, `
   `external` ones.
 - An init container from `rclone/rclone` copies the binary into an emptyDir; the restic container
   prepends it to `PATH`. Both repositories share nothing but the script.
-- The Secret `backup-restic` gains `MIRROR_PASSWORD` and the Scaleway pair (`SCW_ACCESS_KEY_ID`,
-  `SCW_SECRET_ACCESS_KEY`). The copy job maps `RESTIC_PASSWORD` from `MIRROR_PASSWORD` and
-  `RESTIC_FROM_PASSWORD` from the primary's `RESTIC_PASSWORD`; the two `AWS_*` keys stay the OVH
-  pair for the native source. Created by hand from the password manager; the chart initialises
-  nothing.
+- A separate Secret `backup-mirror` holds `MIRROR_PASSWORD` and the Scaleway pair
+  (`SCW_ACCESS_KEY_ID`, `SCW_SECRET_ACCESS_KEY`), read by the copy and prune jobs alone:
+  `backup-restic` is `envFrom` on every job on every node, and a key that writes the mirror does
+  not belong in the containers that read application data. The copy job takes `RESTIC_PASSWORD`
+  from `MIRROR_PASSWORD` and reads the primary's from the Secret mounted as
+  `/secrets/primary/password`, passed as `--from-password-file` (restic 0.19 reads no
+  `RESTIC_FROM_PASSWORD` for `copy`); the `AWS_*` stay the OVH pair for the native source.
+  Created by hand from the password manager; the chart initialises nothing.
 - `prune.sh` gains the mirror half: same retention flags, destination through rclone.
 - One-time repository creation: `restic init --from-repo <ovh> --copy-chunker-params` per cluster
   stream, so copied snapshots deduplicate in the destination. A runbook, run once by the operator.
@@ -79,7 +82,9 @@ The bucket is card #534's, merged in `infra-main`: `ashudev-homelab-backup-2`, `
 
 ## Verification
 
-- `restic snapshots` on each mirror lists the same snapshot IDs as its OVH repository.
+- `restic snapshots` on each mirror lists the same snapshots as its OVH repository — not the same
+  IDs, since `restic copy` re-encrypts, but each mirror snapshot's `original` field is the primary's
+  snapshot ID.
 - `restic stats --mode raw-data` on the mirror is within the primary's budget; the verifier's
   `budgetGiB` check still passes on the primary.
 - With versioning on, deleting an object by hand leaves a delete marker and the object comes back;

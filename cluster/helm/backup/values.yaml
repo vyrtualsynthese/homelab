@@ -60,14 +60,15 @@ repository:
 # Scaleway pair alone, configured from the Secret below; restic's `copy` then re-encrypts under
 # the mirror's own password, so a stolen OVH key does not open the copy.
 #
-# The secret keeps the primary's keys under their existing names and adds `MIRROR_PASSWORD`,
-# `SCW_ACCESS_KEY_ID` and `SCW_SECRET_ACCESS_KEY`. Each mirror repository is created once by
-# hand (`restic init --from-repo … --copy-chunker-params`, docs/runbooks/backup-mirror.md);
-# the chart never initialises anything, and a stream whose mirror is missing fails the copy.
+# The three mirror keys live in their own Secret, `backup-mirror`, and only `backup-copy` and
+# `backup-prune` read it. `backup-restic` is `envFrom` on every job on every node, and a key
+# that writes the second copy has no business in the containers that read application data:
+# `MIRROR_PASSWORD`, `SCW_ACCESS_KEY_ID`, `SCW_SECRET_ACCESS_KEY`.
 mirror:
   bucket: ashudev-homelab-backup-2
   endpoint: s3.fr-par.scw.cloud
   region: fr-par
+  secretName: backup-mirror
 
 image:
   restic:

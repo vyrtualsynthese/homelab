@@ -99,7 +99,8 @@ keys at all.
 | `traefik-dashboard` | `kube-system` | `users` — the htpasswd line(s) for the dashboard's basic auth |
 | `traefik-ovh` | `kube-system` | `OVH_ENDPOINT`, `OVH_APPLICATION_KEY`, `OVH_APPLICATION_SECRET`, `OVH_CONSUMER_KEY` → `envFrom` on the Traefik pod; the consumer key is scoped to `/domain/zone/{ashudev.com,ashuvidz.com}/{record,record/*,refresh}` |
 | `n8n` | `n8n` | `encryption-key` → `N8N_ENCRYPTION_KEY`, the key n8n encrypts stored credentials with |
-| `backup-restic` | `backup` | `RESTIC_PASSWORD`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` (restic's names for any S3 store's pair; the values are OVH's), and for the second copy `MIRROR_PASSWORD`, `SCW_ACCESS_KEY_ID`, `SCW_SECRET_ACCESS_KEY` (Scaleway's) → `envFrom` in every job of `cluster/helm/backup`, and the mirror pair read by the `backup-copy` and `backup-prune` jobs |
+| `backup-restic` | `backup` | `RESTIC_PASSWORD`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` (restic's names for any S3 store's pair; the values are OVH's) → `envFrom` in every job of `cluster/helm/backup` |
+| `backup-mirror` | `backup` | `MIRROR_PASSWORD`, `SCW_ACCESS_KEY_ID`, `SCW_SECRET_ACCESS_KEY` (the second copy at Scaleway) → read by the `backup-copy` and `backup-prune` jobs alone; it is a separate Secret because every job on every node reads `backup-restic`, and a key that writes the mirror has no business there |
 | `k3s-etcd-snapshot-s3-config` | `kube-system` | type `etcd.k3s.cattle.io/s3-config-secret`; `etcd-s3-access-key`, `etcd-s3-secret-key`, `etcd-s3-endpoint`, `etcd-s3-region`, `etcd-s3-bucket`, `etcd-s3-folder`, `etcd-s3-retention`, `etcd-s3-skip-ssl-verify` → read by K3s itself on every snapshot, named by `etcd-s3-config-secret` in `/etc/rancher/k3s/config.yaml` |
 
 - **`traefik-dashboard` is keyed `users`, and the key name is the whole contract.** The Middleware
@@ -225,7 +226,9 @@ LAPI so the new value is registered.
 kubectl -n backup create secret generic backup-restic \
   --from-literal=RESTIC_PASSWORD='<value>' \
   --from-literal=AWS_ACCESS_KEY_ID='<value>' \
-  --from-literal=AWS_SECRET_ACCESS_KEY='<value>' \
+  --from-literal=AWS_SECRET_ACCESS_KEY='<value>'
+
+kubectl -n backup create secret generic backup-mirror \
   --from-literal=MIRROR_PASSWORD='<value>' \
   --from-literal=SCW_ACCESS_KEY_ID='<value>' \
   --from-literal=SCW_SECRET_ACCESS_KEY='<value>'
@@ -238,7 +241,10 @@ access_key_id` and `-raw secret_access_key` in that stack. They are not the stat
 must never be: that one reaches the OpenTofu state. The restic password is not an S3 credential at
 all — it encrypts the repository, and losing it loses the backups.
 
-The last three keys are the **second copy's**, and the copy job reads them for its destination only:
+`backup-mirror` holds the **second copy's** three keys, and only `backup-copy` and `backup-prune`
+read it. It is a Secret of its own on purpose: `backup-restic` is `envFrom` on every backup job on
+every node, and those containers read application data and NFS exports — a key that writes the
+mirror does not belong in them.
 
 - `MIRROR_PASSWORD` encrypts the four mirror repositories at Scaleway. It is deliberately a
   different password from `RESTIC_PASSWORD`: `restic copy` re-encrypts as it writes, so a stolen OVH
