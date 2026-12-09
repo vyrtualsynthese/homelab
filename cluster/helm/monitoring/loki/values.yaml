@@ -5,10 +5,12 @@ ingress:
   host: loki.kub.internal
   service: loki
   port: 3100
-  # The write door for the edge Pis' diagnostics. Loki authenticates nobody, and
-  # the read router is gated by `authentik-forwardauth`, which a host with no
-  # identity cannot pass. This route is write-only, and the allow-list is its
-  # gate: two addresses, the log sources themselves. Reads are unaffected.
+  # The write door for the edge Pis. Loki authenticates nobody, and the read
+  # router is gated by `authentik-forwardauth`, which a host with no identity
+  # cannot pass. This route is write-only, and the allow-list is its gate: two
+  # addresses, the log sources themselves. The Pis push their backup diagnostics
+  # here, and their Pi-hole FTL rate-limit lines (the 2026-12-09 change, once
+  # hosts-pi.sh setup runs). Reads are unaffected.
   push:
     enabled: true
     path: /loki/api/v1/push

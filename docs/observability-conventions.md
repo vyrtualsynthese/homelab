@@ -4,7 +4,7 @@
 > query Prometheus, Loki and Grafana without cluster access, and how metrics get in.
 >
 > **Use it when** you want a number out of the stack, or you are adding an exporter · **Verified**
-> 2026-11-26, with the Prometheus basic auth live · **Kind:** reference
+> 2026-12-09, with the Prometheus basic auth live · **Kind:** reference
 >
 > **Sources** `cluster/helm/monitoring/prometheus/values.yaml`,
 > `cluster/helm/monitoring/loki/values.yaml`, `cluster/helm/monitoring/grafana/values.yaml`,
@@ -149,7 +149,11 @@ It holds **no alert rules and no Alertmanager** (`alertmanager.enabled: false`,
 **Loki** — `https://loki.kub.internal`, behind `kube-system-authentik-forwardauth` on the `websecure`
 router, Admins only. Loki authenticates nobody itself (`auth_enabled: false`) and keeps 30 days of
 every namespace's logs, so the gate is the only access control, and `/loki/api/v1/*` has no
-exemption: the query API is exactly what it protects. There is no page to open on that host: `/ui/`
+exemption: the query API is exactly what it protects. The read door is gated; the one write door is a
+separate router on `/loki/api/v1/push`, allow-listed to the two edge Pis' addresses, which is how their
+backup diagnostics and their Pi-hole FTL rate-limit lines arrive — the latter from the 2026-12-09
+change, once `hosts-pi.sh setup` runs on each Pi. The two are off-cluster and hold no identity. There
+is no page to open on that host: `/ui/`
 is Loki's operational API (`/ui/api/v1/cluster/nodes` answers JSON) and its frontend is a Grafana
 plugin, so any other `/ui` path answers `307` to `/ui/404?path=…`. Logs are read in Grafana —
 Explore, or Logs Drilldown at `https://grafana.kub.internal/a/grafana-lokiexplore-app/explore`, which
@@ -246,6 +250,13 @@ Grafana's own data: where they live, and what that costs, is in
   `node_*` names it does publish are the textfile collector's own.
   `node_scrape_collector_success` answering `0` means the file was rejected, not
   that the sync is healthy.
+- **The edge Pi-hole FTL log is a stream, not a metric.** The 2026-12-09 change adds a Fluent Bit
+  service on each Pi that tails `/var/log/pihole/FTL.log`, keeps only the `Rate-limiting <ip> for at
+  least <n> seconds` and `Ending rate-limitation` lines, and pushes them to the Loki write door under
+  `{job="pihole-ftl", host="rbp0"|"rbp1"}`. It starts with `hosts-pi.sh setup`. This is the one
+  Pi-hole signal Prometheus does not hold: the exporter's summary has no per-client rate-limit state.
+  The rules are `PiholeRateLimitSustained` and `PiholeRateLimitRepeated`
+  ([`reference/alerts.md`](reference/alerts.md)).
 - **Argo CD's three components are annotation discovery since 2026-11-22**, on their **metrics
   Services** — controller 8082, repo-server 8084, server 8083 — not on the pods.
   `global.addPrometheusAnnotations` stamps the annotation; `controller.metrics` and

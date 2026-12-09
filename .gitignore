@@ -67,3 +67,6 @@ cluster/helm/security/*/Chart.lock
 # Python bytecode from the hack/ checkers
 __pycache__/
 *.pyc
+
+# Superpowers execution workspace (ledger, briefs, review packages)
+.superpowers/
