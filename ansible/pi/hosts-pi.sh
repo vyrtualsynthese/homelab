@@ -303,6 +303,13 @@ desired_caddyfile() {
     sed "s/@PANEL_HOST@/$(panel_host "$1")/g" "$TEMPLATES/Caddyfile"
 }
 
+# The log shipper's config, rendered per host because the Loki stream carries
+# the host name. The compose file stays identical; this file is the one per-host
+# value, like Caddyfile.
+desired_fluent_bit() {
+    sed "s/@EDGE_HOST@/$1/g" "$TEMPLATES/fluent-bit.conf"
+}
+
 # The settings both Pi-holes share. One template, no per-host value: the two
 # hosts must end up byte-identical, and 'verify' compares bytes.
 desired_pihole_settings() {
@@ -2042,10 +2049,13 @@ cmd_render() {
     local host="$1"
 
     require_templates
+    check_host "$host"
     echo "--- $STACK_DIR/docker-compose.yml"
     desired_compose
     echo "--- $STACK_DIR/Caddyfile"
     desired_caddyfile "$host"
+    echo "--- $STACK_DIR/fluent-bit.conf"
+    desired_fluent_bit "$host"
     echo "--- $STACK_DIR/etc-pihole-updatelists/pihole-updatelists.conf"
     cat "$TEMPLATES/pihole-updatelists.conf"
     echo "--- $STACK_DIR/etc-dnsmasq.d/02-my-wildcard-dns.conf"
@@ -2230,9 +2240,10 @@ retire_legacy_backup() {
 }
 
 cmd_setup() {
-    local host="$1" current_name pihole_changed=0 caddy_changed=0 netplan_changed=0 resolved_changed=0
+    local host="$1" current_name pihole_changed=0 caddy_changed=0 fluent_bit_changed=0 netplan_changed=0 resolved_changed=0
 
     require_templates
+    check_host "$host"
 
     current_name=""
     if [ -f "$ROOT/etc/hostname" ]; then
@@ -2272,6 +2283,10 @@ cmd_setup() {
     # the recreate at the bottom, the same rule pihole's files follow.
     write_abs "$ROOT$STACK_DIR/Caddyfile" "$(desired_caddyfile "$host")"
     caddy_changed="$CHANGED_THIS_WRITE"
+    # Bind-mounted by the shipper, like Caddyfile: a rewritten config is invisible
+    # to a running container until it is recreated.
+    write_abs "$ROOT$STACK_DIR/fluent-bit.conf" "$(desired_fluent_bit "$host")"
+    fluent_bit_changed="$CHANGED_THIS_WRITE"
     # Both files are bind-mounted by pihole, and a bind mount is resolved when
     # the container starts: a file written under a running pihole is invisible
     # to it until the container restarts. Hence the flag, and the recreate below.
@@ -2339,6 +2354,12 @@ cmd_setup() {
     # the only step that makes it.
     ensure_cert_modes
 
+    # The bind-mount sources for the shipper. Docker creates a missing source
+    # directory at start, but only once the pihole container is rebuilt; making
+    # them here gives the mount a directory to land on and `setup` a place the
+    # FTL log can be checked from.
+    install -d -m 0755 "$ROOT$STACK_DIR/logs/pihole" "$ROOT$STACK_DIR/logs/fluent-bit"
+
     if [ -z "$ROOT" ]; then
         # --remove-orphans is what takes a service off a host when this template
         # stops declaring it: `up -d` starts what the file names and leaves
@@ -2358,12 +2379,18 @@ cmd_setup() {
             ( cd "$STACK_DIR" && docker compose up -d --force-recreate caddy >/dev/null )
             echo "stack: docker compose up -d --force-recreate caddy"
         fi
-        # The three bridge services are the ones that resolve names through the
+        if [ "$fluent_bit_changed" -eq 1 ]; then
+            ( cd "$STACK_DIR" && docker compose up -d --force-recreate fluent-bit >/dev/null )
+            echo "stack: docker compose up -d --force-recreate fluent-bit"
+        fi
+        # The four bridge services are the ones that resolve names through the
         # host's file rather than Pi-hole answering for them; pihole and
-        # node_exporter share the host's namespace and need no recreate.
+        # node_exporter share the host's namespace and need no recreate. The
+        # shipper is the most resolution-dependent of the four: it must reach
+        # loki.kub.internal.
         if [ "$netplan_changed" -eq 1 ] || [ "$resolved_changed" -eq 1 ]; then
-            ( cd "$STACK_DIR" && docker compose up -d --force-recreate wg-easy caddy smartctl-exporter >/dev/null )
-            echo "stack: docker compose up -d --force-recreate wg-easy caddy smartctl-exporter"
+            ( cd "$STACK_DIR" && docker compose up -d --force-recreate wg-easy caddy smartctl-exporter fluent-bit >/dev/null )
+            echo "stack: docker compose up -d --force-recreate wg-easy caddy smartctl-exporter fluent-bit"
         fi
     else
         echo "stack: not started (PI_ROOT is set)"
@@ -2418,6 +2445,9 @@ cmd_verify() {
     fi
 
     if ! check_text "$ROOT$STACK_DIR/Caddyfile" "$(desired_caddyfile "$host")"; then
+        problems=1
+    fi
+    if ! check_text "$ROOT$STACK_DIR/fluent-bit.conf" "$(desired_fluent_bit "$host")"; then
         problems=1
     fi
 
@@ -2509,8 +2539,15 @@ cmd_verify() {
             echo "MISSING $ROOT$INTERNAL_CA: the internal root; run monitor --ca"
             problems=1
         fi
+        # The shipper reads this file; if the mount is missing or FTL cannot
+        # write it, the stream is silently empty while everything else is green.
+        if [ ! -f "$ROOT$STACK_DIR/logs/pihole/FTL.log" ]; then
+            echo "MISSING $ROOT$STACK_DIR/logs/pihole/FTL.log: the shipper has nothing to read"
+            problems=1
+        fi
     else
         echo "ca: the internal root is not checked under PI_ROOT"
+        echo "logs: FTL.log is not checked under PI_ROOT"
     fi
     if [ ! -f "$ROOT/usr/local/sbin/hosts-pi.sh" ]; then
         echo "MISSING $ROOT/usr/local/sbin/hosts-pi.sh"
