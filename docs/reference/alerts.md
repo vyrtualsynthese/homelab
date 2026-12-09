@@ -665,10 +665,11 @@ sum by (client, host) (count_over_time({job="pihole-ftl"} |= "Rate-limiting"
 The `sum by (client, host)` is what drops the captured `secs` from the series identity: without it,
 three episodes of 10, 20 and 60 seconds are three series of one, and the repeated rule never crosses
 its threshold. The client capture accepts IPv6 as well as IPv4, because the Pis listen on `::` too.
-The 10-second floor is what stays quiet for a burst that crosses the 1000 queries/minute limit at the
-end of a window; both name the client in the annotation and the Pi in `host`. The stream starts when
-the operator runs `sudo hosts-pi.sh setup rbp0` and `rbp1`, so until that run the rules read no data
-and stay quiet (`noDataState: OK`).
+The 10-second floor is what stays quiet for a burst that crosses the configured per-client limit
+(10000 queries/minute since 2026-12-10, raised from the 1000 default) at the end of a window; both
+name the client in the annotation and the Pi in `host`. The stream starts when the operator runs
+`sudo hosts-pi.sh setup rbp0` and `rbp1`, so until that run the rules read no data and stay quiet
+(`noDataState: OK`).
 
 **`SecurityStackBlind` is the rule that makes the other six believable**: each of them reports an event, and this one reports that nobody is watching for events. It is the only rule here with two
 datasources, so it is a classic condition over two queries rather than one expression —
