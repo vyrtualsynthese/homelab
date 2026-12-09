@@ -421,4 +421,4 @@ guard:
     repository: alpine/k8s
     # Matches the cluster's K3s (v1.36.6), so the client is not older than the
     # API server it talks to. The image carries `sh`, `awk` and `kubectl`.
-    tag: "1.36.2"
+    tag: "1.37.3"
