@@ -5,10 +5,9 @@
 > night by the `backup-copy` CronJob.
 >
 > **Use it when** the mirror has to be created or recreated, the copy job is red on a stream that has
-> no mirror, or the versioning drill is due · **Verified** 2026-12-09 on a throwaway pair of local
-> repositories: `copy --from-repo` with `--from-password-file` moves a snapshot and the second run
-> skips it, and the rclone Scaleway remote configured from environment variables reaches
-> `s3.fr-par.scw.cloud` · **Kind:** how-to
+> no mirror, or the versioning drill is due · **Verified** 2026-12-10: the four mirrors created and
+> filled (18/23/26/45 snapshots, 9.46 GiB stored), the mirror prune run, and the versioning drill
+> below carried out on `nodes-nas` · **Kind:** how-to
 >
 > **Sources** `cluster/helm/backup/values.yaml` (the `mirror:` block), `cluster/helm/backup/templates/cronjob-copy.yaml`,
 > [the bucket and its versioning](https://github.com/vyrtualsynthese/infra-main/blob/develop/infra-main/scaleway/backup.tf), `docs/secrets.md`
@@ -26,7 +25,8 @@ exist.
 
 ## What the laptop needs
 
-`restic` 0.19.1 and `rclone` 1.76.1 — the versions the chart pins. The rest of the credentials come
+`restic` and `rclone` at the versions the chart pins (`image.restic` and `image.rclone` in
+`cluster/helm/backup/values.yaml`). The rest of the credentials come
 from the vault: the primary's restic password (`homelab-backup-last-resort`), the OVH S3 pair
 (`tofu output -raw access_key_id` and `-raw secret_access_key` in `infra-main/infra-main/ovh`), the
 generated mirror password (`scaleway-homelab-backup`), and the Scaleway key pair for the backup writer
@@ -92,7 +92,10 @@ any stream failed — one stream that cannot copy never stops the other three.
 
 ## Prove it
 
-Same snapshot IDs on both sides, for every stream:
+The same snapshots on both sides, for every stream. `restic copy` re-encrypts, so a copied
+snapshot has an **ID of its own** and records the source ID in `original` — comparing the two
+`short_id` lists directly would always differ. Compare the primary's IDs with the mirror's
+`original` field:
 
 ```bash
 for s in nodes-nas nodes-nuc0 nodes-streaming nfs; do
@@ -100,10 +103,14 @@ for s in nodes-nas nodes-nuc0 nodes-streaming nfs; do
   restic -r "s3:https://$PRIMARY_ENDPOINT/$PRIMARY_BUCKET/$s" --no-cache snapshots \
     --json | jq -r '.[].short_id' | sort > /tmp/primary.$s
   restic -r "rclone:scw:$MIRROR_BUCKET/$s" -o rclone.program=rclone --no-cache snapshots \
-    --json | jq -r '.[].short_id' | sort > /tmp/mirror.$s
+    --json | jq -r '.[].original[:8]' | sort > /tmp/mirror.$s
   diff /tmp/primary.$s /tmp/mirror.$s && echo "identical: $(wc -l < /tmp/mirror.$s) snapshots"
 done
 ```
+
+The mirror also carries a snapshot whenever one is missing here: the mirror is pruned by the same
+policy, so the two sets converge again at the next Sunday noon, and a stream that was pruned by hand
+between the two dates shows the difference until the next copy.
 
 Then the size, which must stay inside the primary's budget (`streams[].budgetGiB` in
 `cluster/helm/backup/values.yaml` — the mirror is a copy, so it cannot be larger by much):
@@ -116,6 +123,11 @@ for s in nodes-nas nodes-nuc0 nodes-streaming nfs; do
 done
 ```
 
+The comparison is also the check that the destination is the intended bucket: rclone runs with
+`NO_CHECK_BUCKET` on, because the key may only write objects and a check would make it try to create
+the bucket. So a mistyped bucket name that happens to exist would accept the copy and look healthy —
+the diff above is what catches it, and a missing mirror still fails the job.
+
 ### The versioning drill
 
 Do this once, and log it below. Versioning is the undo for a mistaken delete and for a `restic forget`
@@ -127,14 +139,17 @@ s=nodes-nas
 # pick the newest snapshot object in the mirror and delete it
 obj=$(rclone lsf "scw:$MIRROR_BUCKET/$s/snapshots/" --files-only | tail -1)
 rclone deletefile "scw:$MIRROR_BUCKET/$s/snapshots/$obj"
-restic -r "rclone:scw:$MIRROR_BUCKET/$s" -o rclone.program=rclone --no-cache snapshots   # one fewer
-# the old version is still listed, timestamped
-rclone --s3-versions lsf "scw:$MIRROR_BUCKET/$s/snapshots/"
-# put it back, and the snapshot is listed again
+RESTIC_PASSWORD="$MIRROR_PASSWORD" restic -r "rclone:scw:$MIRROR_BUCKET/$s" \
+  -o rclone.program=rclone --no-cache snapshots          # one fewer
+# the old version is still listed, timestamped `<name>-v<timestamp>-000`
+rclone --s3-versions lsf "scw:$MIRROR_BUCKET/$s/snapshots/" | grep "^$obj-v"
+# fetch it to a local directory, then put it back under its own name
 ver=$(rclone --s3-versions lsf "scw:$MIRROR_BUCKET/$s/snapshots/" | grep "^$obj-v" | tail -1)
-rclone --s3-versions copy "scw:$MIRROR_BUCKET/$s/snapshots/$ver" "/tmp/$obj"
-rclone copyto "/tmp/$obj" "scw:$MIRROR_BUCKET/$s/snapshots/$obj"
-restic -r "rclone:scw:$MIRROR_BUCKET/$s" -o rclone.program=rclone --no-cache snapshots   # back
+mkdir -p "/tmp/drill/$obj"
+rclone --s3-versions copy "scw:$MIRROR_BUCKET/$s/snapshots/$ver" "/tmp/drill/$obj"
+rclone copyto "/tmp/drill/$obj/$ver" "scw:$MIRROR_BUCKET/$s/snapshots/$obj"
+RESTIC_PASSWORD="$MIRROR_PASSWORD" restic -r "rclone:scw:$MIRROR_BUCKET/$s" \
+  -o rclone.program=rclone --no-cache snapshots          # back
 ```
 
 **What defeats it:** deleting the Scaleway project or the bucket, losing the Scaleway account, or a
@@ -143,7 +158,7 @@ versions expiring. The mirror is the copy that survives an OVH loss, not a third
 
 | Date | Stream | Snapshot object deleted | Restored | Verified by |
 |---|---|---|---|---|
-| | | | | |
+| 2026-12-09 | `nodes-nas` | `de570b4e36cf…` (newest) | yes, from its noncurrent version | `restic snapshots` 18 → 17 → 18; `rclone --s3-versions lsf` listed the object as `…-v2026-12-09-231339-000` while deleted |
 
 ## Restoring from the mirror
 

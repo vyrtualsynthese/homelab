@@ -191,11 +191,12 @@ class PruneTests(unittest.TestCase):
 
     def test_forgets_each_repository_with_the_agreed_retention(self):
         script = scripts()["prune.sh"]
-        for flag in ("--keep-daily 7", "--keep-weekly 4", "--keep-monthly 12", "--prune",
+        for flag in ("--keep-daily", "--keep-weekly", "--keep-monthly", "--prune",
                      "--retry-lock 6h"):
             self.assertIn(flag, script)
         for repo in ("nodes-nas", "nodes-nuc0", "nodes-streaming", "nfs"):
             self.assertIn(repo, script)
+        self.assertIn('forget "$RESTIC_PASSWORD" "s3:', script)
 
     def prune_block(self, script, name):
         start = script.index(f'echo "prune {name}:')
@@ -205,15 +206,14 @@ class PruneTests(unittest.TestCase):
     def test_only_the_irreplaceable_stream_keeps_years(self):
         # The operator's decision on 2026-11-22 (task #541): the Syncthing photos and the
         # koillection uploads stay recoverable for ten years. The nfs stream inherits the
-        # daily and weekly tail and overrides the monthly one; the other three keep 7/4/12.
+        # daily and weekly tail and overrides the monthly one; the other three keep 7/4/12 and
+        # pass an empty yearly, which the function reads as "no --keep-yearly flag".
         script = scripts()["prune.sh"]
         nfs = self.prune_block(script, "nfs")
-        for flag in ("--keep-daily 7", "--keep-weekly 4", "--keep-monthly 24", "--keep-yearly 10"):
-            self.assertIn(flag, nfs)
+        self.assertIn('7 4 24 "10"', nfs)
         for repo in ("nodes-nas", "nodes-nuc0", "nodes-streaming"):
             block = self.prune_block(script, repo)
-            self.assertIn("--keep-monthly 12", block)
-            self.assertNotIn("--keep-yearly", block)
+            self.assertIn('7 4 12 ""', block)
 
     def test_retention_comes_from_values(self):
         text = (CHART / "values.yaml").read_text()
@@ -240,23 +240,32 @@ class PruneTests(unittest.TestCase):
     def test_prune_runs_one_repository_at_a_time(self):
         # Two restic processes on one repository would fight over the lock; the loop is a
         # sequence, not a fan-out. Each stream's mirror is a repository of its own, pruned
-        # after its primary in the same pass.
+        # after its primary in the same pass through the one `forget` function.
         script = scripts()["prune.sh"]
-        self.assertEqual(script.count("restic -r"),
+        self.assertEqual(script.count("restic -r"), 1)
+        self.assertEqual(script.count("forget \""),
                          2 * len([s for s in values()["streams"] if not s.get("external")]))
 
     def test_each_mirror_is_pruned_with_the_primarys_flags(self):
         # `restic copy` never removes a snapshot, so without this second `forget` the mirror
-        # would keep every snapshot ever taken. The flags come from the same `backup.retention`
-        # helper, so the two tails cannot drift.
+        # would keep every snapshot ever taken. One function carries the flags for both sides,
+        # and the retention numbers come from the same `backup.retention` helper.
         script = scripts()["prune.sh"]
+        fn = script[script.index("forget() {"):script.index('echo "prune 4')]
+        for flag in ("--keep-daily", "--keep-weekly", "--keep-monthly", "--prune"):
+            self.assertIn(flag, fn)
         for name in ("nodes-nas", "nodes-nuc0", "nodes-streaming", "nfs"):
             mirror = script[script.index(f'echo "prune {name} mirror:'):]
             mirror = mirror[:mirror.index('|| failed=1')]
             self.assertIn(f"rclone:scw:{values()['mirror']['bucket']}/{name}", mirror)
-            self.assertIn("--keep-daily", mirror)
-            self.assertIn("--prune", mirror)
-            self.assertIn('RESTIC_PASSWORD="$MIRROR_PASSWORD"', mirror)
+            self.assertIn('forget "$MIRROR_PASSWORD"', mirror)
+        nfs = script[script.index('echo "prune nfs mirror:'):]
+        nfs = nfs[:nfs.index('|| failed=1')]
+        self.assertIn('7 4 24 "10"', nfs)
+        for name in ("nodes-nas", "nodes-nuc0", "nodes-streaming"):
+            block = script[script.index(f'echo "prune {name} mirror:'):]
+            block = block[:block.index('|| failed=1')]
+            self.assertIn('7 4 12 ""', block)
 
     def test_the_prune_leaves_the_pi_streams_to_their_hosts(self):
         # A Pi writes and prunes its own repository; a prune from the cluster would race the
@@ -306,9 +315,13 @@ class CopyTests(unittest.TestCase):
         mounts = pod["containers"][0]["volumeMounts"]
         self.assertIn({"name": "primary-password", "mountPath": "/secrets/primary", "readOnly": True}, mounts)
 
-    def test_the_mirror_is_addressed_through_rclone_and_pruned_like_the_primary(self):
-        script = scripts()["copy.sh"]
-        self.assertIn("-o rclone.program=/shared/rclone", script)
+    def test_rclone_is_on_the_path_of_both_jobs(self):
+        # The binary is copied into /shared by the init container; restic's rclone backend
+        # runs `rclone` from PATH.
+        for name in ("backup-copy", "backup-prune"):
+            pod = pod_of(name)
+            env = {e["name"]: e for e in pod["containers"][0]["env"]}
+            self.assertEqual(env["PATH"]["value"], "/shared:/usr/local/bin:/usr/bin:/bin")
 
     def test_the_job_carries_both_providers_credentials(self):
         pod = pod_of("backup-copy")
@@ -324,6 +337,29 @@ class CopyTests(unittest.TestCase):
                          "SCW_SECRET_ACCESS_KEY")
         # The key writes objects only: rclone must not check or create the bucket.
         self.assertEqual(env["RCLONE_CONFIG_SCW_NO_CHECK_BUCKET"]["value"], "true")
+
+    def test_the_mirror_keys_live_in_their_own_secret(self):
+        # Every job on every node reads `backup-restic`, so a key that writes the second copy
+        # must not be in it: the mirror's password and Scaleway pair are `backup-mirror`, read
+        # by the copy and prune jobs alone.
+        self.assertEqual(values()["mirror"]["secretName"], "backup-mirror")
+        for name in ("backup-copy", "backup-prune"):
+            pod = pod_of(name)
+            container = pod["containers"][0]
+            self.assertEqual([e["secretRef"]["name"] for e in container["envFrom"]],
+                             ["backup-restic"])
+            for var in container["env"]:
+                ref = var.get("valueFrom", {}).get("secretKeyRef")
+                if ref and ref["key"] in ("MIRROR_PASSWORD", "SCW_ACCESS_KEY_ID", "SCW_SECRET_ACCESS_KEY"):
+                    self.assertEqual(ref["name"], "backup-mirror", var["name"])
+
+    def test_rclone_and_the_secret_file_are_least_privilege(self):
+        pod = pod_of("backup-copy")
+        init = pod["initContainers"][0]
+        self.assertFalse(init["securityContext"]["allowPrivilegeEscalation"])
+        self.assertEqual(init["securityContext"]["capabilities"]["drop"], ["ALL"])
+        volume = next(v for v in pod["volumes"] if v["name"] == "primary-password")
+        self.assertEqual(volume["secret"]["defaultMode"], 0o400)
 
     def test_rclone_is_copied_out_of_its_pinned_image(self):
         pod = pod_of("backup-copy")

@@ -36,7 +36,6 @@ data:
     # read from RESTIC_FROM_PASSWORD — restic 0.19 reads no such variable for `copy` — so it is
     # passed as the Secret key mounted at /secrets/primary/password.
     if restic -r "{{ include "backup.mirrorRepository" (dict "root" $ "name" .name) }}" \
-      -o rclone.program=/shared/rclone \
       copy --from-repo "{{ include "backup.repository" (dict "root" $ "name" .name) }}" \
       --from-password-file /secrets/primary/password \
       --retry-lock 2h; then
@@ -63,32 +62,32 @@ data:
     # Each cluster stream is pruned twice: the primary with RESTIC_PASSWORD, then its mirror
     # with MIRROR_PASSWORD. Without the second pass the mirror would keep every snapshot ever
     # copied, because `restic copy` never removes one.
+    # One `forget`, called once per repository, so the primary's flags and the mirror's cannot
+    # drift apart; the password is an argument because the two sides have different ones.
     set -u
     : "${RESTIC_PASSWORD:?}" "${MIRROR_PASSWORD:?}"
     failed=0
+    forget() {
+      pw=$1 repo=$2 daily=$3 weekly=$4 monthly=$5 yearly=$6
+      set -- forget --retry-lock 6h \
+        --keep-daily "$daily" --keep-weekly "$weekly" --keep-monthly "$monthly"
+      [ -n "$yearly" ] && set -- "$@" --keep-yearly "$yearly"
+      RESTIC_PASSWORD="$pw" restic -r "$repo" "$@" --prune
+    }
     {{- $pruned := list }}
     {{- range .Values.streams }}{{ if not .external }}{{ $pruned = append $pruned . }}{{ end }}{{ end }}
     echo "prune {{ $pruned | len }} repositories, each with its mirror"
     {{- range $pruned }}
     {{- $ret := include "backup.retention" (dict "root" $ "stream" .) | fromJson }}
-    echo "prune {{ .name }}: daily {{ $ret.daily }}, weekly {{ $ret.weekly }}, monthly {{ $ret.monthly }}{{ if $ret.yearly }}, yearly {{ $ret.yearly }}{{ end }}"
-    restic -r "{{ include "backup.repository" (dict "root" $ "name" .name) }}" forget \
-      --retry-lock 6h \
-      --keep-daily {{ $ret.daily }} \
-      --keep-weekly {{ $ret.weekly }} \
-      --keep-monthly {{ $ret.monthly }}{{ if $ret.yearly }} \
-      --keep-yearly {{ $ret.yearly }}{{ end }} \
-      --prune || failed=1
-    echo "prune {{ .name }} mirror: daily {{ $ret.daily }}, weekly {{ $ret.weekly }}, monthly {{ $ret.monthly }}{{ if $ret.yearly }}, yearly {{ $ret.yearly }}{{ end }}"
-    RESTIC_PASSWORD="$MIRROR_PASSWORD" \
-    restic -r "{{ include "backup.mirrorRepository" (dict "root" $ "name" .name) }}" \
-      -o rclone.program=/shared/rclone \
-      forget \
-      --retry-lock 6h \
-      --keep-daily {{ $ret.daily }} \
-      --keep-weekly {{ $ret.weekly }} \
-      --keep-monthly {{ $ret.monthly }}{{ if $ret.yearly }} \
-      --keep-yearly {{ $ret.yearly }}{{ end }} \
-      --prune || failed=1
+    {{- $tail := printf "daily %d, weekly %d, monthly %d" (int $ret.daily) (int $ret.weekly) (int $ret.monthly) }}
+    {{- if $ret.yearly }}{{ $tail = printf "%s, yearly %d" $tail (int $ret.yearly) }}{{ end }}
+    {{- $yearly := "" }}{{ if $ret.yearly }}{{ $yearly = printf "%d" (int $ret.yearly) }}{{ end }}
+    echo "prune {{ .name }}: {{ $tail }}"
+    forget "$RESTIC_PASSWORD" "{{ include "backup.repository" (dict "root" $ "name" .name) }}" \
+      {{ $ret.daily }} {{ $ret.weekly }} {{ $ret.monthly }} "{{ $yearly }}" || failed=1
+    echo "prune {{ .name }} mirror: {{ $tail }}"
+    forget "$MIRROR_PASSWORD" \
+      "{{ include "backup.mirrorRepository" (dict "root" $ "name" .name) }}" \
+      {{ $ret.daily }} {{ $ret.weekly }} {{ $ret.monthly }} "{{ $yearly }}" || failed=1
     {{- end }}
     [ "$failed" -eq 0 ]

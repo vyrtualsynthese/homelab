@@ -71,7 +71,7 @@ the four the cluster writes; the two edge repositories are their hosts' to copy.
 | Objects | Runs | Reads |
 |---|---|---|
 | `backup-node-nas`, `backup-node-nuc0`, `backup-node-streaming` | 04:30, 05:00, 05:30 Europe/Paris | the node's `local-path` roots and its host configuration |
-| `backup-nfs` | 06:00 | the `nas` exports: syncthing, koillection uploads, the ACME store, the qBittorrent config export — and its own `exclude` words, naming the ones that match nothing |
+| `backup-nfs` | 06:00 | the `nas` exports: syncthing, koillection uploads and the ACME store — and its own `exclude` words, naming the ones that match nothing |
 | `backup-copy` | 07:00 | each of the four cluster repositories, copied to its mirror at Scaleway: `restic copy` reads the OVH one natively and writes through rclone, because one restic process cannot hold two S3 accounts |
 | `backup-prune` | Sunday 12:00 | every repository, each with its own policy: `forget --keep-daily 7 --keep-weekly 4 --keep-monthly 12`, and on the `nfs` stream `--keep-monthly 24 --keep-yearly 10`. Each cluster stream's mirror is pruned in the same pass with the same flags: `restic copy` never removes a snapshot, so without that second `forget` the mirror would keep every one ever taken |
 | `backup-verify` | 08:30 | every repository: newest snapshot age, size against budget, each `sqlite` row's staged database, each `mustMatch` row's files, each control-plane server's own etcd upload, and each node row's `exclude` entries that matched nothing |

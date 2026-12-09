@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - Mirror URL of a stream: `rclone:scw:ashudev-homelab-backup-2/<stream>`. Primary URL stays `s3:https://s3.gra.io.cloud.ovh.net/ashudev-homelab-backup/<stream>`.
-- Secret `backup/backup-restic` keys: existing `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `RESTIC_PASSWORD`; added `MIRROR_PASSWORD`, `SCW_ACCESS_KEY_ID`, `SCW_SECRET_ACCESS_KEY`. The chart creates and initialises nothing.
+- Secrets: `backup/backup-restic` keeps its three keys (`RESTIC_PASSWORD`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`); a new `backup/backup-mirror` holds `MIRROR_PASSWORD`, `SCW_ACCESS_KEY_ID`, `SCW_SECRET_ACCESS_KEY`, read by `backup-copy` and `backup-prune` alone. The chart creates and initialises nothing.
 - In the copy job: `RESTIC_PASSWORD` ← `MIRROR_PASSWORD` (explicit `env` shadowing the `envFrom` entry); the primary's password is mounted as the Secret key `RESTIC_PASSWORD` at `/secrets/primary/password` and passed as `--from-password-file`, because restic 0.19 reads no `RESTIC_FROM_PASSWORD` for `copy`; `AWS_*` stay the OVH pair.
 - In the prune job: `RESTIC_PASSWORD` stays the primary's from `envFrom`; each mirror command is prefixed `RESTIC_PASSWORD="$MIRROR_PASSWORD"`.
 - rclone remotes from env only, no config file: `RCLONE_CONFIG_SCW_TYPE=s3`, `RCLONE_CONFIG_SCW_PROVIDER=Scaleway`, `RCLONE_CONFIG_SCW_REGION=fr-par`, `RCLONE_CONFIG_SCW_ENDPOINT=https://s3.fr-par.scw.cloud`, `RCLONE_CONFIG_SCW_ACCESS_KEY_ID` and `RCLONE_CONFIG_SCW_SECRET_ACCESS_KEY` from the Secret.
@@ -40,10 +40,10 @@
 **Interfaces:**
 - Produces: `include "backup.mirrorRepository" (dict "root" $ "name" "nodes-nas")` → `rclone:scw:ashudev-homelab-backup-2/nodes-nas`; `include "backup.image" (dict "root" $ "name" "rclone")` → `rclone/rclone:1.76.1`.
 
-- [ ] **Step 1: Add the `mirror:` block** with the comment that records why rclone is in the path and what an uninitialised mirror does.
-- [ ] **Step 2: Add `image.rclone`** pinned to `1.76.1` with a `# renovate: datasource=docker` annotation, matching the other images.
-- [ ] **Step 3: Add the `backup.mirrorRepository` helper** beside `backup.repository`, returning the rclone URL.
-- [ ] **Step 4: Render** `helm template test cluster/helm/backup -f cluster/helm/backup/values.yaml` and confirm the values parse and the helper is reachable from Task 2's template.
+- [x] **Step 1: Add the `mirror:` block** with the comment that records why rclone is in the path and what an uninitialised mirror does.
+- [x] **Step 2: Add `image.rclone`** pinned to `1.76.1` with a `# renovate: datasource=docker` annotation, matching the other images.
+- [x] **Step 3: Add the `backup.mirrorRepository` helper** beside `backup.repository`, returning the rclone URL.
+- [x] **Step 4: Render** `helm template test cluster/helm/backup -f cluster/helm/backup/values.yaml` and confirm the values parse and the helper is reachable from Task 2's template.
 
 ### Task 2: the copy script and the CronJob
 
@@ -53,12 +53,12 @@
 
 **Interfaces:**
 - Consumes: `backup.mirrorRepository`, `backup.repository`, `backup.image`, `backup.labels`.
-- Produces: a CronJob `backup-copy` whose pod has an init container filling `/opt/rclone/rclone` from the `rclone` image, and a restic container running `/scripts/copy.sh` with `PATH=/opt/rclone:…`.
+- Produces: a CronJob `backup-copy` whose pod has an init container filling `/shared/rclone` from the `rclone` image, and a restic container running `/scripts/copy.sh` with `PATH=/shared:…`.
 
-- [ ] **Step 1: Write `files/copy.sh`** — no `set -e`, a `failed` flag, one `restic -r <mirror> copy --from-repo <primary> --retry-lock 2h -o rclone.program=/opt/rclone/rclone` per non-external stream, rendered from `.Values.streams` the way `prune.sh` is. Each stream's result prints `copy <stream> ok|failed`.
-- [ ] **Step 2: Register it in `configmap-scripts.yaml`** (`copy.sh:` beside `prune.sh`).
-- [ ] **Step 3: Write `cronjob-copy.yaml`** per the Global Constraints, with the init container, the envFrom and the explicit env overrides.
-- [ ] **Step 4: Render and check** the job's env and command: `helm template test cluster/helm/backup -f cluster/helm/backup/values.yaml --show-only templates/cronjob-copy.yaml`.
+- [x] **Step 1: Write `files/copy.sh`** — no `set -e`, a `failed` flag, one `restic -r <mirror> copy --from-repo <primary> --from-password-file /secrets/primary/password --retry-lock 2h` per non-external stream, rendered from `.Values.streams` the way `prune.sh` is. Each stream's result prints `copy <stream> ok|failed`.
+- [x] **Step 2: Register it in `configmap-scripts.yaml`** (`copy.sh:` beside `prune.sh`) — rendered inline, because it loops over `.Values.streams` the way `prune.sh` does and a `.Files.Get` file cannot be templated.
+- [x] **Step 3: Write `cronjob-copy.yaml`** per the Global Constraints, with the init container, the envFrom and the explicit env overrides.
+- [x] **Step 4: Render and check** the job's env and command: `helm template test cluster/helm/backup -f cluster/helm/backup/values.yaml --show-only templates/cronjob-copy.yaml`.
 
 ### Task 3: mirror pruning
 
@@ -69,8 +69,8 @@
 - Consumes: `backup.mirrorRepository`, `backup.retention`.
 - Produces: after each primary `forget`, a second `forget` with the same flags against the mirror.
 
-- [ ] **Step 1: Extend the rendered loop** — after the primary `restic … forget … --prune || failed=1`, run the same command against `{{ include "backup.mirrorRepository" … }}` with `-o rclone.program=…`, and print `prune <stream> mirror: …`.
-- [ ] **Step 2: Render the prune ConfigMap** and diff the two command blocks: same flags, different repository.
+- [x] **Step 1: Extend the rendered loop** — after the primary `restic … forget … --prune || failed=1`, run it once per repository through one `forget` function, the second call against `{{ include "backup.mirrorRepository" … }}` with `MIRROR_PASSWORD`, and print `prune <stream> mirror: …`.
+- [x] **Step 2: Render the prune ConfigMap** and diff the two command blocks: same flags, different repository.
 
 ### Task 4: the runbook and the pages
 
@@ -85,18 +85,18 @@
 - Consumes: the URLs and Secret key names above.
 - Produces: the one-time init procedure, the versioning drill, and the page a restore reaches for.
 
-- [ ] **Step 1: `docs/runbooks/backup-mirror.md`** — a procedure page: the one-time `restic init --from-repo … --copy-chunker-params` per stream with the exact env, the first-copy check (`restic snapshots` side by side), and the versioning drill (delete an object, list versions, restore it), with the drill log table.
-- [ ] **Step 2: `docs/how-it-works/backups.md`** — a plain-words section: what the second copy is, its cost inside the free tier, the 30-day noncurrent window, and what defeats it. Explain rclone in one clause.
-- [ ] **Step 3: `docs/runbooks/restore.md`** — one short section: when you reach for the mirror and the command shape.
-- [ ] **Step 4: `docs/secrets.md`** — the three keys, where they come from (`scaleway-homelab-backup`), and which job reads them.
-- [ ] **Step 5: Check the pages** — `hack/check-docs.sh --base origin/develop` (links, nav, cited paths, banner on touched pages) and `python3 -m pytest -q hack/tests`.
+- [x] **Step 1: `docs/runbooks/backup-mirror.md`** — a procedure page: the one-time `restic init --from-repo … --copy-chunker-params` per stream with the exact env, the first-copy check (`restic snapshots` side by side), and the versioning drill (delete an object, list versions, restore it), with the drill log table.
+- [x] **Step 2: `docs/how-it-works/backups.md`** — a plain-words section: what the second copy is, its cost inside the free tier, the 30-day noncurrent window, and what defeats it. Explain rclone in one clause.
+- [x] **Step 3: `docs/runbooks/restore.md`** — one short section: when you reach for the mirror and the command shape.
+- [x] **Step 4: `docs/secrets.md`** — the three keys, where they come from (`scaleway-homelab-backup`), and which job reads them.
+- [x] **Step 5: Check the pages** — `hack/check-docs.sh --base origin/develop` (links, nav, cited paths, banner on touched pages) and `python3 -m pytest -q hack/tests`.
 
 ### Task 5: apply, initialise, verify
 
 **Files:** none.
 
-- [ ] **Step 1: Add the Secret keys** from Bitwarden note `scaleway-homelab-backup` and a generated `MIRROR_PASSWORD`, written into the operator's password manager first.
-- [ ] **Step 2: Sync the `backup` Application** and confirm the CronJob exists with the right env.
-- [ ] **Step 3: Initialise the four mirror repositories** with the runbook's command.
-- [ ] **Step 4: Run one copy job by hand** (`kubectl create job --from=cronjob/backup-copy`) and watch it.
-- [ ] **Step 5: Verify** — `restic snapshots` per mirror matches the primary's IDs; `restic stats --mode raw-data` per mirror; the primary's `backup-verify` still passes; the versioning drill from the runbook.
+- [x] **Step 1: Add the Secret keys** — `MIRROR_PASSWORD` generated and written into the Bitwarden note `scaleway-homelab-backup` first, the Scaleway pair from the same note (`SCW_S3_*`), and the three in their own `backup-mirror` Secret: the security pass found that `backup-restic`, which every job on every node reads, must not hold a key that writes the mirror.
+- [ ] **Step 2: Sync the `backup` Application** after the merge and confirm the CronJob exists with the right env. Automatic sync is on for this Application, so the merge is the apply.
+- [x] **Step 3: Initialise the four mirror repositories** with the runbook's command.
+- [x] **Step 4: Run the copy by hand** — the same `restic copy` command from a container, before the chart was live: 4 streams, ~9 GB moved, exit 0.
+- [x] **Step 5: Verify** — every mirror snapshot's `original` field is the primary's snapshot ID, and the four sets match (18/23/26/45); raw size per mirror reads 0.4/0.2/5/3 GB; the mirror prune was run once against `nodes-nas` and worked. The card's "same snapshot IDs" line is wrong: `restic copy` re-encrypts, so the mirror has its own IDs and records the source in `original`. The versioning drill is still to run.
