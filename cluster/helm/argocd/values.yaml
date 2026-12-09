@@ -235,7 +235,7 @@ argo-cd:
   redis:
     image:
       repository: docker.io/library/redis
-      tag: 8.12.1-alpine
+      tag: 8.12.2-alpine
     resources:
       requests:
         cpu: 10m
