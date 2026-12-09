@@ -18,6 +18,35 @@ data:
   # The verifier: reads every repository and says whether it is still advancing.
   verify.py: |
 {{ .Files.Get "files/verify.py" | indent 4 }}
+  # One restic copy per cluster stream: the OVH repository is the source, the Scaleway bucket
+  # of values.mirror the destination. `copy` re-encrypts under the destination's own key, so
+  # the mirror has its own password, and it never deletes, which is what the prune job's mirror
+  # half is for. The source is opened natively and the destination through rclone, because one
+  # restic process cannot hold two S3 accounts. Not `set -e`: one stream that cannot copy must
+  # not leave the other three uncopied. Each failure is remembered and the last test fails the
+  # job.
+  copy.sh: |
+    #!/bin/sh
+    set -u
+    : "${RESTIC_PASSWORD:?}"
+    failed=0
+    {{- range .Values.streams }}{{ if not .external }}
+    echo "copy {{ .name }}"
+    # RESTIC_PASSWORD is the mirror's, from the job's own env. The source's password is not
+    # read from RESTIC_FROM_PASSWORD — restic 0.19 reads no such variable for `copy` — so it is
+    # passed as the Secret key mounted at /secrets/primary/password.
+    if restic -r "{{ include "backup.mirrorRepository" (dict "root" $ "name" .name) }}" \
+      -o rclone.program=/shared/rclone \
+      copy --from-repo "{{ include "backup.repository" (dict "root" $ "name" .name) }}" \
+      --from-password-file /secrets/primary/password \
+      --retry-lock 2h; then
+      echo "copy {{ .name }} ok"
+    else
+      echo "copy {{ .name }} failed"
+      failed=1
+    fi
+    {{- end }}{{ end }}
+    [ "$failed" -eq 0 ]
   # Weekly forget + prune, rendered here so the retention numbers come from values.yaml and
   # exist in one place only. Each repository gets its own policy: the shared tail, with
   # whatever that stream overrides under its `retention:`.
@@ -31,16 +60,30 @@ data:
     # `forget` carries no --host because each repository holds exactly one host.
     # An `external` stream is written by its own host, which prunes it on its own timer:
     # a prune from here would race that host's `forget` over the lock.
+    # Each cluster stream is pruned twice: the primary with RESTIC_PASSWORD, then its mirror
+    # with MIRROR_PASSWORD. Without the second pass the mirror would keep every snapshot ever
+    # copied, because `restic copy` never removes one.
     set -u
-    : "${RESTIC_PASSWORD:?}"
+    : "${RESTIC_PASSWORD:?}" "${MIRROR_PASSWORD:?}"
     failed=0
     {{- $pruned := list }}
     {{- range .Values.streams }}{{ if not .external }}{{ $pruned = append $pruned . }}{{ end }}{{ end }}
-    echo "prune {{ $pruned | len }} repositories"
+    echo "prune {{ $pruned | len }} repositories, each with its mirror"
     {{- range $pruned }}
     {{- $ret := include "backup.retention" (dict "root" $ "stream" .) | fromJson }}
     echo "prune {{ .name }}: daily {{ $ret.daily }}, weekly {{ $ret.weekly }}, monthly {{ $ret.monthly }}{{ if $ret.yearly }}, yearly {{ $ret.yearly }}{{ end }}"
     restic -r "{{ include "backup.repository" (dict "root" $ "name" .name) }}" forget \
+      --retry-lock 6h \
+      --keep-daily {{ $ret.daily }} \
+      --keep-weekly {{ $ret.weekly }} \
+      --keep-monthly {{ $ret.monthly }}{{ if $ret.yearly }} \
+      --keep-yearly {{ $ret.yearly }}{{ end }} \
+      --prune || failed=1
+    echo "prune {{ .name }} mirror: daily {{ $ret.daily }}, weekly {{ $ret.weekly }}, monthly {{ $ret.monthly }}{{ if $ret.yearly }}, yearly {{ $ret.yearly }}{{ end }}"
+    RESTIC_PASSWORD="$MIRROR_PASSWORD" \
+    restic -r "{{ include "backup.mirrorRepository" (dict "root" $ "name" .name) }}" \
+      -o rclone.program=/shared/rclone \
+      forget \
       --retry-lock 6h \
       --keep-daily {{ $ret.daily }} \
       --keep-weekly {{ $ret.weekly }} \

@@ -99,7 +99,7 @@ keys at all.
 | `traefik-dashboard` | `kube-system` | `users` — the htpasswd line(s) for the dashboard's basic auth |
 | `traefik-ovh` | `kube-system` | `OVH_ENDPOINT`, `OVH_APPLICATION_KEY`, `OVH_APPLICATION_SECRET`, `OVH_CONSUMER_KEY` → `envFrom` on the Traefik pod; the consumer key is scoped to `/domain/zone/{ashudev.com,ashuvidz.com}/{record,record/*,refresh}` |
 | `n8n` | `n8n` | `encryption-key` → `N8N_ENCRYPTION_KEY`, the key n8n encrypts stored credentials with |
-| `backup-restic` | `backup` | `RESTIC_PASSWORD`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` (restic's names for any S3 store's pair; the values are OVH's) → `envFrom` in every job of `cluster/helm/backup` |
+| `backup-restic` | `backup` | `RESTIC_PASSWORD`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` (restic's names for any S3 store's pair; the values are OVH's), and for the second copy `MIRROR_PASSWORD`, `SCW_ACCESS_KEY_ID`, `SCW_SECRET_ACCESS_KEY` (Scaleway's) → `envFrom` in every job of `cluster/helm/backup`, and the mirror pair read by the `backup-copy` and `backup-prune` jobs |
 | `k3s-etcd-snapshot-s3-config` | `kube-system` | type `etcd.k3s.cattle.io/s3-config-secret`; `etcd-s3-access-key`, `etcd-s3-secret-key`, `etcd-s3-endpoint`, `etcd-s3-region`, `etcd-s3-bucket`, `etcd-s3-folder`, `etcd-s3-retention`, `etcd-s3-skip-ssl-verify` → read by K3s itself on every snapshot, named by `etcd-s3-config-secret` in `/etc/rancher/k3s/config.yaml` |
 
 - **`traefik-dashboard` is keyed `users`, and the key name is the whole contract.** The Middleware
@@ -225,7 +225,10 @@ LAPI so the new value is registered.
 kubectl -n backup create secret generic backup-restic \
   --from-literal=RESTIC_PASSWORD='<value>' \
   --from-literal=AWS_ACCESS_KEY_ID='<value>' \
-  --from-literal=AWS_SECRET_ACCESS_KEY='<value>'
+  --from-literal=AWS_SECRET_ACCESS_KEY='<value>' \
+  --from-literal=MIRROR_PASSWORD='<value>' \
+  --from-literal=SCW_ACCESS_KEY_ID='<value>' \
+  --from-literal=SCW_SECRET_ACCESS_KEY='<value>'
 ```
 
 `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` are the variable names restic's S3 backend reads;
@@ -234,6 +237,24 @@ the credentials behind them are the OVH S3 user declared in `infra-main/ovh/back
 access_key_id` and `-raw secret_access_key` in that stack. They are not the state backend's pair and
 must never be: that one reaches the OpenTofu state. The restic password is not an S3 credential at
 all — it encrypts the repository, and losing it loses the backups.
+
+The last three keys are the **second copy's**, and the copy job reads them for its destination only:
+
+- `MIRROR_PASSWORD` encrypts the four mirror repositories at Scaleway. It is deliberately a
+  different password from `RESTIC_PASSWORD`: `restic copy` re-encrypts as it writes, so a stolen OVH
+  password or key cannot open the copy. It is generated once and stored in the Bitwarden note
+  `scaleway-homelab-backup` (folder Homelab), beside the note that holds the primary's.
+- `SCW_ACCESS_KEY_ID` and `SCW_SECRET_ACCESS_KEY` are the Scaleway IAM key for the backup writer,
+  from the same note. Scaleway keys are **per project**, not per bucket: this one reaches every
+  bucket in the backup project, whose only bucket is `ashudev-homelab-backup-2`, and it is separate
+  from the key `infra-main`'s CI holds for the same project.
+- `MIRROR_PASSWORD` is passed to `restic copy` as the destination's password; the primary's is
+  mounted as a file and read with `--from-password-file`, because restic 0.19 reads no
+  `RESTIC_FROM_PASSWORD` for `copy`.
+
+The bucket, its versioning and the 30-day noncurrent expiry are declared in
+`infra-main/infra-main/scaleway/backup.tf`; the one-time repository creation is
+[`runbooks/backup-mirror.md`](runbooks/backup-mirror.md).
 
 ### The edge Pis' credential
 
@@ -263,6 +284,7 @@ one Secret K3s reads from outside a chart.
 | Credential | Why losing it matters | Where it is kept | Failure domain |
 |---|---|---|---|
 | the restic repository password | every repository is ciphertext under it; without it the bucket is noise, not a backup | Bitwarden, item `homelab-backup-last-resort` (Homelab folder, master-password re-prompt on), written 2026-11-22 | cloud vault |
+| the **mirror** repository password (`MIRROR_PASSWORD`) | the four Scaleway copies are ciphertext under it; without it the second copy is noise, and the primary's password does not open it | Bitwarden, item `scaleway-homelab-backup` (Homelab folder), with the Scaleway key pair | cloud vault |
 | the OVH S3 pair for the bucket | the bucket cannot be opened, though its contents are intact. The cluster's copy is the `backup-restic` Secret, which dies with the cluster | the same vault item, and derivable: `tofu output -raw access_key_id` in `infra-main/infra-main/ovh` reprints it from the OVH API key | cloud vault, and re-derivable |
 | the K3s server join token (`/var/lib/rancher/k3s/server/token`) | an etcd snapshot is encrypted with a key derived from it, so restoring onto a rebuilt host with a different token produces an unreadable snapshot | the same vault item, field `K3S_SERVER_TOKEN` | cloud vault |
 | the `k3s-etcd-snapshot-s3-config` Secret's keys | the servers stop uploading their etcd snapshots; they keep running and keep taking local ones, so nothing looks broken until a restore is needed | its own note, `homelab-k8s-kube-system-k3s-etcd-snapshot-s3-config`, with all eight keys — the pair is the bucket's own, no second grant | cloud vault |
