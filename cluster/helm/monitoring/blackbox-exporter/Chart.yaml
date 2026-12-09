@@ -7,5 +7,5 @@ appVersion: "0.30.0"
 dependencies:
   - name: prometheus-blackbox-exporter
     alias: blackbox
-    version: 12.1.0
+    version: 12.1.1
     repository: https://prometheus-community.github.io/helm-charts
