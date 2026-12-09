@@ -49,6 +49,26 @@ repository:
   # password manager; the chart never creates or initialises anything.
   secretName: backup-restic
 
+# The second copy: the same four cluster streams, written to a bucket at a second provider so
+# that losing the OVH account, one bucket or one region no longer loses every copy. The bucket
+# is `ashudev-homelab-backup-2` at Scaleway (France, EU), created and versioned by
+# infra-main's `scaleway/backup.tf`; this chart only writes into it.
+#
+# The copy reads the OVH repository natively and writes through rclone, because restic holds
+# one backend configuration per process: with both sides native S3, the source and destination
+# would share the `AWS_*` key pair, which cannot open both providers. rclone carries the
+# Scaleway pair alone, configured from the Secret below; restic's `copy` then re-encrypts under
+# the mirror's own password, so a stolen OVH key does not open the copy.
+#
+# The secret keeps the primary's keys under their existing names and adds `MIRROR_PASSWORD`,
+# `SCW_ACCESS_KEY_ID` and `SCW_SECRET_ACCESS_KEY`. Each mirror repository is created once by
+# hand (`restic init --from-repo … --copy-chunker-params`, docs/runbooks/backup-mirror.md);
+# the chart never initialises anything, and a stream whose mirror is missing fails the copy.
+mirror:
+  bucket: ashudev-homelab-backup-2
+  endpoint: s3.fr-par.scw.cloud
+  region: fr-par
+
 image:
   restic:
     repository: restic/restic
@@ -56,6 +76,12 @@ image:
   python:
     repository: python
     tag: "3.12-alpine"
+  # Not used by restic itself: an init container copies the binary into the copy and prune
+  # jobs, whose restic image carries no rclone.
+  rclone:
+    # renovate: datasource=docker depName=rclone/rclone
+    repository: rclone/rclone
+    tag: "1.76.1"
 
 staging:
   # Holds the consistent SQLite copies while restic reads them. The largest single database

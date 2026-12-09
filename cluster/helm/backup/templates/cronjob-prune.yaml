@@ -35,6 +35,17 @@ spec:
               configMap:
                 name: backup-scripts
                 defaultMode: 0555
+            # The mirror half of the prune writes through rclone, which the restic image does
+            # not carry: the binary is copied out of the pinned rclone image.
+            - name: bin
+              emptyDir: {}
+          initContainers:
+            - name: rclone-binary
+              image: {{ include "backup.image" (dict "root" . "name" "rclone") }}
+              command: ["/bin/sh", "-c"]
+              args: ["cp /usr/local/bin/rclone /shared/rclone && chmod 0755 /shared/rclone"]
+              volumeMounts:
+                - {name: bin, mountPath: /shared}
           containers:
             - name: restic
               image: {{ include "backup.image" (dict "root" . "name" "restic") }}
@@ -43,6 +54,28 @@ spec:
                 - secretRef:
                     name: {{ .Values.repository.secretName }}
               env:
+                # prune.sh sets this on the mirror command only; the primary's prune uses the
+                # RESTIC_PASSWORD that comes from envFrom.
+                - name: MIRROR_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ .Values.repository.secretName }}
+                      key: MIRROR_PASSWORD
+                - {name: RCLONE_CONFIG_SCW_TYPE, value: s3}
+                - {name: RCLONE_CONFIG_SCW_PROVIDER, value: Scaleway}
+                - {name: RCLONE_CONFIG_SCW_REGION, value: {{ .Values.mirror.region | quote }}}
+                - {name: RCLONE_CONFIG_SCW_ENDPOINT, value: "https://{{ .Values.mirror.endpoint }}"}
+                - {name: RCLONE_CONFIG_SCW_NO_CHECK_BUCKET, value: "true"}
+                - name: RCLONE_CONFIG_SCW_ACCESS_KEY_ID
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ .Values.repository.secretName }}
+                      key: SCW_ACCESS_KEY_ID
+                - name: RCLONE_CONFIG_SCW_SECRET_ACCESS_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ .Values.repository.secretName }}
+                      key: SCW_SECRET_ACCESS_KEY
                 - name: RESTIC_CACHE_DIR
                   value: /tmp/restic-cache
                 - name: TZ
@@ -56,3 +89,4 @@ spec:
                   drop: ["ALL"]
               volumeMounts:
                 - {name: scripts, mountPath: /scripts, readOnly: true}
+                - {name: bin, mountPath: /shared, readOnly: true}

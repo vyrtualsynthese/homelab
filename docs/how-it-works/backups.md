@@ -67,6 +67,42 @@ The horizon is the operator's decision of 2026-11-22, recorded in
 few months later has a monthly; on `nfs`, a photo deleted nine years ago is still in a yearly
 snapshot.
 
+## The second copy, at Scaleway
+
+Everything above lives in one OVH bucket in one region. That is one account, one key and one
+provider: a revoked key, a deleted bucket or an OVH incident would take the primary and every copy
+with it. So the four cluster repositories are copied every night at 07:00 into a second bucket at
+**Scaleway**, in Paris (`ashudev-homelab-backup-2`, `fr-par`, endpoint `s3.fr-par.scw.cloud`), by
+`backup-copy`. Scaleway is a French company with its data in the EU, the constraint the operator set
+on 2026-11-21 in the [provider decision](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-21-sovereign-eu-providers-only.md).
+
+The copy goes through **rclone**, a file-transfer tool that speaks S3 to both providers: one restic
+process cannot hold two S3 accounts at once, so the primary is read as S3 and the mirror is written
+through rclone. `restic copy` re-encrypts as it writes, so the mirror has its **own password** — a
+stolen OVH key does not open the copy, and the mirror's key does not open the primary.
+
+What it costs: 75 GB of storage and 75 GB of egress free per month, and the whole copy is about
+25 GB, so today it is inside the free tier; above it, €0.00803/GB-month for One Zone or
+€0.01606/GB-month Multi-AZ. The bucket is Multi-AZ, which removes one availability zone from the
+failure list. What it would cost at the ceiling: the four repositories' budgets in `values.yaml` add
+up to 55 GiB, so even an estate at every ceiling stays under €0.90/month.
+
+The undo window: the bucket keeps **versioning**, and a replaced or pruned object's older version
+stays for 30 days. Object lock is off — it cannot be enabled after the bucket exists, and a locked
+object cannot be deleted, which `restic prune` has to do. So the window for an accidental delete or a
+`restic prune` on the mirror is one month, and there is no permanent write-once protection. What
+defeats the copy entirely: deleting the Scaleway project or bucket, or losing the Scaleway account.
+
+`restic copy` never deletes, so each stream's mirror is pruned in the same weekly pass as its
+primary, with the same retention flags; without that, the mirror would keep every snapshot ever
+taken. Nothing initialises a mirror automatically: the four repositories are created once from
+[`runbooks/backup-mirror.md`](../runbooks/backup-mirror.md), and a stream whose mirror is missing
+fails the copy job on purpose.
+
+The two edge Pis' repositories (`edge-rbp0`, `edge-rbp1`) are **not** in the second copy: their
+credential is a file on the host (`/etc/restic/edge.env`), which the cluster does not hold. A
+follow-up card carries that decision.
+
 ## The coverage matrix is `values.yaml`
 
 A claim is backed up because a row in

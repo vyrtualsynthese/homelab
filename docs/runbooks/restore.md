@@ -38,6 +38,13 @@ per-node stream. Retention is 7 daily, 4 weekly and 12 monthly for the three nod
 anything older than three months is gone, and a file deleted three weeks ago is still in a weekly
 snapshot. On `nfs` a deleted photo stays recoverable for ten years.
 
+**If the bucket itself is the problem**, each of these four repositories also exists at Scaleway,
+under the same stream name and with the same snapshot IDs — the nightly `restic copy` writes it. The
+mirror is read the same way, with rclone in place of the OVH endpoint and the mirror's own password:
+`restic -r rclone:scw:ashudev-homelab-backup-2/<stream> -o rclone.program=rclone snapshots`. The
+sections below work unchanged once the repository address is swapped;
+[`backup-mirror.md`](backup-mirror.md) has the environment and the commands.
+
 ## Preconditions
 
 - The restic repository password, from the password manager, by name. It is not in the cluster and

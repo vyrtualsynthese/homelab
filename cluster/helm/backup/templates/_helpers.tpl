@@ -8,6 +8,17 @@ s3:https://{{ $r.endpoint }}/{{ $r.bucket }}/{{ .name }}
 {{- end -}}
 
 {{/*
+The rclone URL of one stream's second copy. The remote `scw` is not in a config file: every
+RCLONE_CONFIG_SCW_* variable is set on the job from values.mirror and the Secret, so the URL
+holds only what rclone cannot take from the environment.
+Call: include "backup.mirrorRepository" (dict "root" $ "name" "nodes-nas")
+*/}}
+{{- define "backup.mirrorRepository" -}}
+{{- $m := .root.Values.mirror -}}
+rclone:scw:{{ $m.bucket }}/{{ .name }}
+{{- end -}}
+
+{{/*
 One image from values.image, as <repository>:<tag>.
 Call: include "backup.image" (dict "root" $ "name" "restic")
 */}}

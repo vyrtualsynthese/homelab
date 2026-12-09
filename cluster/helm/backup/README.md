@@ -1,8 +1,10 @@
 # `backup`
 
 Nightly copies of everything on the cluster that a rebuild cannot reconstruct, into one OVH Object
-Storage bucket. Six restic repositories, one per stream: `nodes-nas`, `nodes-nuc0`,
-`nodes-streaming`, `nfs` and the two edge streams `edge-rbp0` and `edge-rbp1`.
+Storage bucket, and a nightly `restic copy` of the four cluster repositories into a second bucket at
+Scaleway (`fr-par`). Six restic repositories, one per stream: `nodes-nas`, `nodes-nuc0`,
+`nodes-streaming`, `nfs` and the two edge streams `edge-rbp0` and `edge-rbp1`. The second copy covers
+the four the cluster writes; the two edge repositories are their hosts' to copy.
 
 ## The contract
 
@@ -17,7 +19,11 @@ Storage bucket. Six restic repositories, one per stream: `nodes-nas`, `nodes-nuc
    after the `first-streaming` job of 2026-11-20 failed on exactly those two shapes.
 2. **No job initialises a repository.** `restic init` is run once by hand, four times, and never by a
    CronJob: a job that could create a repository could also create an empty one where a lost one used
-   to be, and the next night's backup would look healthy.
+   to be, and the next night's backup would look healthy. The four mirrors are the same: each is
+   created once with `restic init --from-repo … --copy-chunker-params`, from
+   [`docs/runbooks/backup-mirror.md`](../../../docs/runbooks/backup-mirror.md), so copied snapshots
+   deduplicate in the destination. A stream whose mirror was never created fails `backup-copy` — the
+   one failure that is meant to be red until the operator runs that page.
 3. **Every read is mounted read-only.** The jobs read the `local-path` roots and the NFS exports
    directly, because the claims live in eleven namespaces and a claim mount would need eleven pods.
    Nothing writes into a claim; the only writable volume is the staging `emptyDir`.
@@ -66,12 +72,15 @@ Storage bucket. Six restic repositories, one per stream: `nodes-nas`, `nodes-nuc
 |---|---|---|
 | `backup-node-nas`, `backup-node-nuc0`, `backup-node-streaming` | 04:30, 05:00, 05:30 Europe/Paris | the node's `local-path` roots and its host configuration |
 | `backup-nfs` | 06:00 | the `nas` exports: syncthing, koillection uploads, the ACME store, the qBittorrent config export — and its own `exclude` words, naming the ones that match nothing |
-| `backup-prune` | Sunday 12:00 | every repository, each with its own policy: `forget --keep-daily 7 --keep-weekly 4 --keep-monthly 12`, and on the `nfs` stream `--keep-monthly 24 --keep-yearly 10` |
+| `backup-copy` | 07:00 | each of the four cluster repositories, copied to its mirror at Scaleway: `restic copy` reads the OVH one natively and writes through rclone, because one restic process cannot hold two S3 accounts |
+| `backup-prune` | Sunday 12:00 | every repository, each with its own policy: `forget --keep-daily 7 --keep-weekly 4 --keep-monthly 12`, and on the `nfs` stream `--keep-monthly 24 --keep-yearly 10`. Each cluster stream's mirror is pruned in the same pass with the same flags: `restic copy` never removes a snapshot, so without that second `forget` the mirror would keep every one ever taken |
 | `backup-verify` | 08:30 | every repository: newest snapshot age, size against budget, each `sqlite` row's staged database, each `mustMatch` row's files, each control-plane server's own etcd upload, and each node row's `exclude` entries that matched nothing |
 
 Each node job is two containers: `prepare` (Python, stages the databases and writes the two path
-lists) and `restic` (one backup run). The prune and verify jobs own no data; they are here so the
-retention policy and the health check live beside what they check.
+lists) and `restic` (one backup run). The copy job is two containers the other way round: an init
+container copies the pinned rclone binary out of its image into an emptyDir, and restic runs the
+copy. The prune and verify jobs own no data; they are here so the retention policy and the health
+check live beside what they check.
 
 `backup-verify` is the only job with a service account and a token. The etcd snapshots are not in
 restic any more: each control-plane server uploads them to the bucket's `etcd/` prefix itself, and
@@ -114,6 +123,8 @@ measurement plus the churn of the retained tail. The living page is
 
 - The restore procedure and its drill log: `docs/runbooks/restore.md` (written by the same work stream,
   before the first off-box snapshot is trusted).
+- The second copy: `docs/runbooks/backup-mirror.md` — creating the four mirrors once, the first copy,
+  and the versioning drill. The page that explains it is `docs/how-it-works/backups.md`.
 - The credentials: [`docs/secrets.md`](../../../docs/secrets.md).
 - A failed job's log names the row that failed; fix the row, not the job. `kubectl -n backup get
   cronjob` and `kubectl -n backup logs job/<name>` are the two commands that answer most questions.

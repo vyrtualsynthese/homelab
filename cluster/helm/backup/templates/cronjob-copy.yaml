@@ -1,0 +1,110 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: backup-copy
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "backup.labels" (dict "root" . "stream" "copy") | nindent 4 }}
+spec:
+  # 07:00, after the last nightly job (06:00) has written its snapshot and before the verifier
+  # (08:30) reads the primary. The copy reads the primary, so it must not start while a backup
+  # is still writing one; the three-hour gap is the room that leaves.
+  schedule: "0 7 * * *"
+  timeZone: Europe/Paris
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      # Eight hours for the first, full copy of four repositories; later nights only move the
+      # new packs. A run that outlives this is one that never finished the first pass.
+      activeDeadlineSeconds: 28800
+      template:
+        metadata:
+          labels:
+            {{- include "backup.labels" (dict "root" . "stream" "copy") | nindent 12 }}
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          # Pinned like every other workload in this repo. Nothing here reads local data, so
+          # the node only decides where the CPU time is spent.
+          nodeSelector:
+            kubernetes.io/hostname: nas
+          volumes:
+            - name: scripts
+              configMap:
+                name: backup-scripts
+                defaultMode: 0555
+            # rclone is not in the restic image, and the restic image is the one that must run
+            # restic: the binary is copied out of the pinned rclone image, the same way the
+            # verifier copies restic out of its own image.
+            - name: bin
+              emptyDir: {}
+            # The primary's password, mounted as a file: `restic copy` reads the source's
+            # password only from a file or a command, and neither names a variable the
+            # job already has under that role.
+            - name: primary-password
+              secret:
+                secretName: {{ .Values.repository.secretName }}
+                items:
+                  - {key: RESTIC_PASSWORD, path: password}
+          initContainers:
+            - name: rclone-binary
+              image: {{ include "backup.image" (dict "root" . "name" "rclone") }}
+              command: ["/bin/sh", "-c"]
+              args: ["cp /usr/local/bin/rclone /shared/rclone && chmod 0755 /shared/rclone"]
+              volumeMounts:
+                - {name: bin, mountPath: /shared}
+          containers:
+            - name: restic
+              image: {{ include "backup.image" (dict "root" . "name" "restic") }}
+              command: ["/bin/sh", "/scripts/copy.sh"]
+              envFrom:
+                # The primary's pair: the source repository is opened natively as S3, so it
+                # takes restic's AWS_* names exactly as the nightly jobs do.
+                - secretRef:
+                    name: {{ .Values.repository.secretName }}
+              env:
+                # Shadows the primary password envFrom just set: in this job RESTIC_PASSWORD is
+                # the mirror's, because `restic` reads the destination's password from it.
+                - name: RESTIC_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ .Values.repository.secretName }}
+                      key: MIRROR_PASSWORD
+                # The rclone remote `scw`, defined entirely from the environment: no config
+                # file, so the Scaleway key pair is the only thing that reaches it.
+                - {name: RCLONE_CONFIG_SCW_TYPE, value: s3}
+                - {name: RCLONE_CONFIG_SCW_PROVIDER, value: Scaleway}
+                - {name: RCLONE_CONFIG_SCW_REGION, value: {{ .Values.mirror.region | quote }}}
+                - {name: RCLONE_CONFIG_SCW_ENDPOINT, value: "https://{{ .Values.mirror.endpoint }}"}
+                # The Scaleway key may write objects and nothing else, so rclone must not try to
+                # confirm or create the bucket: it would call CreateBucket and be refused.
+                - {name: RCLONE_CONFIG_SCW_NO_CHECK_BUCKET, value: "true"}
+                - name: RCLONE_CONFIG_SCW_ACCESS_KEY_ID
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ .Values.repository.secretName }}
+                      key: SCW_ACCESS_KEY_ID
+                - name: RCLONE_CONFIG_SCW_SECRET_ACCESS_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ .Values.repository.secretName }}
+                      key: SCW_SECRET_ACCESS_KEY
+                - name: RESTIC_CACHE_DIR
+                  value: /tmp/restic-cache
+                - name: TZ
+                  value: Europe/Paris
+              resources:
+                requests: {cpu: 50m, memory: 128Mi}
+                limits: {memory: 1Gi}
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: ["ALL"]
+              volumeMounts:
+                - {name: scripts, mountPath: /scripts, readOnly: true}
+                - {name: bin, mountPath: /shared, readOnly: true}
+                - {name: primary-password, mountPath: /secrets/primary, readOnly: true}

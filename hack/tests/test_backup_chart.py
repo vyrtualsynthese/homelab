@@ -228,20 +228,35 @@ class PruneTests(unittest.TestCase):
 
     def test_prune_finishes_every_repository_before_failing(self):
         # A repository that fails on Sunday must not leave the other three unpruned for the
-        # week: the loop remembers the failure and the last test fails the job.
+        # week: the loop remembers the failure and the last test fails the job. Each cluster
+        # stream is pruned twice — the primary, then its mirror — so the count is doubled.
         script = scripts()["prune.sh"]
         self.assertNotIn("set -eu", script)
         self.assertIn("failed=0", script)
         self.assertEqual(script.count("|| failed=1"),
-                         len([s for s in values()["streams"] if not s.get("external")]))
+                         2 * len([s for s in values()["streams"] if not s.get("external")]))
         self.assertIn('[ "$failed" -eq 0 ]', script)
 
     def test_prune_runs_one_repository_at_a_time(self):
         # Two restic processes on one repository would fight over the lock; the loop is a
-        # sequence, not a fan-out.
+        # sequence, not a fan-out. Each stream's mirror is a repository of its own, pruned
+        # after its primary in the same pass.
         script = scripts()["prune.sh"]
         self.assertEqual(script.count("restic -r"),
-                         len([s for s in values()["streams"] if not s.get("external")]))
+                         2 * len([s for s in values()["streams"] if not s.get("external")]))
+
+    def test_each_mirror_is_pruned_with_the_primarys_flags(self):
+        # `restic copy` never removes a snapshot, so without this second `forget` the mirror
+        # would keep every snapshot ever taken. The flags come from the same `backup.retention`
+        # helper, so the two tails cannot drift.
+        script = scripts()["prune.sh"]
+        for name in ("nodes-nas", "nodes-nuc0", "nodes-streaming", "nfs"):
+            mirror = script[script.index(f'echo "prune {name} mirror:'):]
+            mirror = mirror[:mirror.index('|| failed=1')]
+            self.assertIn(f"rclone:scw:{values()['mirror']['bucket']}/{name}", mirror)
+            self.assertIn("--keep-daily", mirror)
+            self.assertIn("--prune", mirror)
+            self.assertIn('RESTIC_PASSWORD="$MIRROR_PASSWORD"', mirror)
 
     def test_the_prune_leaves_the_pi_streams_to_their_hosts(self):
         # A Pi writes and prunes its own repository; a prune from the cluster would race the
@@ -250,6 +265,71 @@ class PruneTests(unittest.TestCase):
         self.assertNotIn("edge-rbp0", script)
         self.assertNotIn("edge-rbp1", script)
         self.assertEqual(len([s for s in values()["streams"] if s.get("external")]), 2)
+
+
+class CopyTests(unittest.TestCase):
+    """The second copy: four cluster repositories written to Scaleway every night."""
+
+    def test_runs_after_the_last_backup_and_before_the_verifier(self):
+        job = next(c for c in crons() if c["metadata"]["name"] == "backup-copy")
+        self.assertEqual(job["spec"]["schedule"], "0 7 * * *")
+        self.assertEqual(job["spec"]["timeZone"], "Europe/Paris")
+        self.assertEqual(job["metadata"]["labels"]["homelab.io/backup-stream"], "copy")
+
+    def test_the_copy_job_owns_no_local_data_and_no_token(self):
+        pod = pod_of("backup-copy")
+        self.assertEqual(pod["nodeSelector"], {"kubernetes.io/hostname": "nas"})
+        self.assertFalse(pod["automountServiceAccountToken"])
+        self.assertEqual(pod["restartPolicy"], "Never")
+        self.assertEqual([m["name"] for m in pod["volumes"]], ["scripts", "bin", "primary-password"])
+
+    def test_one_copy_per_cluster_stream_and_none_for_the_pis(self):
+        script = scripts()["copy.sh"]
+        self.assertEqual(script.count("copy --from-repo"),
+                         len([s for s in values()["streams"] if not s.get("external")]))
+        for name in ("nodes-nas", "nodes-nuc0", "nodes-streaming", "nfs"):
+            self.assertIn(f"copy {name}", script)
+            self.assertIn(f"rclone:scw:{values()['mirror']['bucket']}/{name}", script)
+            self.assertIn(f"ashudev-homelab-backup/{name}", script)
+        self.assertNotIn("edge-rbp", script)
+        self.assertNotIn("restic init", script)
+
+    def test_the_source_password_is_a_file_not_an_env_variable(self):
+        # restic 0.19 reads no RESTIC_FROM_PASSWORD for `copy`; the source's password is only
+        # a file or a command. The Secret key is mounted as a file.
+        script = scripts()["copy.sh"]
+        self.assertIn("--from-password-file /secrets/primary/password", script)
+        pod = pod_of("backup-copy")
+        volume = next(v for v in pod["volumes"] if v["name"] == "primary-password")
+        self.assertEqual(volume["secret"]["items"],
+                         [{"key": "RESTIC_PASSWORD", "path": "password"}])
+        mounts = pod["containers"][0]["volumeMounts"]
+        self.assertIn({"name": "primary-password", "mountPath": "/secrets/primary", "readOnly": True}, mounts)
+
+    def test_the_mirror_is_addressed_through_rclone_and_pruned_like_the_primary(self):
+        script = scripts()["copy.sh"]
+        self.assertIn("-o rclone.program=/shared/rclone", script)
+
+    def test_the_job_carries_both_providers_credentials(self):
+        pod = pod_of("backup-copy")
+        env = {e["name"]: e for e in pod["containers"][0]["env"]}
+        self.assertEqual(env["RESTIC_PASSWORD"]["valueFrom"]["secretKeyRef"]["key"], "MIRROR_PASSWORD")
+        self.assertEqual(env["RCLONE_CONFIG_SCW_PROVIDER"]["value"], "Scaleway")
+        self.assertEqual(env["RCLONE_CONFIG_SCW_REGION"]["value"], values()["mirror"]["region"])
+        self.assertEqual(env["RCLONE_CONFIG_SCW_ENDPOINT"]["value"],
+                         "https://" + values()["mirror"]["endpoint"])
+        self.assertEqual(env["RCLONE_CONFIG_SCW_ACCESS_KEY_ID"]["valueFrom"]["secretKeyRef"]["key"],
+                         "SCW_ACCESS_KEY_ID")
+        self.assertEqual(env["RCLONE_CONFIG_SCW_SECRET_ACCESS_KEY"]["valueFrom"]["secretKeyRef"]["key"],
+                         "SCW_SECRET_ACCESS_KEY")
+        # The key writes objects only: rclone must not check or create the bucket.
+        self.assertEqual(env["RCLONE_CONFIG_SCW_NO_CHECK_BUCKET"]["value"], "true")
+
+    def test_rclone_is_copied_out_of_its_pinned_image(self):
+        pod = pod_of("backup-copy")
+        init = pod["initContainers"][0]
+        self.assertEqual(init["image"], "rclone/rclone:" + values()["image"]["rclone"]["tag"])
+        self.assertIn("/shared/rclone", " ".join(init["args"]))
 
 
 class VerifyTests(unittest.TestCase):
