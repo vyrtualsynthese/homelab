@@ -3412,3 +3412,23 @@ def test_the_pi_and_the_ansible_layer_write_the_same_automation_grant():
     assert "{{ automation_user }} ALL=(ALL) NOPASSWD: ALL" in role
     rendered = rendered_section("rbp0", AUTOMATION_HEADER)
     assert AUTOMATION_GRANT in rendered.splitlines()
+
+
+def test_backup_and_restore_carry_the_automation_grant(tmp_path):
+    """A reflash copy that loses the grant is not a reflash copy: until the Ansible
+    runs, a restored Pi would have neither the account nor a record of what it is
+    owed."""
+    root = tmp_path / "pi"
+    _pi_fixture(root)
+    assert run("setup", "rbp1", root=root).returncode == 0
+    backup = tmp_path / "backup"
+    out = run("backup", str(backup), "rbp1", root=root)
+    assert out.returncode == 0, out.stderr
+    copied = backup / AUTOMATION_SUDOERS
+    assert copied.exists(), "the grant left the reflash copy behind"
+    (root / AUTOMATION_SUDOERS).unlink()
+    out = run("restore", str(backup), "rbp1", root=root)
+    assert out.returncode == 0, out.stdout + out.stderr
+    restored = root / AUTOMATION_SUDOERS
+    assert AUTOMATION_GRANT in restored.read_text().splitlines()
+    assert restored.stat().st_mode & 0o777 == 0o440
