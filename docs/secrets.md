@@ -56,7 +56,8 @@ notes that covered the Secrets deleted on 2026-11-23 were purged from the vault'
   goes through authentik, and the panel signs in with its own account held in `config/wg-easy.db`
   ([the record](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-26-edge-pis-local-auth-only.md)). The two TLS leaves sit in
   `certs/`, minted with `hack/internal-cert.sh --host <name>`: `tls.pem` and `tls-key.pem` for Caddy
-  on 8443, and `pihole.pem` — certificate and key in one file — for Pi-hole's own panel on 443.
+  on 8443, and `pihole.pem` — certificate and key in one file — for Pi-hole's own panel on 443, minted
+  with `--alt pi.hole` as well so FTL's default `webserver.domain` matches the leaf.
 - `local-ca-key.pem` — the internal CA's private key, so a rebuild can reissue the `*.kub.internal`
   leaf. `homelab-k8s-kube-system-local-cert` — the leaf and key Traefik actually serves, which is the
   pair the copies in `~/.config/secrets/kub-local/` are refreshed from, never the other way round.

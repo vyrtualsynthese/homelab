@@ -142,8 +142,8 @@ to every internal name, and the leaf is disposable by design.
 ```bash
 hack/internal-cert.sh --host vpn-rbp0.kub.local
 hack/internal-cert.sh --host vpn-rbp1.kub.local
-hack/internal-cert.sh --host pihole-rbp0.kub.local
-hack/internal-cert.sh --host pihole-rbp1.kub.local
+hack/internal-cert.sh --host pihole-rbp0.kub.local --alt pi.hole
+hack/internal-cert.sh --host pihole-rbp1.kub.local --alt pi.hole
 ```
 
 The script reuses the CA in `~/.config/secrets/kub-local/` and never touches `kub.local.pem`, so issuing
@@ -153,7 +153,9 @@ each surface takes them its own way:
 - **The VPN panel** reads `certs/tls.pem` and `certs/tls-key.pem`, named by the `Caddyfile`. Copy the
   `vpn-*` pair under those two names.
 - **Pi-hole** reads one combined PEM from `webserver.tls.cert`; there is no separate key setting. Put
-  the certificate first and its key after it:
+  the certificate first and its key after it. The `--alt pi.hole` is not optional: the panel's
+  `webserver.domain` is FTL's default `pi.hole`, and a leaf without that name makes it report
+  `CERTIFICATE_DOMAIN_MISMATCH` at every start.
 
   ```bash
   cat pihole-rbp0.kub.local.pem pihole-rbp0.kub.local-key.pem > pihole.pem
