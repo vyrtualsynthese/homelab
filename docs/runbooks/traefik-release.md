@@ -473,7 +473,7 @@ Then regenerate the `items` list and paste it under the volume in `values.yaml`:
 
 ```bash
 cd "$D" && find . -type f | sed 's|^\./||' | sort \
-  | awk '{k=$0; gsub("/","-",k); gsub("\\.","-",k); sub(/^-/,"",k); printf "            - key: %s\n              path: %s\n", k, $0}'
+  | awk '{k=$0; gsub("/","-",k); printf "            - key: %s\n              path: %s\n", k, $0}'
 ```
 
 The tag and commit go in `docs/runbooks/crowdsec.md` § Sources and above the `localPlugins` block,
