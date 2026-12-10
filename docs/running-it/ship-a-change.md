@@ -4,7 +4,7 @@
 > request — then watch the Application pick the commit up and prove it with a status and a pod age.
 >
 > **Use it when** you are changing a chart, a value, a route or a secret and want it on the cluster ·
-> **Verified** 2026-11-17 · **Kind:** how-to
+> **Verified** 2026-12-10 · **Kind:** how-to
 >
 > **Sources** `AGENTS.md` §2 and §6, `hack/check-charts.sh`, `cluster/argocd/projects/`
 
@@ -127,6 +127,12 @@ time — replicas ready, restarts, memory — and
 - `Unknown` or `Missing`: the chart path or the values file the Application names does not exist.
   [applications.md](../how-it-works/applications.md) is the catalogue of what each one points at.
 
-The trap is `syncPolicy.automated` in an Application file. It reads like the honest fix and is the
-opposite: the next root-app sync rewrites the Application from git and automation turns off —
-quietly, because it stays `Synced`. Remove the field, merge, then set the switch in the interface.
+The switch you set in the interface is the one that keeps working, and `syncPolicy.automated` in an
+Application file is the trap. The root app does not reconcile the field, so git and the cluster can
+say different things and every Application still reports `Synced`: on 2026-12-10 the root app synced
+at 00:19Z with all 69 of them `Synced`, 67 automated in the live object, while
+`cluster/argocd/projects/**` records the field for none. A file that writes it is a claim git cannot
+keep true.
+
+Leave the field out. Set the switch in the interface, and turn automation off there rather than in a
+commit.

@@ -251,10 +251,12 @@ are in `docs/superpowers/plans/`.
 1. **Sync policy lives outside git, by design.** Auto-sync is enabled per Application from the ArgoCD
    UI — faster than a commit when debugging a pod. **No `Application` under
    `cluster/argocd/projects/` records `syncPolicy.automated`**, and a PR that adds it is a
-   regression: a root-app sync rewrites the Application to match git, which silently switches
-   automation off until the operator re-enables it in the UI. None of the 60 project Applications
-   carries it; the root application at `cluster/argocd/argocd-root.yaml` is the one that must
-   (§8.4 of the design).
+   regression — for the reason the cluster shows, not the one it looks like: the root app does not
+   reconcile the field, so the switch set in the interface survives every root-app sync and the
+   Application stays `Synced` (measured 2026-12-10: `argocd-root` synced at 00:19Z, all 69
+   Applications `Synced`, 67 automated in the live objects, none in git). A file that writes it is a
+   claim git cannot keep true. None of the project Applications carries it; the root application at
+   `cluster/argocd/argocd-root.yaml` is the one that must (§8.4 of the design).
 2. `cluster/infrastructure/**` is outside GitOps (§2).
 3. **Backups run, a copy comes back, and a claim has been rebuilt from one.** One OVH bucket in
    `GRA`, four restic repositories (`nodes-nas`, `nodes-nuc0`, `nodes-streaming`, `nfs`), six CronJobs
