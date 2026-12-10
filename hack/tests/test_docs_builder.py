@@ -421,6 +421,284 @@ class DocsBuilderTest(unittest.TestCase):
             "the old site was not put back after the build failed",
         )
 
+    def test_a_vanished_branch_loses_its_tree_and_its_row(self) -> None:
+        """A branch that no longer exists leaves nothing behind.
+
+        The state predates the recorded `path`, which is what the cluster holds
+        for `infra-main/develop`: the pair published on 2026-11-21, before the
+        field existed. The tree to remove is the one the run's layout names, so
+        the surviving branch keeps its own site.
+        """
+        site = self.tmp / "gone-site"
+        state_path = self.tmp / "gone-state.json"
+        for name in ("pair/main/index.html", "pair/develop/index.html"):
+            target = site / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(PAGE, encoding="utf-8")
+        state = self.build.empty_state()
+        state["refs"]["pair/main"] = {
+            "status": "ok",
+            "built_at": self.build.now_iso(),
+            "path": "pair/main",
+        }
+        state["refs"]["pair/develop"] = {
+            "status": "absent",
+            "detail": "no such branch",
+            "built_at": "2026-11-21T00:00:00Z",
+        }
+        originals = dict(os.environ)
+        os.environ.update(SITE_ROOT=str(site), STATE=str(state_path))
+        self.build._SETTINGS = None
+        try:
+            settings = self.build.load_settings()
+            code = self.build.execute(
+                [
+                    self.build.Decision("pair", "main", "skip"),
+                    self.build.Decision("pair", "develop", "absent"),
+                ],
+                state,
+                settings,
+            )
+            self.build.write_index(site, state)
+            page = (site / "sites/index.html").read_text(encoding="utf-8")
+        finally:
+            os.environ.clear()
+            os.environ.update(originals)
+            self.build._SETTINGS = None
+        self.assertEqual(code, 0)
+        self.assertFalse(
+            (site / "pair/develop").exists(),
+            "the vanished branch's site still answers",
+        )
+        self.assertTrue(
+            (site / "pair/main/index.html").is_file(),
+            "the surviving branch lost its site",
+        )
+        recorded = json.loads(state_path.read_text(encoding="utf-8"))
+        self.assertNotIn(
+            "pair/develop", recorded["refs"], "the vanished branch kept a state row"
+        )
+        self.assertNotIn("/pair/develop/", page, "the index still links the vanished branch")
+        self.assertNotIn("no such branch", page, "the index still names the vanished branch")
+        self.assertIn(
+            "site missing — the next run rebuilds it",
+            page,
+            "the collapse window the runbook describes is not shown",
+        )
+        self.assertIn("pair", page, "the repository left the index with its branch")
+
+    def test_a_branch_that_drops_its_docs_loses_its_tree_but_keeps_its_row(self) -> None:
+        """The other absence: the branch is there, its documentation is not.
+
+        The index must still say why there is no site, but the pages built
+        before the folder went away may not keep answering behind it.
+        """
+        site = self.tmp / "docsless-site"
+        state_path = self.tmp / "docsless-state.json"
+        for name in ("pair/main/index.html", "pair/develop/index.html"):
+            target = site / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(PAGE, encoding="utf-8")
+        state = self.build.empty_state()
+        state["refs"]["pair/main"] = {
+            "status": "ok",
+            "built_at": self.build.now_iso(),
+            "path": "pair/main",
+        }
+        state["refs"]["pair/develop"] = {
+            "status": "ok",
+            "built_at": "2026-11-21T00:00:00Z",
+            "path": "pair/develop",
+        }
+        originals = (self.build.fetch_tarball, dict(os.environ))
+
+        def fake_tarball(repo: str, ref: str, workdir: Path) -> Path:
+            checkout = Path(workdir) / f"{repo}__{ref}" / "src"
+            checkout.mkdir(parents=True)
+            return checkout
+
+        self.build.fetch_tarball = fake_tarball
+        os.environ.update(SITE_ROOT=str(site), STATE=str(state_path))
+        self.build._SETTINGS = None
+        try:
+            settings = self.build.load_settings()
+            code = self.build.execute(
+                [
+                    self.build.Decision("pair", "main", "skip"),
+                    self.build.Decision("pair", "develop", "build"),
+                ],
+                state,
+                settings,
+            )
+            self.build.write_index(site, state)
+            page = (site / "sites/index.html").read_text(encoding="utf-8")
+        finally:
+            self.build.fetch_tarball = originals[0]
+            os.environ.clear()
+            os.environ.update(originals[1])
+            self.build._SETTINGS = None
+        self.assertEqual(code, 0)
+        self.assertFalse(
+            (site / "pair/develop").exists(),
+            "the site built before the folder went away still answers",
+        )
+        recorded = json.loads(state_path.read_text(encoding="utf-8"))
+        self.assertEqual(recorded["refs"]["pair/develop"]["status"], "absent")
+        self.assertIsNone(recorded["refs"]["pair/develop"]["built_at"])
+        self.assertIn("no docs/ directory", page, "the index stopped explaining the hole")
+        self.assertNotIn("/pair/develop/", page, "the index links a branch with no site")
+
+    def test_a_vanished_branch_does_not_take_a_surviving_root_tree_with_it(
+        self,
+    ) -> None:
+        """A recorded root path belongs to the shape it was published in.
+
+        `develop` once published alone, at the repository root; `main` has its
+        own tree beside it. Removing the recorded root because the vanished pair
+        names it would delete the surviving branch's pages, which the collapse
+        this run starts rebuilds on the next one.
+        """
+        site = self.tmp / "root-guard-site"
+        state_path = self.tmp / "root-guard-state.json"
+        for name in ("pair/index.html", "pair/main/index.html"):
+            target = site / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(PAGE, encoding="utf-8")
+        state = self.build.empty_state()
+        state["refs"]["pair/main"] = {
+            "status": "ok",
+            "built_at": self.build.now_iso(),
+            "path": "pair/main",
+        }
+        state["refs"]["pair/develop"] = {
+            "status": "absent",
+            "detail": "no such branch",
+            "built_at": "2026-11-21T00:00:00Z",
+            "path": "pair",
+        }
+        originals = dict(os.environ)
+        os.environ.update(SITE_ROOT=str(site), STATE=str(state_path))
+        self.build._SETTINGS = None
+        try:
+            settings = self.build.load_settings()
+            self.build.execute(
+                [
+                    self.build.Decision("pair", "main", "skip"),
+                    self.build.Decision("pair", "develop", "absent"),
+                ],
+                state,
+                settings,
+            )
+        finally:
+            os.environ.clear()
+            os.environ.update(originals)
+            self.build._SETTINGS = None
+        self.assertTrue(
+            (site / "pair/main/index.html").is_file(),
+            "the surviving branch's tree was removed with the vanished one",
+        )
+
+    def test_a_recorded_path_for_another_pair_is_not_removed(self) -> None:
+        """A corrupt state may not point a removal into a neighbour's site.
+
+        The recorded path falls back to the run's layout for this pair, so the
+        tree the pair actually published is the one that goes.
+        """
+        site = self.tmp / "corrupt-path-site"
+        state_path = self.tmp / "corrupt-path-state.json"
+        for name in (
+            "pair/main/index.html",
+            "pair/develop/index.html",
+            "other/main/index.html",
+        ):
+            target = site / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(PAGE, encoding="utf-8")
+        state = self.build.empty_state()
+        state["refs"]["pair/main"] = {
+            "status": "ok",
+            "built_at": self.build.now_iso(),
+            "path": "pair/main",
+        }
+        state["refs"]["pair/develop"] = {
+            "status": "absent",
+            "detail": "no such branch",
+            "built_at": "2026-11-21T00:00:00Z",
+            "path": "other/main",
+        }
+        originals = dict(os.environ)
+        os.environ.update(SITE_ROOT=str(site), STATE=str(state_path))
+        self.build._SETTINGS = None
+        try:
+            settings = self.build.load_settings()
+            self.build.execute(
+                [
+                    self.build.Decision("pair", "main", "skip"),
+                    self.build.Decision("pair", "develop", "absent"),
+                ],
+                state,
+                settings,
+            )
+        finally:
+            os.environ.clear()
+            os.environ.update(originals)
+            self.build._SETTINGS = None
+        self.assertTrue(
+            (site / "other/main/index.html").is_file(),
+            "a corrupt path steered the removal into another repository",
+        )
+        self.assertFalse(
+            (site / "pair/develop").exists(),
+            "the pair's own tree was not removed",
+        )
+
+    def test_a_symlink_where_a_tree_belongs_is_unlinked_not_retried(self) -> None:
+        """`rmtree` refuses a symlink, so the entry would retry for ever."""
+        site = self.tmp / "symlink-site"
+        state_path = self.tmp / "symlink-state.json"
+        (site / "pair/main").mkdir(parents=True)
+        (site / "pair/main/index.html").write_text(PAGE, encoding="utf-8")
+        (site / "pair/develop").symlink_to("main")
+        state = self.build.empty_state()
+        state["refs"]["pair/main"] = {
+            "status": "ok",
+            "built_at": self.build.now_iso(),
+            "path": "pair/main",
+        }
+        state["refs"]["pair/develop"] = {
+            "status": "absent",
+            "detail": "no such branch",
+            "built_at": "2026-11-21T00:00:00Z",
+            "path": "pair/develop",
+        }
+        originals = dict(os.environ)
+        os.environ.update(SITE_ROOT=str(site), STATE=str(state_path))
+        self.build._SETTINGS = None
+        try:
+            settings = self.build.load_settings()
+            self.build.execute(
+                [
+                    self.build.Decision("pair", "main", "skip"),
+                    self.build.Decision("pair", "develop", "absent"),
+                ],
+                state,
+                settings,
+            )
+        finally:
+            os.environ.clear()
+            os.environ.update(originals)
+            self.build._SETTINGS = None
+        self.assertFalse(
+            os.path.lexists(site / "pair/develop"),
+            "the symlink was left for the next run to trip over",
+        )
+        self.assertTrue(
+            (site / "pair/main/index.html").is_file(),
+            "unlinking the symlink took its target with it",
+        )
+        recorded = json.loads(state_path.read_text(encoding="utf-8"))
+        self.assertNotIn("pair/develop", recorded["refs"])
+
     def test_docs_dir_is_read_as_yaml_not_line_by_line(self) -> None:
         """A quoted key, flow style or a block scalar must not slip past the refusal."""
         src = self.tmp / "checkout"
@@ -1097,6 +1375,27 @@ class DocsBuilderTest(unittest.TestCase):
         self.assertEqual(layout["homelab"], ["main", "develop"])
         # A pair that never published has no site, so it does not name one.
         self.assertNotIn("gone", layout)
+
+    def test_an_absent_pair_that_published_before_is_not_published_now(self) -> None:
+        """A branch that no longer exists owns no path, whatever it built before.
+
+        The old rule counted the recorded `built_at`, so a pair that vanished
+        kept its URL in the layout — and every link and row that follows it.
+        """
+        state = {
+            "refs": {
+                "pair/main": {"status": "ok", "built_at": self.build.now_iso()},
+                "pair/develop": {
+                    "status": "absent",
+                    "detail": "no such branch",
+                    "built_at": "2026-11-21T00:00:00Z",
+                },
+            }
+        }
+        self.assertEqual(
+            self.build.layout_of(state, ("main", "develop"), self.site),
+            {"pair": ["main"]},
+        )
 
     def test_a_site_at_the_repository_root_names_its_one_branch(self) -> None:
         """The one-branch shape is read off the tree, not only off the state.

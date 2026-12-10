@@ -19,8 +19,8 @@ branches, not the pair, so a URL never names a branch when there is only one.
 `/` is not a page: it answers a `302` to the handbook, the repository whose pages are true whichever
 project you are reading. nginx sends a request to the chart value `frontPage` (`handbook`) when that
 site is on disk, and to `/sites/` when it is not, so the front door never opens a 404. `/sites/` is
-the catalogue — one card per repository, one row per branch with the verdict — and it is the only
-place a failed build says what broke. It is deliberately not linked from the front door.
+the catalogue — one card per repository, one row per branch that exists, with the verdict — and it is
+the only place a failed build says what broke. It is deliberately not linked from the front door.
 
 The builder is a CronJob in namespace `docs` running a Python script in the Zensical image. An
 unprivileged nginx serves the same directory read-only on port 8080. Both are pinned to `nuc0`, where
@@ -80,9 +80,15 @@ The catalogue at `/sites/` answers this. Usual causes, in order:
 **The ref was never built.** Branches, tags and worktrees are not on the site; only `main` and
 `develop` are.
 
-**The page is not on that ref.** The row gives the reason — `no such branch`, `no docs/ directory`, or
-`no Markdown file under docs/` — so a missing branch is not mistaken for an empty one: the folder is on
-`develop` and not on `main`, the branch carries no `docs/` at all, or it carries one with no Markdown.
+**The page is not on that ref.** The row gives the reason — `no docs/ directory`, or `no Markdown
+file under docs/` — so an empty branch is not mistaken for a full one: the folder is on `develop`
+and not on `main`, or it carries one with no Markdown.
+
+**The branch has gone.** A branch deleted on GitHub leaves the catalogue and its old path stops
+answering on the run that notices; only the branches that still exist have a row. A repository that
+had two branches therefore moves its surviving site up one path (from `/<repo>/<ref>/` to
+`/<repo>/`), on the run after the deletion, and the catalogue says `site missing — the next run
+rebuilds it` in between.
 
 **The build failed.** The row reads `build failed —` followed by the reason, and what is served behind
 it is the last good site, if there was one — so the page is old, not absent.
