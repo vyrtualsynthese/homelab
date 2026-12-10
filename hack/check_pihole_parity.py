@@ -253,10 +253,12 @@ def diff_rendered(snapshot: dict, rendered: dict) -> list[str]:
 
     Four findings: a value that differs, a rendered name that addresses no
     setting (a v5 leftover, silently dead), a rendered line the panel is not
-    running with yet — FTL reads `FTLCONF_*` only at start, so this is a
-    container that has not restarted since the line was added — and a setting
-    the panel carries that no rendered line declares, which is how a value both
-    panels share passes a panel-to-panel check while git has never held it.
+    running with yet — the environment is baked into the container when compose
+    creates it, and only `hosts-pi.sh setup` both rewrites `pihole.settings` and
+    recreates the container, so a restart or a reboot keeps the old one — and a
+    setting the panel carries that no rendered line declares, which is how a
+    value both panels share passes a panel-to-panel check while git has never
+    held it.
     """
     tree = snapshot.get("config", {})
     declared = set()
@@ -275,8 +277,9 @@ def diff_rendered(snapshot: dict, rendered: dict) -> list[str]:
         if not leaf.get("flags", {}).get("env_var", True):
             lines.append(
                 f"{path}: rendered as FTLCONF_{env_key}, but the panel is not"
-                " running with it, so the line takes effect at the next"
-                " container start"
+                " running with it — the environment is fixed when the"
+                " container is created, so it applies at the next `setup` on"
+                " this host"
             )
         try:
             expected = cast(rendered[env_key], leaf)

@@ -220,9 +220,10 @@ prints `changed=0` on a host that already matches.
   panel is invisible to `verify` and visible to it. It also compares each panel with the rendered
   `pihole.settings`, so the two panels agreeing is not enough. Four kinds of difference are named: a
   value the file and the panel disagree on, a rendered name the panel has no key for (a v5 leftover
-  that sets nothing), a rendered line the panel is not running with yet — it applies at the next
-  container start, which is how a `setup` that has not run looks — and a setting the panel carries
-  that the file never declares. It dials HTTPS and trusts only each panel's own certificate, kept in
+  that sets nothing), a rendered line the panel is not running with yet — the environment is fixed
+  when compose creates the container, so only a `setup` applies a new line, and a restart or a
+  reboot does not — and a setting the panel carries that the file never declares. It dials HTTPS and
+  trusts only each panel's own certificate, kept in
   `hack/pihole/`, so the app password never crosses the LAN in the clear; a changed leaf — a renewal,
   or a reflash that did not restore `certs/pihole.pem` — fails the check until the new pair is
   re-exported and committed.

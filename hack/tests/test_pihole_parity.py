@@ -171,17 +171,17 @@ def test_a_rendered_key_with_no_config_key_sets_nothing_and_is_named():
 
 def test_a_rendered_key_the_container_has_not_picked_up_is_named():
     """`flags.env_var` is the state "an environment variable provides this now",
-    not the capability "the environment cannot set it": FTL reads the whole tree
-    at start and sets the flag from `readEnvValue()`. So a line that is in the
-    file but not in the panel means the container has not restarted since — as
-    today's port and ACL lines, added after the last start on 24 November — and
-    the message has to say that instead of claiming the panel ignores it."""
+    not the capability "the environment cannot set it". The environment is baked
+    into the container when compose creates it, and `hosts-pi.sh setup` rewrites
+    `pihole.settings` and force-recreates pihole in the same run — so a plain
+    restart or a reboot keeps the old environment, and the remedy the message
+    must name is `setup`, not a container start."""
     differences = parity.diff_rendered(detailed_panel(), {"dns_bogusPriv": "true"})
 
     assert len(differences) == 1
     assert "dns.bogusPriv" in differences[0]
-    assert "next container start" in differences[0]
-    assert "does not read it from the environment" not in differences[0]
+    assert "next `setup`" in differences[0]
+    assert "next container start" not in differences[0]
 
 
 def test_a_rendered_secret_key_is_never_printed():
