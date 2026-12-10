@@ -141,12 +141,15 @@ time. Examples:
   Shared media/data volumes use one of the eight NFS classes, each a release of
   `cluster/helm/nfs/provisioner` with its own values file. There is no
   replicated volume class: Longhorn was abandoned after the 2026 disk failure and is not coming back.
-- **Backups: `cluster/helm/backup/values.yaml` is the coverage matrix.** One OVH bucket in `GRA`, four
-  restic repositories (`nodes-nas`, `nodes-nuc0`, `nodes-streaming`, `nfs`), six CronJobs. Adding or
+- **Backups: `cluster/helm/backup/values.yaml` is the coverage matrix.** One OVH bucket in `GRA` and
+  its nightly copy of the four cluster repositories at Scaleway, four restic repositories
+  (`nodes-nas`, `nodes-nuc0`, `nodes-streaming`, `nfs`) and seven CronJobs. Adding or
   removing a stateful application means adding or removing its row in the same change, with the
   measured size beside it; a row that resolves to nothing fails that node's job on purpose. No job
-  runs `restic init` — the four repositories are created once by hand. `backup-verify` runs nightly
-  and is what proves a stream is still advancing; `BackupStreamStale` alerts when one stops. The page
+  runs `restic init` — the four primaries and their four mirrors are created once by hand, the
+  mirrors from `docs/runbooks/backup-mirror.md`. `backup-verify` runs nightly
+  and is what proves a stream is still advancing; `BackupStreamStale` alerts when one stops, and
+  `BackupCopyStale` when the copy does. The page
   is `docs/how-it-works/backups.md`, the procedure `docs/runbooks/restore.md`.
 - LinuxServer images: `TZ=Europe/Paris`, `PUID=1100`, `PGID=1100`.
 - Placement: `nodeSelector: kubernetes.io/hostname: <node>` — every workload is pinned to a named node,

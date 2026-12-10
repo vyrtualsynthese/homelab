@@ -322,13 +322,13 @@ S3 configuration is left at its defaults. The pair is the same OVH user the buck
 `infra-main/ovh/backup.tf`; the endpoints, prefix and retention are in the Secret rather than on the
 node for the same reason.
 
-**The first three rows above share one failure domain.** Until 2026-11-22 Bitwarden held neither the
+**Every row above shares one failure domain.** Until 2026-11-22 Bitwarden held neither the
 repository password nor a K3s token, and the note that read like one ("Kluster Backup codes") is the
 retired AWS and syncthing setup whose passwords open nothing. The Bitwarden master password and its
 2FA recovery codes are the root of the chain: they are printed on paper and kept offline, and that
 page is the only copy (2026-11-22, card #461), so the whole table above is one page away from being
-unreachable. A second copy that outlives both the OVH account and the vault is card #535, frozen
-pending a second EU provider.
+unreachable. The mirror at Scaleway (card #536) outlives the OVH account but not the vault — its
+password is in the same item store — so nothing here survives losing Bitwarden.
 
 The procedure that consumes these, with the cluster assumed gone, is
 [`runbooks/last-resort.md`](runbooks/last-resort.md).
