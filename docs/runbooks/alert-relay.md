@@ -53,6 +53,11 @@ The newest card for the key decides. One key recurs over months, so the latest c
 incident, not the oldest — and a card closed in Done does not stop the next one from opening a card.
 A card in Idea or Shaping is not an active investigation, so it does not swallow a firing either.
 
+A repeat groups alerts that started at different times. The card is named after the newest alert still
+`firing`, and its labels, annotations and start time are the ones written into the body: the brief
+burst that opened the incident is usually not the one worth reading. A group with nothing firing falls
+back to its first alert.
+
 A resolve is not validation. It writes nothing at all and never moves a card; only an investigation
 that wrote a cause moves a card to Validation.
 
