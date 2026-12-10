@@ -1066,6 +1066,11 @@ reports `firing` on the Health dashboard.
   rule would have to report its own channel. Covering it with the same expression
   (`integration=~".+"`) is possible and was declined, because the message would only ever arrive when
   Discord worked.
+- **The textfile directory's writers are not watched.** `RenovateTokenExpiring` and
+  `SnapraidParityStale` both trust a file under `/var/lib/node-exporter/textfile` on `nas`, and one
+  pod that can mount that host directory can rewrite either. There is no read-only writer and no
+  signature, by design: the alternative is an exporter with its own credential path. The directory is
+  root-owned, so the reachable set is pods that already run as root on `nas`.
 - **The Renovate token's permissions are not watched.** `RenovateTokenExpiring` reads the expiry
   from a response header; GitHub publishes nothing about the granted permissions, so a token quietly
   narrowed to read-only would keep the alert quiet and make Renovate fail on the first write. The
