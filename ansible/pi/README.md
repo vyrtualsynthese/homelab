@@ -185,6 +185,22 @@ prints `changed=0` on a host that already matches.
 - **`FTLCONF_misc_etc_dnsmasq_d=true` is what makes that file read at all.** Pi-hole v6 defaults it
   to false, so `/etc/dnsmasq.d` was ignored on both hosts and the overrides survived only through the
   env duplicate. Measured on 2026-11-25: with the key on, all six answer from `127.0.0.1`.
+- **Five settings the panels carried and git did not are declared here**, so a reflash restores them.
+  `database.maxDBdays=30` and `database.network.expire=30` replace the dead `FTLCONF_MAX*` v5 names,
+  which address no v6 key and set nothing — each panel had kept the 30 its migration wrote into
+  `pihole.toml`. `dns.interface=eth0` is the container's only LAN interface,
+  `dns.reply.host.force4=true` is the host's own-name answer, and `files.macvendor=/macvendor.db` is
+  where this image carries the vendor table: FTL's default `/etc/pihole/macvendor.db` does not exist
+  on either host (measured 2026-12-10). FTL reads the whole tree from the environment at start and
+  marks each key it got that way read-only, so from the next start these five cannot be changed in
+  the panel — the file is the only place they move.
+- **Two settings are FTL's default on purpose and stay out of the file.** `webserver.headers` cannot
+  be rendered: the environment encoding for an array splits on `;` and a CSP carries semicolons. Its
+  panel value was weaker than FTL's own list (`default-src 'self' 'unsafe-inline'` against a
+  `default-src 'none'` policy with per-directive allowlists), and it is reverted to the default in
+  the panel. `dns.bogusPriv` was false, which forwards PTR queries for private ranges
+  `dns.revServers` does not name — the VPN ranges — to DNS4EU instead of answering them locally; it
+  is reverted too. A reflash starts at both defaults anyway.
 - **The resolvers point at both Pis**, `192.168.1.22` then `192.168.1.38`, on both hosts. Never
   `127.0.0.1`: a container cannot reach the host's loopback. Never `1.1.1.1`, and never any other
   public resolver beside the Pi-holes: it answers around the blocklist. The two Pis forward to
@@ -202,9 +218,11 @@ prints `changed=0` on a host that already matches.
   reads `/api/config?detailed=true`, `/api/lists` and `/api/domains` through `PIHOLE_RBP0_API_KEY`
   and `PIHOLE_RBP1_API_KEY` and exits 1 naming every difference. A list or a domain added in one
   panel is invisible to `verify` and visible to it. It also compares each panel with the rendered
-  `pihole.settings`, so the two panels agreeing is not enough: a setting changed in both, a rendered
-  name the panel has no key for (`FTLCONF_MAXNETAGE`), or a setting the file never declares
-  (`dns.bogusPriv`) is a failure. It dials HTTPS and trusts only each panel's own certificate, kept in
+  `pihole.settings`, so the two panels agreeing is not enough. Four kinds of difference are named: a
+  value the file and the panel disagree on, a rendered name the panel has no key for (a v5 leftover
+  that sets nothing), a rendered line the panel is not running with yet — it applies at the next
+  container start, which is how a `setup` that has not run looks — and a setting the panel carries
+  that the file never declares. It dials HTTPS and trusts only each panel's own certificate, kept in
   `hack/pihole/`, so the app password never crosses the LAN in the clear; a changed leaf — a renewal,
   or a reflash that did not restore `certs/pihole.pem` — fails the check until the new pair is
   re-exported and committed.

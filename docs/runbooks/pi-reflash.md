@@ -288,13 +288,14 @@ The check reads both panels through their own API, over HTTPS, and trusts only e
 certificate, kept in `hack/pihole/`. It is the one thing `hosts-pi.sh verify` cannot see: a setting
 changed in a panel, a blocklist or a domain added to one host, lives in that host's `pihole.toml` and
 in no file in this repository. It also compares each panel with the rendered `pihole.settings`, so a
-`result: FAIL` can name three kinds of drift: a value the file and the panel disagree on, a rendered
-name the panel has no key for (the two dead `FTLCONF_MAX*` v5 leftovers), and a setting the file
-never declares (`dns.bogusPriv`, `false` against FTL's default `true`). The last two are not drift
-between the hosts; they are settings git cannot reproduce, and the operator decides whether to add
-them to the file or change the panel. A reflash mints a new certificate, so the read fails until the
-pair is re-exported with the commands in the script's header and committed — the failure is by
-design, an unknown certificate being the one thing this check must not accept silently.
+`result: FAIL` can name four kinds of drift: a value the file and the panel disagree on, a rendered
+name the panel has no key for (a v5 leftover, which sets nothing), a rendered line the panel is not
+running with yet (FTL reads the environment only at start, so this is a `setup` that has not run), and
+a setting the file never declares. The last one is not drift between the hosts: it is a setting git
+cannot reproduce, and the operator decides whether to add it to the file or change the panel. A
+reflash mints a new certificate, so the read fails until the pair is re-exported with the commands in
+the script's header and committed — the failure is by design, an unknown certificate being the one
+thing this check must not accept silently.
 
 ## The wg-easy panel
 
