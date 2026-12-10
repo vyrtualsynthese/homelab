@@ -1144,7 +1144,9 @@ class DocsBuilderTest(unittest.TestCase):
         self.build.probe_repo = lambda name: {"gone": "gone", "hidden": "refused"}[name]
         try:
             with contextlib.redirect_stdout(io.StringIO()):
-                self.assertEqual(self.build.resolve_invisible(state, []), [])
+                self.assertEqual(
+                    self.build.resolve_invisible(state, [], self.tmp / "no-site"), []
+                )
         finally:
             self.build.probe_repo = original
         self.assertNotIn("gone/develop", state["refs"], "a deleted repository was kept")
@@ -1155,6 +1157,154 @@ class DocsBuilderTest(unittest.TestCase):
             "hidden/main", state["refs"], "a refused repository lost its branches"
         )
         self.assertEqual(state["invisible"], ["hidden"])
+
+    def test_a_deleted_repository_loses_its_tree_and_its_row(self) -> None:
+        """A repository GitHub answers 404 for stops answering on the site.
+
+        A branch that goes away is handled by `execute`, which removes the tree
+        it published. A repository that goes away is forgotten before the plan,
+        so no decision names it and that removal is never reached: every page of
+        every branch it had keeps being served under `/<repo>/` for ever.
+        """
+        site = self.tmp / "repo-gone-site"
+        for name in ("gone/index.html", "gone/main/index.html", "kept/index.html"):
+            target = site / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(PAGE, encoding="utf-8")
+        state = self.build.empty_state()
+        state["refs"]["gone/main"] = {"status": "ok", "built_at": self.build.now_iso()}
+        state["refs"]["gone/develop"] = {"status": "ok", "built_at": self.build.now_iso()}
+        state["refs"]["kept/main"] = {"status": "ok", "built_at": self.build.now_iso()}
+        state["invisible"] = ["gone"]
+        original = self.build.probe_repo
+        self.build.probe_repo = lambda name: {"gone": "gone", "kept": "refused"}[name]
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(
+                    self.build.resolve_invisible(state, ["elsewhere"], site), []
+                )
+        finally:
+            self.build.probe_repo = original
+        self.assertFalse(
+            (site / "gone").exists(), "a deleted repository's site still answers"
+        )
+        self.assertTrue(
+            (site / "kept/index.html").is_file(),
+            "a repository the token still sees lost its site",
+        )
+        self.assertEqual(state["refs"], {"kept/main": state["refs"].get("kept/main")})
+        self.assertNotIn(
+            "gone", state["invisible"], "the deleted repository stays on the index"
+        )
+        self.assertEqual(state["invisible"], ["kept"])
+
+
+    def test_a_repository_the_token_only_lost_access_to_keeps_its_tree(self) -> None:
+        """A refused repository is not deleted: the token lost it, not GitHub.
+
+        Its site stays frozen behind the index row that says why. Removing it
+        would make a permissions mistake destroy the served copy of a site.
+        """
+        site = self.tmp / "repo-hidden-site"
+        target = site / "hidden/main/index.html"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(PAGE, encoding="utf-8")
+        state = self.build.empty_state()
+        state["refs"]["hidden/main"] = {"status": "ok", "built_at": self.build.now_iso()}
+        original = self.build.probe_repo
+        self.build.probe_repo = lambda name: "refused"
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.build.resolve_invisible(state, [], site)
+        finally:
+            self.build.probe_repo = original
+        self.assertTrue(
+            (site / "hidden/main/index.html").is_file(),
+            "an unreadable repository's site was removed",
+        )
+        self.assertIn("hidden/main", state["refs"])
+        self.assertEqual(state["invisible"], ["hidden"])
+
+    def test_a_failed_removal_keeps_the_rows_so_the_next_run_retries(self) -> None:
+        """Forgetting the rows before the tree is gone would lose the retry.
+
+        The tree is the only thing that keeps answering, so a removal that
+        failed has to leave the state entry behind: the next run probes the name
+        again, gets its 404 again and tries once more.
+        """
+        site = self.tmp / "repo-retry-site"
+        target = site / "gone/main/index.html"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(PAGE, encoding="utf-8")
+        state = self.build.empty_state()
+        state["refs"]["gone/main"] = {"status": "ok", "built_at": self.build.now_iso()}
+        originals = (self.build.probe_repo, self.build.shutil.rmtree)
+
+        def broken(path: Path, *args, **kwargs):
+            raise OSError(13, "Permission denied")
+
+        self.build.probe_repo = lambda name: "gone"
+        self.build.shutil.rmtree = broken
+        try:
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                with contextlib.redirect_stderr(io.StringIO()) as err:
+                    self.build.resolve_invisible(state, [], site)
+        finally:
+            self.build.probe_repo, self.build.shutil.rmtree = originals
+        self.assertIn("gone/main", state["refs"], "the failed removal lost its retry")
+        self.assertIn("could not remove", err.getvalue(), "the failure was not reported")
+        self.assertEqual(out.getvalue().strip(), "", "a failed removal claims success")
+
+    def test_a_symlink_where_a_repository_tree_belongs_is_unlinked(self) -> None:
+        """A symlink is not a tree, and `rmtree` refuses it.
+
+        Left in place it would keep being served and keep the removal failing on
+        every run, so the link goes and what it points at stays.
+        """
+        site = self.tmp / "repo-link-site"
+        site.mkdir(parents=True, exist_ok=True)
+        outside = self.tmp / "repo-link-target"
+        outside.mkdir(parents=True, exist_ok=True)
+        (outside / "index.html").write_text(PAGE, encoding="utf-8")
+        (site / "gone").symlink_to(outside, target_is_directory=True)
+        state = self.build.empty_state()
+        state["refs"]["gone/main"] = {"status": "ok", "built_at": self.build.now_iso()}
+        original = self.build.probe_repo
+        self.build.probe_repo = lambda name: "gone"
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.build.resolve_invisible(state, [], site)
+        finally:
+            self.build.probe_repo = original
+        self.assertFalse((site / "gone").exists(), "the symlink still answers")
+        self.assertTrue(
+            (outside / "index.html").is_file(), "the link's target was deleted"
+        )
+
+    def test_a_dry_run_removes_no_repository_tree(self) -> None:
+        """A dry run writes nothing, and a deletion is a write.
+
+        The plan still has to be the one a real run would make, so the name is
+        probed and the rows are dropped in memory; only the tree is left alone.
+        """
+        site = self.tmp / "repo-dry-site"
+        target = site / "gone/main/index.html"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(PAGE, encoding="utf-8")
+        state = self.build.empty_state()
+        state["refs"]["gone/main"] = {"status": "ok", "built_at": self.build.now_iso()}
+        original = self.build.probe_repo
+        self.build.probe_repo = lambda name: "gone"
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.build.resolve_invisible(state, [], site, remove_sites=False)
+        finally:
+            self.build.probe_repo = original
+        self.assertTrue(
+            (site / "gone/main/index.html").is_file(),
+            "a dry run deleted a repository's site",
+        )
+        self.assertNotIn("gone/main", state["refs"])
 
     def test_a_github_outage_does_not_fail_the_run(self) -> None:
         """An unreachable GitHub builds nothing, and breaks nothing either.

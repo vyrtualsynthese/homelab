@@ -52,7 +52,10 @@ Only `main` and `develop` are built; feature branches, tags and worktrees are ou
 written on a branch appears after the merge. A repository whose documentation is on one branch only is
 served at `/<repo>/`; one that publishes both keeps the branch in the path, `/<repo>/<ref>/`. When
 that changes, the repository's tree moves and the path it left behind is removed, so the old URL stops
-answering rather than serving a page nothing links to. A full rebuild runs daily (`fullRebuildAge`,
+answering rather than serving a page nothing links to. A repository that GitHub answers `404` for —
+deleted, or renamed and re-listed under its new name — has its whole tree removed and its rows
+forgotten on the run that notices, so `/<repo>/` stops answering. A repository the token merely lost
+access to keeps its tree and its row. A full rebuild runs daily (`fullRebuildAge`,
 86400s), which catches a change to the shared template that no head records.
 
 The state file at `/data/state.json` is what makes the next run cheap: per pair, the head it last saw,
@@ -99,8 +102,8 @@ an unlisted page renders at its address but no link leads to it.
 **The token cannot see the repository.** The row reads `not readable by the token`, a verdict only for
 a repository the builder has seen before; one never listed is missing from the catalogue silently, so
 check the token's repository selection — a *selected* fine-grained token hides the rest. A repository
-that answers `404` is different: deleted or renamed, it leaves the catalogue on the next run rather
-than sitting there for ever.
+that answers `404` is different: deleted or renamed, it leaves the catalogue and its path stops
+answering on the next run, rather than sitting there for ever.
 
 ## Read a failure
 

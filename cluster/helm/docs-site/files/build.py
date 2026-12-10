@@ -1784,9 +1784,18 @@ def remove_pair_site(
         target = site_dir(site_root, repo, ref, published)
     else:
         return True
+    return _remove_tree(target, f"{repo}/{ref}")
+
+
+def _remove_tree(target: Path, label: str) -> bool:
+    """Remove a tree, or a symlink standing where one belongs; True when gone.
+
+    `rmtree` refuses a symlink, so a link is unlinked instead of retried for
+    ever. A target that is neither is already gone. False is a removal that
+    failed, which the caller answers by keeping the state entry so the next run
+    tries again.
+    """
     if target.is_symlink():
-        # A symlink where a tree belongs is not a tree: unlink it, rather than
-        # let `rmtree` refuse it and keep the entry retrying for ever.
         try:
             target.unlink()
         except OSError as exc:
@@ -1795,7 +1804,7 @@ def remove_pair_site(
                 file=sys.stderr,
             )
             return False
-        print(f"# removed {repo}/{ref} -> {target} (symlink)")
+        print(f"# removed {label} -> {target} (symlink)")
         return True
     if not target.is_dir():
         return True
@@ -1804,7 +1813,7 @@ def remove_pair_site(
     except OSError as exc:
         print(f"warning: could not remove {target} ({scrub(str(exc))})", file=sys.stderr)
         return False
-    print(f"# removed {repo}/{ref} -> {target}")
+    print(f"# removed {label} -> {target}")
     return True
 
 
@@ -2422,20 +2431,60 @@ def plan_run(
     ]
 
 
-def forget_repo(state: dict[str, Any], name: str) -> None:
+def forget_repo(
+    state: dict[str, Any], name: str, site_root: Path | None = None
+) -> bool:
     """Drop every trace of a repository GitHub says is gone.
 
     A 404 means nothing is left to serve under that name, so its branches and
     its entry on the index would both be a claim about a repository that no
-    longer exists. Removing the refs also keeps the plan from asking GitHub for
-    their heads on every run from now on.
+    longer exists, and its tree would keep answering at `/<repo>/`: no decision
+    ever names it, because it is forgotten before the plan, so `execute` never
+    reaches the removal it performs for a branch. The whole tree goes, whatever
+    shape it was published in and whatever branches it held.
+
+    The rows are dropped only once the tree is gone. A removal that failed keeps
+    them, so the next run probes the name again, gets its 404 again and retries;
+    dropping them first would leave the state with no memory of a tree that is
+    still being served.
+
+    `site_root` is `None` for a caller that may not write — a dry run — which
+    still forgets the rows in memory so the plan it prints is the real one.
     """
-    for key in [key for key in state["refs"] if repo_of(key) == name]:
+    keys = [key for key in state["refs"] if repo_of(key) == name]
+    if site_root is not None and not remove_repo_site(Path(site_root), name):
+        return False
+    for key in keys:
         del state["refs"][key]
     print(f"# forgot {name}: GitHub answers 404, so the repository is gone")
+    return True
 
 
-def resolve_invisible(state: dict[str, Any], listed: list[str]) -> list[str]:
+def remove_repo_site(site_root: Path, repo: str) -> bool:
+    """Remove everything served under `<repo>/`; True when none of it remains.
+
+    A repository that has gone has no branch left to publish, so the whole
+    directory goes rather than one pair's tree. The name is checked first: it
+    comes from the state file, and a name this builder would never publish
+    cannot name a tree of its own. A symlink where a tree belongs is unlinked,
+    as for a pair's tree, because `rmtree` refuses it and the entry would retry
+    for ever. Returns False when a removal failed, so the caller keeps the rows
+    and the next run retries.
+    """
+    try:
+        check_name("repository", repo)
+    except ConfigError:
+        return True
+    target = Path(site_root) / repo
+    return _remove_tree(target, repo)
+
+
+def resolve_invisible(
+    state: dict[str, Any],
+    listed: list[str],
+    site_root: Path | None = None,
+    remove_sites: bool = True,
+) -> list[str]:
     """Repos we used to know that the listing no longer returns.
 
     The listing is filtered by the token's own visibility, so a repository the
@@ -2444,7 +2493,9 @@ def resolve_invisible(state: dict[str, Any], listed: list[str]) -> list[str]:
     it is put back in the plan, `refused` means it goes in `invisible` so the
     index can say why its site is frozen, and `gone` means it is forgotten —
     404 is a deletion or a rename, and repeating "not readable by the token"
-    about a repository that no longer exists is worse than saying nothing.
+    about a repository that no longer exists is worse than saying nothing. A
+    forgotten repository loses the tree it published, unless the caller may not
+    write (`remove_sites=False`, a dry run).
     """
     known = {repo_of(key) for key in state["refs"] if isinstance(key, str)}
     known.update(state.get("invisible") or [])
@@ -2468,7 +2519,7 @@ def resolve_invisible(state: dict[str, Any], listed: list[str]) -> list[str]:
         if answer == "readable":
             readable_again.append(name)
         elif answer == "gone":
-            forget_repo(state, name)
+            forget_repo(state, name, site_root if remove_sites else None)
         else:
             invisible.append(name)
 
@@ -3107,7 +3158,9 @@ def main(argv: list[str] | None = None) -> int:
     state = load_state(settings.state_path)
 
     if not args.repo:
-        readable_again = resolve_invisible(state, repos)
+        readable_again = resolve_invisible(
+            state, repos, settings.site_root, remove_sites=not args.dry_run
+        )
         if readable_again:
             repos = sorted(set(repos) | set(readable_again))
 
