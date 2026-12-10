@@ -218,6 +218,11 @@ kubectl -n monitoring patch secret alert-relay --type merge \
 A missing Secret, or a missing key, shows up as `CreateContainerConfigError` on the pod — that is the
 intended loud failure, not a silent one. The chart's `secretKeyRef` is deliberately not `optional`.
 
+**Write the value byte for byte.** Use `--from-literal` with a shell variable; never load it from a
+file that ends in a newline. The comparison is exact, so a trailing `\n` in the Secret refuses every
+genuine delivery and appears as a `401`, not as a startup error — the relay is healthy and Grafana is
+wrong, which is the hardest shape to spot.
+
 **Order matters on a rebuild and on a rotation.** Add the key to the Secret *before* syncing the
 chart, then write it into Grafana (Step 4), then let the new pod start. Grafana sending the header to
 the old relay is harmless — it ignores it — while a relay expecting a header Grafana does not send

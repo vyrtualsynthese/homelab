@@ -452,6 +452,11 @@ class EndpointTests(unittest.TestCase):
         self.assertEqual(self.deliver(credential="Bearer nope"), 401)
         self.assertEqual(relay.Handler.board.opened, [])
 
+    def test_another_scheme_writes_no_card(self):
+        """A Basic credential is not a Bearer one, whatever it encodes."""
+        self.assertEqual(self.deliver(credential="Basic dXNlcjpwYXNz"), 401)
+        self.assertEqual(relay.Handler.board.opened, [])
+
     def test_a_non_json_body_from_an_unauthenticated_caller_is_still_401(self):
         """The credential is checked first, so the parser never sees the body."""
         self.assertEqual(self.deliver(body=b"not json"), 401)

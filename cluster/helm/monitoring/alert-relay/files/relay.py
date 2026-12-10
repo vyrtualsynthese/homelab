@@ -328,6 +328,10 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("WWW-Authenticate", "Bearer")
             self.send_header("Content-Length", "0")
             self.end_headers()
+            # The body was not read. This handler speaks HTTP/1.0 and closes the
+            # connection anyway; saying so keeps a future keep-alive change from
+            # leaving the unread body in front of the next request.
+            self.close_connection = True
             return
         raw = self.rfile.read(int(self.headers.get("Content-Length", "0")))
         try:
