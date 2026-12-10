@@ -266,6 +266,12 @@ what lets the MCP service account read them.
   module — so the targets are static, while the prober's own pod carries `prometheus.io/scrape` like
   any exporter. What that means for the `Cloud*` rules when the prober dies is in
   [`runbooks/cloud-monitoring.md` §8](runbooks/cloud-monitoring.md#8-known-limits).
+- **The edge resolvers are probed directly** since 2026-12-10: `blackbox-pihole` asks each Pi's own
+  `192.168.1.22:53` / `192.168.1.38:53` for `example.com` every minute, with `host` set to `rbp0` or
+  `rbp1`. It exists because `pihole-exporter` keeps its last values when a fetch fails, so a Pi that
+  answered once and then stopped is present in Prometheus with frozen numbers rather than absent —
+  the probe is the only series that moves when the resolver dies. The two rules are `PiholeDnsDown`
+  and `PiholeExporterFailing` ([`reference/alerts.md`](reference/alerts.md)).
 - **mktxp is annotation discovery**, like the in-cluster exporters: one pod with
   `prometheus.io/scrape` on port 49090, and 838 series for the two switches on
   2026-11-18. An unreachable switch publishes nothing rather than `up == 0`.
