@@ -51,6 +51,7 @@ nav:
       - how-it-works/README.md
       - The shape and why: https://github.com/vyrtualsynthese/handbook/blob/main/docs/estate/why-it-is-shaped-this-way.md
       - Nodes: how-it-works/nodes.md
+      - The Ansible layer: how-it-works/ansible.md
       - GitOps: how-it-works/gitops.md
       - Storage: how-it-works/storage.md
       - Network: how-it-works/network.md

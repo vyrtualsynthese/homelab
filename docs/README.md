@@ -58,6 +58,7 @@ how a card is written.
 | Subject | Page | It answers |
 |---|---|---|
 | Nodes | [The machines](how-it-works/nodes.md) | which machines exist, what each is for, what a dead node takes with it |
+| Hosts | [The Ansible layer](how-it-works/ansible.md) | what each host owns outside the cluster, the roles that change it, and how a new host is prepared |
 | Storage | [Where the data lives](how-it-works/storage.md) | `local-path` against NFS, claim naming, what a lost disk costs |
 | Backups | [Backups](backup/README.md) | what leaves the house nightly, what it would cost to lose, and the page for each loss |
 | Identity | [Who gets in](how-it-works/identity.md) | authentik's job, the three groups, and how a route is protected |
