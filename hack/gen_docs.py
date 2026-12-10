@@ -335,8 +335,7 @@ def render_routes(root: pathlib.Path, live_ingress_routes: int = LIVE_INGRESS_RO
             f"{objects} the charts render, and that exactly one name is live and rendered nowhere, "
             "which cannot both be true. Re-measure the live side "
             "(`kubectl get ingressroute -A --no-headers | wc -l`), then update "
-            "`LIVE_INGRESS_ROUTES` in hack/gen_docs.py and `expected.ingressRoutes` in "
-            "cluster/helm/security/security-exporter/values.yaml together."
+            "`LIVE_INGRESS_ROUTES` in hack/gen_docs.py."
         )
 
     public = [r for r in routes if r.public]
