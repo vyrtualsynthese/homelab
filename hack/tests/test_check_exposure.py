@@ -92,6 +92,28 @@ class GateTests(unittest.TestCase):
         self.assertEqual(len(found), 1)
         self.assertIn("sourceRange", found[0])
 
+    def test_a_layer_four_route_on_a_forwarded_port_passes(self):
+        self.assertEqual(violations("l4-public.yaml"), [])
+
+    def test_a_layer_four_route_on_another_port_is_reported(self):
+        found = violations("l4-undeclared.yaml")
+        self.assertEqual(len(found), 1)
+        self.assertIn("minecraft-extra", found[0])
+
+    def test_a_layer_four_route_with_no_entry_point_is_reported(self):
+        found = violations("l4-no-entrypoint.yaml")
+        self.assertEqual(len(found), 1)
+        self.assertIn("no entryPoints", found[0])
+
+    def test_only_the_undeclared_entry_point_of_a_layer_four_route_is_named(self):
+        found = violations("l4-mixed-entrypoints.yaml")
+        self.assertEqual(len(found), 1)
+        self.assertIn("extra", found[0])
+        self.assertNotIn("sttcp", found[0])
+
+    def test_an_entry_point_written_as_a_string_is_read_as_one_name(self):
+        self.assertEqual(violations("l4-string-entrypoint.yaml"), [])
+
 
 if __name__ == "__main__":
     unittest.main()

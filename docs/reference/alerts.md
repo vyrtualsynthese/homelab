@@ -69,10 +69,13 @@ for the webhook's bearer token — is what preserves a masked field across a wri
 itself sent in `settings` and returned redacted on read. The write is therefore no longer forbidden to
 automation, but a test send is what proves it did not drop a field:
 `POST …/receivers/<name>/test` with `{"integration": {…}}` answers `{"status":"success"}` only when
-the target accepted the post. Passing the integration's `uid` makes the server patch in the stored
-secure fields, so the test exercises the real credential; a new integration with no `uid` is sent as
-written and carries none. That test is also the only way to see the Discord template render, since the
-message itself cannot be read back.
+the target accepted the post. The test is inline-only — it sends the integration in the body and never
+patches in a stored secure field (measured 2026-12-10: a test carrying the stored `uid` but no
+credential still got `401`), so a stored credential is proven by a real delivery, not by this call. A
+new secure value is written by *replacing* the integration — omit `uid`, send the value in `settings`,
+and Grafana stores it encrypted and assigns a new uid; marking a field in `secureFields` on an existing
+uid means "keep the stored one", so it writes nothing when nothing was stored. That test is also the
+only way to see the Discord template render, since the message itself cannot be read back.
 
 **A failure that leaves no work item is a ticket, not a message** (2026-11-27; the Traefik rule
 joined on 2026-11-28; `ArgoAppAutoSyncOff` on 2026-12-10). Twelve rules carry `board: card`: `JobFailed`,

@@ -23,9 +23,11 @@ is live. Both counts, with the day the live one was read, are in
 `cluster/helm/security/security-exporter/values.yaml`. One internal route is an API rather
 than a page: `loki.kub.internal` serves Loki's query API and its query frontend, and the logs are
 read in Grafana. The `IngressRouteTCP` and `IngressRouteUDP` entries Syncthing and Minecraft
-declare match on `HostSNI(*)`, carry no hostname, and are therefore not rows here — which is
-why `hack/check-exposure.sh` prints `checked: 82 routes`: its grep takes
-`IngressClass` and the TCP/UDP objects as well, and none of them is an `IngressRoute`.
+declare match on `HostSNI(*)`, carry no hostname, and are therefore not rows here. They are
+checked all the same, as layer 4 rather than by hostname: `hack/check-exposure.sh` prints
+`checked: 77 routes` for the `IngressRoute` objects and `4 L4 routes` beside
+it, and the checker passes an L4 route only when its entry point is on the forwarded list in
+`hack/check_exposure.py`.
 How a request arrives, what the gate does and which certificate answers the handshake are
 [how it works](../how-it-works/network.md); who signs in where is
 [the SSO matrix](sso-applications.md). `Public?` is what `hack/check_exposure.py` allows.

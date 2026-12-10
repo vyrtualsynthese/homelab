@@ -36,6 +36,7 @@ fi
 violations=0
 skipped=0
 routes=0
+l4_routes=0
 tmpdirs=()
 
 cleanup() {
@@ -95,8 +96,17 @@ while IFS= read -r chart_yaml; do
     grep -v '^level=INFO' "$errfile" >&2 || true
   fi
 
-  count="$(printf '%s\n' "$rendered" | grep -c '^kind: Ingress')"
+  # Count what the checker reads: the HTTP `IngressRoute` objects, and the layer-4
+  # ones on their own. `^kind: Ingress` would also take `IngressClass`, which is a
+  # class rather than a route, and counting it hid the four L4 routes behind a
+  # number that looked like coverage. Two dashy templates are CRLF files, so their
+  # rendered `kind:` line ends in a carriage return and an anchored grep misses it:
+  # strip it before counting, or the count disagrees with the page it feeds.
+  counted="$(printf '%s\n' "$rendered" | tr -d '\r')"
+  count="$(printf '%s\n' "$counted" | grep -c '^kind: IngressRoute$')"
+  l4="$(printf '%s\n' "$counted" | grep -cE '^kind: IngressRoute(TCP|UDP)$')"
   routes=$((routes + count))
+  l4_routes=$((l4_routes + l4))
 
   if ! out="$(printf '%s\n' "$rendered" | python3 "$CHECKER" -)"; then
     while IFS= read -r line; do
@@ -111,7 +121,11 @@ while IFS= read -r chart_yaml; do
   fi
 
   # A chart that renders nothing passes vacuously; say so, so a missing route is visible.
-  printf '%-52s %s routes\n' "$rel" "$count"
+  if [ "$l4" -gt 0 ]; then
+    printf '%-52s %s routes, %s L4\n' "$rel" "$count" "$l4"
+  else
+    printf '%-52s %s routes\n' "$rel" "$count"
+  fi
 done < <(find "$ROOT/cluster/helm" -name Chart.yaml | sort)
 
 # Charts that exist only as values for an external chart have no Chart.yaml, so they
@@ -141,7 +155,7 @@ if [ -z "$ONLY" ]; then
   done < <(cd "$ROOT" && git ls-files 'cluster/argocd/**')
 fi
 
-echo "checked: $routes routes"
+echo "checked: $routes routes, $l4_routes L4 routes"
 if [ $skipped -ne 0 ]; then
   echo "result: INCOMPLETE (a chart could not be rendered)"
   exit 2

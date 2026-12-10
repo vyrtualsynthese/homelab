@@ -273,11 +273,20 @@ RELAY_TOKEN=$(bw get item homelab-k8s-monitoring-alert-relay \
 # Read it first: a merge patch replaces the integration list, so write the URL back with it.
 curl -s $CA "$C" -H "Authorization: Bearer $GRAFANA_TOKEN" \
   "$B/v1beta1/namespaces/default/receivers/5r3rf4ehww54ynn9f2iidip63"
-# Then write it. secureFields marks the credential, so it is masked on read and kept on the next write.
+# Then write it. A NEW secure value goes on a replacement integration: omit `uid`,
+# send the credential in `settings`, and Grafana stores it encrypted under a new uid.
+# `secureFields` on an existing uid means "keep the stored value", so with none stored
+# it writes nothing (measured 2026-12-10: the credential vanished and every delivery
+# answered 401).
 curl -s -X PATCH $CA "$C" -H "Authorization: Bearer $GRAFANA_TOKEN" \
   -H 'Content-Type: application/merge-patch+json' \
-  -d "{\"spec\":{\"title\":\"vikunja-alerts\",\"integrations\":[{\"uid\":\"cg4ic1z3waqdcf\",\"type\":\"webhook\",\"version\":\"v1\",\"settings\":{\"url\":\"http://alert-relay.monitoring.svc.cluster.local:8080/alert\",\"httpMethod\":\"POST\",\"authorization_scheme\":\"Bearer\",\"authorization_credentials\":\"$RELAY_TOKEN\"},\"secureFields\":{\"authorization_credentials\":true}}]}}" \
+  -d "{\"spec\":{\"title\":\"vikunja-alerts\",\"integrations\":[{\"type\":\"webhook\",\"version\":\"v1\",\"settings\":{\"url\":\"http://alert-relay.monitoring.svc.cluster.local:8080/alert\",\"httpMethod\":\"POST\",\"authorization_scheme\":\"Bearer\",\"authorization_credentials\":\"$RELAY_TOKEN\"}}]}}" \
   "$B/v1beta1/namespaces/default/receivers/5r3rf4ehww54ynn9f2iidip63"
+# Read back: the value never comes back, and secureFields is what proves it is stored.
+curl -s $CA "$C" -H "Authorization: Bearer $GRAFANA_TOKEN" \
+  "$B/v1beta1/namespaces/default/receivers/5r3rf4ehww54ynn9f2iidip63" \
+  | jq '.spec.integrations[0] | {uid, settings, secureFields}'
+# → secureFields {"authorization_credentials": true}, and no credential in settings
 ```
 
 The receiver is named by an opaque id at `v1beta1` (`5r3rf4ehww54ynn9f2iidip63` for
@@ -309,10 +318,12 @@ Expected: `{"status":"success",…}`, a `…: opened #N` line in `kubectl -n mon
 and one test card on the `alerts` board. Delete the card afterwards: it is named after the test alert,
 not a real incident.
 
-**The `uid` is what makes this a test of the stored contact point.** With it, Grafana patches the
-integration's stored secure fields into the request, so a success proves the credential Grafana holds
-is the one the relay accepts. Without it the body is sent as written and the credential is never
-exercised. Measured 2026-12-10: two sends, two cards (#1478, #1479), both from the same uid.
+**The receiver test is inline-only.** It sends the integration in the body and does not patch in the
+stored secure field: measured 2026-12-10, a test carrying the stored integration's `uid` but no
+credential answered `401` while the contact point held the token. A successful test therefore proves
+the relay accepts what the body carries, not what the contact point holds. Proving the stored
+credential takes a real delivery — a throwaway rule, or the next genuine alert — with the relay log as
+the witness (`…: opened #N` for a success, `refused: …` for a refusal).
 
 **The negative case, once the relay enforces.** Send the same test through a *new* integration with
 no `uid` and no credential: the relay answers `401`, the endpoint reports the failure, and no card
