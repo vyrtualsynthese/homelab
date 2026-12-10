@@ -18,8 +18,8 @@
 #   hack/internal-cert.sh --host NAME    a leaf for one host that is not the
 #                                        cluster's; same CA, its own name and key
 #   hack/internal-cert.sh --host NAME --alt NAME
-#                                        add a second name to that leaf's SAN,
-#                                        for a service that answers on two
+#                                        add a DNS name to that leaf's SAN;
+#                                        repeat --alt for more than one
 #
 # Nothing here is committed: keys never enter the repository. Replacing the Secret
 # takes effect at once, without a Traefik restart — but it has to be deleted and
@@ -67,6 +67,24 @@ done
 if [ "${#ALT_NAMES[@]}" -gt 0 ] && [ -z "$HOST_NAME" ]; then
   echo "--alt needs --host: only a host leaf takes a second name" >&2
   exit 2
+fi
+
+# A name goes into the extension file openssl signs, so it has to be one: a
+# comma would add an entry, a space would break the file.
+valid_name() {
+  [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]
+}
+if [ -n "$HOST_NAME" ] && ! valid_name "$HOST_NAME"; then
+  echo "\"$HOST_NAME\" is not a name: letters, digits, dot, dash and underscore only" >&2
+  exit 2
+fi
+if [ "${#ALT_NAMES[@]}" -gt 0 ]; then
+  for alt in "${ALT_NAMES[@]}"; do
+    if ! valid_name "$alt"; then
+      echo "\"$alt\" is not a name: letters, digits, dot, dash and underscore only" >&2
+      exit 2
+    fi
+  done
 fi
 
 command -v openssl >/dev/null || { echo "openssl is required" >&2; exit 1; }
@@ -145,6 +163,8 @@ if [ -n "$HOST_NAME" ]; then
       echo "    the pair above to those two names"
       ;;
     pihole-*)
+      echo "    this leaf has to carry pi.hole too: mint it with --alt pi.hole,"
+      echo "    or FTL reports CERTIFICATE_DOMAIN_MISMATCH at every start"
       echo "    Pi-hole reads one combined PEM from webserver.tls.cert:"
       printf '      cat certs/%s certs/%s > certs/pihole.pem\n' "$HOST_CRT" "$HOST_KEY"
       ;;
