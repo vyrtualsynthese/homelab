@@ -39,9 +39,15 @@ is one namespace at a time and a rollback is one Application deleted:
 by the Traefik plugin alone, and that plugin is fail-open on every error path: a floor that forgets
 the Traefik peer leaves the WAF inspecting nothing while every route still returns its page and every
 scrape still reports. The same is true one hop later — AppSec validates its key against the LAPI on
-`8080` — so both entries are written as listeners' callers rather than as a port list. The host
-firewall bouncer is not a peer at all: a NetworkPolicy does not apply to node-originated traffic, so
-it stays covered by the LAPI ClusterIP's reservation and its bouncer key.
+`8080` — so both entries are written as listeners' callers rather than as a port list.
+
+The CrowdSec firewall bouncer is the peer a selector cannot name: it is a systemd service on
+`streaming`, so it reaches `crowdsec-lapi-host` from the node's own address. **Node-originated traffic
+is policed on this cluster.** kube-router rejects it in the source node's `OUTPUT` chain, measured
+2026-12-10: the LAPI refused the poll from `streaming` and from `nuc0`, answered a pod on `nas`, and a
+`tcpdump` on `nas` saw no SYN leave `streaming` at all. An `ipBlock` peer of the node's address on
+`8080` is what admits it; without it the bouncer crash-loops, no ban set is applied, and the only
+alert that says so is `SecurityStackBlind`.
 
 `media-stack` needed a different measurement. Its twenty-one applications call each other on
 addresses held in each application's own database rather than in its chart, so a matrix read from git
@@ -55,6 +61,7 @@ A values file is the matrix a reviewer reads. `accept[].from[]` takes:
 |---|---|
 | `namespace` | a pod in that namespace, matched through `kubernetes.io/metadata.name`; omit it for this namespace |
 | `podSelector` | narrow to these pod labels; with `namespace` it names one pod of another namespace |
+| `cidr` | an address, not a pod, rendered as `ipBlock` — the one shape a host service on a node needs. It takes no `namespace` and no `podSelector` |
 | `ports` | the TCP ports that peer may use, as numbers |
 
 Application consumers in another namespace name that namespace and no pod, because their pod labels come
