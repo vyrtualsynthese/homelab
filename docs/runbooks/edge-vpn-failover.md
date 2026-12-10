@@ -245,7 +245,7 @@ not at hand; it is the same container and the same check.
 ## The router
 
 The forward table is edited through the Livebox's own sysbus at `http://192.168.1.1/ws`. The login,
-the `createContext` call and the two headers every later call carries are in
+the `createContext` call and the headers and session cookie every later call carries are in
 [the agent access page](../agent-access.md#the-router-and-the-login-it-takes); do not repeat the
 password here.
 

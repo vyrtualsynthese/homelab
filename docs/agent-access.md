@@ -7,7 +7,7 @@
 > **Use it when** you are about to ask the operator to click something in an app's UI, a call answered
 > `401` or `403` and the next move looks like theirs, or you need to know what the agent may read from
 > the cluster · **Verified** 2026-11-26 for the cluster identity, 2026-11-20 for the Argo CD session,
-> 2026-11-27 for the router · **Kind:** how-to
+> 2026-12-10 for the router · **Kind:** how-to
 >
 > **Sources** `~/.config/secrets/homelab.env`, `kubectl/mcp-readonly-rbac.yaml`,
 > `~/.kube/mcp-readonly.yaml`, `~/.config/argocd/config`, the calls recorded below
@@ -101,25 +101,50 @@ Then the caveat that makes a finished sync look broken:
 ## The router, and the login it takes
 
 The Livebox answers its own JSON API at `http://192.168.1.1/ws`, and `LIVEBOX_ADMIN_PASSWORD` in
-`~/.config/secrets/homelab.env` is the admin login. It is worth spelling out because the forward
-table was treated as "the operator's step" for a while on the strength of a credential nobody had
-looked for.
+`~/.config/secrets/homelab.env` is the admin login. Keep the session cookie the login sets: the box
+binds the admin rights to that HTTP session, so a context sent without it reads `NMC` and
+`DeviceInfo` and is refused the forward table, the device list and the clock.
 
-1. `POST /ws` with header `Authorization: X-Sah-Login` and body
+1. `POST /ws` with headers `Authorization: X-Sah-Login` and
+   `Content-Type: application/x-sah-ws-4-call+json` and body
    `{"service":"sah.Device.Information","method":"createContext","parameters":{"applicationName":"webui","username":"admin","password":"<admin>"}}`.
-   The answer's `data.contextID` is the session.
-2. Every later call sends `Authorization: X-Sah <contextID>`, `X-Context: <contextID>` and
-   `Content-Type: application/x-sah-ws-4-call+json`, with a body of
-   `{"service":"…","method":"…","parameters":{…}}` or `{"object":"DHCPv4.Server.Pool.1.","method":"get"}`.
+   The answer's `data.contextID` is the context, and its `Set-Cookie: <prefix>/sessid=…` is the other
+   half every later call needs, so save the cookie in a jar.
+2. Every later call sends `Authorization: X-Sah <contextID>`, `X-Context: <contextID>`,
+   `Content-Type: application/x-sah-ws-4-call+json` **and the cookie jar**, with a body of
+   `{"service":"…","method":"…","parameters":{…}}`.
 
-What answers `status 0`, measured 2026-11-27: `Firewall/getPortForwarding`, `setPortForwarding` (a
-throwaway rule, then deleted) and `deletePortForwarding`, which needs `id` and `origin`.
-`Devices/get` lists every device with its address and MAC. What does not: the DHCP pool objects
-(`DHCPv4.Server.Pool.*`) answer a 504 Gateway Timeout on this firmware, so the pool's bounds and its
-reservations cannot be read back — say so instead of guessing them.
+```bash
+set -a; . ~/.config/secrets/homelab.env; set +a
+J="$(mktemp)"; trap 'rm -f "$J"' EXIT
+CTX="$(jq -n --arg p "$LIVEBOX_ADMIN_PASSWORD" \
+    '{service:"sah.Device.Information",method:"createContext",parameters:{applicationName:"webui",username:"admin",password:$p}}' \
+  | curl -s -c "$J" -X POST http://192.168.1.1/ws \
+      -H 'Authorization: X-Sah-Login' -H 'Content-Type: application/x-sah-ws-4-call+json' \
+      --data-binary @- | jq -er '.data.contextID')"
+curl -s -b "$J" -X POST http://192.168.1.1/ws \
+  -H "Authorization: X-Sah $CTX" -H "X-Context: $CTX" \
+  -H 'Content-Type: application/x-sah-ws-4-call+json' \
+  -d '{"service":"Firewall","method":"getPortForwarding","parameters":{}}'
+```
+
+What answers with its data, measured on 2026-12-10: `Firewall/getPortForwarding` (the seven live
+rules), `Firewall/getDMZ` (empty here), `Devices/get`, `Time/getTime`, `NMC/getWANStatus` and
+`DeviceInfo/get`. A write goes the same way (measured on 2026-11-26): `setPortForwarding` and
+`deletePortForwarding` (which needs `id` and `origin`). What does not, with or without the cookie: the
+object-path calls (`{"object":"Firewall.","method":"get"}` and every other `{"object":…}` form) answer
+a 504 Gateway Timeout on this firmware (`SG60-fr-G07.R05.C01_38`), as do the DHCP pool objects
+(`DHCPv4.Server.Pool.*`), so the pool's bounds and its reservations cannot be read back — say so
+instead of guessing them.
+
+The application name is not what grants the rights: `webui` and the web UI's own `so_sdkut` both
+answer `groups: "http,admin"`. Without the cookie the same calls answer
+`{"status":null,"errors":[{"error":13,"description":"Permission denied","info":"Firewall"}]}`, and
+with it the table comes back. `docs/audit/livebox-2026-11-26.md` records the calls without the
+cookie, so re-measure there rather than trust its refusal.
 
 A rule is written by posting the whole object back with one field changed, and read back afterwards;
-that read is the proof, not the `status 0`.
+that read is the proof, not the `status`.
 
 When no token exists, name the endpoint that would have done the work and file the gap as a card, as
 [the convention](https://docs.kub.internal/handbook/sessions/reaching-an-app/) puts it. The Argo CD
