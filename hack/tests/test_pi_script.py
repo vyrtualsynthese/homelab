@@ -1002,7 +1002,7 @@ def test_the_panel_acl_names_the_lan_the_tunnel_and_the_panel_network():
     cluster = [spec["ansible_host"] for spec in inventory["cluster"]["hosts"].values()]
     lan = re.sub(r"\.\d+$", ".0/24", cluster[0])
     edge = yaml.safe_load((REPO / "ansible/inventory/group_vars/edge.yml").read_text())
-    wanted = [lan, *edge["vpn_cidrs"], *edge["panel_cidrs"]]
+    wanted = [lan, *edge["vpn_cidrs"], *edge["panel_cidrs"], "127.0.0.1/32"]
     expected = ",".join(f"+{cidr}" for cidr in wanted)
     settings = (
         REPO / "ansible/playbooks/templates/runners/pihole.settings"
@@ -1278,7 +1278,7 @@ def test_the_edge_rule_set_opens_piholes_https_port():
     https = {
         (rule["source"], rule["proto"]) for rule in rules if rule.get("port") == 443
     }
-    assert https == {("lan", "tcp"), ("vpn", "tcp")}
+    assert https == {("lan", "tcp"), ("vpn", "tcp"), ("panel", "tcp")}
 
 
 def test_the_edge_rule_set_no_longer_opens_piholes_http_port():
@@ -1432,7 +1432,7 @@ def test_ensure_firewall_applies_every_rule_and_is_idempotent(tmp_path):
     out = subprocess.run(["bash", "-c", code], capture_output=True, text=True, env=env)
 
     assert out.returncode == 0, out.stderr
-    assert "first=24" in out.stdout, out.stdout  # 22 rules, the defaults, the enable
+    assert "first=25" in out.stdout, out.stdout  # 23 rules, the defaults, the enable
     assert "second=0" in out.stdout, out.stdout
     assert sorted((state / "added").read_text().splitlines()) == sorted(
         firewall_commands()
@@ -1502,7 +1502,7 @@ def test_a_protocol_ufw_has_no_name_for_is_written_by_number_into_before_rules(t
     out = run_ensure_firewall(env, times=2)
     text = before_rules.read_text()
 
-    assert "turn0=24" in out, out  # 21 named rules, the block, the defaults, the enable
+    assert "turn0=25" in out, out  # 22 named rules, the block, the defaults, the enable
     assert "turn1=0" in out, out
     assert text.count("### BEGIN") == 1, text
     assert "-A ufw-before-input -p 112 -s 192.168.1.22 -j ACCEPT" in text, text

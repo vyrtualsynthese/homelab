@@ -90,10 +90,12 @@ firewall_rules_edge:
     comment: Pi-hole HTTPS web interface from the tunnel
   # The tunnel does not arrive as `vpn_cidrs`. wg-easy's PostUp masquerades a
   # peer's traffic to its own address on the compose network before it leaves,
-  # so ufw sees `172.30.0.2` and the four rules above match nothing. Measured on
+  # so ufw sees `172.30.0.2` and the `vpn` rules above match nothing. Measured on
   # rbp0 on 2026-11-27: a peer's query was dropped with `SRC=172.30.0.2 DPT=53`
-  # in `/var/log/ufw.log`. DNS is what the peer needs, so the panel network is
-  # admitted for it; without these two rules a remote client has no resolver.
+  # in `/var/log/ufw.log`. DNS is what every peer needs, and the panel is what a
+  # remote admin opens, so the panel network is admitted for both; without the
+  # DNS pair a remote client has no resolver, and without the 443 rule the
+  # webserver ACL that names this source would read complete while ufw dropped it.
   - port: 53
     proto: tcp
     source: panel
@@ -102,6 +104,10 @@ firewall_rules_edge:
     proto: udp
     source: panel
     comment: DNS for peers, from the wg-easy container after masquerade
+  - port: 443
+    proto: tcp
+    source: panel
+    comment: Pi-hole HTTPS panel for a peer, after masquerade
   # Host-network exporters: not DNAT'd, so they reach INPUT. Prometheus on `nas`
   # scrapes all three on both Pis — 9902 joined them on 2026-12-10, when a
   # published port kept it outside ufw entirely — and a missing rule shows up

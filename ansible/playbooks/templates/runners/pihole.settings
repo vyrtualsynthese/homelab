@@ -88,6 +88,9 @@ FTLCONF_webserver_port=443s
 # hack/check_pihole_parity.py. The tunnel range is the WireGuard clients, and
 # 172.30.0.0/24 is the address wg-easy masquerades a peer's traffic to before
 # it leaves the container — the peer never arrives as 10.8.0.x, so that range
-# alone would lock a remote admin out. The subnets match `vpn_cidrs` and
-# `panel_cidrs` in ansible/inventory/group_vars/edge.yml; the tests compare.
-FTLCONF_webserver_acl=+192.168.1.0/24,+10.8.0.0/24,+172.30.0.0/24
+# alone would lock a remote admin out; the edge firewall opens 443 from the same
+# source, or this ACL would name a source ufw still drops. Loopback is listed so
+# Pi-hole's own CLI and any on-host status call keep working under a
+# deny-by-default ACL. The subnets match `vpn_cidrs` and `panel_cidrs` in
+# ansible/inventory/group_vars/edge.yml; the tests compare.
+FTLCONF_webserver_acl=+192.168.1.0/24,+10.8.0.0/24,+172.30.0.0/24,+127.0.0.1/32

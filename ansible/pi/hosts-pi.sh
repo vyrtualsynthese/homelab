@@ -1188,6 +1188,7 @@ firewall_rule_table() {
 443|tcp|vpn|Pi-hole HTTPS web interface from the tunnel
 53|tcp|panel|DNS for peers, from the wg-easy container after masquerade
 53|udp|panel|DNS for peers, from the wg-easy container after masquerade
+443|tcp|panel|Pi-hole HTTPS panel for a peer, after masquerade
 9100|tcp|nodes|node-exporter, scraped by a pod that egresses as its node
 9323|tcp|nodes|the Docker metrics endpoint daemon.json opens on 0.0.0.0
 9902|tcp|nodes|the SMART exporter, scraped by a pod that egresses as its node

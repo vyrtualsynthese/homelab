@@ -96,7 +96,7 @@ def test_the_edge_rule_set_no_longer_opens_piholes_http_port():
 ```
 
 - [ ] **Step 2: Run to verify it fails.**
-- [ ] **Step 3: Remove the two `80` rows** from `firewall_rule_table()` in `hosts-pi.sh` and the two `port: 80` entries (and the mention of 80 in the section comment) in `vars/main.yml`; update the `443` comment to say the panel is HTTPS-only.
+- [ ] **Step 3: Remove the two `80` rows** from `firewall_rule_table()` in `hosts-pi.sh` and the two `port: 80` entries (and the mention of 80 in the section comment) in `vars/main.yml`; update the `443` comment to say the panel is HTTPS-only. Add `443|tcp|panel` to both records: a VPN peer's HTTPS reaches ufw as the masqueraded `172.30.0.2`, which only the DNS `panel` rules admitted, so the ACL's `+172.30.0.0/24` named a source ufw dropped — the same pattern as DNS.
 - [ ] **Step 4: Run `test_pi_script.py` (whole) and `test_ansible_layer.py` — the parity test between the two records must stay green.**
 - [ ] **Step 5: Commit** `🔒 fix(pi): stop opening the Pi-hole HTTP port in the edge firewall`
 
