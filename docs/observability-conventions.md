@@ -34,7 +34,11 @@ after the media chart repairs. Re-verify a measured number before trusting it in
 | blackbox exporter | v0.29.1 | `nas`, 64 MiB limit |
 
 Fluent Bit tails `/var/log/containers/*.log` on every node, plus `/var/log/traefik/access.log` on
-`streaming`; both are files a container writes. Since the security detection it also reads each node's
+`streaming`; both are files a container writes. Every host path it mounts is **read-only** —
+`/var/log`, `/var/lib/docker/containers`, `/etc/machine-id` and `/run/log/journal` — because a tailer
+only reads, and a writable `/var/log` would let a compromised tailer rewrite the lines CrowdSec bans
+from. The upstream chart leaves `/var/log` writable, so the wrapper restates its mount list (card
+#580). Since the security detection it also reads each node's
 own systemd journal, selected to `sshd` and to kernel messages only — the host's other units stay out
 and the two new streams are sized in [`reference/log-budget.md`](reference/log-budget.md). The claim
 sizes and how long each keeps data are in

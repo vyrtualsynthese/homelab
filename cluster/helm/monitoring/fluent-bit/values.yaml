@@ -247,6 +247,25 @@ fluent-bit:
   # runtime directory is mounted too. `DirectoryOrCreate`, not `Directory`: a
   # host with a persistent journal has no `/run/log/journal`, and a plain
   # directory mount would keep the pod from starting on it.
+  #
+  # Every host path is mounted read-only, and upstream's own list is not: its
+  # `daemonSetVolumeMounts` marks `/var/lib/docker/containers` and
+  # `/etc/machine-id` but leaves `/var/log` writable, so a compromised tailer
+  # could rewrite the lines CrowdSec bans from and blank its own evidence
+  # (card #580). Helm replaces a list rather than merging it, so the whole list
+  # is restated here; a chart bump that adds a mount to it needs the same line
+  # added below, and `hack/tests/test_fluent_bit_security.py` fails if `/var/log`
+  # ever becomes writable again.
+  daemonSetVolumeMounts:
+    - name: varlog
+      mountPath: /var/log
+      readOnly: true
+    - name: varlibdockercontainers
+      mountPath: /var/lib/docker/containers
+      readOnly: true
+    - name: etcmachineid
+      mountPath: /etc/machine-id
+      readOnly: true
   extraVolumes:
     - name: fb-journal-db
       emptyDir: {}
