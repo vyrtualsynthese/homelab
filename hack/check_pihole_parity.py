@@ -1,16 +1,19 @@
-"""Check that the two edge Pi-holes answer the same configuration.
+"""Check that the two edge Pi-holes answer the same configuration, and that each
+answers what the rendered file says.
 
 rbp0 is the source of truth and rbp1 conforms: when the two disagree, rbp1 is
-wrong. Most of the agreement is structural — `pihole.settings` is rendered from
-one template — but a setting changed in a panel, or a list added there, lives in
-that host's own `pihole.toml` and in no file in this repository. This is the
-check that names the difference instead of leaving it to be noticed.
+wrong. But the two agreeing is not enough: a setting changed in both panels, or a
+restore that puts the same drift back, passes a panel-to-panel check while git
+has never held it. So each panel is also compared with the rendered
+`ansible/playbooks/templates/runners/pihole.settings`, and a setting that the
+file does not declare is named as well.
 
-Input is two panel snapshots, shaped `{"config": {...}, "lists": [...]}`, read
-from each panel's own API over HTTPS:
+Input is two panel snapshots, shaped `{"config": {...}, "lists": [...],
+"domains": [...]}`, read from each panel's own API over HTTPS:
 
-    GET /api/config   the settings tree
-    GET /api/lists    the blocklists, compared by address
+    GET /api/config?detailed=true   the settings tree, typed, with defaults
+    GET /api/lists                  the blocklists, compared by address
+    GET /api/domains                the allow and deny entries
 
 Each connection trusts only that panel's own certificate, kept beside this file
 in `pihole/`; see `CERTIFICATES` for why and how it is refreshed.
@@ -57,19 +60,67 @@ CERTIFICATES = {
 # hash that differs is not drift worth reporting, and printing one is worse.
 SECRET_MARKERS = ("hash", "password", "totp", "sid", "pin")
 
+# The one file the two hosts are rendered from. The panel-to-panel comparison
+# passes a value both panels share, so the check has to read this too: a setting
+# no line here declares is drift git cannot reproduce.
+RENDERED_SETTINGS = (
+    pathlib.Path(__file__).resolve().parents[1]
+    / "ansible"
+    / "playbooks"
+    / "templates"
+    / "runners"
+    / "pihole.settings"
+)
 
-def snapshot(config: dict, adlists: list) -> dict:
-    """The two API answers as one tree, with the adlists keyed by address."""
+
+def is_leaf(node) -> bool:
+    """A `/api/config?detailed=true` leaf carries its own fields, not children."""
+    return isinstance(node, dict) and "value" in node and "type" in node
+
+
+def leaves(node, prefix=""):
+    """Every (path, leaf) pair of a detailed config tree."""
+    if is_leaf(node):
+        yield prefix, node
+    elif isinstance(node, dict):
+        for key, value in node.items():
+            yield from leaves(value, f"{prefix}.{key}" if prefix else key)
+
+
+def domain_rows(entries) -> list:
+    """The `/api/domains` answer as a stable tuple per entry.
+
+    `id`, `date_added` and `date_modified` differ by insert order, so they are
+    left out; the entry is identified by what it denies or allows.
+    """
+    return sorted(
+        (
+            entry.get("type", ""),
+            entry.get("kind", ""),
+            entry.get("domain", ""),
+            bool(entry.get("enabled", True)),
+        )
+        for entry in entries
+        if entry.get("domain")
+    )
+
+
+def snapshot(config: dict, adlists: list, domains=()) -> dict:
+    """The three API answers as one tree, keyed for comparison."""
     return {
         "config": config,
         "lists": sorted(
             entry.get("address", "") for entry in adlists if entry.get("address")
         ),
+        "domains": domain_rows(domains),
     }
 
 
 def flatten(node, prefix=""):
-    if isinstance(node, dict):
+    """Every setting as a (path, value) pair, in either config shape."""
+    if is_leaf(node):
+        yield prefix, node["value"]
+    elif isinstance(node, dict):
         for key, value in node.items():
             yield from flatten(value, f"{prefix}.{key}" if prefix else key)
     elif isinstance(node, list):
@@ -78,10 +129,17 @@ def flatten(node, prefix=""):
         yield prefix, node
 
 
+def _domain_line(key: tuple, source: bool, value: bool) -> str:
+    kind, domain_type, domain = key[1], key[0], key[2]
+    holder = "rbp0" if source else "rbp1"
+    other = "rbp1" if source else "rbp0"
+    return f"domains: {domain_type} {kind} {domain}: {holder}={value} {other}=<missing>"
+
+
 def diff_panels(source: dict, replica: dict) -> list[str]:
     """One readable line per setting that differs, source first."""
-    left = dict(flatten(source))
-    right = dict(flatten(replica))
+    left = dict(flatten(source.get("config", {})))
+    right = dict(flatten(replica.get("config", {})))
     lines = []
     for key in sorted(set(left) | set(right)):
         if left.get(key) == right.get(key):
@@ -93,16 +151,151 @@ def diff_panels(source: dict, replica: dict) -> list[str]:
             f"{key}: rbp0={json.dumps(left.get(key, '<missing>'))[:80]}"
             f" rbp1={json.dumps(right.get(key, '<missing>'))[:80]}"
         )
+
+    for address in sorted(
+        set(source.get("lists") or []) - set(replica.get("lists") or [])
+    ):
+        lines.append(f"lists: rbp0 has {address}, rbp1 does not")
+    for address in sorted(
+        set(replica.get("lists") or []) - set(source.get("lists") or [])
+    ):
+        lines.append(f"lists: rbp1 has {address}, rbp0 does not")
+
+    left_domains = {
+        (kind, domain_type, domain): enabled
+        for kind, domain_type, domain, enabled in source.get("domains") or []
+    }
+    right_domains = {
+        (kind, domain_type, domain): enabled
+        for kind, domain_type, domain, enabled in replica.get("domains") or []
+    }
+    for key in sorted(set(left_domains) | set(right_domains)):
+        if key not in right_domains:
+            lines.append(_domain_line(key, True, left_domains[key]))
+        elif key not in left_domains:
+            lines.append(_domain_line(key, False, right_domains[key]))
+        elif left_domains[key] != right_domains[key]:
+            lines.append(
+                f"domains: {key[1]} {key[0]} {key[2]}: rbp0 enabled={left_domains[key]}"
+                f" rbp1 enabled={right_domains[key]}"
+            )
     return lines
 
 
 def count_settings(snapshot: dict) -> int:
-    """How many leaf settings and blocklist entries the snapshot holds.
+    """How many setting leaves the snapshot holds.
 
     `flatten` yields (key, value) pairs, and a value can be a list, so the pairs
     go into a dict: a set of them would raise on the first list it met.
     """
-    return len(dict(flatten(snapshot)))
+    return len(dict(flatten(snapshot.get("config", {}))))
+
+
+def read_rendered_settings(path=RENDERED_SETTINGS) -> dict:
+    """The `FTLCONF_` lines of the rendered file, keyed without the prefix.
+
+    `TZ` and the comments are not settings the panel's config tree holds: the
+    timezone is read from the container environment and never from `/api/config`.
+    """
+    rendered = {}
+    for line in pathlib.Path(path).read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        if key.startswith("FTLCONF_"):
+            rendered[key[len("FTLCONF_"):]] = value
+    return rendered
+
+
+def _resolve(node, remaining: str, prefix: str):
+    """The (path, leaf) a name addresses, or (None, None).
+
+    Config keys hold underscores themselves (`misc.etc_dnsmasq_d`), so the name
+    is matched key by key from the root, longest first, rather than split on `_`.
+    """
+    if is_leaf(node):
+        return (prefix, node) if not remaining else (None, None)
+    if not isinstance(node, dict) or not remaining:
+        return None, None
+    for key in sorted(node, key=len, reverse=True):
+        lowered = key.lower()
+        child_prefix = f"{prefix}.{key}" if prefix else key
+        if remaining == lowered and is_leaf(node[key]):
+            return child_prefix, node[key]
+        if remaining.startswith(lowered + "_"):
+            path, leaf = _resolve(node[key], remaining[len(key) + 1 :], child_prefix)
+            if leaf is not None:
+                return path, leaf
+    return None, None
+
+
+def cast(raw: str, leaf: dict):
+    """The rendered string as the type this leaf holds."""
+    kind = leaf.get("type", "")
+    if kind == "boolean":
+        if raw.lower() not in ("true", "false"):
+            raise ValueError(f"not a boolean: {raw!r}")
+        return raw.lower() == "true"
+    if "integer" in kind:
+        return int(raw)
+    if kind == "string array":
+        return [item for item in raw.split(";") if item]
+    return raw
+
+
+def diff_rendered(snapshot: dict, rendered: dict) -> list[str]:
+    """One line per setting the panel and the rendered file disagree on.
+
+    Three findings: a value that differs, a rendered name that addresses no
+    setting (a v5 leftover, silently dead), and a setting the panel carries that
+    no rendered line declares — which is how a value both panels share passes a
+    panel-to-panel check while git has never held it.
+    """
+    tree = snapshot.get("config", {})
+    declared = set()
+    lines = []
+    for env_key in sorted(rendered):
+        if any(marker in env_key.lower() for marker in SECRET_MARKERS):
+            continue
+        path, leaf = _resolve(tree, env_key.lower(), "")
+        if leaf is None:
+            lines.append(
+                f"FTLCONF_{env_key}: no key in the panel's config tree,"
+                " so this rendered line sets nothing"
+            )
+            continue
+        declared.add(path)
+        if not leaf.get("flags", {}).get("env_var", True):
+            lines.append(
+                f"{path}: rendered as FTLCONF_{env_key}, but the panel does not"
+                " read it from the environment (env_var=false)"
+            )
+        try:
+            expected = cast(rendered[env_key], leaf)
+        except (TypeError, ValueError):
+            lines.append(
+                f"{path}: rendered value {json.dumps(rendered[env_key])[:80]}"
+                f" is not a {leaf.get('type')}"
+            )
+            continue
+        if expected != leaf.get("value"):
+            lines.append(
+                f"{path}: rendered={json.dumps(expected)[:80]}"
+                f" panel={json.dumps(leaf.get('value'))[:80]}"
+            )
+    for path, leaf in leaves(tree):
+        if path in declared:
+            continue
+        if any(marker in path.lower() for marker in SECRET_MARKERS):
+            continue
+        if leaf.get("modified"):
+            lines.append(
+                f"{path}: panel={json.dumps(leaf.get('value'))[:80]}"
+                f" (default {json.dumps(leaf.get('default'))[:40]}) is set,"
+                " and no rendered line declares it"
+            )
+    return lines
 
 
 def _context(host: str) -> ssl.SSLContext:
@@ -139,8 +332,18 @@ def read_panel(name: str, api_key: str) -> dict:
     if not sid:
         raise RuntimeError(f"{name}: the API key did not authenticate")
     try:
-        config = _call(base, "GET", "/api/config", sid=sid, context=context).get("config", {})
-        adlists = _call(base, "GET", "/api/lists", sid=sid, context=context).get("lists", [])
+        # `detailed=true` carries each setting's type, value, default and
+        # `modified`, which is what lets the check compare types and name a
+        # setting the rendered file never declares.
+        config = _call(
+            base, "GET", "/api/config?detailed=true", sid=sid, context=context
+        ).get("config", {})
+        adlists = _call(base, "GET", "/api/lists", sid=sid, context=context).get(
+            "lists", []
+        )
+        domains = _call(base, "GET", "/api/domains", sid=sid, context=context).get(
+            "domains", []
+        )
     finally:
         # A panel keeps a handful of sessions and answers 429 with none left, so
         # a check that ran twice in ten minutes would stop being runnable.
@@ -148,7 +351,7 @@ def read_panel(name: str, api_key: str) -> dict:
             _call(base, "DELETE", f"/api/auth/session/{sid}", sid=sid, context=context)
         except (urllib.error.URLError, TimeoutError):
             pass
-    return snapshot(config, adlists)
+    return snapshot(config, adlists, domains)
 
 
 def main() -> int:
@@ -166,11 +369,24 @@ def main() -> int:
         print(f"could not read a panel: {error}", file=sys.stderr)
         return 2
 
-    differences = diff_panels(source, replica)
+    rendered = read_rendered_settings()
+    per_setting = {}
+    for name, panel in (("rbp0", source), ("rbp1", replica)):
+        for line in diff_rendered(panel, rendered):
+            per_setting.setdefault(line, []).append(name)
+    differences = [
+        f"{' and '.join(names)} vs rendered file: {line}"
+        for line, names in per_setting.items()
+    ]
+    differences += diff_panels(source, replica)
     if not differences:
-        print(f"result: OK ({count_settings(source)} settings and both blocklist sets agree)")
+        print(
+            f"result: OK ({count_settings(source)} settings and"
+            f" {len(source['domains'])} domains agree with the rendered file,"
+            " and both blocklist sets agree)"
+        )
         return 0
-    print(f"rbp1 differs from rbp0 in {len(differences)} place(s):")
+    print(f"{len(differences)} difference(s):")
     for line in differences:
         print(f"  {line}")
     print("result: FAIL")
