@@ -139,12 +139,6 @@ ENV_DEFAULTS = {
     "STATE": "/data/state.json",
     "FULL_REBUILD_AGE": "86400",
     "SCHEDULE": "* * * * *",
-    # The repository the index page opens with, above the grid. Empty means no
-    # band at all, which is the page every deployment before this one published.
-    # A value rather than a name written here, so the builder still knows no
-    # repository by name and a rename is a values edit.
-    "HEADLINE_REPO": "",
-    "HEADLINE_TAGLINE": "",
 }
 
 # Filled in from response headers so a run can report what it spent.
@@ -168,8 +162,6 @@ class Settings:
     site_root: Path
     work_root: Path
     state_path: Path
-    headline_repo: str
-    headline_tagline: str
     full_rebuild_age: int
     schedule: str
 
@@ -254,13 +246,6 @@ def load_settings() -> Settings:
         state_path=state_path,
         full_rebuild_age=age,
         schedule=env["SCHEDULE"].strip() or "* * * * *",
-        # A name that is not safe for a path is refused here rather than
-        # rendered into a link the page cannot honour; an unset name is the
-        # ordinary case and yields no band.
-        headline_repo=check_name("headline repo", env["HEADLINE_REPO"].strip())
-        if env["HEADLINE_REPO"].strip()
-        else "",
-        headline_tagline=env["HEADLINE_TAGLINE"].strip(),
     )
     return _SETTINGS
 
@@ -2404,6 +2389,13 @@ def resolve_invisible(state: dict[str, Any], listed: list[str]) -> list[str]:
 # The catalogue page
 # --------------------------------------------------------------------------- #
 
+# The catalogue lives at `/sites/`, not at the served tree's root. `/` is the
+# front door and the server answers it with a redirect to the handbook, so a
+# root `index.html` would shadow that redirect with a page nobody links. The
+# catalogue is still the only place a failed build says what broke; it is just
+# no longer what a reader meets first.
+SITES_DIR_NAME = "sites"
+
 LANDING_PAGE = """<!doctype html>
 <html lang="en">
 <head>
@@ -2472,27 +2464,6 @@ h2 {
 .ref--failed .ref__state { color: var(--ashu-bad); }
 .ref--absent .ref__state { opacity: .75; }
 .empty, .aside { color: var(--ashu-muted); font-size: .85rem; max-width: 52rem; }
-/* The band above the grid: one repository, styled as the first thing to open
-   rather than as one card among many. Same surface and border as a card, with
-   the accent a little stronger, because it is a recommendation and not a
-   catalogue entry. */
-.headline {
-  border: 1px solid var(--ashu-line); border-radius: 14px; padding: 1rem 1.15rem 1.1rem;
-  background: linear-gradient(180deg, rgba(45, 212, 255, .09), rgba(45, 212, 255, .01) 60%),
-              var(--ashu-raised);
-}
-.headline__head { display: flex; align-items: baseline; gap: .7rem; flex-wrap: wrap; }
-.headline h3 { margin: 0; font-size: 1.25rem; letter-spacing: -.015em; margin-right: auto; }
-.headline h3 a { color: var(--ashu-paper); text-decoration: none; }
-.headline h3 a:hover { color: var(--ashu-cyan); }
-.headline__state { color: var(--ashu-muted); font-size: .8rem; font-variant-numeric: tabular-nums; }
-.headline__tagline { margin: .5rem 0 0; color: #b9c6d6; font-size: .92rem; max-width: 48rem; }
-/* The band's own surface is lighter than a card's, which drops the button's
-   `--ashu-cyan-deep` border to 2.7:1 against it -- under the 3:1 a control
-   boundary needs. The full accent clears it at 8.3:1 and marks the band's link
-   as the page's primary action, which is what it is. */
-.headline .ref__open { border-color: var(--ashu-cyan); }
-.headline--failed .headline__state { color: var(--ashu-bad); }
 footer { margin-top: 2.6rem; padding: 1rem 0 0; border-top: 1px solid var(--ashu-line);
          color: var(--ashu-muted); font-size: .8rem; }
 @media (max-width: 34em) { .hub { padding-top: 2rem; } }
@@ -2518,9 +2489,9 @@ footer { margin-top: 2.6rem; padding: 1rem 0 0; border-top: 1px solid var(--ashu
     </svg>
     <h1 class="hub__title">AshuLab <span>documentation</span></h1>
   </a>
-  <p class="hub__lede">Every repository under the account that carries a <code>docs/</code> folder,
-  rendered as a site on its <code>main</code> and <code>develop</code> branches. A failed build keeps
-  the previous site answering.</p>
+  <p class="hub__lede">The build catalogue: every repository under the account that carries a
+  <code>docs/</code> folder, rendered as a site on its <code>main</code> and <code>develop</code>
+  branches. A failed build keeps the previous site answering, and this page is where it says so.</p>
   <p class="meta">@@META@@</p>
 </header>
 <main class="wrap">
@@ -2607,9 +2578,10 @@ def _catalogue(
 def _row_state(entry: dict[str, Any], published: bool) -> tuple[str, str]:
     """The words one pair gets and the mark they carry: `""`, `failed` or `absent`.
 
-    Shared by the grid row and the headline band so the two cannot describe the
-    same build differently: a reader told "built 3 min ago" above the grid and
-    "build failed" on the same repository below it has been told two things.
+    The build's verdict says what the last run did; `published` says whether a
+    site is on disk now. A pair recorded `ok` with no site behind it is a swap
+    that was killed, and the row says the next run rebuilds it rather than
+    offering a link that would 404.
     """
     status = entry.get("status")
     detail = " ".join(str(entry.get("detail") or "").split())
@@ -2700,77 +2672,19 @@ def _card(
     )
 
 
-def _headline(
-    settings: Settings,
-    catalogue: list[tuple[str, list[tuple[str, dict[str, Any]]]]],
-    site_root: Path,
-    layout: dict[str, list[str]],
-) -> str:
-    """The band above the grid, or "" when no repository is named as the entry point.
-
-    The handbook is what a reader should open first, so it is named once, above
-    the catalogue, carrying the same build time and the same failure words its
-    row below does: a front page that led with a site that is not there, and said
-    so only halfway down a grid, is the failure this exists to prevent.
-
-    The link is built by `site_path` from the layout, like every other link on
-    the page, so a repository that gains a branch moves this one with it. When no
-    site is on disk the band names the repository without a link, because a link
-    that answers 404 is worse than no link.
-    """
-    if not settings.headline_repo:
-        return ""
-    repo = settings.headline_repo
-    pairs = dict(next((entry for name, entry in catalogue if name == repo), []))
-    shape = layout.get(repo) or sorted(pairs)
-    preferred = open_ref(shape)
-    published = {
-        ref
-        for ref in pairs
-        if (site_dir(site_root, repo, ref, shape) / "index.html").is_file()
-    }
-    mark, state = _row_state(pairs.get(preferred) or {}, preferred in published)
-    link = ""
-    if preferred in published:
-        # The label follows the grid row exactly: a failed build's link opens
-        # the previous site, and saying "Open" would promise the new one.
-        label = "Open last good" if mark == "failed" else "Open"
-        link = (
-            f'<a class="ref__open" href="/{site_path(repo, preferred, shape)}/">'
-            f"{label}</a>"
-        )
-    detail = " ".join(str((pairs.get(preferred) or {}).get("detail") or "").split())
-    hint = f' title="{html.escape(detail, quote=True)}"' if detail else ""
-    name = html.escape(repo)
-    title = (
-        f'<a href="/{site_path(repo, preferred, shape)}/">{name}</a>'
-        if preferred in published
-        else name
-    )
-    tagline = (
-        f'<p class="headline__tagline">{html.escape(settings.headline_tagline)}</p>'
-        if settings.headline_tagline
-        else ""
-    )
-    css = f" headline--{mark}" if mark else ""
-    return (
-        "<h2>Start here</h2>\n"
-        f'<section class="headline{css}">\n'
-        f'<div class="headline__head"><h3>{title}</h3>'
-        f'<span class="headline__state"{hint}>{html.escape(state)}</span>{link}</div>\n'
-        f"{tagline}\n"
-        "</section>"
-    )
-
-
 def write_index(site_root: Path, state: dict[str, Any]) -> None:
-    """Regenerate `<site_root>/index.html`, the page every repository appears on.
+    """Regenerate `<site_root>/sites/index.html`, the catalogue page every repository appears on.
 
     The page is the only place a reader learns that a repository exists but has
     no documentation, that its last build failed, or that the token cannot see
     it — the three cases where nothing else on the site would say anything. It
     carries no JavaScript and draws the mark inline, so it renders even when no
     build has ever succeeded.
+
+    It is not the front door: `/` redirects to the handbook and this page answers
+    at `/sites/`, so it is written one directory down and any catalogue left at
+    the root by an older deployment is removed. nginx serves `index.html` for a
+    directory, so a page at the root would answer `/` and replace the redirect.
 
     It is written through a temporary and `os.replace`, so a reader never gets
     half a page, and it is written at the end of a run only: a run that dies
@@ -2780,10 +2694,8 @@ def write_index(site_root: Path, state: dict[str, Any]) -> None:
     try:
         loaded = load_settings()
         schedule, refs = loaded.schedule, loaded.refs
-        band_source = loaded
     except ConfigError:
         schedule, refs = ENV_DEFAULTS["SCHEDULE"], ("main", "develop")
-        band_source = None
 
     served = layout_of(state, refs, Path(site_root))
     catalogue = _catalogue(state, refs)
@@ -2810,11 +2722,6 @@ def write_index(site_root: Path, state: dict[str, Any]) -> None:
             "The next run fills this page.</p>"
         )
 
-    if band_source is not None:
-        band = _headline(band_source, catalogue, Path(site_root), served)
-        if band:
-            body = band + "\n" + body
-
     invisible = sorted(state.get("invisible") or [])
     if invisible:
         names = ", ".join(f"<code>{html.escape(name)}</code>" for name in invisible)
@@ -2839,20 +2746,31 @@ def write_index(site_root: Path, state: dict[str, Any]) -> None:
         .replace("@@SCHEDULE@@", html.escape(schedule))
     )
 
-    target = site_root / "index.html"
+    target = Path(site_root) / SITES_DIR_NAME / "index.html"
     temporary = target.with_name(f"{target.name}.{run_id()}.tmp")
     try:
-        site_root.mkdir(parents=True, exist_ok=True)
+        target.parent.mkdir(parents=True, exist_ok=True)
         temporary.write_text(page, encoding="utf-8")
         os.chmod(temporary, 0o644)  # nginx serves as uid 101, not as this process
         os.replace(temporary, target)
     except OSError as exc:
         print(
-            f"warning: could not write the index page ({scrub(str(exc))})",
+            f"warning: could not write the catalogue page ({scrub(str(exc))})",
             file=sys.stderr,
         )
     finally:
         temporary.unlink(missing_ok=True)
+
+    # A deployment from before the front door wrote its catalogue here. No page
+    # links it now and the server answers `/` before it would ever be read, so it
+    # is a page a reader could only find by guessing: remove it.
+    try:
+        (Path(site_root) / "index.html").unlink(missing_ok=True)
+    except OSError as exc:
+        print(
+            f"warning: could not remove the old root catalogue ({scrub(str(exc))})",
+            file=sys.stderr,
+        )
 
 
 # --------------------------------------------------------------------------- #
@@ -3072,7 +2990,7 @@ def main(argv: list[str] | None = None) -> int:
         # A dry run writes nothing, so it does not sweep either. A real run
         # clears what a killed predecessor left behind before unpacking anything.
         sweep_stale(settings)
-        # Before the builds: the landing page and the bars link the brand at an
+        # Before the builds: the catalogue page and the bars link the brand at an
         # absolute path, and a run that builds nothing must still serve it.
         publish_brand(settings.site_root)
 
