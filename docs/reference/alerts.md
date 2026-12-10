@@ -18,8 +18,8 @@ The overview — what runs where, its sizing, and how to query the stack:
 ## Alerting
 
 Grafana unified alerting, folder `Homelab`, **two rule groups split by cadence
-on 2026-11-18**: `homelab-core-fast` at **60 s** (33 rules) and `homelab-core` at
-**300 s** (42 rules). **75 rules**, **two contact points**, and four child routes: two by severity and
+on 2026-11-18**: `homelab-core-fast` at **60 s** (35 rules) and `homelab-core` at
+**300 s** (42 rules). **77 rules**, **two contact points**, and four child routes: two by severity and
 two on `board=card` — one to each contact point.
 
 The split rule is the `for` duration: a rule sits in the fast group when its `for`
@@ -33,10 +33,10 @@ checked every five minutes: `CertificateExpiring`, `CloudTlsCertificateExpiring`
 `RestoreDrillOverdue` and `ArgoAppAutoSyncOff` (all `for: 1h`), the three disk-fill predictions (`for: 30m`), the temperature and
 SLO-ish checks (`for: 10m` and above). The slowest ratio is the `for: 10m` rules in
 `homelab-core`: half their own `for` between checks, so an alert is delayed by up to five
-minutes and never by more than that. At 75 rules (measured 2026-12-10, `ArgoAppAutoSyncOff`,
-`MergerfsBranchMissing`, `DocsSiteRemovalBurst`, `GrafanaRelayDeliveryFailing` and the five edge-VPN
-rules included) the load is
-**41.4 evaluations a minute** — 33 rules every 60 s plus 42 every 300 s — just above 35.0 when the
+minutes and never by more than that. At 77 rules (measured 2026-12-10, the two `Pihole` liveness
+rules of that day, `ArgoAppAutoSyncOff`, `MergerfsBranchMissing`, `DocsSiteRemovalBurst`,
+`GrafanaRelayDeliveryFailing` and the five edge-VPN rules included) the load is
+**43.4 evaluations a minute** — 35 rules every 60 s plus 42 every 300 s — just above 35.0 when the
 split was made, with all 35 rules of that day on the fast cadence.
 
 **Delivery**: contact point `discord-homelab` (type `discord`).
@@ -207,6 +207,8 @@ written with, confirmed by the first read-back):**
 | `SecurityBouncerStalled` | the bouncer's decision-stream requests flat for 10 minutes | 5m | critical | inactive |
 | `PiholeRateLimitSustained` | a client rate-limited by an edge Pi for at least 10 s in the last 5 min (Loki, `{job="pihole-ftl"}`) | 1m | warning | inactive |
 | `PiholeRateLimitRepeated` | the same stream, at least three rate-limit lines for one client in 5 min | 1m | warning | inactive |
+| `PiholeDnsDown` | `probe_success{job="blackbox-pihole"} == 0` — the edge Pi named by `host` stopped answering an `example.com` A query on its own `:53` (2026-12-10) | 5m | critical | inactive |
+| `PiholeExporterFailing` | more than five exporter warnings naming one edge Pi in 10 min — a rejected password, a refused connection or a TLS failure (Loki, `{job="fluent-bit", service_name="pihole-exporter"}`, 2026-12-10) | 5m | warning | inactive |
 
 **`DocsSiteRemovalBurst`** (2026-12-10) is the one rule that watches a deletion rather than a failure.
 The docs builder removes a repository's served tree when GitHub answers `404` for it, and a
@@ -830,6 +832,28 @@ name the client in the annotation and the Pi in `host`. The stream starts when t
 `sudo hosts-pi.sh setup rbp0` and `rbp1`, so until that run the rules read no data and stay quiet
 (`noDataState: OK`).
 
+**The two Pi-hole liveness rules** (2026-12-10, card #867) answer a different question from the
+rate-limit pair: is the Pi still there at all? `PiholeDnsDown` is a resolver probe — a new
+`blackbox-pihole` job asks each Pi's own `192.168.1.22:53` / `192.168.1.38:53` for `example.com`
+every minute, and the rule fires when `probe_success` is `0` for five. That is the path a LAN client
+takes, so the alert means what a client experiences, and it does not involve `pihole-exporter` at
+all. `PiholeExporterFailing` reads the exporter's own warning lines instead, per `host`:
+
+```logql
+sum by (host) (count_over_time({job="fluent-bit", service_name="pihole-exporter"}
+  | regexp "contacting pihole-(?P<host>rbp[01])\\.kub\\.local" [10m])) > 5
+```
+
+Both rules exist because of a trap in the exporter's design. It refreshes its gauges **only on a
+successful fetch** (`internal/pihole/client.go`, `CollectMetrics` returns before `setMetrics` on
+error), so a Pi that answered once and then rejects the password keeps exporting its last numbers
+rather than going absent. `absent(pihole_dns_queries_today)`, the shape the card proposed, therefore
+sees only a Pi that never answered in that pod's lifetime — the deploy-time 401 and nothing after
+it. The log rule has no such hole: a sustained failure writes one warning per minute, so more than
+five in ten minutes is the sustained case, while the isolated blips the exporter already produces
+(two on 2026-11-26, one on 2026-12-03, one per Pi when Caddy restarted on 2026-12-10 at 16:23Z)
+stay below it. The exporter publishes no `pihole_up` series; that name in the card was a guess.
+
 **`SecurityStackBlind` is the rule that makes the other six believable**: each of them reports an event, and this one reports that nobody is watching for events. It is the only rule here with two
 datasources, so it is a classic condition over two queries rather than one expression —
 `A > 0 || B < 1`, where `A` is the Prometheus half (exporter older than 600 s, a family missing, the
@@ -1045,9 +1069,12 @@ reports `firing` on the Health dashboard.
   rule would have to report its own channel. Covering it with the same expression
   (`integration=~".+"`) is possible and was declined, because the message would only ever arrive when
   Discord worked.
-- **No metrics for the NFS provisioners or the Pi-hole resolver itself** (only its
-  exporter). A rate-limit episode is the exception, and it is an event rather than a metric:
-  `PiholeRateLimitSustained` and `PiholeRateLimitRepeated` read the FTL log through Loki.
+- **No metrics for the NFS provisioners**, and the Pi-holes' own counters are only what the
+  exporter last read. Their liveness is covered since 2026-12-10: `PiholeDnsDown` probes each Pi's
+  own `:53` and `PiholeExporterFailing` reads the exporter's warnings from Loki, while a rate-limit
+  episode is an event (`PiholeRateLimitSustained`, `PiholeRateLimitRepeated`). What no rule reads is
+  whether Pi-hole is still blocking: `pihole_status` goes to `0` when blocking is disabled on a Pi
+  that keeps answering, and nothing alerts on it.
 - **Two switches are covered, and their identity strings are wrong.** The CRS326
   calls itself `CR326` and the CRS309 keeps the default `MikroTik`, so the rules
   and the Network dashboard map `routerboard_address`, not the identity. Any
