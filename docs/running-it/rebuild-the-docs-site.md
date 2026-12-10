@@ -108,6 +108,14 @@ repository selection before blaming a deletion. A repository that answers `404` 
 renamed, or outside the token's reach, and all three leave the catalogue and stop answering on the
 next run.
 
+The builder accepts one `404` as a deletion and deletes on it (card #711), because neither guard
+against it works: a second run sees the same `404` from a narrowed token, and an anonymous lookup says
+nothing about a private repository. The signal is the run's log: every removal prints
+`# forgot <repo>: GitHub answers 404, so the repository is gone`, and a run that forgets **more than
+one** prints a single `# removal burst:` line naming them, which the `DocsSiteRemovalBurst` rule
+matches and turns into a card. GitHub being unavailable produces neither: the repository listing fails
+first and the run returns before any probe, so nothing is deleted.
+
 ## Read a failure
 
 Start at the catalogue: a row reading `build failed —` is a finished run. The time shown next to a

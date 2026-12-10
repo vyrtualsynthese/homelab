@@ -143,6 +143,7 @@ written with, confirmed by the first read-back):**
 | `RestartStorm` | 5+ restarts in an hour | 5m | warning | **firing, silenced** (the three long-broken apps) |
 | `OOMKilled` | terminated by OOM in the last hour | 5m | warning | inactive |
 | `JobFailed` | any Job with a failed pod, no success, and younger than 2 h | 5m | warning | inactive |
+| `DocsSiteRemovalBurst` | the docs builder printed its `removal burst:` line — one run forgot more than one repository, 404s that are more likely a narrowed token than several deletions (Loki, `{namespace="docs", container="builder"}`) | 0s | warning, `board: card` | inactive |
 | `ArgoAppRenderFailing` | an Application carrying a `ComparisonError` — Argo CD could not render it, so it no longer reports sync state | 10m | warning | inactive |
 | `ArgoAppAutoSyncOff` | an Application whose `syncPolicy.automated` is switched off, so a merge to `develop` waits for a person while the Application stays `Synced` | 1h | warning, `board: card` | inactive |
 | `RecyclarrNotSucceeding` | no successful recyclarr sync in 26 h, read from the server's own `recyclarr_sync_job_duration_seconds_count` (since 2026-12-04) | 5m | warning | inactive |
@@ -188,6 +189,18 @@ written with, confirmed by the first read-back):**
 | `SecurityBouncerStalled` | the bouncer's decision-stream requests flat for 10 minutes | 5m | critical | inactive |
 | `PiholeRateLimitSustained` | a client rate-limited by an edge Pi for at least 10 s in the last 5 min (Loki, `{job="pihole-ftl"}`) | 1m | warning | inactive |
 | `PiholeRateLimitRepeated` | the same stream, at least three rate-limit lines for one client in 5 min | 1m | warning | inactive |
+
+**`DocsSiteRemovalBurst`** (2026-12-10) is the one rule that watches a deletion rather than a failure.
+The docs builder removes a repository's served tree when GitHub answers `404` for it, and a
+fine-grained token answers the same `404` for a repository outside its selection, so a narrowed token
+and a deletion cannot be told apart — one `404` is accepted as a deletion (card #711). What the rule
+restores is the signal: the builder prints `# removal burst: <n> repositories forgotten in one run`
+when a single run forgets more than one, which is the shape a scope change takes, and the rule matches
+that line in Loki. It reads the builder's own words rather than counting `# forgot` lines, so the
+threshold lives in one place, where the test exercises it. A single removal prints only its `# forgot`
+line and is meant to pass quietly; a GitHub outage never reaches the probe at all, because the
+repository listing fails first and the run returns without deleting anything (4–10 such lines a day,
+all of them a dropped connection).
 
 The **four edge VPN rules** (2026-11-27) are one story in four pieces: two hosts answering for one
 address, a database copy that must keep arriving, and a refusal that must be seen when it fires. Each
