@@ -86,10 +86,10 @@ FrankenPHP's Caddy side and the spike from resizing an uploaded image. Run it th
 ## What the first start looks like
 
 **The old data is gone and this starts empty.** The previous claims went with Longhorn, and the
-shared PostgreSQL instance was rebuilt empty on 2026-11-13 — its database log
-([`docs/runbooks/postgres-add-database.md`](../../../docs/runbooks/postgres-add-database.md#step-5--record-it))
-lists only `acceptance` and `authentik`, so no koillection database and no koillection dump exists.
-Contents were abandoned by decision.
+shared PostgreSQL instance was rebuilt empty on 2026-11-13. The koillection database was created by
+hand on 2026-11-19 and is the only content there is — no earlier koillection dump exists. Contents
+were abandoned by decision. The row is in the database log
+([`docs/runbooks/postgres-add-database.md`](../../../docs/runbooks/postgres-add-database.md#step-5--record-it)).
 
 After the sync:
 
