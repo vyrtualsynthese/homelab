@@ -6,7 +6,7 @@
     "description": "The security posture and the traffic in one screen: the danger state, active bans, who is being refused, sign-in outcomes, the host firewall's blocks, and the counts that should not move. Created 2026-11-25 and exported to cluster/helm/monitoring/grafana/export/security/.",
     "editable": true,
     "graphTooltip": 0,
-    "id": 4427143415230464,
+    "id": null,
     "links": [],
     "panels": [
       {
@@ -60,7 +60,7 @@
                 }
               ]
             },
-            "unit": "none"
+            "unit": "short"
           },
           "overrides": []
         },
@@ -862,7 +862,7 @@
     "timezone": "browser",
     "title": "Homelab \u00b7 Security",
     "uid": "homelab-security",
-    "version": 16
+    "version": 17
   },
   "folderUid": "homelab",
   "overwrite": true

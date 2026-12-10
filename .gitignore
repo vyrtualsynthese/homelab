@@ -70,3 +70,6 @@ __pycache__/
 
 # Superpowers execution workspace (ledger, briefs, review packages)
 .superpowers/
+
+# Shared render and import assets, linked into worktrees by the post-checkout hook
+out/

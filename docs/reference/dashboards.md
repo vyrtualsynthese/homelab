@@ -12,23 +12,31 @@
 
 ## Dashboards
 
-Folder **Homelab**, created through the HTTP API — except Health, Applications, Logs, Media and
-Showcase, which still sit in the default `General` folder:
+All twelve live in the **Homelab** folder, created through the HTTP API. Health, Applications,
+Backups, Logs, Media, Showcase and Cloud were moved in from the default `General` folder on
+2026-12-10, so the MCP service account's `dashboards:read` on `folders:uid:homelab` covers every
+screen:
 
 | Dashboard | uid | Panels | Purpose |
 |---|---|---|---|
-| Homelab · Health | `homelab-health` | 12 | First look: four counts, pods and targets needing attention, crash loops, restarts, firing alerts, errors, disk |
+| Homelab · Health | `homelab-health` | 12 | First look, in three rows: three counts, firing alerts, crash loops and restarts; then workloads; then capacity and errors |
 | Homelab · Applications | `homelab-applications` | 9 | Debug one namespace: replicas, pods, CPU, memory, restarts, claims, dead exporters, recent errors |
 | Homelab · Platform | `homelab-platform` | 15 | Nodes, control plane and Prometheus when the problem is not an app |
 | Homelab · Network | `homelab-network` | 8 | Switches: reachability, CPU temperature, SFP faults, throughput, port errors, optics and linked ports |
 | Homelab · Logs | `homelab-logs` | 8 + rows | Volume, errors and warnings by container, log volume by node, ingest rate, compression and rejected writes, live stream |
-| Homelab · Disks | `homelab-disks` | 11 | SMART per drive: status, life, temperature, hours, sectors, wear |
-| Homelab · Showcase | `homelab-showcase` | 13 | Presentation screen: drawn topology, four big numbers, network, storage, GPU |
+| Homelab · Disks | `homelab-disks` | 7 | SMART per drive: status, life, temperature, hours, sectors, wear |
+| Homelab · Showcase | `homelab-showcase` | 9 | Presentation screen: drawn topology, three big numbers, network, disk, GPU and data stored |
 | Homelab · Media | `homelab-media` | 9 + rows | Media stack: app health issues, queues, missing items, indexers, release intake, qBittorrent transfer, Plex sessions and library |
 | Cloud | `cloud-services` | 6 | Internet-facing side: endpoints answering, DNS checks passing, days to the earliest certificate, per-probe success and latency, every check in one table |
 | Homelab · Backups | `homelab-backups` | 7 | Backup health: stream age, repository size, snapshot count, each server's etcd upload age, the second copy's age, estimated monthly cost, failed jobs |
 | Homelab · Traefik | `homelab-traefik` | 14 + rows | The router in front of everything: traffic by router and by entry point, status classes, p95/p99, 5xx share, bytes and open connections by entry point, failed and slow requests from the access log, the certificate store, config reloads, the CrowdSec plugin's load failures, scrape health |
 | Homelab · Security | `homelab-security` | 9 | Danger state, bans, volume, rejected share, top addresses, sign-in outcomes, host blocks, posture |
+
+On 2026-12-10 the watched screens were brought back to the skill's panel budget: Health reads as
+three labelled rows (needs attention, workloads, capacity and logs) with three panels each, Showcase is
+nine panels in three groups, Platform names its five rows, and the Applications, Media and Network
+rows were rebalanced to three. The count tiles gained a unit, `CPU per pod` says it is in cores, and
+Disks' *Failing now* now renders `0` instead of *No data* when every drive is healthy.
 
 The old `homelab-investigate` was replaced by `homelab-platform` on 2026-11-12: its workload
 row duplicated the new Applications dashboard, and its node/control-plane/Prometheus panels are
@@ -93,6 +101,10 @@ Traefik holds, which includes the eighteen names no route serves any more: they 
 until card 543 removes them, so a short list is not the healthy state here. The three counters
 on the right watch the parts that fail silently: a config that stops reloading keeps serving the last
 good one, so the age of the last successful load is the only early sign.
+
+On 2026-12-10 the Playwright render pass found two panels that had stopped painting — the entry-point
+line (its `$__rate_interval` resolved empty) and the certificate table (it filtered on `Value #A`,
+while Grafana 13 supplies `Value`) — and both were fixed.
 
 All twelve refresh on a one-minute cadence or faster — Traefik every 30 s, the rest every 1 m — and
 hold a 6 h–24 h default range, except Homelab · Backups: it refreshes
