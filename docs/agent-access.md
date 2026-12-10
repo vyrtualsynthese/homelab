@@ -6,11 +6,12 @@
 >
 > **Use it when** you are about to ask the operator to click something in an app's UI, a call answered
 > `401` or `403` and the next move looks like theirs, or you need to know what the agent may read from
-> the cluster · **Verified** 2026-11-26 for the cluster identity, 2026-11-20 for the Argo CD session,
-> 2026-12-10 for the router · **Kind:** how-to
+> the cluster · **Verified** 2026-11-26 for the cluster identity, 2026-12-10 for the Argo CD
+> credential and sign-in, 2026-12-10 for the router · **Kind:** how-to
 >
 > **Sources** `~/.config/secrets/homelab.env`, `kubectl/mcp-readonly-rbac.yaml`,
-> `~/.kube/mcp-readonly.yaml`, `~/.config/argocd/config`, the calls recorded below
+> `~/.kube/mcp-readonly.yaml`, `~/.config/argocd/config`, `cluster/helm/argocd/values.yaml`,
+> the calls recorded below
 
 [Reaching an app without a click](https://docs.kub.internal/handbook/sessions/reaching-an-app/) is the
 convention: that a setting has an endpoint, the worked examples that prove it, and the three things
@@ -55,11 +56,53 @@ The same read is what lets a session audit the rest: `kubectl get clusterrolebin
 every cluster-admin on the cluster, and on 2026-11-26 the only two left were the built-in
 `system:masters` one and the upgrade controller's.
 
-## The Argo CD session, and the traps that surround it
+## Argo CD: the agent's token, and the operator's sign-in
 
-Argo CD has no key in `~/.config/secrets/homelab.env`. The CLI keeps its own session in
-`~/.config/argocd/config`, and the only way in is the authentik sign-in, which from this workstation
-is one command and one paste:
+An agent reaches Argo CD with an API token that does not expire, so the first call of the next morning
+answers without a login. Source the env file, export three variables, and every later `argocd` call in
+that shell answers with no prompt:
+
+```bash
+set -a; . ~/.config/secrets/homelab.env; set +a
+export ARGOCD_AUTH_TOKEN="$ARGOCD_AGENT_TOKEN" ARGOCD_SERVER=argocd.kub.internal ARGOCD_GRPC_WEB=true
+argocd app list -o name
+```
+
+The token belongs to `agent`, a local Argo CD account in `cluster/helm/argocd/values.yaml`
+(`accounts.agent: apiKey`): it can hold an API token and nothing else, so it has no password and no
+web sign-in. The token lives in `~/.config/secrets/homelab.env` as `ARGOCD_AGENT_TOKEN`. That name is
+deliberate — the CLI does not read it on its own, so sourcing the shared env file cannot shadow the
+operator's admin session, which `ARGOCD_AUTH_TOKEN` would.
+
+The account reads the Applications and the project they live in — every Application in project
+`default` — and nothing else. It cannot sync, and it reaches no pod logs, clusters, repositories,
+certificates or GPG keys, which the built-in `role:readonly` would also grant. Prove the boundary
+after any change to the policy:
+
+```bash
+argocd admin settings rbac can agent get applications --namespace argocd    # Yes
+argocd admin settings rbac can agent get projects --namespace argocd        # Yes
+argocd admin settings rbac can agent sync applications --namespace argocd   # No
+argocd admin settings rbac can agent get logs --namespace argocd            # No
+```
+
+**Rotation.** Mint a replacement under an id, write it into the env file, then delete the old id; the
+id is what makes the previous token revocable, so never mint without one. Both calls need an admin
+session, so they are the operator's:
+
+```bash
+argocd account generate-token --account agent --id "$(date +%F)"   # prints the token once
+argocd account delete-token --account agent <the old id>
+```
+
+Write the value into the env file with an editor, not `export …=eyJ…` in a shell, which leaves it in
+the history. Rotate on a leak, on a change to `role:agent`, and once a year.
+
+### The operator's sign-in, and the four traps around it
+
+The CLI keeps the operator's own SSO session in `~/.config/argocd/config`, and that is the admin
+identity: sync, app configuration, account management. It is the authentik sign-in, one command and
+one paste:
 
 ```bash
 argocd login argocd.kub.internal --sso --sso-launch-browser=false --grpc-web
@@ -67,7 +110,7 @@ argocd login argocd.kub.internal --sso --sso-launch-browser=false --grpc-web
 powershell.exe -NoProfile -Command "Start-Process '<the URL that line printed>'"
 ```
 
-The browser is the Windows one, reached through `powershell.exe` from the WSL shell. Four details
+The browser is the Windows one, reached through `powershell.exe` from the WSL shell. Five details
 decide whether that works; all were measured on 2026-11-20 against Argo CD v3.6.1 with CLI v3.5.6.
 
 - **`--sso-launch-browser=false` is not a preference.** Left at its default `true`, the login runs
@@ -84,7 +127,12 @@ decide whether that works; all were measured on 2026-11-20 against Argo CD v3.6.
   the waiting process opened, so the paste happens while the terminal waits.
 - **The session lasts 24 hours.** The token the login stored carried `iat 01:07Z` and `exp 01:07Z`
   the next day, and nothing renews it: a session from yesterday answers an auth error and the login
-  is rerun. Losing it costs one paste, not a rediscovery.
+  is rerun. That is the operator's session only — an agent uses the token above, which does not
+  expire. Losing the sign-in costs one paste, not a rediscovery.
+- **An exported token beats the stored session.** With `ARGOCD_AUTH_TOKEN` set, every call in that
+  shell authenticates as the token's account, so an admin call from a shell that exported the agent
+  token answers a permission error that reads like broken SSO. Run `unset ARGOCD_AUTH_TOKEN` before
+  admin work, or keep that export in its own shell.
 
 Then the caveat that makes a finished sync look broken:
 

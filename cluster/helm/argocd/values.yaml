@@ -94,12 +94,20 @@ argo-cd:
       # sign-in before authentik is even contacted. Traefik terminates the TLS;
       # the server itself stays plain HTTP behind it (`server.insecure`).
       url: https://argocd.kub.internal
-      # No local account: the built-in `admin` user is the only password login Argo
-      # CD offers, and authentik is the only identity source. Break-glass, if SSO is
+      # No password login for a person: the built-in `admin` user stays off and
+      # authentik is the only identity source. The one local account is `agent`,
+      # below, and it is token-only. Break-glass, if SSO is
       # ever broken: kubectl -n argocd patch configmap argocd-cm --type merge -p
       #   '{"data":{"admin.enabled":"true"}}' && kubectl -n argocd rollout restart
       #   deploy/argocd-server, then sign in with the password in argocd-secret.
       admin.enabled: "false"
+      # A local account for agents, not a person: `apiKey` lets it hold an API
+      # token and nothing else — no `login`, so it has no password and cannot
+      # sign in to the UI. The token is minted by an admin (an SSO admin session)
+      # and stored as `ARGOCD_AGENT_TOKEN` in `~/.config/secrets/homelab.env`.
+      # The SSO session it replaces lasted 24 h and nothing renewed it; the
+      # recipe, the role and the rotation are in `docs/agent-access.md`.
+      accounts.agent: apiKey
       # Dex trusts authentik as the only identity source. The client secret is
       # not here: it comes from argocd-secret's dex.authentik.clientSecret, which
       # carries the same value as ARGOCD_CLIENT_SECRET in the authentik-sso
@@ -121,6 +129,15 @@ argo-cd:
       policy.csv: |
         g, authentik Admins, role:admin
         g, homelab-users, role:readonly
+        # The `agent` account reads the Applications and the project they live
+        # in. Not the built-in `role:readonly`: that also grants `logs` (pod logs
+        # from every namespace), `clusters`, `repositories`, `certificates` and
+        # `gpgkeys`, which an agent listing Applications does not need and which
+        # are a second path to whatever those answers carry. Measured with
+        # `argocd admin settings rbac can agent <action> <resource>`.
+        p, role:agent, applications, get, default/*, allow
+        p, role:agent, projects, get, default, allow
+        g, agent, role:agent
   ## Server
   server:
     metrics:
