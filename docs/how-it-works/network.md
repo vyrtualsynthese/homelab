@@ -142,7 +142,8 @@ reachable by name from any namespace unless a `NetworkPolicy` says otherwise. Th
 namespaces — `vikunja`, `filebrowser`, `databases` and `media-stack`, all since 2026-11-26, and
 `security` since 2026-12-10 — and the rest of the cluster is still flat: a pod anywhere else reaches
 authentik, the CrowdSec LAPI, Prometheus and every other Service, and only each service's own login
-stands in the way.
+(or, for `alert-relay`, the bearer token it began checking on `POST /alert` on 2026-12-10) stands in
+the way.
 
 `cluster/helm/platform/network-policy` holds the fence: a `default-deny-ingress` that selects every pod
 of a namespace, and one `allow-<consumer>` per caller that opens exactly the port it uses. It is applied
