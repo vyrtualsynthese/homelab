@@ -155,9 +155,10 @@ for k, v in {"web-config.yml": cfg,
              "reload-password": sys.argv[3]}.items():
     print(f"  {k}: {base64.b64encode(v.encode()).decode()}")
 EOF
-curl -s -o /dev/null -w '%{http_code}\n' http://prometheus.kub.internal/-/healthy        # 401
-curl -s -o /dev/null -w '%{http_code}\n' -u "ops:$OPS" \
-  http://prometheus.kub.internal/-/healthy                                              # 200
+curl -s -o /dev/null -w '%{http_code}\n' --cacert ~/.config/secrets/kub-local/local-ca.pem \
+  https://prometheus.kub.internal/-/healthy        # 401
+curl -s -o /dev/null -w '%{http_code}\n' -u "ops:$OPS" --cacert ~/.config/secrets/kub-local/local-ca.pem \
+  https://prometheus.kub.internal/-/healthy                                              # 200
 ```
 
 `traefik-ovh` holds the OVH API credential the DNS-01 resolver uses. The application key is the
