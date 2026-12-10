@@ -40,7 +40,10 @@ Disks' *Failing now* now renders `0` instead of *No data* when every drive is he
 
 The old `homelab-investigate` was replaced by `homelab-platform` on 2026-11-12: its workload
 row duplicated the new Applications dashboard, and its node/control-plane/Prometheus panels are
-what Platform keeps. Tables use `labelsToFields` + `merge` + `organize`; a plain multi-query table
+what Platform keeps. Tables that combine several instant targets join their frames on a key built in
+PromQL: `label_join` copies the row's identifying labels into a `key` label, every query carries it,
+and one `joinByField` on `key` merges the frames. `labelsToFields` + `merge` is not a join — it
+concatenates the frames and keeps only the first target's value field — and a plain multi-query table
 shows only the first frame and leaks Kubernetes metadata columns. Legend names come from the
 `node` label, with `instance` mapped for `rbp0`/`rbp1` (they have no `node`).
 
@@ -144,11 +147,14 @@ would have shown:
 - Restart counts stop at the whole event (`12`, not `12.2`), and the showcase canvas labels fit
   inside their boxes.
 
-**One defect was left open.** The two Network tables — *SFP modules* and *Ports linked* — still drop
-every value column after the first: the `labelsToFields` + `merge` recipe keeps only the first
-target's frame, and `joinByField` on the same data returns nothing in Grafana 13. The label columns
-render, the measurements do not, so port speed and duplex and the SFP wavelength and fault bits are
-missing from the screen. Rewriting those two panels is a card of its own.
+**Both Network tables were repaired on 2026-12-10.** *SFP modules* and *Ports linked* had dropped
+every value column after the first: `labelsToFields` + `merge` kept only the first target's frame.
+Each query now tags its series with a `key` built by `label_join` from `switch` and `name`, and one
+`joinByField` on that key merges the frames — the recipe the *Security · Sign-in outcomes* panel
+already used on a single label. The Ports join is inner, so a port that is down does not appear as a
+blank row, and both tables are full width because eight SFP columns do not fit in half a screen.
+Rendering `homelab-network` shows the five modules with the one optical module's 850 nm wavelength and
+zero on both fault bits, and all 13 linked ports on both switches with their speed and duplex.
 
 Neither pass touched a query; the measured bands and thresholds in [`alerts.md`](alerts.md) stand.
 One data problem the second pass found is not a dashboard defect: the bouncer's metrics endpoint,
