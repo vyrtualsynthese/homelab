@@ -180,7 +180,7 @@ written with, confirmed by the first read-back):**
 | `EdgeVpnSnapshotStale` | `time() - wg_vpn_snapshot_timestamp_seconds > 600` on the authority, or the series absent — the copy stops advancing and a failover would serve an old peer set | 10m | warning | inactive |
 | `EdgeVpnStandbyStale` | `time() - maximum(wg_vpn_sync_timestamp_seconds) > 900`, or the series absent on the standby — the pull has stopped; the timestamp only moves on a run that ended current | 10m | warning | inactive |
 | `EdgeVpnSyncDiverged` | `wg_vpn_sync_diverged == 1` — the standby's copy was edited locally and the sync refuses to overwrite it, so the two disagree until somebody decides | 10m | warning | inactive |
-| `EdgeVpnSplitBrain` | `sum(wg_vpn_vrrp_master)` above 1 for ten minutes — both Pis claim `192.168.1.9`, so the router's forward reaches whichever host answers first | 10m | critical | inactive |
+| `EdgeVpnSplitBrain` | `sum(wg_vpn_vrrp_master)` above 1 for ten minutes — both Pis claim `192.168.1.9`, so the shared address has two claimants | 10m | critical | inactive |
 | `CloudDnsCheckFailing` | `1 - max_over_time(probe_success{job="blackbox-dns"}[20m])` — every probe for one check failed across 20 minutes (2026-12-05) | 10m | critical | inactive |
 | `CloudTlsCertificateExpiring` | days to the earliest public certificate, firing below 21 | 1h | warning | inactive |
 | `SecurityBanBurst` | more than 20 new decisions created here in 10 minutes | 5m | warning | inactive |
@@ -213,7 +213,9 @@ keep arriving, a refusal that must be seen when it fires, and the state where bo
 address. Each sits in `homelab-core` at `300 s` with `for: 10m`, and all five are
 `noDataState: Alerting` — a stopped timer writes nothing, so absence is the failure, not a quiet
 state. They are live: `wg_vpn_vrrp_master`, `wg_vpn_snapshot_timestamp_seconds`,
-`wg_vpn_sync_timestamp_seconds` and `wg_vpn_sync_diverged` all answer from `rbp0` and `rbp1`.
+`wg_vpn_sync_timestamp_seconds` and `wg_vpn_sync_diverged` all answer from `rbp0` and `rbp1`. The
+public forward is still per-Pi (51821→`rbp0`, 51822→`rbp1`; card #1197), so these rules watch the
+shared `192.168.1.9` path and the pair's state, not the public endpoint.
 
 **The shapes avoid the no-data trap.** A rule whose expression returns an empty vector while healthy
 cannot use `noDataState: Alerting` — it would page on every healthy evaluation, the mistake
