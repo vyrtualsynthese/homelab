@@ -270,7 +270,7 @@ what lets the MCP service account read them.
   `192.168.1.22:53` / `192.168.1.38:53` every minute, with `host` set to `rbp0` or `rbp1`. It exists
   because `pihole-exporter` keeps its last values when a fetch fails, so a Pi that answered once and
   then stopped is present in Prometheus with frozen numbers rather than absent — the probe is the
-  only series that moves when the resolver dies. Each Pi is asked two questions (card #729):
+  only series that moves when the resolver dies. Each Pi is asked two questions (card #1507):
   `check: "public"` asks `example.com` and proves the Unbound recursor works, `check: "lan"` asks
   `grafana.kub.internal`, answered from Pi-hole's own `02-my-wildcard-dns.conf`, and proves its
   local answers are still served. The recursor has no scrape target of its own: Unbound publishes no
