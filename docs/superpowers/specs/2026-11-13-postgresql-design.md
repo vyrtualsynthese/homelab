@@ -356,6 +356,34 @@ only the hostname and, where the value was a leftover, the password.
   `cluster/helm/platform/network-policy` with a `values/databases.yaml` that carries the same consumer
   list plus `vikunja`, which the list here was missing. The 2026-11-13 measurement above is what that
   chart's README has to settle before the floor is applied.
+
+  *Settled 2026-12-10, card 592.* The 2026-11-13 run blamed the platform, and it was half the shape
+  and half the version. On the K3s of that day (`1.31.14`) the floor was installed and a
+  `namespaceSelector` allow was not translated, while an `ipBlock` peer was (2026-11-22, the Argo CD
+  `8082` rule). On `v1.36.6+k3s1` both shapes translate: the floor was applied for real on
+  2026-11-26 and a `namespaceSelector` peer carried a connection nobody had listed — the chart
+  README's "What the first sync proved" has the run. So "allow rules are never translated" was true
+  of `1.31.14` and of the selector shape only, and `networkPolicy.enabled` is gone from the
+  PostgreSQL chart with the template that carried it.
+
+  Re-tested on 2026-12-10 in the shape the chart ships. An `ipBlock` peer over one pod address,
+  inside the pod CIDR, is translated: a target pod on `10.42.2.64` with a one-rule `allow` naming
+  `10.42.2.65/32` accepted the probe from `10.42.2.65` and refused it from `10.42.2.66`, the next pod
+  in the same `/24`; with no policy at all both connected. The probe and its addresses are recorded in
+  the chart README, for the next namespace.
+
+  The rendered peers against the matrix above, rendered on 2026-12-10 with
+  `helm template test cluster/helm/platform/network-policy -n databases -f
+  cluster/helm/platform/network-policy/values/databases.yaml`:
+
+  | This section's matrix | `values/databases.yaml` |
+  |---|---|
+  | `authentik`, `koillection` | both, as `namespaceSelector` peers on 5432 |
+  | `discourse`, `firefly`, `guacamole`, `wiki` | absent — no chart and no Application in this cluster; the list was written from the sketch this document supersedes |
+  | — | `vikunja`, added: `VIKUNJA_DATABASE_HOST` in `cluster/helm/vikunja/values.yaml` |
+  | — | the chart's own bootstrap `Job` and dump `CronJob`, and the `monitoring` Prometheus pod on the exporter's `9187`; the floor would refuse the first two otherwise and the scrape would die silently |
+  | `pgadmin` inside `databases` | same, by `podSelector` on `app: pgadmin` |
+
 - No TLS on 5432. **Accepted risk, stated plainly:** between `nas` (database) and `nuc0` (most
   applications), credentials and query traffic cross the physical LAN in clear text. The
   mitigations are the network policy, the LAN being a switched home network, and no exposure
@@ -543,9 +571,11 @@ the two deleted claims. Recording them here so the handover is explicit rather t
    role created by the runbook is `NOSUPERUSER NOCREATEROLE NOCREATEDB`, and no application ever
    connects as `postgres`.
 3. ~~A connection attempt from a namespace outside the allow-list (e.g. a test pod in `default`)
-   fails to open 5432.~~ **Cannot be met on this cluster** — see §6.7: any policy isolates the pod
-   entirely. The criterion becomes: the policy is switched off and the design records why; when
-   enforcement is fixed, this test comes back with it.
+   fails to open 5432.~~ **Met on 2026-12-10, card 592**, by the floor in
+   `cluster/helm/platform/network-policy` rather than by this chart: the probe described in §6.7 was
+   refused from a pod the rule does not name, and accepted from the one it does. The earlier
+   reading — any policy isolates the pod entirely — was the selector shape on `1.31.14`, not this
+   cluster.
 4. From a workstation on the LAN, `pgadmin.kub.local` loads with the admin login; from outside the
    LAN it does not; and 5432 is not reachable from outside the cluster at all.
 5. The dump CronJob dumped every existing database tonight, each file `pg_restore --list`-clean.

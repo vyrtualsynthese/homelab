@@ -108,6 +108,23 @@ urllib.error.URLError: <urlopen error [Errno 111] Connection refused>
 the name resolved. So the floor holds, a `namespaceSelector` peer translates, and both directions of a
 rule are live. The relay and its CronJob are now in `values/vikunja.yaml`.
 
+## The `ipBlock` shape, measured directly
+
+`values/security.yaml` peers the firewall bouncer through a `/32`, so the `ipBlock` shape has to
+translate as well as the selector one, and the bouncer's own evidence arrived through a crash-loop
+rather than a probe. A direct A/B on 2026-12-10 settled it, in `default` and with throwaway pods only:
+
+```bash
+# target pod on 10.42.2.64 listening on 8080; one allow whose ipBlock is 10.42.2.65/32
+allowed: OPEN     # nc -z from 10.42.2.65, the address in the ipBlock
+refused: DENIED   # nc -z from 10.42.2.66, the next pod in the same /24
+# no policy at all: OPEN from both
+```
+
+So an `ipBlock` peer is translated, and the floor drops what it does not name. The `/32` the
+template enforces is this chart's own rule, not an engine limit: the second pod, in the target's own
+`/24`, was refused, and that is exactly the reach a wider block would hand out.
+
 ## The checks, for the next namespace
 
 ```bash
