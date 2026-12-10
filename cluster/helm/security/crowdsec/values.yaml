@@ -275,21 +275,31 @@ crowdsec:
         # sign-in, and the node's own memory pressure is the real bound.
         cpu: null
         memory: 768Mi
-    # Phase one: the out-of-band OWASP CRS only. The collection installs the
-    # `crowdsecurity/crs` appsec config and the `crowdsec-appsec-outofband`
-    # scenario; every CRS rule is evaluated and raises an alert, and none
-    # blocks. In-band virtual-patching and generic rules are a later decision
-    # after a week with zero false positives (design §6.3).
+    # Phase two: the out-of-band OWASP CRS plus the two in-band rule sets. The
+    # `crowdsecurity/appsec-default` config installed by the virtual-patching
+    # and generic-rules collections is the in-band pass: a known CVE pattern or
+    # a generic attack signature is refused before the request is forwarded.
+    # `crowdsecurity/crs` stays out-of-band, so a CRS rule still raises an alert
+    # through `crowdsec-appsec-outofband` and never blocks on its own.
+    #
+    # Phase two was entered after the week phase one asked for: five CRS alerts
+    # between 2026-12-02 and 2026-12-10, every one from a public scanner address
+    # and none from the operator's own use (design §6.3, card #1229).
     env:
       - name: COLLECTIONS
-        value: crowdsecurity/appsec-crs
+        value: crowdsecurity/appsec-crs crowdsecurity/appsec-virtual-patching crowdsecurity/appsec-generic-rules
     acquisitions:
       # The listener the Traefik plugin calls. `path: /` is the plugin's default
-      # and matches `crowdsecAppsecPath` in the middleware.
+      # and matches `crowdsecAppsecPath` in the middleware. `appsec_configs` is
+      # upstream's plural key for more than one config
+      # (https://docs.crowdsec.net/docs/appsec/quickstart/general_setup), and the
+      # order is upstream's sample: the in-band config first, CRS second.
       - source: appsec
         listen_addr: "0.0.0.0:7422"
         path: /
-        appsec_config: crowdsecurity/crs
+        appsec_configs:
+          - crowdsecurity/appsec-default
+          - crowdsecurity/crs
         labels:
           type: appsec
     # Prometheus scrapes pods by annotation. This pod's `/metrics` is where

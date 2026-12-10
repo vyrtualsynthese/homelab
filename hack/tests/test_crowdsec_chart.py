@@ -315,17 +315,31 @@ class ChartTests(unittest.TestCase):
         # `null` removes the upstream 500m CPU limit the design does not set.
         self.assertIsNone(appsec["resources"]["limits"]["cpu"])
 
-    def test_appsec_listens_on_7422_with_the_crs_config(self):
+    def test_appsec_runs_the_in_band_rules_beside_the_out_of_band_crs(self):
         acquisitions = self.crowdsec["appsec"]["acquisitions"]
         self.assertEqual(len(acquisitions), 1)
         acquisition = acquisitions[0]
         self.assertEqual(acquisition["source"], "appsec")
         self.assertEqual(acquisition["listen_addr"], "0.0.0.0:7422")
-        self.assertEqual(acquisition["appsec_config"], "crowdsecurity/crs")
+        # `appsec-default` is the in-band pass (virtual patching and generic
+        # rules), declared first; `crs` stays out-of-band. This is upstream's
+        # sample order, and the singular key must be gone: it names one config.
+        self.assertEqual(
+            acquisition["appsec_configs"],
+            ["crowdsecurity/appsec-default", "crowdsecurity/crs"],
+        )
+        self.assertNotIn("appsec_config", acquisition)
 
-    def test_only_the_out_of_band_crs_collection_is_installed(self):
+    def test_the_three_appsec_collections_are_installed(self):
         env = {e["name"]: e.get("value") for e in self.crowdsec["appsec"]["env"]}
-        self.assertEqual(env["COLLECTIONS"], "crowdsecurity/appsec-crs")
+        self.assertEqual(
+            set(env["COLLECTIONS"].split()),
+            {
+                "crowdsecurity/appsec-crs",
+                "crowdsecurity/appsec-virtual-patching",
+                "crowdsecurity/appsec-generic-rules",
+            },
+        )
 
     def test_appsec_metrics_are_scraped_by_annotation(self):
         annotations = self.crowdsec["appsec"]["podAnnotations"]
