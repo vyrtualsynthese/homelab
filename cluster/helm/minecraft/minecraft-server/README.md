@@ -21,9 +21,13 @@ drift — the Application is `Synced` against `develop`, and the Deployment is a
 0/0.
 
 The `IngressRouteTCP` is kept exactly as the live object has it — Traefik's `mc`
-entryPoint, `HostSNI(*)`, this chart's Service. At the router, `25565` must stay
-closed until the security work says otherwise. An HTTP `lan-only` middleware does
-not apply to a TCP router, so the route's presence is not a gate.
+entryPoint, `HostSNI(*)`, this chart's Service, and no middleware. The house router
+forwards `25565/TCP` to `192.168.1.46` today (measured 2026-12-10), so the port is
+reachable from the internet; with `replicaCount: 0` nothing answers on it. An HTTP
+`lan-only` middleware does not apply to a TCP router, so the route's presence is not
+a gate, and nothing else gates the port: card #423 holds the rule that `25565`
+stays closed at the router until anti-cheat, anti-grief and backup are accepted,
+and that rule is not applied.
 
 ## What it renders
 
