@@ -151,5 +151,43 @@ class JournalTests(unittest.TestCase):
         self.assertEqual(volumes["host-run-journal"]["hostPath"]["type"], "DirectoryOrCreate")
         self.assertIn("emptyDir", volumes["fb-journal-db"])
 
+
+class HostMountTests(unittest.TestCase):
+    """A tailer reads the host; it never writes to it.
+
+    Upstream's own `daemonSetVolumeMounts` leaves `/var/log` writable while it
+    marks the other two host paths read-only, so a compromised Fluent Bit could
+    rewrite the container logs and the Traefik access log CrowdSec bans from,
+    and blank its own evidence (card #580). The chart replaces a list rather
+    than merging one, so the wrapper restates the whole list: this holds the
+    three entries and their mode, because dropping one silently changes what
+    the pipeline reads.
+    """
+
+    def setUp(self):
+        self.chart = yaml.safe_load(VALUES.read_text())["fluent-bit"]
+
+    def test_the_override_keeps_the_three_upstream_host_mounts(self):
+        names = [m["name"] for m in self.chart["daemonSetVolumeMounts"]]
+        # A chart bump that adds a mount upstream drops it here. That is the one
+        # drift this override can hide, so a bump that moves this list is a
+        # prompt to read upstream's `daemonSetVolumeMounts` again.
+        self.assertEqual(names, ["varlog", "varlibdockercontainers", "etcmachineid"])
+
+    def test_the_container_and_access_logs_are_mounted_read_only(self):
+        mounts = {m["mountPath"]: m for m in self.chart["daemonSetVolumeMounts"]}
+        # `/var/log` is the one that was writable: it carries the Traefik access
+        # log CrowdSec reads and the container logs the pipeline ships.
+        for path in ("/var/log", "/var/lib/docker/containers", "/etc/machine-id"):
+            self.assertIs(mounts[path].get("readOnly"), True, path)
+
+    def test_the_only_writable_mount_is_the_position_directory(self):
+        mounts = self.chart["daemonSetVolumeMounts"] + self.chart["extraVolumeMounts"]
+        writable = {m["mountPath"] for m in mounts if not m.get("readOnly")}
+        # `/var/lib/fluent-bit` holds the two `DB` position files, which the
+        # plugin has to write. The config mount the template declares is the
+        # other writable one and is not in these lists.
+        self.assertEqual(writable, {"/var/lib/fluent-bit"}, "a host path became writable")
+
 if __name__ == "__main__":
     unittest.main()
