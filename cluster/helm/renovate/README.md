@@ -1,8 +1,8 @@
 # renovate
 
 Renovate opens the pull requests that bump every pinned image and chart version in this repo. This
-chart is a wrapper over the upstream `renovate` chart **47.9.1** from
-`https://docs.renovatebot.com/helm-charts`, pinned to app version **45.11.2**. It is a batch job,
+chart is a wrapper over the upstream `renovate` chart **47.21.2** from
+`https://docs.renovatebot.com/helm-charts`, pinned to app version **45.23.2**. It is a batch job,
 not a service: there is no port, no Service, no probe and no ingress, and a run's exit status is its
 health signal — the same shape as `media-stack/recyclarr`.
 
@@ -19,8 +19,8 @@ helm template renovate cluster/helm/renovate -n renovate
 `charts/` and `Chart.lock` are **not committed**; `.gitignore` lists both paths because ArgoCD runs
 `helm dependency build` at sync time. A local render needs the command once.
 
-It renders two objects: ConfigMap `renovate-config` (the self-hosted config, `{}`) and CronJob
-`renovate`.
+It renders three objects: ConfigMap `renovate-config` (the self-hosted config, `{}`), CronJob
+`renovate`, and the chart's own CronJob `renovate-token-expiry` (see **The expiry** below).
 
 ## One source of truth for the version
 
@@ -44,6 +44,29 @@ The Secret `renovate` in namespace `renovate` holds the GitHub token; the chart 
 it, so the key is `RENOVATE_TOKEN`. Nothing in this chart knows the value, and the read-only cluster
 account cannot read Secrets, so the token's type, scopes and expiry are recorded by hand in
 [`docs/runbooks/renovate.md`](../../../docs/runbooks/renovate.md).
+
+## The expiry
+
+A fine-grained token's expiry is readable without a person typing it: every authenticated GitHub call
+returns it in the `github-authentication-token-expiration` response header, and nothing else exposes
+it. The chart's second CronJob, `renovate-token-expiry`, calls `GET /user` with the same Secret every
+day at 04:00 Europe/Paris and writes the date into
+`/var/lib/node-exporter/textfile/renovate_token.prom` on `nas` as
+`renovate_token_expiry_timestamp_seconds`. The `snapraid-exporter` Deployment already serves that
+directory through node-exporter's textfile collector, and the Grafana rule `RenovateTokenExpiring`
+raises a warning when less than 30 days remain.
+
+Three things about the job are deliberate:
+
+- **It runs as root.** The marker's directory is created `0755 root:root` by `ansible/roles/snapraid`,
+  and `fsGroup` does not apply to a `hostPath`, so any other UID would fail to create the file. The
+  container is otherwise hardened: no service-account token, read-only root filesystem, every
+  capability dropped.
+- **It fails before it overwrites.** A missing header (a classic token, or an API change) or a value
+  `date` cannot read exits non-zero with the marker untouched, so a stale marker keeps naming the
+  expiry it last saw instead of becoming `0`. `JobFailed` is the alert for that, not this chart.
+- **It writes atomically.** A temp file and `rename(2)`: node-exporter rejects the whole textfile
+  directory when one file in it does not parse, and the snapraid marker lives in the same directory.
 
 ## Why the log level stays at the default
 
