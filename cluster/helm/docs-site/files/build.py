@@ -368,6 +368,21 @@ def api_message(body: bytes, status: int) -> str:
     return f"HTTP {status}"
 
 
+def answer_is_rate_limited(headers: Any, body: bytes) -> bool:
+    """True when a 403 is GitHub's rate limit rather than a permission refusal.
+
+    GitHub answers 403 both for a token that may not do the thing and for its
+    primary and secondary rate limits, and only the first says anything about
+    the token's permissions. An exhausted budget shows in the response header;
+    the message is the signal that survives a proxy in front of the API.
+    """
+    if headers is not None:
+        remaining = headers.get("X-RateLimit-Remaining")
+        if remaining is not None and str(remaining).strip() == "0":
+            return True
+    return "rate limit" in api_message(body, 403).lower()
+
+
 # --------------------------------------------------------------------------- #
 # Discovery and change detection
 # --------------------------------------------------------------------------- #
@@ -455,12 +470,22 @@ def assert_read_only_token(settings: Settings, repo: str) -> None:
     authorisation check (403), and a write-capable one reaches the ref and finds
     it absent (422). The suffix is fresh on every call, so the name cannot be a
     branch somebody made.
+
+    A 403 is not a verdict on its own: GitHub also answers it for its own rate
+    limits. That answer proved nothing, so it is raised as an outage and the next
+    run, a minute later, asks again.
     """
     ref = f"refs/heads/{READ_ONLY_PROBE_PREFIX}{uuid.uuid4().hex[:12]}"
     url = f"{API_ROOT}/repos/{settings.owner}/{repo}/git/{ref}"
-    status, _, body = http_request("DELETE", url, api_headers(settings.token))
+    status, headers, body = http_request("DELETE", url, api_headers(settings.token))
 
     if status == 403:
+        if answer_is_rate_limited(headers, body):
+            raise GithubError(
+                None,
+                f"token check on {settings.owner}/{repo} hit a GitHub rate limit; "
+                "the next run retries",
+            )
         return
     if status == 422:
         raise ConfigError(
