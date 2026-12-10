@@ -33,6 +33,15 @@ is one namespace at a time and a rollback is one Application deleted:
 | `network-policy-filebrowser` | `filebrowser` | `values/filebrowser.yaml` |
 | `network-policy-databases` | `databases` | `values/databases.yaml` |
 | `network-policy-media-stack` | `media-stack` | `values/media-stack.yaml` |
+| `network-policy-security` | `security` | `values/security.yaml` |
+
+`security` is the namespace where a missing allow is quiet. Its AppSec listener on `7422` is called
+by the Traefik plugin alone, and that plugin is fail-open on every error path: a floor that forgets
+the Traefik peer leaves the WAF inspecting nothing while every route still returns its page and every
+scrape still reports. The same is true one hop later — AppSec validates its key against the LAPI on
+`8080` — so both entries are written as listeners' callers rather than as a port list. The host
+firewall bouncer is not a peer at all: a NetworkPolicy does not apply to node-originated traffic, so
+it stays covered by the LAPI ClusterIP's reservation and its bouncer key.
 
 `media-stack` needed a different measurement. Its twenty-one applications call each other on
 addresses held in each application's own database rather than in its chart, so a matrix read from git
@@ -115,6 +124,13 @@ curl -sG -u "ops:$PROMETHEUS_AUTH_PASSWORD" http://prometheus.kub.internal/api/v
 | 1 OPEN | nothing is enforced — delete the Application and stop |
 | 1 DENIED, 2 refuses | the allow is missing a caller, not broken: find who serves that route |
 | 3 drops alone | the `monitoring` peer is wrong, on the exporter's port |
+
+**For `security`, check 3 is not the proof.** `up{namespace="security"}` at `1` says every scrape got
+through; it says nothing about whether AppSec inspected a request, and a floor that forgot the
+Traefik peer reads exactly the same in all three checks — the page answers and the scrape is green.
+What settles it is a request through the guarded authentik route that the WAF should read, plus the
+LAPI's alert list for `crowdsec-appsec-outofband`. The alert that makes a dead AppSec visible is
+card #1239, still in `Backlog`.
 
 A `kubectl` probe from the LAN or a node is the one thing that cannot answer: it runs as the node, not
 as a pod, so a NetworkPolicy does not apply to it and it reports `OPEN` whether or not the floor works.

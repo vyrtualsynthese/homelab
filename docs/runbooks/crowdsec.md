@@ -58,8 +58,13 @@ talked into minting a machine. A ClusterIP answers a cluster node's own network 
 bouncer's, on `streaming` — and no host on the LAN. To read the address the bouncer was configured
 with: `sudo grep '^api_url' /etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml`.
 
-`kubectl exec` needs the admin kubeconfig; the agent's shells are read-only and answer `403`. The
-`cscli` calls below are the operator's. The `nft`, `systemctl`, `tail` and `127.0.0.1:60601`
+`security` carries an ingress floor since 2026-12-10, applied by the `network-policy-security`
+Application; the peers are in `cluster/helm/platform/network-policy/values/security.yaml`. Read that
+file first when the WAF stops seeing traffic while every route still answers: the Traefik call to
+`7422` and AppSec's own call to the LAPI's `8080` are both on fail-open paths, so a policy that
+forgets either leaves no error on the page and no gap in a scrape.
+
+`kubectl exec` needs the admin kubeconfig; the agent's shells are read-only and answer `403`. The `cscli` calls below are the operator's. The `nft`, `systemctl`, `tail` and `127.0.0.1:60601`
 commands run on `streaming`, not on a laptop; the `kubectl` ones run from a laptop with the admin
 kubeconfig. The burst in proof 1 comes from a phone on mobile data; the LAN-side check in proof 2 and
 the burst in proof 3 come from a LAN machine.
