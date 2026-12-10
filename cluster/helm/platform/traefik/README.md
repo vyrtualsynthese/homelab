@@ -17,9 +17,13 @@ the image are in git and applied by ArgoCD, instead of a `helm upgrade` typed on
 - **`values.yaml` is nested under `traefik:`.** That key is what the wrapper hands to the subchart.
   Flattening it renders the chart's defaults: a second certificate resolver, the stock entry points
   and a claim nobody asked for.
-- **The sync is manual.** The Application records no `automated`, by the operator's decision: a bad
-  sync here takes down every route, including the ArgoCD UI itself, so a sync is always a decision
-  somebody makes.
+- **ArgoCD syncs it on its own.** The live Application carries
+  `automated: {enabled: true, prune: true, selfHeal: true}`: the operator switched it on in the Argo CD
+  interface, and the file records none of it, because sync policy lives outside git (§7.1 of
+  `AGENTS.md`). **The merge is the apply** — the change reaches the router on the next poll, `prune`
+  included, and the one-replica `Recreate` deployment replaces the pod with nobody in the loop. To hold
+  a change back, switch auto-sync off in the interface before merging.
+  `docs/runbooks/traefik-release.md` has the consequence written out and the way to sync by hand.
 
 ## CRDs are not synced
 
@@ -40,5 +44,6 @@ read before the sync.
 ## Renovate
 
 The dependency version and the image tag are managed by Renovate like every other chart in this
-repository. A bump merged without the CRD step above cannot reach the cluster on its own, because the
-Application syncs only when a person syncs it — that is what the manual choice buys.
+repository. A bump merged without the CRD step above still reaches the cluster, on the next poll after
+the merge, with the previous CRDs in place — so run that step **before** the pull request merges. A
+chart whose CRD is missing fails its first render, and the thing that stops rendering is the router.

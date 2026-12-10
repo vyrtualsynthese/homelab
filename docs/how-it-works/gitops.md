@@ -93,7 +93,7 @@ comparison.
 | a hostname, route or access gate | the chart's IngressRoute and its middleware list | merge, sync, open the URL |
 | a secret | nothing in git — create or update the Secret in the cluster | restart the pod; see [secrets.md](../secrets.md) |
 | add an application | a chart under `cluster/helm/` and an Application file under `cluster/argocd/projects/` | the catalogue is [applications.md](applications.md) |
-| a cluster-wide Traefik rule or storage class | `cluster/infrastructure/` | applied by hand, outside GitOps. The router itself is not here: its release is `cluster/helm/platform/traefik`, synced by hand from the `traefik` Application |
+| a cluster-wide Traefik rule or storage class | `cluster/infrastructure/` | applied by hand, outside GitOps. The router itself is not here: its release is `cluster/helm/platform/traefik`, applied by the `traefik` Application, which syncs itself |
 
 ## Validate before merging
 

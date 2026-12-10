@@ -40,8 +40,11 @@ retired from the cluster therefore keep being reissued, and every `*.kub.home.as
 against the weekly issuance limit of its registered domain (`ashudev.com`).
 
 The router is one `Deployment` replica on `streaming`, applied by the ArgoCD `Application` `traefik`,
-which never syncs itself: scaling it down is not reverted by self-heal, because nothing is applied
-without a person running a sync. The live release is chart `42.4.1` / Traefik `v3.7.19`, read from
+which syncs itself with `selfHeal` on: a `kubectl scale` to zero is put back within a couple of
+minutes, because self-heal compares the deployment with the chart and the chart says one replica.
+Stopping the router therefore takes the Application's auto-sync switched off in the interface first,
+and the procedure below starts and ends with that switch. The live release is chart `43.1.0` /
+Traefik `v3.8.1`, read from
 `cluster/helm/platform/traefik/values.yaml`, whose keys nest under
 `traefik:` because that chart wraps the upstream one. `values-25.0.3.yaml` and `values-2.11.yaml` in
 `cluster/infrastructure/traefik/` belong to the earlier charts, and
@@ -116,7 +119,9 @@ half-minute the router is stopped.
    jq '.ovhresolver.Certificates | length' acme.json acme-new.json
    ```
 
-2. Stop the router and confirm the pod is gone:
+2. Switch the `traefik` Application's auto-sync off in the Argo CD interface, then stop the router and
+   confirm the pod is gone. Skip the switch and self-heal puts the replica back within a couple of
+   minutes, so the router can come up on a file that is half-written:
 
    ```bash
    kubectl -n kube-system scale deploy traefik --replicas=0
@@ -169,7 +174,7 @@ half-minute the router is stopped.
    first 108 KiB of a 204 KiB file and no error, and the store failed to parse. `kubectl cp` needs
    `tar` in the container; the Python Alpine image has it.
 
-5. Start the router again and wait for readiness:
+5. Start the router again, wait for readiness, then switch the Application's auto-sync back on:
 
    ```bash
    kubectl -n kube-system scale deploy traefik --replicas=1
@@ -197,9 +202,10 @@ half-minute the router is stopped.
    plus one for the internal certificate. A removed name now answers with the internal wildcard
    certificate, which does not match it, and returns `404` because no router serves it.
 
-**Rollback:** scale the router to zero, copy the `acme.json.pre-orphan-cleanup-*` file back over
-`/data/acme.json`, scale to one. The router re-reads the file at start; no ACME account action is
-needed, because the account block was never touched.
+**Rollback:** with auto-sync still off, scale the router to zero, copy the
+`acme.json.pre-orphan-cleanup-*` file back over
+`/data/acme.json`, scale to one, and switch auto-sync back on. The router re-reads the file at start;
+no ACME account action is needed, because the account block was never touched.
 
 ## The 2026-11-22 second run
 
