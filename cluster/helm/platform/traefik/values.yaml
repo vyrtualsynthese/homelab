@@ -55,6 +55,59 @@ traefik:
           items:
             - key: traefik
               path: traefik-bouncer-key
+      # The vendored CrowdSec plugin, rendered by templates/plugin-configmap.yaml
+      # with one key per file. `items` is what restores the module's directory
+      # tree: a ConfigMap volume is flat, and Yaegi needs pkg/ and vendor/ where
+      # the Go source expects them. A key named here but absent from the
+      # ConfigMap fails the mount, which is the loud failure and the intended
+      # one. Regenerate this list with the procedure in
+      # docs/runbooks/traefik-release.md § The CrowdSec plugin.
+      - name: traefik-crowdsec-plugin
+        configMap:
+          name: traefik-crowdsec-plugin
+          items:
+            - key: traefik-yml
+              path: .traefik.yml
+            - key: LICENSE
+              path: LICENSE
+            - key: ban-html
+              path: ban.html
+            - key: bouncer-go
+              path: bouncer.go
+            - key: captcha-html
+              path: captcha.html
+            - key: go-mod
+              path: go.mod
+            - key: pkg-cache-cache-go
+              path: pkg/cache/cache.go
+            - key: pkg-captcha-captcha-go
+              path: pkg/captcha/captcha.go
+            - key: pkg-configuration-configuration-go
+              path: pkg/configuration/configuration.go
+            - key: pkg-ip-ip-go
+              path: pkg/ip/ip.go
+            - key: pkg-location-location-go
+              path: pkg/location/location.go
+            - key: pkg-logger-logger-go
+              path: pkg/logger/logger.go
+            - key: vendor-github-com-leprosus-golang-ttl-map--gitignore
+              path: vendor/github.com/leprosus/golang-ttl-map/.gitignore
+            - key: vendor-github-com-leprosus-golang-ttl-map-License-md
+              path: vendor/github.com/leprosus/golang-ttl-map/License.md
+            - key: vendor-github-com-leprosus-golang-ttl-map-Readme-md
+              path: vendor/github.com/leprosus/golang-ttl-map/Readme.md
+            - key: vendor-github-com-leprosus-golang-ttl-map-map-go
+              path: vendor/github.com/leprosus/golang-ttl-map/map.go
+            - key: vendor-github-com-maxlerebourg-simpleredis-LICENSE
+              path: vendor/github.com/maxlerebourg/simpleredis/LICENSE
+            - key: vendor-github-com-maxlerebourg-simpleredis-README-md
+              path: vendor/github.com/maxlerebourg/simpleredis/README.md
+            - key: vendor-github-com-maxlerebourg-simpleredis-simpleredis-go
+              path: vendor/github.com/maxlerebourg/simpleredis/simpleredis.go
+            - key: vendor-modules-txt
+              path: vendor/modules.txt
+            - key: version-go
+              path: version.go
 
   # Recreate, not a rolling update: a rolling one runs both pods together for a
   # few seconds, which is two certificate owners again.
@@ -97,16 +150,32 @@ traefik:
     # every entry point at once from this one key.
     aliasHeadersStrategy: delete
 
-  # The AppSec bouncer. It is a Go plugin loaded by Traefik's Yaegi runtime, not
-  # a separately built image, so the official image is enough. `abortOnPluginFailure`
-  # stays false: the router is the house's front door, and a plugin that cannot be
-  # fetched must cost the WAF, not every route.
+  # The AppSec bouncer. A Go plugin interpreted by Traefik's Yaegi runtime, not a
+  # separately built image, so the official image is enough.
+  #
+  # The module is vendored in this chart (`files/plugins/`) and mounted as a
+  # local plugin, so a start reads it from a ConfigMap and touches no network.
+  # The alternative was `experimental.plugins` with `version: v1.8.2`, which
+  # downloads an archive from plugins.traefik.io into an emptyDir on every start:
+  # with no egress the middleware cannot be built and the authentik route answers
+  # 500. Provenance and the re-vendor step are in docs/runbooks/traefik-release.md
+  # § The CrowdSec plugin: v1.8.2, commit b0431e2e530c, archive sha256
+  # 1f541b3d…fe82.
+  #
+  # `abortOnPluginFailure` stays false: the router is the house's front door, and
+  # a plugin that cannot be read must cost the WAF, not every route.
   experimental:
     abortOnPluginFailure: false
-    plugins:
+    localPlugins:
       crowdsec:
+        type: localPath
         moduleName: github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin
-        version: v1.8.2
+        # The volume `deployment.additionalVolumes` below defines; the chart
+        # mounts it itself for this plugin type.
+        volumeName: traefik-crowdsec-plugin
+        # Traefik reads local plugins from ./plugins-local/src/<module>, and the
+        # image's working directory is /: the relative path spelled out.
+        mountPath: /plugins-local/src/github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin
 
   resources:
     requests:

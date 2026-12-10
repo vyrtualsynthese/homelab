@@ -1,0 +1,33 @@
+{{- /*
+  The CrowdSec middleware, vendored.
+
+  Traefik's plugin system fetches a plugin archive from plugins.traefik.io at every
+  start and unpacks it into `/plugins-storage`, an emptyDir. The fetch has no
+  checksum unless `experimental.plugins.crowdsec.hash` pins one, and a start with
+  no egress leaves the middleware unbuildable, which is a 500 on the authentik
+  route, not a degraded WAF: `abortOnPluginFailure` only decides whether the rest
+  of the router survives.
+
+  So the module lives in git instead, under `files/plugins/`, and `values.yaml`
+  mounts it as a local plugin. This ConfigMap is the transport: one key per file,
+  base64 so the bytes are exact, and the `items` list in `values.yaml` restores
+  the directory tree the Go module needs (`pkg/`, `vendor/`).
+
+  Provenance and the re-vendor procedure: docs/runbooks/traefik-release.md
+  § The CrowdSec plugin. Keep the key names in step with the `items` list; a
+  missing key fails the mount, which is the loud failure and the intended one.
+*/}}
+{{- $prefix := "files/plugins/crowdsec-bouncer-traefik-plugin" }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: traefik-crowdsec-plugin
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: traefik
+    app.kubernetes.io/part-of: traefik
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+binaryData:
+{{- range $path, $_ := .Files.Glob (printf "%s/**" $prefix) }}
+  {{ trimPrefix "-" (trimPrefix (printf "%s/" $prefix) $path | replace "/" "-" | replace "." "-") }}: {{ $.Files.Get $path | b64enc | quote }}
+{{- end }}

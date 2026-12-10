@@ -30,6 +30,12 @@ different place where a version is written:
 | `docker-compose` | the edge Pis' `docker-compose.yml` under `ansible/` | 9 images |
 | `kubernetes` | `image:` in the hand-applied manifests under `kubectl/` and `cluster/infrastructure/` | one `latest` scratch pod, nothing to update; the Traefik snapshot is excluded |
 
+One version in the chart sits deliberately outside every manager: the CrowdSec plugin vendored under
+`cluster/helm/platform/traefik/files/plugins/`. It is module source rather than a pin, so no manager
+sees it, and moving it to a newer release is the procedure in
+[`traefik-release.md`](traefik-release.md#the-crowdsec-plugin) — a person's step, with the tag and
+the commit recorded beside it.
+
 Three of the rules in that file exist because of a failure, and they read as arbitrary without it:
 
 - **LinuxServer tags.** The publisher writes the image build after the app version (`1.30.4-ls332`),
