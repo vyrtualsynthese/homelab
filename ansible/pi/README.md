@@ -247,7 +247,8 @@ this host's own certificate, and no ACME.
 - **`rbp0` is the authority, `rbp1` the standby.** The same rule as the Pi-holes: when the two panels
   disagree, the standby is the one that moves.
 - **Both publish `51821/udp`.** One panel database is behind both, so a config minted on either host
-  names the same port and a client keeps dialling it whichever Pi answers.
+  names the same Host (`vpn.ashuvidz.com`) and the same port (`51821`), and a client keeps dialling it
+  whichever Pi answers. The WAN address is not baked into a profile; the name resolves to it.
 - **keepalived moves `192.168.1.9/24`.** `rbp0` advertises as `MASTER` at priority `150`, `rbp1` as
   `BACKUP` at `100`, unicast to each other's address, with `preempt_delay 300` so a returning `rbp0`
   does not take the address back mid-boot. The router's `51821` forward points at this address, not at

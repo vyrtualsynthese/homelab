@@ -74,10 +74,10 @@ own `user-data` on the boot partition before the first boot — step 4. The imag
 - **Three more files are yours, and the script refuses without them**: `certs/tls.pem` with
   `certs/tls-key.pem` (its TLS leaf and key, from `hack/internal-cert.sh --host`) and
   `certs/pihole.pem` (certificate and key in one file, for Pi-hole's own panel on 443). wg-easy's own
-  settings — account, host, port, DNS and peers — live in `config/wg-easy.db`, which `backup` copies
-  with the rest. The file holds every peer's private key, so `setup` narrows it to `0600` once the
-  panel has created it: a fresh container writes `0644`, and `verify` names the file when that mode is
-  back.
+  settings — account, Host (`vpn.ashuvidz.com`), port `51821`, DNS and peers — live in
+  `config/wg-easy.db`, which `backup` copies with the rest. The file holds every peer's private key,
+  so `setup` narrows it to `0600` once the panel has created it: a fresh container writes `0644`, and
+  `verify` names the file when that mode is back.
 - **Record what a reflash must not change**: `rpi-eeprom-update` (26.3 on `rbp0`, 13.12 on `rbp1` on
   2026-11-24) and the USB disk's model and serial. The boot order lives in the EEPROM and survives an
   image write, so a version that moves afterwards is a firmware change nobody would notice for a month.

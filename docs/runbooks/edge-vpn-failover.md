@@ -1,14 +1,15 @@
 # The edge VPN pair: who holds the address, and what happens when it moves
 
 > **In one line.** `rbp0` and `rbp1` run one wg-easy database, and keepalived moves one LAN address
-> between them, so a client config dialling `80.14.57.209:51821` keeps working when either Pi dies.
+> between them, so a client config dialling `vpn.ashuvidz.com:51821` keeps working when either Pi dies.
 >
 > **Use it when** a VPN client stops reconnecting, nobody seems to hold `192.168.1.9`, the standby's
 > copy of the panel refuses to update, or the router's forward has to be pointed or read back ·
 > **Verified** 2026-12-02 for the rendering, the two firewall paths (the name on `rbp0`'s ufw
 > 0.36.2, the protocol number in `before.rules` on `rbp1`'s 0.36.1) and both keepalived paths, with
-> the numbers below measured at the shared address; the public endpoint stays untimed until the
-> router's forward lands on it (card #1197) · **Kind:** how-to
+> the numbers below measured at the shared address; the panel Host was set to `vpn.ashuvidz.com` and
+> read back from both copies of the database on 2026-12-10; the public endpoint stays untimed until
+> the router's forward lands on it (card #1197) · **Kind:** how-to
 >
 > **Sources** `ansible/pi/hosts-pi.sh`,
 > `ansible/playbooks/templates/runners/keepalived.conf`,
@@ -38,6 +39,12 @@ The two edge Pis serve one VPN, not two look-alikes.
   `/home/vronteix/dockers/config/wg-easy.db` every minute and leaves it at
   `/var/lib/wg-easy-sync/wg-easy.db`. `rbp1` pulls it over SSH every minute and replaces its own copy
   only when something changed.
+- **One Host value.** The panel's Host is `vpn.ashuvidz.com` and its port `51821`, both stored in
+  `user_configs_table` in that database. The name resolves to the WAN address, so a profile carries a
+  name rather than the address: if the WAN address moves, the zone record changes once and every
+  profile that named it follows. The one database means both panels mint the same value. A profile
+  already downloaded before this change keeps the address it was made with; a new or re-downloaded one
+  carries the name.
 - **One address.** keepalived moves `192.168.1.9/24` on `eth0` from `rbp0` to `rbp1` when `rbp0` stops
   advertising. The WireGuard listener is published on `0.0.0.0:51821` by both hosts, so the address
   can arrive after the container starts. **The router does not point at it yet** (measured
@@ -82,7 +89,7 @@ split brain described below.
 ## The acceptance test
 
 The test stops keepalived on the holder, which is what a dead Pi does, and times how long a client
-takes to come back. Run it from a client that dials `80.14.57.209:51821` through the router; a client
+takes to come back. Run it from a client that dials `vpn.ashuvidz.com:51821` through the router; a client
 on the LAN can use the same address (the router's hairpin works). Until the router's forward has been
 moved to `192.168.1.9` (card #1197), a client that dials `192.168.1.9` directly measures the same
 handover without the router, one hop shorter.
@@ -285,8 +292,10 @@ To undo it, point `webui_wireguard0` back at `192.168.1.22` and recreate a `5182
   lag described above — before assuming a single holder.
 - **Only the shared address is supported.** Both hosts use the same server key, so a LAN client that
   dials a Pi's own address (`192.168.1.22` or `192.168.1.38`) bypasses the pair and gets that host's
-  answer. Hand out configs that name `80.14.57.209:51821` only.
-- **DNS is not part of this.** The two Pi-holes already serve both addresses, and no name follows the
-  address.
+  answer. Hand out configs that name `vpn.ashuvidz.com:51821` only.
+- **The name is static, not dynamic.** `vpn.ashuvidz.com` resolves to the WAN address through the
+  `*.ashuvidz.com` wildcard in `infra-main/dns/ashuvidz.tf`, so a client reaches it from outside and
+  through the Pi-holes alike. It is not updated by a lease: if the WAN address moves, that zone record
+  is the thing to update.
 - **The four alert rules live in Grafana's database, not in git.** They are re-created from
   [`../reference/alerts.md`](../reference/alerts.md), which is the record.
