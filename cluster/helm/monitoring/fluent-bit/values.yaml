@@ -34,6 +34,29 @@ fluent-bit:
           HTTP_Listen 0.0.0.0
           HTTP_Port 2020
           Health_Check On
+
+    # `traefik_access` is `Format json` with **no** time settings, on purpose.
+    # Fluent Bit's built-in `json` parser carries an Apache-style
+    # `Time_Format %d/%b/%Y:%H:%M:%S %z`, so pointing the access-log input at it
+    # made every line (Traefik writes RFC3339, e.g. `2026-12-10T01:04:29Z`) log a
+    # `[error] cannot parse` and a `[warn] invalid time format` — ~27k lines a day
+    # once web traffic picked up — while the records still reached Loki with their
+    # fields intact. A parser with no `Time_Key` leaves the record's own `time`
+    # field alone and stamps the stream at ingestion, which is what the comment on
+    # the access-log input below already intends. `docker_no_time` is kept because
+    # the chart ships it by default and overriding this block replaces that default.
+    customParsers: |
+      [PARSER]
+          Name        docker_no_time
+          Format      json
+          Time_Keep   Off
+          Time_Key    time
+          Time_Format %Y-%m-%dT%H:%M:%S.%L
+
+      [PARSER]
+          Name        traefik_access
+          Format      json
+
     inputs: |
       [INPUT]
           Name tail
@@ -44,21 +67,21 @@ fluent-bit:
           Skip_Long_Lines On
 
       # Traefik's access log, written to a file on the host because two readers
-      # disagree about its contents (cluster/helm/platform/traefik). Parser json
-      # splits the line into fields so the next filter can remove two of them;
-      # Line_Format json puts the rest back as one JSON object, which is what
-      # Loki's `| json` panels already expect.
-      #
-      # No `Time_Key`: Traefik writes RFC3339 with nanoseconds and an offset, and
-      # a `Time_Format` that does not match it is a silent fallback to the wrong
-      # timestamp or a rejected line. The record is stamped at ingestion, a
+      # disagree about its contents (cluster/helm/platform/traefik).
+      # `Parser traefik_access` splits the line into fields so the next filter can
+      # remove two of them; `Line_Format json` puts the rest back as one JSON
+      # object, which is what Loki's `| json` panels already expect. That parser is
+      # defined in `customParsers` above, and it deliberately has no `Time_Key`: a
+      # `Time_Format` that does not match Traefik's own `time` is a silent fallback
+      # to the wrong timestamp or a rejected line (the built-in `json` parser's
+      # Apache format did exactly that). The record is stamped at ingestion, a
       # fraction of a second later, and the line's own `time` field stays in the
       # JSON for anything that needs the request's own clock.
       [INPUT]
           Name tail
           Path /var/log/traefik/access.log
           Tag traefik.access
-          Parser json
+          Parser traefik_access
           Mem_Buf_Limit 5MB
           Skip_Long_Lines On
 
