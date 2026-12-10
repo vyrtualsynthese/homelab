@@ -703,6 +703,7 @@ def test_verify_does_not_pass_a_stack_that_is_not_up():
 
 SETTINGS_HEADER = "--- /home/vronteix/dockers/pihole.settings\n"
 NETPLAN_HEADER = "--- /etc/netplan/50-cloud-init.yaml\n"
+UNBOUND_HEADER = "--- /home/vronteix/dockers/unbound.conf\n"
 
 
 def rendered_section(host, header):
@@ -721,7 +722,8 @@ def test_both_pis_get_the_same_pihole_settings():
     rbp1 = rendered_section("rbp1", SETTINGS_HEADER)
     assert rbp0 == rbp1, "the two hosts must render byte-identical settings"
     for line in (
-        "FTLCONF_dns_upstreams=86.54.11.100;86.54.11.200",
+        "FTLCONF_dns_upstreams=127.0.0.1#5335",
+        "FTLCONF_dns_dnssec=false",
         "FTLCONF_dns_blockTTL=2",
         "FTLCONF_dns_rateLimit_count=10000",
         "FTLCONF_dns_listeningMode=ALL",
@@ -735,6 +737,58 @@ def test_both_pis_get_the_same_pihole_settings():
     assert not re.search(r"^PIHOLE_DNS_=", rbp0, re.M), (
         "a v5 key FTL ignores, next to the one it reads"
     )
+
+
+def test_both_pis_get_the_same_recursor_settings():
+    """One recursor per host, and the same bytes on both: the host name never
+    appears in it, so nothing about the file can drift between the pair."""
+    rbp0 = rendered_section("rbp0", UNBOUND_HEADER)
+    rbp1 = rendered_section("rbp1", UNBOUND_HEADER)
+    assert rbp0 == rbp1, "the two hosts must render byte-identical recursor settings"
+    assert "port: 5335" in rbp0, "Pi-hole owns 53 on the host"
+    assert "access-control: 0.0.0.0/0 refuse" in rbp0, (
+        "the lock behind the loopback-only publish"
+    )
+
+
+def test_the_recursor_is_published_on_loopback_only():
+    """The recursor is the one thing that resolves from the root servers now, and
+    an open resolver on the LAN is what this must not become. Docker publishes a
+    port on every address unless the bind address is written, so it is written."""
+    compose = yaml.safe_load(
+        (REPO / "ansible/playbooks/templates/runners/docker-compose.yml").read_text()
+    )
+    unbound = compose["services"]["unbound"]
+    assert sorted(unbound["ports"]) == [
+        "127.0.0.1:5335:5335/tcp",
+        "127.0.0.1:5335:5335/udp",
+    ], "a port published without a bind address answers the LAN"
+    assert "network_mode" not in unbound, (
+        "host networking would put a 0.0.0.0 listener on the LAN"
+    )
+    assert compose["services"]["pihole"]["depends_on"] == ["unbound"]
+
+
+def test_setup_places_the_recursor_settings(tmp_path):
+    root = tmp_path / "pi"
+    stack = _pi_fixture(root)
+    _plant_sync_keys(root)
+    assert run("setup", "rbp1", root=root).returncode == 0
+    assert (stack / "unbound.conf").read_text() == (
+        REPO / "ansible/playbooks/templates/runners/unbound.conf"
+    ).read_text()
+    (stack / "unbound.conf").write_text("server:\n    port: 53\n")
+    assert run("verify", "rbp1", root=root).returncode == 1
+
+
+def test_setup_restarts_the_recursor_before_pihole():
+    """A rewritten unbound.conf is invisible to a running container, and pihole
+    asks the recursor from its first query, so the recursor is recreated first."""
+    text = SCRIPT.read_text()
+    unbound = "docker compose up -d --force-recreate unbound >/dev/null"
+    pihole = "docker compose up -d --force-recreate pihole >/dev/null"
+    assert unbound in text
+    assert text.index(unbound) < text.index(pihole)
 
 
 def test_both_pis_resolve_through_pihole():

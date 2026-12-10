@@ -10,7 +10,8 @@
 >
 > **Sources** `cluster/helm/**/templates/*.yaml`, `cluster/argocd/projects/**/*.yaml`,
 > `cluster/infrastructure/traefik/`, `cluster/infrastructure/coredns/`,
-> `cluster/helm/platform/network-policy/`, `ansible/roles/resolver/`, `hack/check_exposure.py`,
+> `cluster/helm/platform/network-policy/`, `ansible/roles/resolver/`,
+> `ansible/playbooks/templates/runners/unbound.conf`, `hack/check_exposure.py`,
 > [the DNS4EU record](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-27-public-dns-is-dns4eu-unfiltered.md), and the router's own
 > rules in [the Livebox record](../audit/livebox-2026-11-26.md)
 
@@ -81,9 +82,14 @@ the internet the moment its route exists, so DNS cannot be the fence, hence the 
 ## Who answers for a name
 
 Every client on the LAN asks `192.168.1.22` and then `192.168.1.38`, the two edge Pi-holes. Pi-hole
-holds the local records and the blocklist, and it forwards everything it does not know to DNS4EU's
-**unfiltered** pair, `86.54.11.100` and `86.54.11.200`. Nothing in the house asks Cloudflare, Google
-or Quad9, and no filtered DNS4EU variant is used, because Pi-hole is the only filter in the path.
+holds the local records and the blocklist, and it forwards everything it does not know to Unbound, the
+recursor in the same stack on that host's own loopback (`127.0.0.1#5335`). Unbound walks from the root
+servers and validates DNSSEC itself, so no query leaves the house for a public resolver and the
+DNS4EU pair the record below names is no longer in the path. Pi-hole is told not to validate as well
+(`FTLCONF_dns_dnssec=false`): a second validator in front of the recursor adds latency and a second
+trust anchor to keep. Nothing in the house asks Cloudflare, Google or Quad9, and Pi-hole is still the
+only filter in the path. One recursor per host, so either Pi answers while the other is down; its
+port is published on `127.0.0.1` and no other address, so it cannot be dialled from the LAN.
 Two pods carry their own resolvers rather than resolving through the cluster: `qbittorrent`, whose
 tracker lookups leave through an AirVPN tunnel and are answered by that tunnel's resolver, `10.4.0.1`,
 and `blackbox-exporter`, whose probes must see the public zone rather than Pi-hole's LAN override and
@@ -93,6 +99,9 @@ in three there instead of to the Pi-hole.
 
 The addresses, the rejections and the cost of being wrong are in
 [`2026-11-27-public-dns-is-dns4eu-unfiltered.md`](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-27-public-dns-is-dns4eu-unfiltered.md).
+That record still decides every resolver that does leave the house — `blackbox-exporter` and the
+VPN tunnel's own resolver — and the edge no longer has one: the recursor replaced the DNS4EU pair on
+2026-12-10, so the Pi-holes ask no public resolver at all.
 
 The node's resolver is owned by `ansible/roles/resolver`: netplan names the two Pis and refuses DHCP's
 nameservers and its `home` search domain, systemd-resolved keeps its stub listener off, and
