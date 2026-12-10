@@ -2475,6 +2475,12 @@ def remove_repo_site(site_root: Path, repo: str) -> bool:
         check_name("repository", repo)
     except ConfigError:
         return True
+    if repo in (BRAND_DIR_NAME, SITES_DIR_NAME):
+        # Two fixed names at the top of the served tree belong to the builder,
+        # not to a repository. A repository really named either shares the
+        # directory (`publish_brand`, `write_index`); taking it away because a
+        # state row names it would delete the stylesheet or the catalogue.
+        return True
     target = Path(site_root) / repo
     return _remove_tree(target, repo)
 
@@ -2519,7 +2525,13 @@ def resolve_invisible(
         if answer == "readable":
             readable_again.append(name)
         elif answer == "gone":
-            forget_repo(state, name, site_root if remove_sites else None)
+            if not forget_repo(
+                state, name, site_root if remove_sites else None
+            ) and name in (state.get("invisible") or []):
+                # The tree could not be removed. A name with no `refs` rows has
+                # this list as its only trace, so dropping it would leave a
+                # served tree nothing remembers and no run retries.
+                invisible.append(name)
         else:
             invisible.append(name)
 

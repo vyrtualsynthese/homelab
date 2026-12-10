@@ -1281,6 +1281,68 @@ class DocsBuilderTest(unittest.TestCase):
             (outside / "index.html").is_file(), "the link's target was deleted"
         )
 
+    def test_a_repository_named_like_a_builder_directory_deletes_nothing(self) -> None:
+        """`/brand/` and `/sites/` are the builder's, not a repository's.
+
+        A repository may be named either — the names pass `check_name`, and one
+        could really be deleted on GitHub. Removing the directory because a
+        state row names it would take the stylesheet or the catalogue with it.
+        """
+        site = self.tmp / "repo-reserved-site"
+        for name in ("brand/ashulab.css", "sites/index.html"):
+            target = site / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(PAGE, encoding="utf-8")
+        state = self.build.empty_state()
+        state["refs"]["brand/main"] = {"status": "ok", "built_at": self.build.now_iso()}
+        state["refs"]["sites/main"] = {"status": "ok", "built_at": self.build.now_iso()}
+        original = self.build.probe_repo
+        self.build.probe_repo = lambda name: "gone"
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.build.resolve_invisible(state, [], site)
+        finally:
+            self.build.probe_repo = original
+        self.assertTrue(
+            (site / "brand/ashulab.css").is_file(), "the brand assets were deleted"
+        )
+        self.assertTrue(
+            (site / "sites/index.html").is_file(), "the catalogue was deleted"
+        )
+        self.assertNotIn("brand/main", state["refs"])
+
+    def test_a_failed_removal_keeps_a_name_known_only_through_invisible(self) -> None:
+        """The rows are the retry, and `invisible` may be the only row there is.
+
+        A repository that was never built has no `refs` entry; its only trace is
+        the `invisible` list. Dropping that on a failed removal would leave a
+        served tree that nothing remembers and no run ever retries.
+        """
+        site = self.tmp / "repo-orphan-site"
+        target = site / "gone/main/index.html"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(PAGE, encoding="utf-8")
+        state = self.build.empty_state()
+        state["invisible"] = ["gone"]
+        originals = (self.build.probe_repo, self.build.shutil.rmtree)
+
+        def broken(path: Path, *args, **kwargs):
+            raise OSError(13, "Permission denied")
+
+        self.build.probe_repo = lambda name: "gone"
+        self.build.shutil.rmtree = broken
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                with contextlib.redirect_stderr(io.StringIO()):
+                    self.build.resolve_invisible(state, [], site)
+        finally:
+            self.build.probe_repo, self.build.shutil.rmtree = originals
+        self.assertEqual(
+            state["invisible"],
+            ["gone"],
+            "a failed removal forgot the only row that would retry it",
+        )
+
     def test_a_dry_run_removes_no_repository_tree(self) -> None:
         """A dry run writes nothing, and a deletion is a write.
 
