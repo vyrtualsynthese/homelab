@@ -145,3 +145,16 @@ blackbox:
           preferred_ip_protocol: ip4
           query_name: ashuvidz.com
           query_type: NS
+      # Whether an edge Pi-hole answers at all, asked on the path a LAN client
+      # takes. `example.com` is not rewritten by Pi-hole, so a NOERROR answer
+      # proves the resolver and its upstream worked; `validate_answer_rrs` is
+      # left out on purpose, because the address is the upstream's business and
+      # a TTL or CDN change must not fail a healthy Pi. SOA would also do, but
+      # a client asks A records, so ask what a client asks.
+      dns_a_pihole:
+        prober: dns
+        timeout: 5s
+        dns:
+          preferred_ip_protocol: ip4
+          query_name: example.com
+          query_type: A

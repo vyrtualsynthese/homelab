@@ -610,6 +610,31 @@ prometheus:
           target_label: __param_target
         - source_labels: [__param_target]
           target_label: instance
+        - target_label: __address__
+          replacement: blackbox-exporter.monitoring.svc:9115
+    # The two edge resolvers, asked directly. Every other DNS job here asks a
+    # public authoritative server about a zone; this one asks the Pi-holes the
+    # LAN actually resolves through, so a Pi that stops answering is seen even
+    # though its exporter still reports (the exporter keeps its last values when
+    # a fetch fails, and `up` stays 1 because the scrape itself succeeded).
+    # `host` is the label an alert needs to name the Pi; `instance` becomes the
+    # address:port it dialled. One minute, like the other liveness probes.
+    blackbox-pihole:
+      enabled: true
+      metrics_path: /probe
+      scrape_interval: 1m
+      static_configs:
+        - targets:
+            - 192.168.1.22:53
+          labels: {module: dns_a_pihole, check: dns, host: rbp0}
+        - targets:
+            - 192.168.1.38:53
+          labels: {module: dns_a_pihole, check: dns, host: rbp1}
+      relabel_configs:
+        - source_labels: [__address__]
+          target_label: __param_target
+        - source_labels: [__param_target]
+          target_label: instance
         - source_labels: [module]
           target_label: __param_module
         - target_label: __address__
