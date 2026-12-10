@@ -4,6 +4,10 @@
 # can open 5432 today. The matrix below is the one `databases/postgres` carried
 # switched off (`networkPolicy.enabled: false`), moved here so that the floor and
 # the allows are declared in one file, plus the consumer that list was missing.
+# The design's matrix (`docs/superpowers/specs/2026-11-13-postgresql-design.md`
+# §6.7) also named `discourse`, `firefly`, `guacamole` and `wiki`; none of the
+# four has a chart or an Application here, so nothing in the cluster asks for
+# them. The diff against the design and the 2026-12-10 re-test are in its §6.7.
 #
 # Consumers were read from the configuration on 2026-11-26:
 #   authentik      cluster/helm/authentik/values.yaml, postgres.databases...:5432
