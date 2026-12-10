@@ -12,8 +12,10 @@ without GitHub, Zensical or a cluster. Three properties are load-bearing and eac
 - the identity link and the bar are written once, not stacked;
 - a chip points at the same page on the other branch when that page exists, and at that branch's
   start page when it does not;
-- the landing page is complete without a browser: every branch is named, a failure is shown with
-  the previous site still reachable, and no placeholder survives.
+- the catalogue page is complete without a browser: every branch is named, a failure is shown with
+  the previous site still reachable, and no placeholder survives;
+- the catalogue lives at `/sites/`, never at the site root, because `/` is a redirect the server
+  answers and a root `index.html` would shadow it.
 """
 
 from __future__ import annotations
@@ -157,7 +159,7 @@ class DocsBuilderTest(unittest.TestCase):
         homelab = self.read("homelab/develop/index.html")
         self.assertIn('aria-current="true">develop<', homelab)
 
-    def test_landing_page_names_every_branch_and_survives_a_failure(self) -> None:
+    def test_catalogue_names_every_branch_and_survives_a_failure(self) -> None:
         state = {
             "refs": {
                 "homelab/develop": {
@@ -189,7 +191,7 @@ class DocsBuilderTest(unittest.TestCase):
             "invisible": ["secret-repo"],
         }
         self.build.write_index(self.site, state)
-        page = self.read("index.html")
+        page = self.read("sites/index.html")
 
         self.assertNotIn("@@", page, "a placeholder survived into the page")
         for needle in (
@@ -205,10 +207,51 @@ class DocsBuilderTest(unittest.TestCase):
             self.assertIn(needle, page)
         self.assertIn('href="/homelab/develop/"', page)
         self.assertTrue(
-            (self.site / "index.html").stat().st_mode & 0o444, "index not readable"
+            (self.site / "sites/index.html").stat().st_mode & 0o444,
+            "catalogue not readable",
         )
 
-    def test_the_landing_page_links_a_single_branch_repository_without_a_segment(
+    def test_the_catalogue_never_lands_at_the_site_root(self) -> None:
+        """`/` is a redirect the server answers, so a root page must not exist.
+
+        nginx serves `index.html` for a directory; a catalogue at the root would
+        answer `/` with 200 and quietly replace the front door.
+        """
+        self.build.write_index(
+            self.site,
+            {
+                "refs": {
+                    "homelab/develop": {
+                        "status": "ok",
+                        "built_at": self.build.now_iso(),
+                        "detail": "built",
+                    }
+                }
+            },
+        )
+        self.assertFalse(
+            (self.site / "index.html").exists(),
+            "the catalogue was written at the site root",
+        )
+        self.assertTrue((self.site / "sites/index.html").is_file())
+
+    def test_a_catalogue_left_at_the_root_by_an_older_build_is_removed(self) -> None:
+        """A deployment from before the front door wrote its catalogue at `/`."""
+        (self.site / "index.html").write_text(PAGE, encoding="utf-8")
+        self.build.write_index(self.site, {"refs": {}})
+        self.assertFalse(
+            (self.site / "index.html").exists(),
+            "the stale root catalogue outlived the move to /sites/",
+        )
+
+    def test_the_catalogue_names_no_repository_as_the_entry_point(self) -> None:
+        """The handbook is the front door itself now; the band had no job left."""
+        self.build.write_index(self.site, {"refs": {}})
+        page = self.read("sites/index.html")
+        self.assertNotIn("Start here", page)
+        self.assertNotIn("headline", page)
+
+    def test_the_catalogue_links_a_single_branch_repository_without_a_segment(
         self,
     ) -> None:
         """`scripts` published one branch and failed, so its card still names it."""
@@ -223,102 +266,11 @@ class DocsBuilderTest(unittest.TestCase):
         }
         self.write_pages("scripts/index.html")
         self.build.write_index(self.site, state)
-        page = self.read("index.html")
+        page = self.read("sites/index.html")
         self.assertIn(
             'href="/scripts/"', page, "a one-branch repository needs its segment"
         )
         self.assertNotIn('href="/scripts/main/"', page, "the branch segment came back")
-
-    @contextlib.contextmanager
-    def headline(self, repo: str, tagline: str = ""):
-        """Run one index write with the band's two values set, then unset them."""
-        originals = dict(os.environ)
-        os.environ.update(HEADLINE_REPO=repo, HEADLINE_TAGLINE=tagline)
-        self.build._SETTINGS = None
-        try:
-            yield
-        finally:
-            os.environ.clear()
-            os.environ.update(originals)
-            self.build._SETTINGS = None
-
-    def test_the_front_page_opens_with_the_named_repository_above_the_grid(
-        self,
-    ) -> None:
-        """The band names the handbook, links `/handbook/`, and precedes the grid."""
-        self.write_pages("handbook/index.html", "homelab/develop/index.html")
-        state = {
-            "refs": {
-                "handbook/main": {
-                    "status": "ok",
-                    "built_at": self.build.now_iso(),
-                    "detail": "built",
-                },
-                "homelab/develop": {
-                    "status": "ok",
-                    "built_at": self.build.now_iso(),
-                    "detail": "built",
-                },
-            }
-        }
-        with self.headline("handbook", "What is true whichever repository you read"):
-            self.build.write_index(self.site, state)
-        page = self.read("index.html")
-
-        self.assertIn("<h2>Start here</h2>", page)
-        self.assertIn('<section class="headline"', page)
-        self.assertIn("What is true whichever repository you read", page)
-        self.assertLess(
-            page.index("Start here"),
-            page.index("<h2>Repositories</h2>"),
-            "the band came after the grid",
-        )
-        self.assertIn('href="/handbook/"', page, "the band lost the one-branch shape")
-        self.assertNotIn('href="/handbook/main/"', page, "a branch segment came back")
-        self.assertIn("built just now", page, "the band carries no build time")
-
-    def test_the_band_says_so_when_the_handbook_build_failed(self) -> None:
-        """A failed build is named at the top of the page, with the last good site."""
-        self.write_pages("handbook/index.html")
-        state = {
-            "refs": {
-                "handbook/main": {
-                    "status": "failed",
-                    "built_at": self.build.now_iso(),
-                    "detail": "mkdocs said no",
-                },
-            }
-        }
-        with self.headline("handbook"):
-            self.build.write_index(self.site, state)
-        page = self.read("index.html")
-        self.assertIn("headline--failed", page)
-        self.assertIn("build failed — mkdocs said no", page)
-        # The previous site still answers, so the band opens it.
-        self.assertIn("Open last good", page)
-        self.assertIn('href="/handbook/"', page)
-
-    def test_no_named_repository_leaves_the_page_exactly_as_it_was(self) -> None:
-        """A blank value is the page every deployment before this one published."""
-        state = {
-            "refs": {
-                "homelab/develop": {
-                    "status": "ok",
-                    "built_at": self.build.now_iso(),
-                    "detail": "built",
-                },
-            }
-        }
-        self.write_pages("homelab/index.html")
-        with self.headline("", "a tagline with no repository"):
-            self.build.write_index(self.site, state)
-        page = self.read("index.html")
-        self.assertNotIn("Start here", page, "an empty value rendered a band")
-        self.assertNotIn(
-            '<section class="headline', page, "an empty value rendered a band"
-        )
-        self.assertNotIn("a tagline with no repository", page)
-        self.assertIn("<h2>Repositories</h2>", page)
 
     def test_execute_publishes_a_single_branch_repository_at_the_root(self) -> None:
         """The whole run, not the helpers: a fake checkout, then the served tree.
@@ -1192,7 +1144,7 @@ class DocsBuilderTest(unittest.TestCase):
         # layout is two, and every link on the card must follow the layout.
         self.write_pages("pair/main/index.html")
         self.build.write_index(self.site, state)
-        page = self.read("index.html")
+        page = self.read("sites/index.html")
         self.assertIn('href="/pair/main/"', page, "the card title used the short path")
         self.assertNotIn('href="/pair/"', page, "the card mixed two path shapes")
 

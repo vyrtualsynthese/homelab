@@ -52,17 +52,10 @@ spec:
                   value: {{ join "," .Values.refs | quote }}
                 - name: FULL_REBUILD_AGE
                   value: {{ .Values.fullRebuildAge | quote }}
-                # Printed on the index page, so the page cannot claim a cadence
-                # the CronJob does not run at.
+                # Printed on the catalogue page, so the page cannot claim a
+                # cadence the CronJob does not run at.
                 - name: SCHEDULE
                   value: {{ .Values.schedule | quote }}
-                # The band above the grid on the index page. `index` rather than a
-                # path, so a values file that predates the block renders an empty
-                # band instead of failing the whole chart on a nil pointer.
-                - name: HEADLINE_REPO
-                  value: {{ (index (.Values.headline | default dict) "repo") | default "" | quote }}
-                - name: HEADLINE_TAGLINE
-                  value: {{ (index (.Values.headline | default dict) "tagline") | default "" | quote }}
                 # Part of the builder's identity in its state: a manifest-only
                 # change (capabilities, mounts, image) has to retry the pairs the
                 # previous pod failed, exactly like a change to the script.

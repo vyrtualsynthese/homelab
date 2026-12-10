@@ -11,7 +11,7 @@ data:
   nginx.conf: |
     # A kubelet probe is not a request anyone reads. In the 24 h to 2026-11-22 the
     # site logged 11,516 probe lines out of 11,601 — 99 % of its own log — because
-    # readiness asks `/` every 10 s. Every real request keeps its line; this map
+    # readiness asked `/` every 10 s. Every real request keeps its line; this map
     # only drops the ones whose user agent is the prober.
     map $http_user_agent $loggable {
         default 1;
@@ -24,10 +24,34 @@ data:
         root /data/site;
         index index.html;
 
+        # Behind Traefik the port a reader sees is not this pod's 8080, and the
+        # scheme is TLS. Left on, nginx writes `Location: http://<host>:8080/…`
+        # into a redirect, sending the browser to an address that answers
+        # nothing; relative, it resolves against the URL the reader is on.
+        absolute_redirect off;
+
         # Declared here, not inherited: an access_log at this level replaces the
         # image's own http-level one, which would otherwise still write every
         # probe line.
         access_log /dev/stdout combined if=$loggable;
+
+        # `/` is the front door, and it is not a page. The handbook is what a
+        # reader should meet first, so the root sends them there. Serving a copy
+        # of its page at `/` would break the links inside it — they resolve
+        # against the URL they were fetched from — so this is a redirect the
+        # server answers, never a file.
+        #
+        # The test is the served tree's, not the builder's state: a build that
+        # failed still serves the previous site, and a handbook that has never
+        # built leaves `/sites/` as the answer — the catalogue, the one page that
+        # says why — rather than a redirect to a 404. `frontPage` is the path
+        # the handbook is served at, checked when it is rendered.
+        location = / {
+            if (-f /data/site/{{ include "docs-site.frontPage" . }}/index.html) {
+                return 302 /{{ include "docs-site.frontPage" . }}/;
+            }
+            return 302 /sites/;
+        }
 
         # A pair's directory holds a static site. The builder guarantees
         # a root index.html for every published site, so a directory without

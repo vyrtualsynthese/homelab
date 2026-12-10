@@ -1,7 +1,8 @@
 # docs-site
 
 Every repository under `vyrtualsynthese` that carries a `docs/` folder, rendered as a Zensical
-site and served on the intranet at `https://docs.kub.internal`.
+site and served on the intranet at `https://docs.kub.internal`, where `/` opens on the handbook and
+`/sites/` is the catalogue of every build.
 
 This chart is self-contained (pattern A): there is no upstream chart for it. The builder is a Python
 script shipped in the chart (`files/build.py`), rendered into a ConfigMap, and run by a CronJob every
@@ -11,15 +12,18 @@ minute. A second workload is an unprivileged nginx that serves the resulting dir
 
 - Only `main` and `develop`. Feature branches, tags and worktrees are out of scope.
 - One site per (repository, ref), served at `/<repo>/<ref>/` — or at `/<repo>/` when the repository
-  publishes one branch only, so that path names no branch. All of them are listed on `/`, as a card
-  per repository with one row per branch, the time of its last build and, when there is no site, why.
-- The page opens with one repository named as the entry point, in a **Start here** band above the
-  grid: `handbook` holds what is true whichever repository you are reading, so it is the page a
-  reader should meet first. The band is a chart value (`headline.repo`, `headline.tagline`), not a
-  name in the script, and it carries the same build time and the same failure words its row below
-  does. A failed build there says so above the grid and links the previous site; an empty
-  `headline.repo` renders the page without the band.
-- A failed build never replaces a working site: the previous one keeps serving and the index page
+  publishes one branch only, so that path names no branch.
+- `/` is a redirect, not a page: the handbook holds what is true whichever repository you are
+  reading, so every request for the root is sent to it. nginx answers with a `302` to the chart value
+  `frontPage` — the handbook's served path, `handbook` — and checks the served tree on every request,
+  so a failed build (whose previous site still answers) keeps the front door, while a handbook with no
+  site at all sends the reader to `/sites/` instead of a 404.
+- `/sites/` is the catalogue, and the only place a failed build says why: one card per repository,
+  one row per branch, the time of its last build and, when there is no site, the reason. It is
+  deliberately unlinked from the front door — a reader arrives there because a failed build sent them
+  the address, or by knowing it — and nginx never writes it; the builder does, one directory down,
+  because a root `index.html` would be served in place of the redirect.
+- A failed build never replaces a working site: the previous one keeps serving and the catalogue
   says what broke and when. A repository whose branch count changes moves its whole tree, and the
   path it left behind is removed — so a URL that names a branch stops answering once that branch is
   no longer one of several. A state written before the shape was recorded per pair is answered from
@@ -140,7 +144,7 @@ helm template docs-site cluster/helm/docs-site -n docs
 The builder can also run outside the cluster; `python3 cluster/helm/docs-site/files/build.py
 --dry-run` prints the plan and writes nothing (it needs `GITHUB_TOKEN`, `SITE_ROOT` and `STATE`).
 
-The identity, the branch bar and the landing page have tests that need none of that:
+The identity, the branch bar and the catalogue page have tests that need none of that:
 
 ```bash
 python3 hack/tests/test_docs_builder.py
@@ -148,4 +152,13 @@ python3 hack/tests/test_docs_builder.py
 
 They run the builder's own functions against a temporary served tree: the link and the bar are
 written once, a chip falls back to the branch root when the page does not exist there, an idle pass
-rewrites nothing, and the landing page keeps naming every branch after a failure.
+rewrites nothing, the catalogue keeps naming every branch after a failure, and it is written at
+`/sites/` with no page left at the root. The front door has its own tests, which read the rendered
+chart:
+
+```bash
+python3 hack/tests/test_docs_site_front_door.py
+```
+
+They pin the `302` to `frontPage`, the fallback to `/sites/` when that site is absent, the refusal of
+a blank or escaping value, and the placeholder's move to `/sites/`.

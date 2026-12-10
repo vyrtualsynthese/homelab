@@ -1,10 +1,11 @@
 # Rebuild the docs site
 
 > **In one line.** The docs site is a render of every repository's `docs/` folder, rebuilt within a
-> minute of a branch head moving; its index is the only place that says why a page is missing.
+> minute of a branch head moving; its front door is the handbook, and its catalogue at `/sites/` is
+> the only place that says why a page is missing.
 >
 > **Use it when** a page is missing or stale, or a build has to be run by hand · **Verified**
-> 2026-12-02 · **Kind:** how-to
+> 2026-12-10 · **Kind:** how-to
 >
 > **Sources** `cluster/helm/docs-site/`, `hack/gen_docs.py`, `mkdocs.yml`
 
@@ -13,8 +14,13 @@
 `https://docs.kub.internal/` serves one site per repository, at `/<repo>/` — except a repository that
 publishes both branches, which keeps one site per branch at `/<repo>/<ref>/`: this repository on
 `develop` is `/homelab/develop/`, while `handbook` is `/handbook/`. The branch segment follows the
-branches, not the pair, so a URL never names a branch when there is only one. The root page is a
-catalogue: one `Start here` entry for the handbook, then one row per pair with the verdict.
+branches, not the pair, so a URL never names a branch when there is only one.
+
+`/` is not a page: it answers a `302` to the handbook, the repository whose pages are true whichever
+project you are reading. nginx sends a request to the chart value `frontPage` (`handbook`) when that
+site is on disk, and to `/sites/` when it is not, so the front door never opens a 404. `/sites/` is
+the catalogue — one card per repository, one row per branch with the verdict — and it is the only
+place a failed build says what broke. It is deliberately not linked from the front door.
 
 The builder is a CronJob in namespace `docs` running a Python script in the Zensical image. An
 unprivileged nginx serves the same directory read-only on port 8080. Both are pinned to `nuc0`, where
@@ -69,7 +75,7 @@ ask you. First start, token, rotation and rollback are in
 
 ## Why a page is missing
 
-The index answers this. Usual causes, in order:
+The catalogue at `/sites/` answers this. Usual causes, in order:
 
 **The ref was never built.** Branches, tags and worktrees are not on the site; only `main` and
 `develop` are.
@@ -85,20 +91,20 @@ it is the last good site, if there was one — so the page is old, not absent.
 an unlisted page renders at its address but no link leads to it.
 
 **The token cannot see the repository.** The row reads `not readable by the token`, a verdict only for
-a repository the builder has seen before; one never listed is missing from the index silently, so check
-the token's repository selection — a *selected* fine-grained token hides the rest. A repository that
-answers `404` is different: deleted or renamed, it leaves the index on the next run rather than sitting
-there for ever.
+a repository the builder has seen before; one never listed is missing from the catalogue silently, so
+check the token's repository selection — a *selected* fine-grained token hides the rest. A repository
+that answers `404` is different: deleted or renamed, it leaves the catalogue on the next run rather
+than sitting there for ever.
 
 ## Read a failure
 
-Start at the index: a row reading `build failed —` is a finished run. The time shown next to a built
-branch is the last good build, not the last attempt, and the index is written at the end of a run only,
-so a run that dies mid-build leaves the previous one standing.
+Start at the catalogue: a row reading `build failed —` is a finished run. The time shown next to a
+built branch is the last good build, not the last attempt, and the catalogue is written at the end of
+a run only, so a run that dies mid-build leaves the previous one standing.
 
 Then the Job's log: one line per pair (`build`, `skip`, `absent`, `failed`) and a closing summary. The
 diagnosis is the `# zensical exit <code>:` line; the log keeps the first 4,000 characters of the
-builder's output, the index a one-line, 400-character cut taken from its start, which is where Zensical
+builder's output, the catalogue row a one-line, 400-character cut taken from its start, which is where Zensical
 puts `Error: …`. A failed build is kept in `/data/work/.failed/` for about fifteen minutes
 (`WORK_SWEEP_SECONDS`).
 

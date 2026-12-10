@@ -8,16 +8,15 @@ refs:
   - main
   - develop
 fullRebuildAge: 86400 # seconds; a daily rebuild catches a changed template
-schedule: "* * * * *" # also printed on the index page, so it cannot drift
+schedule: "* * * * *" # also printed on the catalogue page, so it cannot drift
 
-# The repository the index page opens with, above the grid of every repository.
-# `handbook` holds what is true whichever repository you are reading, so it is
-# the page a reader should meet first; the grid below it stays as it was.
-# Empty `repo` renders the page without the band, which is what a deployment
-# that predates this setting publishes.
-headline:
-  repo: handbook
-  tagline: What is true whichever repository you are reading — the estate, how work moves, and why it is built this way.
+# The site `/` opens on, as the path it is served at. `handbook` holds what is
+# true whichever repository you are reading, so it is the page a reader meets
+# first. The name is the served path, not the repository: a repository that
+# publishes one branch takes no branch segment (`handbook`), one that publishes
+# both would be `handbook/develop`. The value is rendered into nginx, which
+# checks the served tree for it and falls back to `/sites/` when it is absent.
+frontPage: handbook
 
 builder:
   # Docker Hub. The project publishes no other registry, so this is the §8.7

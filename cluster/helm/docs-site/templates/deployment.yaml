@@ -21,7 +21,9 @@ spec:
       initContainers:
         # The CronJob may not have run yet, and the readiness probe would then
         # fail on a document root that does not exist. Create it, and leave a
-        # placeholder only when there is no index page at all.
+        # placeholder only when the catalogue is not there yet. The placeholder
+        # is the catalogue's, not the site root's: `/` is a redirect the server
+        # answers, so a page at the root would replace it.
         #
         # It runs as root because the claim is created by the root builder (a
         # `local-path` volume is root-owned and nothing chowns it); the nginx
@@ -33,9 +35,9 @@ spec:
             - sh
             - -c
             - |
-              mkdir -p /data/site
-              if [ ! -e /data/site/index.html ]; then
-                printf '%s\n' '<!doctype html><title>Documentation</title><p>The first build has not run yet.' > /data/site/index.html
+              mkdir -p /data/site/sites
+              if [ ! -e /data/site/sites/index.html ]; then
+                printf '%s\n' '<!doctype html><title>Documentation</title><p>The first build has not run yet.' > /data/site/sites/index.html
               fi
           volumeMounts:
             - name: site
@@ -64,7 +66,10 @@ spec:
               mountPath: /tmp
           readinessProbe:
             httpGet:
-              path: /
+              # `/` is a redirect now, which proves only that nginx is up. The
+              # catalogue is a file the served tree must answer, so the probe
+              # asks for that instead.
+              path: /sites/
               port: http
             # The site is static: 30 s is still far quicker than a rollout, and
             # at 10 s the probe alone was 8,640 of the 11,601 lines the pod wrote
@@ -72,7 +77,7 @@ spec:
             periodSeconds: 30
           livenessProbe:
             httpGet:
-              path: /
+              path: /sites/
               port: http
             initialDelaySeconds: 10
             periodSeconds: 30
