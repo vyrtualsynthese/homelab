@@ -5,10 +5,23 @@
     },
     "description": "The security posture and the traffic in one screen: the danger state, active bans, who is being refused, sign-in outcomes, the host firewall's blocks, and the counts that should not move. Created 2026-11-25 and exported to cluster/helm/monitoring/grafana/export/security/.",
     "editable": true,
-    "graphTooltip": 0,
-    "id": null,
+    "graphTooltip": 1,
+    "id": 4427143415230464,
     "links": [],
     "panels": [
+      {
+        "collapsed": false,
+        "gridPos": {
+          "h": 1,
+          "w": 24,
+          "x": 0,
+          "y": 0
+        },
+        "id": 500,
+        "panels": [],
+        "title": "Now",
+        "type": "row"
+      },
       {
         "datasource": {
           "type": "prometheus",
@@ -68,7 +81,7 @@
           "h": 6,
           "w": 8,
           "x": 0,
-          "y": 0
+          "y": 1
         },
         "id": 1,
         "options": {
@@ -85,7 +98,7 @@
           },
           "text": {
             "titleSize": 12,
-            "valueSize": 28
+            "valueSize": 40
           },
           "textMode": "value"
         },
@@ -165,7 +178,7 @@
           "h": 6,
           "w": 4,
           "x": 8,
-          "y": 0
+          "y": 1
         },
         "id": 2,
         "options": {
@@ -228,12 +241,8 @@
               "mode": "absolute",
               "steps": [
                 {
-                  "color": "green",
+                  "color": "super-light-green",
                   "value": null
-                },
-                {
-                  "color": "red",
-                  "value": 1
                 }
               ]
             },
@@ -351,6 +360,18 @@
                   }
                 }
               ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "exporter age"
+              },
+              "properties": [
+                {
+                  "id": "unit",
+                  "value": "s"
+                }
+              ]
             }
           ]
         },
@@ -358,7 +379,7 @@
           "h": 6,
           "w": 12,
           "x": 12,
-          "y": 0
+          "y": 1
         },
         "id": 3,
         "options": {
@@ -440,6 +461,19 @@
         "type": "stat"
       },
       {
+        "collapsed": false,
+        "gridPos": {
+          "h": 1,
+          "w": 24,
+          "x": 0,
+          "y": 7
+        },
+        "id": 501,
+        "panels": [],
+        "title": "Traffic",
+        "type": "row"
+      },
+      {
         "datasource": {
           "type": "loki",
           "uid": "P8E80F9AEF21F6940"
@@ -471,7 +505,7 @@
           "h": 8,
           "w": 12,
           "x": 0,
-          "y": 6
+          "y": 8
         },
         "id": 4,
         "options": {
@@ -552,7 +586,7 @@
           "h": 8,
           "w": 12,
           "x": 12,
-          "y": 6
+          "y": 8
         },
         "id": 5,
         "options": {
@@ -579,6 +613,19 @@
         ],
         "title": "Rejected share",
         "type": "timeseries"
+      },
+      {
+        "collapsed": false,
+        "gridPos": {
+          "h": 1,
+          "w": 24,
+          "x": 0,
+          "y": 16
+        },
+        "id": 502,
+        "panels": [],
+        "title": "Who is being refused",
+        "type": "row"
       },
       {
         "datasource": {
@@ -609,7 +656,7 @@
           "h": 9,
           "w": 12,
           "x": 0,
-          "y": 14
+          "y": 17
         },
         "id": 6,
         "options": {
@@ -646,6 +693,86 @@
           }
         ],
         "type": "table"
+      },
+      {
+        "datasource": {
+          "type": "loki",
+          "uid": "P8E80F9AEF21F6940"
+        },
+        "description": "Requests by Host header and downstream status over the last 15 minutes. 403 is the forward-auth gate answering, 404 is a name no route serves, 200 is the site working.",
+        "fieldConfig": {
+          "defaults": {
+            "unit": "short"
+          },
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Value #A"
+              },
+              "properties": [
+                {
+                  "id": "displayName",
+                  "value": "requests"
+                }
+              ]
+            }
+          ]
+        },
+        "gridPos": {
+          "h": 9,
+          "w": 12,
+          "x": 12,
+          "y": 17
+        },
+        "id": 8,
+        "options": {
+          "cellHeight": "sm",
+          "showHeader": true,
+          "sortBy": [
+            {
+              "desc": true,
+              "displayName": "requests"
+            }
+          ]
+        },
+        "targets": [
+          {
+            "datasource": {
+              "type": "loki",
+              "uid": "P8E80F9AEF21F6940"
+            },
+            "expr": "sum by (RequestHost, DownstreamStatus) (count_over_time({job=\"fluent-bit\", source=\"accesslog\"} | json [15m]))",
+            "instant": true,
+            "range": false,
+            "refId": "A"
+          }
+        ],
+        "title": "Requests by host and status, 15 m",
+        "transformations": [
+          {
+            "id": "organize",
+            "options": {
+              "excludeByName": {
+                "Time": true
+              }
+            }
+          }
+        ],
+        "type": "table"
+      },
+      {
+        "collapsed": false,
+        "gridPos": {
+          "h": 1,
+          "w": 24,
+          "x": 0,
+          "y": 26
+        },
+        "id": 503,
+        "panels": [],
+        "title": "Sign-in and host",
+        "type": "row"
       },
       {
         "datasource": {
@@ -687,8 +814,8 @@
         "gridPos": {
           "h": 9,
           "w": 12,
-          "x": 12,
-          "y": 14
+          "x": 0,
+          "y": 27
         },
         "id": 7,
         "options": {
@@ -745,73 +872,6 @@
           "type": "loki",
           "uid": "P8E80F9AEF21F6940"
         },
-        "description": "Requests by Host header and downstream status over the last 15 minutes. 403 is the forward-auth gate answering, 404 is a name no route serves, 200 is the site working.",
-        "fieldConfig": {
-          "defaults": {
-            "unit": "short"
-          },
-          "overrides": [
-            {
-              "matcher": {
-                "id": "byName",
-                "options": "Value #A"
-              },
-              "properties": [
-                {
-                  "id": "displayName",
-                  "value": "requests"
-                }
-              ]
-            }
-          ]
-        },
-        "gridPos": {
-          "h": 9,
-          "w": 12,
-          "x": 0,
-          "y": 23
-        },
-        "id": 8,
-        "options": {
-          "cellHeight": "sm",
-          "showHeader": true,
-          "sortBy": [
-            {
-              "desc": true,
-              "displayName": "requests"
-            }
-          ]
-        },
-        "targets": [
-          {
-            "datasource": {
-              "type": "loki",
-              "uid": "P8E80F9AEF21F6940"
-            },
-            "expr": "sum by (RequestHost, DownstreamStatus) (count_over_time({job=\"fluent-bit\", source=\"accesslog\"} | json [15m]))",
-            "instant": true,
-            "range": false,
-            "refId": "A"
-          }
-        ],
-        "title": "Requests by host and status, 15 m",
-        "transformations": [
-          {
-            "id": "organize",
-            "options": {
-              "excludeByName": {
-                "Time": true
-              }
-            }
-          }
-        ],
-        "type": "table"
-      },
-      {
-        "datasource": {
-          "type": "loki",
-          "uid": "P8E80F9AEF21F6940"
-        },
         "description": "Kernel UFW BLOCK lines from the journal, with the node in _HOSTNAME. The per-unit count is `topk(5, sum by (unit) (count_over_time({source=\"journal\", unit=\"kernel\"} |~ \"UFW BLOCK\" [1h])))`.",
         "fieldConfig": {
           "defaults": {},
@@ -821,7 +881,7 @@
           "h": 9,
           "w": 12,
           "x": 12,
-          "y": 23
+          "y": 27
         },
         "id": 9,
         "options": {
@@ -836,7 +896,7 @@
               "type": "loki",
               "uid": "P8E80F9AEF21F6940"
             },
-            "expr": "{source=\"journal\", unit=\"kernel\"} |~ \"UFW BLOCK\"",
+            "expr": "{source=\"journal\", unit=\"kernel\"} |~ \"UFW BLOCK\" | json | line_format \"{{._HOSTNAME}}  {{.MESSAGE}}\"",
             "instant": true,
             "range": false,
             "refId": "A"
@@ -862,7 +922,7 @@
     "timezone": "browser",
     "title": "Homelab \u00b7 Security",
     "uid": "homelab-security",
-    "version": 17
+    "version": 19
   },
   "folderUid": "homelab",
   "overwrite": true
