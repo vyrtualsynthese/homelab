@@ -18,7 +18,11 @@ import yaml
 CHART = pathlib.Path(__file__).resolve().parents[2] / "cluster/helm/platform/network-policy"
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 INVENTORY = ROOT / "ansible/inventory/hosts.yml"
-BOUNCER_NODE = "192.168.1.46/32"
+# `streaming`'s flannel address, the source the LAPI sees: kube-proxy
+# masquerades Service traffic whose source is outside the cluster CIDR to it.
+# `kubectl get node streaming -o jsonpath='{.spec.podCIDR}'` prints
+# 10.42.3.0/24; the tunnel takes the subnet's first address.
+BOUNCER_SOURCE = "10.42.3.0/32"
 
 
 def render(values_file, namespace):
@@ -40,16 +44,20 @@ class SecurityValuesTests(unittest.TestCase):
         lapi = policy(docs, "allow-lapi")
         by_cidr = {peer["ipBlock"]["cidr"]: rule["ports"] for rule in lapi["spec"]["ingress"]
                    for peer in rule["from"] if "ipBlock" in peer}
-        self.assertIn(BOUNCER_NODE, by_cidr)
-        self.assertEqual(by_cidr[BOUNCER_NODE], [{"protocol": "TCP", "port": 8080}])
+        self.assertIn(BOUNCER_SOURCE, by_cidr)
+        self.assertEqual(by_cidr[BOUNCER_SOURCE], [{"protocol": "TCP", "port": 8080}])
 
-    def test_the_bouncer_address_is_the_inventory_one(self):
-        # The address is a host fact: `ansible/inventory/hosts.yml` writes each
-        # host once, and a policy naming a stale address is the outage this test
-        # exists for.
+    def test_the_peer_is_the_node_pod_network_address_not_the_lan_one(self):
+        # The trap this test exists for: kube-proxy SNATs node-originated
+        # Service traffic to the node's flannel address, so a peer on the LAN
+        # address renders, reads correctly, and changes nothing.
+        docs = render(CHART / "values/security.yaml", "security")
+        cidrs = {peer["ipBlock"]["cidr"] for rule in policy(docs, "allow-lapi")["spec"]["ingress"]
+                 for peer in rule["from"] if "ipBlock" in peer}
         hosts = yaml.safe_load(INVENTORY.read_text())
-        streaming = hosts["all"]["children"]["cluster"]["hosts"]["streaming"]["ansible_host"]
-        self.assertEqual(BOUNCER_NODE, f"{streaming}/32")
+        lan = hosts["all"]["children"]["cluster"]["hosts"]["streaming"]["ansible_host"]
+        self.assertNotIn(f"{lan}/32", cidrs,
+                         "the LAPI sees the snat-ed flannel address, never streaming's LAN one")
 
     def test_every_values_file_renders(self):
         for values_file in sorted((CHART / "values").glob("*.yaml")):

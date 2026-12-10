@@ -42,12 +42,14 @@ scrape still reports. The same is true one hop later — AppSec validates its ke
 `8080` — so both entries are written as listeners' callers rather than as a port list.
 
 The CrowdSec firewall bouncer is the peer a selector cannot name: it is a systemd service on
-`streaming`, so it reaches `crowdsec-lapi-host` from the node's own address. **Node-originated traffic
-is policed on this cluster.** kube-router rejects it in the source node's `OUTPUT` chain, measured
-2026-12-10: the LAPI refused the poll from `streaming` and from `nuc0`, answered a pod on `nas`, and a
-`tcpdump` on `nas` saw no SYN leave `streaming` at all. An `ipBlock` peer of the node's address on
-`8080` is what admits it; without it the bouncer crash-loops, no ban set is applied, and the only
-alert that says so is `SecurityStackBlind`.
+`streaming`. **Node-originated traffic is policed on this cluster** — kube-router rejects it on the
+LAPI's own node — and **kube-proxy SNATs it first**: a Service packet whose source is outside the
+cluster CIDR is masqueraded to the node's `flannel.1` address, so the LAPI sees `10.42.3.0` and never
+the LAN address. Measured 2026-12-10: the LAPI answered a pod on `nas`, refused `streaming`, and a
+`tcpdump` on `nas` showed the SYN arriving from `10.42.3.0`. The peer is therefore the node's
+pod-network address (`/32`) on `8080`; a peer on the LAN address looks right and changes nothing.
+Without it the bouncer crash-loops, no ban set is applied, and the only alert that says so is
+`SecurityStackBlind`.
 
 `media-stack` needed a different measurement. Its twenty-one applications call each other on
 addresses held in each application's own database rather than in its chart, so a matrix read from git
