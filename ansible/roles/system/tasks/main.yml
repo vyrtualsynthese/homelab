@@ -11,6 +11,46 @@
   # No hardware-clock step: a Raspberry Pi has no real-time clock, the module
   # would fail there, and every host here already keeps UTC.
 
+# The module above rewrites /etc/localtime, but cron reads the zone once, when the daemon
+# starts, and holds it: `/etc/cron.d/snapraid`'s `17 3 * * *` fired at 04:17 local on
+# 2026-11-25 on nas, an hour late, because cron had been up since 2026-11-19 and the zone
+# changed under it that evening. It stays an hour late until cron restarts, so the task
+# below restarts a cron that started before the zone it reads.
+#
+# It is a task pair here rather than a handler on the time zone task (card 755) for two
+# reasons. A handler fires only on a change, and the change has already happened on nas,
+# nuc0 and rbp2: they carry a cron older than their zone today, and a handler alone would
+# leave them an hour off until the next rewrite. And `state: restarted` on a stopped unit
+# starts it: streaming runs no cron at all, and it stays that way.
+- name: Read the zone cron cached when it started
+  ansible.builtin.shell: |
+    set -euo pipefail
+    # Not running: there is no cached zone to refresh, and the restart below must not
+    # start a cron this host does not want.
+    [ "$(systemctl is-active cron)" = active ] || exit 0
+    started="$(systemctl show cron -p ExecMainStartTimestamp --value)"
+    # Empty or `n/a`: the unit has no start to compare, which is the same answer.
+    case "$started" in ''|n/a) exit 0 ;; esac
+    started_epoch="$(date -d "$started" +%s)"
+    # `stat` on the link itself, not on what it points at (add `-L` and it reads the
+    # install date of the zone file). The zone changes by replacing this link, so the
+    # link is when the zone took effect.
+    zone_epoch="$(stat -c %Y /etc/localtime)"
+    if [ "$started_epoch" -lt "$zone_epoch" ]; then echo stale; fi
+  args:
+    executable: /bin/bash
+  register: system_cron_zone
+  changed_when: false
+  # The read has to happen under `--check` too: skipped, it renders empty and the drift
+  # report stops naming a host whose cron holds an older zone.
+  check_mode: false
+
+- name: Restart cron when it started before the zone it reads
+  ansible.builtin.systemd_service:
+    name: cron
+    state: restarted
+  when: system_cron_zone.stdout == 'stale'
+
 - name: Read the kernel this host booted
   ansible.builtin.command: uname -r
   register: system_running_kernel
