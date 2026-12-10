@@ -15,6 +15,10 @@ Input is two panel snapshots, shaped `{"config": {...}, "lists": [...],
     GET /api/lists                  the blocklists, compared by address
     GET /api/domains                the allow and deny entries
 
+Each run hands its session back with `DELETE /api/auth` before it exits: an app
+password cannot use the address-keyed logout, and a seat it leaks is held for the
+thirty minutes a session lasts.
+
 Each connection trusts only that panel's own certificate, kept beside this file
 in `pihole/`; see `CERTIFICATES` for why and how it is refreshed.
 
@@ -324,6 +328,26 @@ def _call(
         return json.loads(answer.read() or b"{}")
 
 
+def close_session(name: str, base: str, sid: str, *, context: ssl.SSLContext) -> None:
+    """Hand the panel its seat back.
+
+    `DELETE /api/auth` with the session id answers 204. The address-keyed form,
+    `/api/auth/session/{sid}`, answers 403 to a session an app password opened —
+    the call this check used to make, which leaked a seat per run and left the
+    third run in half an hour answering `api_seats_exceeded`.
+
+    A refused logout still costs a seat, so it is printed rather than swallowed:
+    the read already succeeded, and a warning is the one sign that the panel is
+    not releasing them. The catch is wide on purpose — a reset connection or a
+    body that is not JSON would otherwise escape through the `finally` and hide
+    the read error it interrupted, with the seat left behind either way.
+    """
+    try:
+        _call(base, "DELETE", "/api/auth", sid=sid, context=context)
+    except (OSError, ValueError) as error:
+        print(f"{name}: could not close its API session: {error}", file=sys.stderr)
+
+
 def read_panel(name: str, api_key: str) -> dict:
     base = f"https://{HOSTS[name]}"
     context = _context(name)
@@ -345,12 +369,8 @@ def read_panel(name: str, api_key: str) -> dict:
             "domains", []
         )
     finally:
-        # A panel keeps a handful of sessions and answers 429 with none left, so
-        # a check that ran twice in ten minutes would stop being runnable.
-        try:
-            _call(base, "DELETE", f"/api/auth/session/{sid}", sid=sid, context=context)
-        except (urllib.error.URLError, TimeoutError):
-            pass
+        # A panel keeps 16 sessions by default and answers 429 when they run out.
+        close_session(name, base, sid, context=context)
     return snapshot(config, adlists, domains)
 
 

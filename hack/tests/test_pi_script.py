@@ -961,12 +961,15 @@ def test_the_shared_settings_turn_on_the_dnsmasq_include():
     assert "\nFTLCONF_misc_dnsmasq_lines=\n" in settings
 
 
-def test_the_shared_settings_leave_room_for_api_sessions():
-    """16 sessions last 30 minutes and an app password cannot close one, so three
-    runs of the parity check in half an hour answered `api_seats_exceeded`."""
-    assert "FTLCONF_webserver_api_max_sessions=64" in rendered_section(
-        "rbp0", SETTINGS_HEADER
-    )
+def test_the_shared_settings_keep_the_default_api_session_allowance():
+    """16 is the panel's default. It was 64 while the parity check leaked a seat
+    per run; the check now closes its own with `DELETE /api/auth`. The key stays
+    written out because an environment variable cannot unset one, so a host that
+    carried 64 in its pihole.toml would keep it if the line were only deleted."""
+    settings = rendered_section("rbp0", SETTINGS_HEADER)
+
+    assert "FTLCONF_webserver_api_max_sessions=16" in settings
+    assert "FTLCONF_webserver_api_max_sessions=64" not in settings
 
 
 # ---------------------------------------------------------------------------------------------

@@ -232,25 +232,38 @@ class Answer:
         return False
 
 
+def fake_panel(monkeypatch, answers):
+    """urlopen as the panel would answer it, recording each request and context.
+
+    An item of `answers` that is an exception is raised by the call it belongs
+    to, which is how a failing read is driven.
+    """
+    calls = []
+
+    def fake_urlopen(request, timeout=None, context=None):
+        calls.append((request, context))
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return Answer(answer)
+
+    monkeypatch.setattr(parity.urllib.request, "urlopen", fake_urlopen)
+    return calls
+
+
 def test_the_api_key_is_posted_over_https_only(monkeypatch):
     """The panel answers HTTPS on the same address, so the scheme is a choice,
     and over http an on-path LAN device reads a live app password."""
-    calls = []
-    answers = iter(
+    calls = fake_panel(
+        monkeypatch,
         [
             {"session": {"sid": "s1"}},
             {"config": {"dns": {"blockTTL": 2}}},
             {"lists": []},
             {"domains": []},
             {},
-        ]
+        ],
     )
-
-    def fake_urlopen(request, timeout=None, context=None):
-        calls.append((request, context))
-        return Answer(next(answers))
-
-    monkeypatch.setattr(parity.urllib.request, "urlopen", fake_urlopen)
 
     parity.read_panel("rbp0", "dummy-key")
 
@@ -259,7 +272,7 @@ def test_the_api_key_is_posted_over_https_only(monkeypatch):
         "https://192.168.1.22/api/config?detailed=true",
         "https://192.168.1.22/api/lists",
         "https://192.168.1.22/api/domains",
-        "https://192.168.1.22/api/auth/session/s1",
+        "https://192.168.1.22/api/auth",
     ]
     assert b"dummy-key" in calls[0][0].data
     assert all(context is not None for _, context in calls)
@@ -285,10 +298,70 @@ def test_a_pin_that_cannot_be_read_stops_the_check(monkeypatch, tmp_path):
         parity.read_panel("rbp0", "dummy-key")
 
 
-def test_a_panel_session_is_closed_after_the_read():
-    """The panel allows a handful of sessions and answers 429 when they run out,
-    so a checker that never logs out stops being runnable — which happened."""
-    text = (pathlib.Path(__file__).resolve().parents[1] / "check_pihole_parity.py").read_text()
+def test_the_session_is_closed_at_the_address_an_app_password_may_delete(monkeypatch):
+    """`DELETE /api/auth` with the sid answers 204; the address-keyed logout
+    (`/api/auth/session/{sid}`) answers 403 to an app password, so every run of
+    the old call leaked a seat for the 30 minutes a session lasts, and the panel
+    answered 429 once sixteen were gone."""
+    calls = fake_panel(
+        monkeypatch,
+        [
+            {"session": {"sid": "s1"}},
+            {"config": {}},
+            {"lists": []},
+            {"domains": []},
+            {},
+        ],
+    )
 
-    assert 'f"/api/auth/session/{sid}"' in text
-    assert '"DELETE"' in text
+    parity.read_panel("rbp0", "dummy-key")
+
+    close, _ = calls[-1]
+    assert close.get_method() == "DELETE"
+    assert close.full_url == "https://192.168.1.22/api/auth"
+    assert close.get_header("X-ftl-sid") == "s1"
+    assert not any("/api/auth/session/" in request.full_url for request, _ in calls)
+
+
+def test_the_session_is_closed_when_the_read_fails(monkeypatch):
+    """A run that dies mid-read is the one that used to leak: the close lives in
+    a `finally`, so the seat goes back even though `main` reports the failure."""
+    calls = fake_panel(
+        monkeypatch,
+        [
+            {"session": {"sid": "s1"}},
+            parity.urllib.error.URLError("the panel stopped answering"),
+            {},
+        ],
+    )
+
+    with pytest.raises(parity.urllib.error.URLError, match="stopped answering"):
+        parity.read_panel("rbp0", "dummy-key")
+
+    close, _ = calls[-1]
+    assert close.get_method() == "DELETE"
+    assert close.full_url == "https://192.168.1.22/api/auth"
+
+
+def test_a_close_that_fails_is_named_instead_of_swallowed(monkeypatch, capsys):
+    """A logout the panel refuses costs a seat for half an hour. The read that
+    already succeeded still returns its snapshot, and the failure is printed so
+    a run that leaks does not look clean."""
+    fake_panel(
+        monkeypatch,
+        [
+            {"session": {"sid": "s1"}},
+            {"config": {}},
+            {"lists": []},
+            {"domains": []},
+            parity.urllib.error.URLError("the panel went away"),
+            {},
+        ],
+    )
+
+    snapshot = parity.read_panel("rbp0", "dummy-key")
+
+    assert snapshot["config"] == {}
+    warning = capsys.readouterr().err
+    assert "could not close its API session" in warning
+    assert "s1" not in warning and "dummy-key" not in warning
