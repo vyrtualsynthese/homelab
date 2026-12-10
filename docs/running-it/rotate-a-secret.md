@@ -4,7 +4,11 @@
 > password, the password manager — and the pod must restart to see it.
 >
 > **Use it when** rotating a database password or a client secret · **Verified** 2026-11-17 ·
-> **Kind:** living page
+> **Kind:** how-to
+>
+> **Sources** `docs/secrets.md`, `docs/runbooks/postgres-add-database.md`,
+> `docs/runbooks/authentik-apps.md`, `docs/reference/sso-applications.md`,
+> `cluster/helm/databases/pgadmin/`, `docs/agent-access.md`
 
 ## What a rotation touches
 
@@ -19,6 +23,9 @@ changes only what the app sends; the role keeps the old value until `ALTER ROLE`
 
 **The pod.** `env` is read at container start, so a patched Secret never reaches a running
 container; mounted files change on disk but apps re-read them at start.
+
+The agent identity's ServiceAccount token is not an app Secret: its rotation, and why it restarts at
+the ServiceAccount, is [`agent-access.md`](../agent-access.md#the-token-and-its-rotation).
 
 ## The two copies
 
