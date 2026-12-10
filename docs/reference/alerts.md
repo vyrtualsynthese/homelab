@@ -18,23 +18,24 @@ The overview — what runs where, its sizing, and how to query the stack:
 ## Alerting
 
 Grafana unified alerting, folder `Homelab`, **two rule groups split by cadence
-on 2026-11-18**: `homelab-core-fast` at **60 s** (32 rules) and `homelab-core` at
-**300 s** (35 rules). **67 rules**, **two contact points**, and four child routes: two by severity and
+on 2026-11-18**: `homelab-core-fast` at **60 s** (33 rules) and `homelab-core` at
+**300 s** (36 rules). **69 rules**, **two contact points**, and four child routes: two by severity and
 two on `board=card` — one to each contact point.
 
 The split rule is the `for` duration: a rule sits in the fast group when its `for`
 is 5 minutes or less, or when it reports that something is down and its `for` is
 longer — `CoreDeploymentDown`, `CoreStatefulSetDown`, `CoreDaemonSetDown`,
-`MediaDeploymentDown` and, since 2026-11-20, `CloudDnsCheckFailing` at ten minutes,
+`MediaDeploymentDown`, `CloudDnsCheckFailing` at ten minutes (since 2026-11-20),
+`MergerfsBranchMissing` at ten (since 2026-12-10),
 and `ScrapeTargetDown` at fifteen because its whole job is noticing that data
 stopped arriving. Everything else is
 checked every five minutes: `CertificateExpiring`, `CloudTlsCertificateExpiring`,
 `RestoreDrillOverdue` and `ArgoAppAutoSyncOff` (all `for: 1h`), the three disk-fill predictions (`for: 30m`), the temperature and
 SLO-ish checks (`for: 10m` and above). The slowest ratio is the `for: 10m` rules in
 `homelab-core`: half their own `for` between checks, so an alert is delayed by up to five
-minutes and never by more than that. At 67 rules (measured 2026-12-10, `ArgoAppAutoSyncOff`
-included) the load is
-**39.0 evaluations a minute** — 32 rules every 60 s plus 35 every 300 s — just above 35.0 when the
+minutes and never by more than that. At 69 rules (measured 2026-12-10, `ArgoAppAutoSyncOff`
+and `MergerfsBranchMissing` included) the load is
+**40.2 evaluations a minute** — 33 rules every 60 s plus 36 every 300 s — just above 35.0 when the
 split was made, with all 35 rules of that day on the fast cadence.
 
 **Delivery**: contact point `discord-homelab` (type `discord`).
@@ -109,10 +110,10 @@ read fails that alert card loudly rather than closing it early.
 `ArgoAppRenderFailing` added and proved on 2026-11-22, the two `Postgres*` rows
 added on 2026-11-22, the `DriveWorn`/`DriveFailing` split and the `DiskTooHot` / `BackupStreamStale`
 threshold corrections on 2026-11-25, the two Traefik rules retuned to a request
-count and `CloudDnsCheckFailing` to a sustained failure on 2026-12-05, and
+count and `CloudDnsCheckFailing` to a sustained failure on 2026-12-05,
 `SnapraidParityStale`, which is created through Grafana's provisioning API after
-its metric reached `develop`, and `BackupCopyStale` on 2026-12-10, and
-`ArgoAppAutoSyncOff` on 2026-12-10 — the state below is the state it was
+its metric reached `develop`, `BackupCopyStale` and `ArgoAppAutoSyncOff` on 2026-12-10, and
+`MergerfsBranchMissing` on 2026-12-10 — the state below is the state it was
 written with, confirmed by the first read-back):**
 
 | Rule | Condition | for | Severity | State |
@@ -155,6 +156,7 @@ written with, confirmed by the first read-back):**
 | `EdgeBackupBroken` | an edge Pi's nightly restic run exited non-zero, or its last success is more than 26 h old, read from the host's own `pi_backup_*` metrics | 15m | warning | inactive |
 | `RestoreDrillOverdue` | newest restore-drill timestamp older than 90 days | 1h | warning | inactive |
 | `SnapraidParityStale` | no completed snapraid sync on `nas` for 7 days, or no marker at all | 10m | warning | inactive |
+| `MergerfsBranchMissing` | one of the six `/mnt/hdd0`–`/mnt/hdd5` branches with no filesystem mounted, or the union smaller than those six mounts' sum | 10m | critical | inactive |
 | `FluentBitDroppingLogs` | output batches abandoned after retries, or records dropped from the logger queue | 10m | warning | inactive |
 | `CertificateExpiring` | newest Traefik cert per SAN <21 days | 1h | warning | inactive |
 | `TraefikRouterErrorRate` | 5xx share above 10 % per router, on a router handling at least 50 requests in 5 minutes (2026-12-05) | 10m | warning | inactive |
@@ -421,6 +423,39 @@ on the array's own files), which is exactly when someone would want it. A **`[no
 means the marker or the exporter is missing — this rule reports no data as Alerting — not that a sync
 is slow: the runner's failure is a number that keeps growing, the exporter's is a number that is gone.
 
+**`MergerfsBranchMissing`** (2026-12-10) watches the union the library is served from. `nas` presents
+six ext4 disks, `/mnt/hdd0` to `/mnt/hdd5`, as one mergerfs mount at `/mnt/storage` — mergerfs calls
+each disk in the union a **branch** — and every one of those mounts carries `nofail`, so a dead disk
+cannot keep the host from booting (`ansible/roles/disks/defaults/main.yml`; the union mount carries it
+too, in `ansible/roles/union/defaults/main.yml`). The trade is that a missing branch
+is silent: the union still mounts, it is only smaller, and the media on that disk is gone from every
+client. The rule fires on either of two readings. A branch with no filesystem mounted is
+`absent()` of `node_filesystem_size_bytes` at that mountpoint; `absent()` carries its equality
+matchers into the result, so the message can name the branch. A disk that **is** mounted but absent
+from the union is the other reading: mergerfs reads its branch list once, when it is mounted, so a
+branch that appeared afterwards stays out, and the union's size then sits below the sum of the mounted
+branches. The two sums are compared with `sum()` on **both** sides, because an arithmetic between a
+bare `sum()` and a labelled vector matches nothing and returns an empty result — measured while
+building the rule. `noDataState: OK` is right because the healthy expression returns no series at
+all, and the whole thing is gated on `up{instance="192.168.1.41:9100"} == 1` so a `nas` that is down
+is `NodeDown`'s message and not seven at once. The six names are the rule's own, kept beside the
+Ansible glob rather than read from it: a seventh disk added to `/mnt/hdd*` joins the union unwatched
+until a seventh clause is added here.
+
+The rule exists in Grafana's database and nowhere else, so its message is written down here for a
+rebuild: summary `A branch disk is missing from the mergerfs union on {{ $labels.host }}`, and a
+description naming `{{ $labels.branch }}` and `{{ $labels.reason }}` — "has no filesystem mounted" or
+"is not carrying every mounted branch" — then what to do: restore the disk and mount the union again,
+because mergerfs reads its branch list only when it is mounted.
+
+**Proved the way it would fire** (2026-12-10): with one clause pointed at an unmounted path
+(`/mnt/hdd6`) and the union comparison pointed at another filesystem, the rule went `pending` with two
+alerts — `branch="hdd0"`, `reason="has no filesystem mounted"` and `branch="the union"`,
+`reason="is not carrying every mounted branch"` — and returned to inactive after the expression was
+put back. The healthy expression returns nothing against Prometheus. `for: 10m` is what a boot takes
+to mount the branches, so `nas` coming up is not a page; severity `critical` because a branch with no
+disk is a disk to replace, and the route opens the work item as well as messaging.
+
 **`PodPending` and `PodNotStarting` split one symptom by cause.** `Pending` covers
 two different faults: a pod that was never scheduled (unbound claim, node selector,
 resource request) and a pod that was scheduled but whose container never started
@@ -484,16 +519,18 @@ its logger queue. Both counters were unscraped until then, so the pipeline that
 ships every line Loki stores could lose lines while every measurement was taken
 from what did arrive.
 
-`noDataState` is `OK` on every rule **except `LokiSilent`**, `RestoreDrillOverdue` and
-`SnapraidParityStale`, which are `Alerting` on no data: `LokiSilent`'s expression returns an empty
-vector when no lines arrive, `RestoreDrillOverdue`'s metric disappears with its ConfigMap, and
-`SnapraidParityStale`'s disappears with the host marker — each exactly the condition it must report.
-`MonitoringDown` and `LokiSilent` also raise on evaluation errors (`execErrState:
-Alerting`), so a Prometheus restart or a dead Loki produces one message rather than none;
-`RestoreDrillOverdue` does the same, because a rule that cannot read the log must not report health.
-`SnapraidParityStale` is the one exception in the other direction: its `execErrState` is `OK`,
+`noDataState` is `OK` on every rule whose absence is not itself the signal, `MergerfsBranchMissing`
+among them because its healthy expression returns no series at all. `Alerting` on no data is for the
+rules that must report a missing value: `LokiSilent`, `RestoreDrillOverdue`, `SnapraidParityStale`,
+`BackupCopyStale`, `SecurityStackBlind` and the five edge-VPN rules. `LokiSilent`'s expression returns
+an empty vector when no lines arrive, `RestoreDrillOverdue`'s metric disappears with its ConfigMap,
+and `SnapraidParityStale`'s disappears with the host marker — each exactly the condition it must
+report — and the others are explained at their own entries.
+`MonitoringDown`, `LokiSilent`, `RestoreDrillOverdue` and `SecurityStackBlind` also raise on
+evaluation errors (`execErrState: Alerting`), so a Prometheus restart or a dead Loki produces one
+message rather than none; every other rule, `SnapraidParityStale` included, keeps `execErrState: OK`,
 because a query that fails is the monitoring stack's fault — `MonitoringDown` and
-`GrafanaAlertEvaluationFailing` own that — while a *missing* value is the marker's, and the no-data
+`GrafanaAlertEvaluationFailing` own that — while a *missing* value is the signal's, and the no-data
 state is what reports it.
 
 **The rule pattern matters.** A PromQL comparison such as `up == 0` returns the
