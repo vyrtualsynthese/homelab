@@ -80,6 +80,8 @@ accepted](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2
 ## Where to look next
 
 - [storage.md](storage.md) — the two storage worlds, claim naming, and the backup gap.
+- [lan-and-firewall.md](lan-and-firewall.md) — the switches, the flat house network and the ports
+  each machine's own firewall admits.
 - [applications.md](applications.md) — every application with its node, route, protection and chart.
 - [observability.md](observability.md) — what watches these machines, and the known holes.
 - [the six hosts, measured](../audit/hosts-2026-11-24.md) — kernel, packages, runtime and exports as the machines report them.
