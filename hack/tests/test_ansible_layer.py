@@ -143,8 +143,10 @@ def test_the_automation_role_can_be_applied_alone_and_runs_before_the_removal():
     assert untagged == [], f"{untagged} would not run under --tags automation"
 
 
-def test_the_readme_documents_the_two_step_bootstrap():
-    text = (ANSIBLE / "README.MD").read_text()
+def test_the_page_documents_the_two_step_bootstrap():
+    """The bootstrap moved to the docs site with the layer's own page; a file
+    outside `docs/` is invisible to the documentation checks."""
+    text = (REPO / "docs/how-it-works/ansible.md").read_text()
     assert "--tags automation" in text
     assert "ansible_user" in text
 
@@ -508,10 +510,24 @@ def test_snapraid_role_does_not_claim_the_journal_reaches_loki():
         assert "already reaches Loki" not in text
 
 
-def test_readme_no_longer_claims_the_layer_does_not_work():
-    text = (REPO / "ansible/README.MD").read_text()
+def test_the_page_no_longer_claims_the_layer_does_not_work():
+    text = (REPO / "docs/how-it-works/ansible.md").read_text()
     assert "does not currently work" not in text
     assert "make check" in text
+
+
+def test_the_readme_signposts_the_layer_page():
+    text = (ANSIBLE / "README.MD").read_text()
+    assert "docs/how-it-works/ansible.md" in text
+
+
+def test_the_page_names_every_role():
+    """The page's table is the hand-written catalogue of `roles/`: a role added
+    without a row is the drift that made this card's own count stale."""
+    text = (REPO / "docs/how-it-works/ansible.md").read_text()
+    roles = sorted(p.name for p in (ANSIBLE / "roles").iterdir() if p.is_dir())
+    missing = [role for role in roles if f"| `{role}` |" not in text]
+    assert missing == [], f"no row for {missing}"
 
 
 def test_the_edge_firewall_keeps_the_host_exporters_reachable():

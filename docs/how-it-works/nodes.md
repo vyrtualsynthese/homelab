@@ -40,6 +40,10 @@ cluster's own state. One of them down leaves the cluster running; two down stops
 another question, and not one a page answers: run the sweep in
 [Every day](../running-it/every-day.md).
 
+Nothing about a host's own configuration is in a chart. Its kernel settings, disks, resolver, firewall
+and NFS exports are declared in `ansible/`, one role per concern, and a merge to `develop` changes none
+of them: [the Ansible layer](ansible.md) is applied from a laptop and says what it owns.
+
 ## Placement is a rule, not a hint
 
 Every rebuilt workload declares `nodeSelector: kubernetes.io/hostname: <node>`, so its pod runs
@@ -82,6 +86,7 @@ accepted](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2
 - [storage.md](storage.md) — the two storage worlds, claim naming, and the backup gap.
 - [lan-and-firewall.md](lan-and-firewall.md) — the switches, the flat house network and the ports
   each machine's own firewall admits.
+- [ansible.md](ansible.md) — the layer that prepares each host, its two-step first run and what it omits.
 - [applications.md](applications.md) — every application with its node, route, protection and chart.
 - [observability.md](observability.md) — what watches these machines, and the known holes.
 - [the six hosts, measured](../audit/hosts-2026-11-24.md) — kernel, packages, runtime and exports as the machines report them.

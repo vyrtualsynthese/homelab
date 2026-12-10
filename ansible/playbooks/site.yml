@@ -46,7 +46,7 @@
     # The ban layer. It needs the LAPI's address, so it is applied after ArgoCD
     # has synced the chart: the ClusterIP the role polls is created by it.
     # Its key comes from `~/.config/secrets/homelab.env` through the role's
-    # defaults, so `make check` needs no exported variable; see the role's README
-    # section in `ansible/README.MD`.
+    # defaults, so `make check` needs no exported variable; see
+    # `docs/how-it-works/ansible.md`, "What the layer deliberately does not do".
     - role: crowdsec
       when: "inventory_hostname == 'streaming'"

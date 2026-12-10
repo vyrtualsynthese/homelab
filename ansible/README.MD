@@ -1,130 +1,18 @@
 # Ansible
 
-Host preparation for the six machines: four K3s nodes upgraded in place, two edge Pis reflashed.
-Everything a host needs that is not in a container is described here, and `make check` is what says
-whether a host still matches.
+Host preparation for the six machines: four K3s nodes converged in place, two edge Pis reflashed.
+What the layer owns, what each role changes, the two-step first run on a new host and what it
+deliberately leaves alone are on one page:
+[`docs/how-it-works/ansible.md`](../docs/how-it-works/ansible.md).
 
-```bash
-cd ansible
-make init                      # once: install the collections the roles use
-make check                     # the drift report, --check --diff, changes nothing
-make apply                     # converge a host
-make adopt                     # print this laptop's key line for trusted_ssh_keys
-make lint                      # ansible-lint over the whole layer
-```
-
-`make init` pins each collection to a range, not to "latest": `community.general` 14 needs
-ansible-core 2.19, and this controller is 2.18, so an unpinned install prints a support warning on
-every run and then uses a collection built against a newer core. Bump a range only after
-`ansible --version` on the machine that runs it.
-
-`make check` and `make apply` read the one secret the roles need — the CrowdSec bouncer key — from
-`~/.config/secrets/homelab.env`, not from your shell: the file is the one copy outside git, mode 600,
-and a terminal that exported nothing still gets a drift report. A missing file reads as an empty key,
-so the run stops at the `crowdsec` role's assert before any host changes; `-e crowdsec_bouncer_key=…`
-overrides the file for a one-off run.
-
-**The rule: `make check` is the drift report, and a host that is correct prints no `changed`.** A
-`changed` line is either a host drifting from this repository or a task that is not idempotent; both
-are defects to read, not noise to tolerate.
-
-`make check` and `make apply` reach every host in the inventory. To work one host at a time — which is
-how the first run of a role that touches a firewall or an export list must be done — pass a limit to
-`ansible-playbook` directly: make has no `--limit`, refuses the argument, and exits before running the
-play. The two commands below are the form.
-
-The two edge Pis are the exception until they are reflashed: the 24.04 image has no `ansible`
-account, so a run that includes them answers `unreachable` for those two hosts and exits non-zero.
-Use `--limit cluster` for the drift report until the reflash has put the account on both (card #481),
-and read an `unreachable` there as this state, not as drift.
-
-That silence is not a claim that they match. What `accounts` and `firewall` own on the nodes — key-only
-SSH, no X11 forwarding, no `%admins` grant, no cloud-init `ubuntu` grant, `ufw` with default deny in —
-`pi/hosts-pi.sh` owns on the two Pis, and `hack/tests/test_pi_script.py` compares the two records so a
-change to one alone fails.
-
-```bash
-ansible-playbook playbooks/site.yml --check --diff --limit nuc0
-ansible-playbook playbooks/site.yml --limit nuc0
-```
-
-**A host's first run is two steps, in this order.** The layer removes
-`%admins ALL=(ALL) NOPASSWD: ALL`, which is the only passwordless path the human account has, and the
-`become` of the run that removes it then asks for a password no unattended run can type — the first
-apply of this layer died there with `Missing sudo password`. So the grant moves to one named account,
-`ansible` (`automation_user`), and that account has to exist before the human grant goes:
-
-```bash
-cd ansible
-# 1. create the automation account, and touch nothing else
-ansible-playbook playbooks/site.yml -e ansible_user=vronteix --limit nuc0 --tags automation
-# 2. converge the host as that account; this is the run that removes the human grant
-ansible-playbook playbooks/site.yml --limit nuc0
-```
-
-Step 1 is the only command in this directory that names the human account, and the only one an agent
-cannot run on a host where the grant is already gone: that host needs `-K` and a typed password, so it
-is the operator's. A reflashed Pi needs both steps again, because the image has neither account.
-
-`roles/automation` and `roles/accounts` write the same declared list, `trusted_ssh_keys`, into
-`ansible`'s and `vronteix`'s `authorized_keys`: one line per laptop, and a key that is not in the list is
-removed by the next run. `make adopt` prints the line for the machine you are on. The procedure is
-[`docs/runbooks/ansible-laptop-onboarding.md`](../docs/runbooks/ansible-laptop-onboarding.md).
-
-The trade — passwordless root for one named identity instead of a group — is
-[`2026-11-24-automation-sudo-account.md`](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-24-automation-sudo-account.md).
-
-## What is here
+Four things in this directory are not roles:
 
 | Path | What it is |
 |---|---|
-| `inventory/hosts.yml` | the six hosts, in four groups. An address is written here and nowhere else |
-| `inventory/group_vars/`, `inventory/host_vars/` | the values per group and per host; beside the inventory, where Ansible reads them |
-| `playbooks/site.yml` | the one entry point; every host takes every role, and a role skips what it does not own |
-| `roles/` | one role per concern, below |
-| `pi/hosts-pi.sh` | the two Pis, which are reflashed and so cannot be configured by Ansible — see `pi/README.md` |
-| `collectors/host-audit.sh` | a read-only report of what a host actually is |
-| `switches/switch-change.sh` | carries one `.rsc` change onto a MikroTik switch with an undo armed first |
-
-| Role | Hosts | What it changes |
-|---|---|---|
-| `baseline` | all | marks the host as managed from here |
-| `accounts` | all six; the two Pis through `pi/hosts-pi.sh` until they are reflashed | removes the `%admins ALL=(ALL) NOPASSWD: ALL` grant, the group, cloud-init's grant for the retired `ubuntu` account and that orphan home, closes password logins, turns X11 forwarding off |
-| `packages` | all | removes what `inventory/host_vars/<host>.yml` names, after resolving each pattern against dpkg |
-| `system` | all | one time zone, two kernels kept (the running one and the newest other), `apt autoremove --purge`, the `rc` residue purged |
-| `units` | `cluster` | no swap on the nodes, the failed state of a unit whose file is gone cleared, the leftover `rc.local` removed, `wait-online` pointed at the interface the host has |
-| `resolver` | `cluster` | `/etc/resolv.conf` names the two edge Pi-holes and nothing else: netplan refuses DHCP's nameservers, resolved keeps its stub listener off, and the symlink moves to the file that lists the pair |
-| `firewall` | `cluster`; the two Pis through `pi/hosts-pi.sh` | `ufw`, default deny in, the ports each host runs opened to the addresses that use them |
-| `disks` | `storage` | the nine data mounts, `nofail` with a 30 s device timeout, so a missing disk cannot stop the host reaching `sshd`; `/` and `/boot/efi` stay strict |
-| `union` | `storage` | the mergerfs pool's line in `/etc/fstab` and its two runtime options: `moveonenospc`, `minfreespace` |
-| `nfs` | `storage` | the seven exports the cluster mounts, root squashed, `sync` |
-| `snapraid` | `storage` | a nightly sync from cron, without the Python 2 runner it used to call |
-
-The roles are ordered in `site.yml`: `packages` before `system`, because the removals create orphans
-and the system role is the one that collects them after it has named the running kernel.
-
-## What it deliberately does not do
-
-- **No release upgrade.** Nothing here runs `do-release-upgrade`. Moving a host between Ubuntu
-  releases is a decision with a reboot, a rollback and a node drain attached, and the runbooks are
-  `docs/runbooks/k3s-upgrade.md` and (for the Pis) `pi/README.md`.
-- **No K3s install, no cluster token, no node labels.** The cluster belongs to
-  `cluster/argocd` and `cluster/helm`; this layer is the host under it.
-- **No backups.** Those are `cluster/helm/backup`, one OVH bucket in `GRA`, four restic repositories
-  and a nightly job per node. [`docs/how-it-works/backups.md`](../docs/how-it-works/backups.md) is the
-  page.
-- **No secrets.** The Pis' `pihole.env` is gitignored and the script requires it rather than writing it,
-  as it requires `certs/tls.pem`, `certs/tls-key.pem` and `certs/pihole.pem`; the two halves of the
-  sync key (`/etc/wg-sync/id_ed25519` here, `/var/lib/wg-sync/.ssh/authorized_keys` on the authority)
-  are exchanged by hand and never written either. Every other secret is a Kubernetes Secret, listed in
-  `docs/secrets.md`. The one exception is the CrowdSec bouncer key, which the `crowdsec` role reads from
-  `~/.config/secrets/homelab.env` and hands to `streaming` without ever being written here: the host
-  file it lands in is mode 600 and is the Secret's `api-key` value. The
-  keys in `trusted_ssh_keys` are public halves: they name a laptop and cannot log in without the private
-  half, which never leaves the machine that made it.
-- **No rule for a published container port.** Docker's DNAT and the CNI's portmap are evaluated in NAT
-  and FORWARD, where `ufw`'s INPUT never looks. The role says so where its rules are, and names
-  `DOCKER-USER` as the place those are filtered.
+| `pi/hosts-pi.sh` | the two Pis, which are reflashed and so cannot be configured by Ansible; `pi/README.md` is its page |
+| `collectors/host-audit.sh` | a read-only report of what a host actually is, below |
+| `collectors/network-audit.sh` | the same report for the two MikroTik switches and the router, below |
+| `switches/switch-change.sh` | carries one `.rsc` change onto a switch with an undo armed first, below |
 
 ## Seeing a host without touching it
 
@@ -144,22 +32,6 @@ proof in both directions — the shapes it must remove (K3s token, WireGuard key
 credentials, presigned URLs, JWTs, PEM blocks) and the settings it must leave alone
 (`PasswordAuthentication no`, `vm.swappiness = 60`, a sudoers line). A non-root run still prints, marks
 what it could not read, and is not worth trusting until it is rerun under `sudo`.
-
-## What this replaced, and why
-
-Until 2026-11-24 this directory was not runnable. There was no inventory and no `ansible.cfg` anywhere
-in the repo or its history, so host names and connection details lived outside version control;
-`setup-node.yaml` copied `pihole.env` and `wg-easy.env`, which `.gitignore` excludes, and wrote
-`%admins ALL=(ALL) NOPASSWD: ALL`; the Docker apt repository was pinned to `focal`; `apt_key` was used
-after Ansible removed it; and `upgrade-all.yaml` ran a full `apt upgrade` on all six hosts at once with
-no reboot, no drain and no control-plane ordering, which on a three-server etcd cluster is how quorum
-is lost. Both playbooks are deleted. The evidence for each statement is in
-[`docs/audit/ansible-hosts.md`](../docs/audit/ansible-hosts.md), and the work that replaced them is
-[`docs/superpowers/plans/2026-11-24-hosts-stabilise.md`](../docs/superpowers/plans/2026-11-24-hosts-stabilise.md).
-
-Two earlier files went the same way on 2026-11-20: `backup-setup.yaml`, `restic_env.yaml.dist` and the
-three `backup-scripts/` wrote AWS credentials in plaintext to `/etc/environment`, dumped a SQLite
-`state.db` an etcd cluster does not have, and backed up a MinIO path deleted in July 2024.
 
 ## Seeing the network hardware without touching it
 
