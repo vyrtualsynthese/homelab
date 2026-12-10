@@ -1132,19 +1132,32 @@ class DocsBuilderTest(unittest.TestCase):
         finally:
             self.build.http_get = original
 
+    @contextlib.contextmanager
+    def patched_request(self, answer: Any):
+        """Answer every HTTP request the builder makes, and keep the calls.
+
+        The module is loaded once for the whole class, so the real primitive is
+        put back rather than deleted: a later test that calls `http_get` would
+        otherwise resolve a global that no longer exists.
+        """
+        calls: list[tuple[str, str, dict[str, str]]] = []
+
+        def fake(method: str, url: str, headers: dict[str, str], **kw):
+            calls.append((method, url, headers))
+            return answer(method, url, headers) if callable(answer) else answer
+
+        original = self.build.http_request
+        self.build.http_request = fake
+        try:
+            yield calls
+        finally:
+            self.build.http_request = original
+
     def test_a_read_only_token_passes_the_probe(self) -> None:
         """403 is the answer a token without `Contents: write` gets, and it must not stop the run."""
-        calls = []
-        original = self.build.http_get
-        try:
-            self.build.http_request = lambda method, url, headers, **kw: (
-                calls.append((method, url)) or (403, {}, b"{}")
-            )
+        with self.patched_request((403, {}, b'{"message": "Resource not accessible"}')) as calls:
             self.build.assert_read_only_token(self.build.load_settings(), "homelab")
-        finally:
-            del self.build.http_request
-            self.build.http_get = original
-        method, url = calls[0]
+        method, url, _ = calls[0]
         self.assertEqual(method, "DELETE")
         self.assertTrue(
             url.startswith(
@@ -1156,56 +1169,63 @@ class DocsBuilderTest(unittest.TestCase):
 
     def test_a_write_capable_token_stops_the_run(self) -> None:
         """422 means the permission check passed and the ref was simply absent."""
-        original = self.build.http_get
-        try:
-            self.build.http_request = lambda method, url, headers, **kw: (422, {}, b"{}")
+        with self.patched_request((422, {}, b"{}")):
             with self.assertRaises(self.build.ConfigError) as caught:
                 self.build.assert_read_only_token(self.build.load_settings(), "homelab")
-        finally:
-            del self.build.http_request
-            self.build.http_get = original
         self.assertIn("can write", str(caught.exception))
         self.assertIn("homelab", str(caught.exception))
 
     def test_a_token_that_cannot_see_the_repository_is_refused(self) -> None:
-        original = self.build.http_get
-        try:
-            for status in (401, 404):
-                self.build.http_request = lambda method, url, headers, **kw: (
-                    status,
-                    {},
-                    b"{}",
-                )
+        for status in (401, 404):
+            with self.patched_request((status, {}, b"{}")):
                 with self.assertRaises(self.build.ConfigError):
                     self.build.assert_read_only_token(self.build.load_settings(), "homelab")
-        finally:
-            del self.build.http_request
-            self.build.http_get = original
 
     def test_an_outage_during_the_probe_is_not_a_bad_token(self) -> None:
-        original = self.build.http_get
-        try:
-            self.build.http_request = lambda method, url, headers, **kw: (503, {}, b"{}")
+        with self.patched_request((503, {}, b"{}")):
             with self.assertRaises(self.build.GithubError) as caught:
                 self.build.assert_read_only_token(self.build.load_settings(), "homelab")
-        finally:
-            del self.build.http_request
-            self.build.http_get = original
         self.assertTrue(self.build.is_github_outage(caught.exception))
+
+    def test_a_rate_limited_403_is_not_the_read_only_proof(self) -> None:
+        """GitHub uses 403 for a missing permission and for its own rate limit.
+
+        Only the first proves the token is read-only; a rate-limited check proved
+        nothing, so the run defers to the next minute instead of passing or
+        opening a card about a token that may be fine.
+        """
+        answer = (
+            403,
+            {"X-RateLimit-Remaining": "0"},
+            b'{"message": "API rate limit exceeded for user ID 1."}',
+        )
+        with self.patched_request(answer):
+            with self.assertRaises(self.build.GithubError) as caught:
+                self.build.assert_read_only_token(self.build.load_settings(), "homelab")
+        self.assertTrue(self.build.is_github_outage(caught.exception))
+
+    def test_a_secondary_rate_limit_403_is_told_from_a_permission_one(self) -> None:
+        """The message says it even when a proxy in front reset the budget header."""
+        answer = (
+            403,
+            {},
+            b'{"message": "You have exceeded a secondary rate limit."}',
+        )
+        with self.patched_request(answer):
+            with self.assertRaises(self.build.GithubError):
+                self.build.assert_read_only_token(self.build.load_settings(), "homelab")
 
     def test_the_probe_ref_is_different_on_every_call(self) -> None:
         """A fixed name could one day be a real branch; the suffix rules that out."""
-        seen = []
-        original = self.build.http_get
-        try:
-            self.build.http_request = lambda method, url, headers, **kw: (
-                seen.append(url) or (403, {}, b"{}")
-            )
+        seen: list[str] = []
+
+        def answer(method, url, headers):
+            seen.append(url)
+            return (403, {}, b'{"message": "Resource not accessible"}')
+
+        with self.patched_request(answer):
             self.build.assert_read_only_token(self.build.load_settings(), "homelab")
             self.build.assert_read_only_token(self.build.load_settings(), "homelab")
-        finally:
-            del self.build.http_request
-            self.build.http_get = original
         self.assertNotEqual(seen[0], seen[1])
 
     def test_a_deleted_repository_is_forgotten_and_a_refused_one_is_kept(self) -> None:

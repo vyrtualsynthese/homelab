@@ -85,8 +85,10 @@ curl -s -o /dev/null -w '%{http_code}\n' -X DELETE \
 # expect: 403   (422 means the token can write — do not install it)
 ```
 
-Nothing is created or deleted by that request: the name is fixed here only so the line can be copied,
-and the builder appends a random suffix when it runs the same check on every build.
+Nothing is created or deleted by that request: the name is fixed here only so the line can be copied. A
+branch someone had deliberately named `docs-site-read-only-probe-manual` would be the one casualty, so
+leave that name to the probe. The builder appends a random suffix when it runs the same check on every
+build, and never names a ref a person could have made.
 
 **What bounds the risk** rather than the token's rights:
 
@@ -255,15 +257,11 @@ kube-system TLSOption every internal app uses.
 ## Step 8 — rotation
 
 The token is the site's own, so rotation is the same command as Step 1, replacing the Secret in place.
-Prove the new value before it replaces the old one — a token that can write stops the next build:
+Run the probe from Step 1 against the new value before it replaces the old one — `403` is the pass,
+`422` means the token can write — then replace the Secret:
 
 ```bash
 set -a; . ~/.config/secrets/keys.env; set +a
-curl -s -o /dev/null -w '%{http_code}\n' -X DELETE \
-  -H "Authorization: Bearer $GITHUB_DOCS_READ_TOKEN" \
-  https://api.github.com/repos/vyrtualsynthese/homelab/git/refs/heads/docs-site-read-only-probe-manual
-# expect: 403   (422 means the token can write — do not install it)
-
 printf '%s' "$GITHUB_DOCS_READ_TOKEN" \
   | kubectl -n docs create secret generic github-docs-ro \
       --from-file=token=/dev/stdin --dry-run=client -o yaml | kubectl apply -f -
