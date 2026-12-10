@@ -97,6 +97,16 @@ class BouncerRoleTests(unittest.TestCase):
         self.assertIn("errors='ignore'", defaults)
         self.assertIn("| default('', true)", defaults)
 
+    def test_the_assert_points_at_the_rotation_rather_than_a_bare_rewrite(self):
+        # The LAPI registers a bouncer name once, so writing a new key in both
+        # places leaves the old registration valid and the bouncer refused
+        # (card #843). The message must not send the operator down that
+        # half-procedure.
+        tasks = (self.role / "tasks/main.yml").read_text()
+        message = tasks.split("fail_msg: >-", 1)[1].split("\n\n", 1)[0]
+        self.assertIn("Rotate a bouncer key", message)
+        self.assertNotIn("same value in both places", message)
+
     def test_the_config_file_carries_the_pinned_address_and_no_plaintext_key(self):
         template = (self.role / "templates/bouncer.yaml.j2").read_text()
         self.assertIn("api_url: {{ crowdsec_lapi_url }}", template)

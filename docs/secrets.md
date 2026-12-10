@@ -197,14 +197,17 @@ its data is untouched, and from then on it is the operator's like `crowdsec-boun
 kubectl -n security annotate secret crowdsec-lapi-secrets argocd.argoproj.io/tracking-id-
 ```
 
-### The AppSec bouncer key
+### The bouncer keys
 
-The `crowdsec` Traefik plugin presents a bouncer key to AppSec, and AppSec validates it against the
-LAPI. One value, two namespaces: `traefik` in the existing `security/crowdsec-bouncer-key`, and a copy
-in `kube-system` that the Traefik pod mounts as `/etc/crowdsec/traefik-bouncer-key`. Generate it once
-and write both before the sync that needs them; a missing `kube-system` Secret is a Traefik pod stuck
-at container-create, and a missing `security` key is a plugin whose every request AppSec answers
-`401`:
+`security/crowdsec-bouncer-key` holds both keys the LAPI registers from its environment:
+`api-key` as the bouncer `firewall` (the host service on `streaming`, whose copy is the
+`CROWDSEC_BOUNCER_KEY` line of `~/.config/secrets/homelab.env`), and `traefik` as the bouncer
+`traefik`. The second one is what the `crowdsec` Traefik plugin presents to AppSec, and AppSec
+validates it against the LAPI. One value, two namespaces: `traefik` in the existing
+`security/crowdsec-bouncer-key`, and a copy in `kube-system` that the Traefik pod mounts as
+`/etc/crowdsec/traefik-bouncer-key`. Generate it once and write both before the sync that needs them;
+a missing `kube-system` Secret is a Traefik pod stuck at container-create, and a missing `security`
+key is a plugin whose every request AppSec answers `401`:
 
 ```bash
 TRAEFIK_KEY="$(openssl rand -hex 32)"
@@ -214,10 +217,8 @@ kubectl -n kube-system create secret generic crowdsec-bouncer-key \
   --from-literal=traefik="$TRAEFIK_KEY"
 ```
 
-The image's entrypoint registers every `BOUNCER_KEY_<name>` only when that name is not already in the
-LAPI. Rotating the key therefore needs the old bouncer removed first:
-`kubectl -n security exec deploy/crowdsec-lapi -- cscli bouncers delete traefik`, then restart the
-LAPI so the new value is registered.
+Rotating either key is not just writing the new value — the old registration has to go first. The
+procedure, for both keys: [`runbooks/crowdsec.md#rotate-a-bouncer-key`](runbooks/crowdsec.md#rotate-a-bouncer-key).
 
 ## The restic repositories (`backup` namespace)
 

@@ -13,8 +13,11 @@
       {{ crowdsec_secrets_file }} to exactly the value the `api-key` holds in the
       crowdsec-bouncer-key Secret. That key is not issued by any command in this
       repo — the LAPI registers it at start-up from the chart's BOUNCER_KEY_firewall
-      environment variable. Mint a new one with `openssl rand -hex 32` and set the
-      same value in both places, or pass `-e crowdsec_bouncer_key=...` for one run.
+      environment variable. Minting a new one is not only writing it in both
+      places: the LAPI keeps the registration it already has, so the old key
+      stays valid and this bouncer is refused. Delete that registration and
+      restart the LAPI first — docs/runbooks/crowdsec.md, "Rotate a bouncer key".
+      For one run, `-e crowdsec_bouncer_key=...` still wins.
 
 # `deb822_repository` is a thin wrapper over python3-debian. Under `--check` this
 # task installs nothing, so the module still fails its import; the first `--check`
