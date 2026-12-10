@@ -169,6 +169,12 @@ prints `changed=0` on a host that already matches.
   carries all six, `ashudev.com` included. `ADLISTS_URL` went with them, since no timer or entrypoint
   runs `pihole-updatelists` on these hosts — the blocklists in `gravity.db` are edited through the
   panel.
+- **The blocklist set is pinned in `pihole-blocklists.txt`**, beside the updater's config and named by
+  its `BLOCKLISTS_URL`. Nothing runs the updater on these hosts, so `gravity.db` is the live record and
+  those two files are the recipe a hand run follows. The set is firebog's tick list minus urlhaus: the
+  updater has no way to exclude one adlist, firebog still serves that URL, and its hostfile answers
+  HTTP 410, so gravity marked the adlist unavailable on every run and FTL warned at start. Pinning is
+  also what stops a firebog addition from arriving on one host and not the other.
 - **`FTLCONF_webserver_api_max_sessions` is 16, the panel's own default.** It was 64 while
   `hack/check_pihole_parity.py` leaked a seat per run: an app password cannot use the
   address-keyed logout, so every run held one for the thirty minutes a session lasts. The check now
