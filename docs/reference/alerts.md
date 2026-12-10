@@ -19,7 +19,7 @@ The overview — what runs where, its sizing, and how to query the stack:
 
 Grafana unified alerting, folder `Homelab`, **two rule groups split by cadence
 on 2026-11-18**: `homelab-core-fast` at **60 s** (32 rules) and `homelab-core` at
-**300 s** (33 rules). **65 rules**, **two contact points**, and four child routes: two by severity and
+**300 s** (34 rules). **66 rules**, **two contact points**, and four child routes: two by severity and
 two on `board=card` — one to each contact point.
 
 The split rule is the `for` duration: a rule sits in the fast group when its `for`
@@ -32,9 +32,9 @@ checked every five minutes: `CertificateExpiring`, `CloudTlsCertificateExpiring`
 `RestoreDrillOverdue` (`for: 1h`), the three disk-fill predictions (`for: 30m`), the temperature and
 SLO-ish checks (`for: 10m` and above). The slowest ratio is the `for: 10m` rules in
 `homelab-core`: half their own `for` between checks, so an alert is delayed by up to five
-minutes and never by more than that. At 65 rules the load is **38.6 evaluations a minute** —
-32 rules every 60 s plus 33 every 300 s — just above 35.0 when the split was made, with all 35 rules
-of that day on the fast cadence.
+minutes and never by more than that. At 66 rules (measured 2026-12-10) the load is
+**38.8 evaluations a minute** — 32 rules every 60 s plus 34 every 300 s — just above 35.0 when the
+split was made, with all 35 rules of that day on the fast cadence.
 
 **Delivery**: contact point `discord-homelab` (type `discord`).
 `group_by [alertname, instance]`, `group_wait 30s`, `group_interval 5m`.
@@ -154,6 +154,7 @@ written with, confirmed by the first read-back):**
 | `TraefikRouterErrorRate` | 5xx share above 10 % per router, on a router handling at least 50 requests in 5 minutes (2026-12-05) | 10m | warning | inactive |
 | `TraefikRouterLatencyHigh` | more than half a router's requests above 1 s, on a router handling at least 50 requests in 5 minutes (2026-12-05) | 10m | warning | inactive |
 | `TraefikConfigReloadFailing` | at least one Traefik configuration-error line in Loki over 15 min | 10m | warning, `board: card` | inactive |
+| `TraefikPluginDisabled` | at least one `Plugins are disabled…` line in Loki in the last hour | 10m | warning, `board: card` | inactive |
 | `PodCrashLooping` | CrashLoopBackOff | 15m | warning | **firing, silenced** ×3 |
 | `PodPending` | Pending, created <2 h ago | 15m | warning | **firing** on `databases/pgadmin-67c5f5c85` (missing Secret, 2026-11-14) |
 | `PodNotStarting` | Scheduled, container still not started, older than 2 h | 5m | warning | inactive |
@@ -575,10 +576,11 @@ rule: the proof they still look at something is `count(probe_success{job="blackb
 intended, and [`runbooks/cloud-monitoring.md` §8](../runbooks/cloud-monitoring.md#8-known-limits)
 explains why.
 
-**Three rules added on 2026-11-21 watch the router in front of everything.** They came out of the
-Traefik audit ([`audit/traefik-2026-11-21.md`](../audit/traefik-2026-11-21.md), card 542) and are the
-first rules that read the router itself rather than the workload behind it. `CertificateExpiring`
-was the only Traefik rule before them.
+**Four rules watch the router in front of everything.** Three were added on 2026-11-21, out of the
+Traefik audit ([`audit/traefik-2026-11-21.md`](../audit/traefik-2026-11-21.md), card 542), and are the
+first rules that read the router itself rather than the workload behind it; `CertificateExpiring`
+was the only Traefik rule before them. The fourth, `TraefikPluginDisabled`, was added on 2026-12-10
+with the CrowdSec AppSec cutover.
 
 - **`TraefikRouterErrorRate`** is the 5xx share per router. The ratio is built inside the PromQL and
   the 10 % comparison is inside the expression too, because the condition only tests "above 0" —
@@ -623,7 +625,22 @@ was the only Traefik rule before them.
   error, and until 2026-11-21 it failed silently; item 9 of `AGENTS.md` §7), or the `/metrics`
   endpoint being unreachable (card 531), which `ScrapeTargetDown` owns.
 
-None of the three carries a `TraefikDown` twin, and none needs one: the `Deployment` is in
+- **`TraefikPluginDisabled`** (2026-12-10) is the same shape one layer up: a Loki count of the
+  router's own line, because no metric exists. The CrowdSec bouncer is a Go plugin the router builds
+  at start-up, vendored in the chart since 2026-12-10 as a local plugin
+  (`cluster/helm/platform/traefik/files/plugins/crowdsec-bouncer-traefik-plugin`), and a build that
+  fails logs `Plugins are disabled because an error has occurred.` and carries on:
+  `abortOnPluginFailure` is `false` on purpose, so no knob or route turns this into a
+  500 for the rest of the cluster. The consequence is narrow but real — the authentik route names
+  `kube-system-crowdsec-appsec`, so it answers 500 while the plugin is missing, and every SSO sign-in
+  with it; the WAF (the web application firewall, CrowdSec's AppSec component) is gone even where a
+  route still answers. The rule counts the line over the last hour in `kube-system/traefik`, `for: 10m`,
+  `noDataState: OK` — a healthy router never writes it. It carries `board: card`, because the router
+  stays up and the only other symptom is one route's 5xx share. The dashboard tile *CrowdSec plugin
+  failures, 24 h* reads the same line over a day; the runbook is
+  [`runbooks/crowdsec.md` § The WAF](../runbooks/crowdsec.md#the-waf).
+
+None of the four carries a `TraefikDown` twin, and none needs one: the `Deployment` is in
 `kube-system`, so `CoreDeploymentDown` covers a router that stops running, and `ScrapeTargetDown`
 covers the pod's `:9100` scrape going quiet while the pod still answers.
 

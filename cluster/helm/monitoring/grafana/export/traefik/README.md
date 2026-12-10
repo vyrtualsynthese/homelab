@@ -1,20 +1,20 @@
 # Traefik dashboard and rules: an export, not a source
 
-Grafana's database is the authority for the `Homelab · Traefik` dashboard and for its three alert
-rules. These two files are a **snapshot first taken on 2026-11-21 and re-exported on 2026-11-22 and
-2026-11-28**, committed so the panels and expressions can be read in a pull request and recovered by
-hand if the database is lost. Nothing in this repository applies them: there is no configmap, no
+Grafana's database is the authority for the `Homelab · Traefik` dashboard and for its four alert
+rules. These two files are a **snapshot first taken on 2026-11-21 and re-exported on 2026-11-22,
+2026-11-28 and 2026-12-10**, committed so the panels and expressions can be read in a pull request and
+recovered by hand if the database is lost. Nothing in this repository applies them: there is no configmap, no
 sidecar and no provisioning entry, and Grafana never reads this directory.
 
-Why not provision them: the other eleven dashboards and the other 57 rules live in the same database.
+Why not provision them: the other eleven dashboards and the other 62 rules live in the same database.
 Provisioning two objects from git would give that folder two sources of truth, and the next person to
 edit a panel would have to know which one wins. The exception is recorded in
 [`docs/reference/dashboards.md`](../../../../../../docs/reference/dashboards.md).
 
 | File | What it holds |
 |---|---|
-| `dashboard.json` | A direct `POST /api/dashboards/db` body: `{dashboard, folderUid: "homelab", overwrite: true}`. Thirteen panels in five rows, uid `homelab-traefik`, version 12. |
-| `rules.json` | The three rules as `GET /api/v1/provisioning/alert-rules` returns them, in group `homelab-core` (300 s), severity `warning`; `TraefikConfigReloadFailing` also carries `board: card`. |
+| `dashboard.json` | A direct `POST /api/dashboards/db` body: `{dashboard, folderUid: "homelab", overwrite: true}`. Fourteen panels in five rows, uid `homelab-traefik`, version 14. |
+| `rules.json` | The four rules as `GET /api/v1/provisioning/alert-rules` returns them, in group `homelab-core` (300 s), severity `warning`; `TraefikConfigReloadFailing` and `TraefikPluginDisabled` also carry `board: card`. |
 
 Both files were re-exported the same day, after the v3 move, because the v3 router stops exporting two
 names they used: `traefik_router_open_connections` is now `traefik_open_connections` (labelled by
@@ -32,6 +32,12 @@ The dashboard was re-exported again on 2026-11-22, version 7, when the configura
 re-exported once more on 2026-11-28, version 12: that snapshot catches up the *Request record* row
 (the two Loki panels that read the access log, added on 2026-11-25) and corrects the two reload panel
 descriptions, which had repeated the false 24 h premise. The rules changed with it.
+
+On 2026-12-10, version 14, the dashboard gained one stat panel — *CrowdSec plugin failures, 24 h*, a
+Loki count of the router's `Plugins are disabled because an error has occurred.` line — and the
+snapshot gained a fourth rule, `TraefikPluginDisabled`, which counts the same line over the last hour. A
+failed plugin load leaves the router serving with the WAF gone, and the authentik route answering 500;
+the runbook is [`docs/runbooks/crowdsec.md` § The WAF](../../../../../../docs/runbooks/crowdsec.md#the-waf).
 
 ## Re-applying after a wipe
 

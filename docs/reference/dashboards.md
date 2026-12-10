@@ -27,7 +27,7 @@ Showcase, which still sit in the default `General` folder:
 | Homelab · Media | `homelab-media` | 9 + rows | Media stack: app health issues, queues, missing items, indexers, release intake, qBittorrent transfer, Plex sessions and library |
 | Cloud | `cloud-services` | 6 | Internet-facing side: endpoints answering, DNS checks passing, days to the earliest certificate, per-probe success and latency, every check in one table |
 | Homelab · Backups | `homelab-backups` | 7 | Backup health: stream age, repository size, snapshot count, each server's etcd upload age, the second copy's age, estimated monthly cost, failed jobs |
-| Homelab · Traefik | `homelab-traefik` | 13 + rows | The router in front of everything: traffic by router and by entry point, status classes, p95/p99, 5xx share, bytes and open connections by entry point, failed and slow requests from the access log, the certificate store, config reloads, scrape health |
+| Homelab · Traefik | `homelab-traefik` | 14 + rows | The router in front of everything: traffic by router and by entry point, status classes, p95/p99, 5xx share, bytes and open connections by entry point, failed and slow requests from the access log, the certificate store, config reloads, the CrowdSec plugin's load failures, scrape health |
 | Homelab · Security | `homelab-security` | 9 | Danger state, bans, volume, rejected share, top addresses, sign-in outcomes, host blocks, posture |
 
 The old `homelab-investigate` was replaced by `homelab-platform` on 2026-11-12: its workload
@@ -104,7 +104,7 @@ That database is no longer a single copy — the `grafana` claim is one row of t
 `nodes-nas` backup — but the row holds a database, not a reviewable diff, so a dashboard change is
 still described here and applied through the API.
 
-**Two exceptions, and both are copies, not sources.** Homelab · Traefik and its three rules are
+**Two exceptions, and both are copies, not sources.** Homelab · Traefik and its four rules are
 exported to `cluster/helm/monitoring/grafana/export/traefik/` on 2026-11-21, and Homelab · Security to
 `cluster/helm/monitoring/grafana/export/security/` on 2026-11-25: each `dashboard.json` is a
 ready-to-post API body and each `rules.json` the rules as the API returns them. They are a snapshot to

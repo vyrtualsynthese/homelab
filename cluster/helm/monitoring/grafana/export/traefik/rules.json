@@ -282,5 +282,116 @@
     "record": null,
     "for": "10m",
     "keep_firing_for": "0s"
+  },
+  {
+    "id": 86,
+    "uid": "bg6sx7norbshsd",
+    "orgID": 1,
+    "folderUID": "homelab",
+    "ruleGroup": "homelab-core",
+    "title": "TraefikPluginDisabled",
+    "condition": "C",
+    "data": [
+      {
+        "refId": "A",
+        "queryType": "instant",
+        "relativeTimeRange": {
+          "from": 900,
+          "to": 0
+        },
+        "datasourceUid": "P8E80F9AEF21F6940",
+        "model": {
+          "editorMode": "code",
+          "expr": "sum(count_over_time({job=\"fluent-bit\", container=\"traefik\"} |= \"Plugins are disabled because an error has occurred\" [1h]))",
+          "instant": true,
+          "intervalMs": 1000,
+          "maxDataPoints": 43200,
+          "queryType": "instant",
+          "range": false,
+          "refId": "A"
+        }
+      },
+      {
+        "refId": "B",
+        "queryType": "",
+        "relativeTimeRange": {
+          "from": 0,
+          "to": 0
+        },
+        "datasourceUid": "__expr__",
+        "model": {
+          "datasource": {
+            "type": "__expr__",
+            "uid": "__expr__"
+          },
+          "expression": "A",
+          "intervalMs": 1000,
+          "maxDataPoints": 43200,
+          "reducer": "last",
+          "refId": "B",
+          "type": "reduce"
+        }
+      },
+      {
+        "refId": "C",
+        "queryType": "",
+        "relativeTimeRange": {
+          "from": 0,
+          "to": 0
+        },
+        "datasourceUid": "__expr__",
+        "model": {
+          "conditions": [
+            {
+              "evaluator": {
+                "params": [
+                  0
+                ],
+                "type": "gt"
+              },
+              "operator": {
+                "type": "and"
+              },
+              "query": {
+                "params": [
+                  "B"
+                ]
+              },
+              "reducer": {
+                "type": "last"
+              },
+              "type": "query"
+            }
+          ],
+          "datasource": {
+            "type": "__expr__",
+            "uid": "__expr__"
+          },
+          "expression": "B",
+          "intervalMs": 1000,
+          "maxDataPoints": 43200,
+          "refId": "C",
+          "type": "threshold"
+        }
+      }
+    ],
+    "updated": "2026-12-10T00:51:10Z",
+    "noDataState": "OK",
+    "execErrState": "OK",
+    "annotations": {
+      "description": "Traefik could not build the CrowdSec plugin at start-up and logged 'Plugins are disabled because an error has occurred.'. The module is a local plugin vendored in cluster/helm/platform/traefik/files/plugins/crowdsec-bouncer-traefik-plugin, so the fault is a bad push: a module edited wrongly, or a ConfigMap items list that no longer matches. `abortOnPluginFailure` is false on purpose, so the rest of the router keeps serving — but the authentik route names the `crowdsec-appsec` middleware, so it answers 500 while the plugin is gone, and every SSO sign-in with it. Read the error with `kubectl -n kube-system logs deploy/traefik | grep -i plugin`; the recovery is to remove `kube-system-crowdsec-appsec@kubernetescrd` from the authentik route and re-sync, which brings the page back without the WAF. docs/runbooks/crowdsec.md § The WAF.",
+      "runbook_url": "https://github.com/vyrtualsynthese/homelab/blob/develop/docs/runbooks/crowdsec.md",
+      "summary": "the router is running without the CrowdSec plugin"
+    },
+    "labels": {
+      "board": "card",
+      "severity": "warning"
+    },
+    "provenance": "api",
+    "isPaused": false,
+    "notification_settings": null,
+    "record": null,
+    "for": "10m",
+    "keep_firing_for": "0s"
   }
 ]
