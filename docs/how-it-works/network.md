@@ -95,10 +95,16 @@ The addresses, the rejections and the cost of being wrong are in
 [`2026-11-27-public-dns-is-dns4eu-unfiltered.md`](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-27-public-dns-is-dns4eu-unfiltered.md).
 
 The node's resolver is owned by `ansible/roles/resolver`: netplan names the two Pis and refuses DHCP's
-nameservers, systemd-resolved keeps its stub listener off, and `/etc/resolv.conf` is the list that
-results. For the pods that inherit a node's file — CoreDNS among them —
+nameservers and its `home` search domain, systemd-resolved keeps its stub listener off, and
+`/etc/resolv.conf` is the list that results. The search domain matters past the host, because the
+kubelet copies it into every pod's `resolv.conf` beside `options ndots:5`: a pod asking for
+`postgres.databases.svc.cluster.local` first tries `postgres.databases.svc.cluster.local.home`, and
+CoreDNS forwarded that attempt to a Pi-hole. Over the 24 h to 2026-12-10 the cluster sent the edge
+32,899 such `.home` queries out of 55,264; 15,175 of them named a cluster service, the rest a public
+name with `.home` glued on. For the pods that inherit a node's file — CoreDNS among them —
 `cluster/infrastructure/coredns/custom.yaml` forwards `*.kub.internal` and `*.kub.local` to the same
-pair, so neither wildcard reaches a resolver that would answer NXDOMAIN.
+pair, and answers the whole `.home` suffix with NXDOMAIN, so neither wildcard reaches a resolver that
+would answer NXDOMAIN and the search suffix never leaves the cluster.
 
 ## Why the internal zone is `kub.internal`
 

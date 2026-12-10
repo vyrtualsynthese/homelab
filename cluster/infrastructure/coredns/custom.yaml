@@ -33,9 +33,26 @@ data:
     # Intentionally empty: this file exists so `import .../*.server` matches.
   empty.override: |
     # Intentionally empty: this file exists so `import .../*.override` matches.
+  home.override: |
+    # The nodes' DHCP search domain is `home`, and the kubelet copies it into
+    # every pod's resolv.conf beside `options ndots:5`. A pod asking for
+    # `postgres.databases.svc.cluster.local` therefore tries
+    # `postgres.databases.svc.cluster.local.home` first; the packaged
+    # `forward .` sends that to a Pi-hole, which logs the cluster's service
+    # names and answers NXDOMAIN. The 24 h to 2026-12-10 held 32,899 such
+    # queries, 15,175 of them naming a cluster service.
+    #
+    # The resolver role stops the domain at the node; this answers the whole
+    # suffix inside the cluster, so a search domain that comes back still never
+    # reaches the edge. Nothing the cluster uses lives under `.home`: services
+    # are under `.cluster.local`, routes under `.kub.internal`.
+    template IN ANY home {
+        rcode NXDOMAIN
+        authority "home. 60 IN SOA ns.home. hostmaster.home. 1 7200 3600 1209600 60"
+    }
   kub-local.override: |
-    # The only CoreDNS pod runs on `nuc0` with `dnsPolicy: Default`, so it
-    # inherits that node's `/etc/resolv.conf` and `forward .` treats every
+    # The CoreDNS pod runs with `dnsPolicy: Default`, so it inherits its node's
+    # `/etc/resolv.conf` and `forward .` treats every
     # nameserver in it as a peer. That file held `1.1.1.1` beside the Pi-hole on
     # 2026-11-26; `1.1.1.1` answers `*.kub.local` with NXDOMAIN, so one query in
     # three failed and `cache 30` kept the answer.

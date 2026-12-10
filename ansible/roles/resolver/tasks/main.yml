@@ -6,14 +6,19 @@
 # symlink to a file this layer did not write, and whose hand-edited `head` held
 # the Pi-hole and `1.1.1.1`; `nas` also named the Livebox in
 # `/etc/systemd/resolved.conf`. `streaming` and `rbp2` resolved through the stub
-# at `127.0.0.53`, whose uplink list came from DHCP. CoreDNS runs on `nuc0` with
+# at `127.0.0.53`, whose uplink list came from DHCP. CoreDNS runs with
 # `dnsPolicy: Default`, so it inherited that file: `1.1.1.1` answers
 # `*.kub.local` with NXDOMAIN, so one query in three failed and `cache 30` kept
 # it (board card 889, measured 2026-11-26).
 #
 # The shape is the edge Pis' (`ansible/pi/hosts-pi.sh`): netplan names the two
-# Pis and refuses DHCP's nameservers, resolved keeps its stub listener off, and
-# `/etc/resolv.conf` is the file that lists the Pis. The `resolvconf` package
+# Pis and refuses DHCP's nameservers and search domain, resolved keeps its stub
+# listener off, and `/etc/resolv.conf` is the file that lists the Pis. The
+# search domain matters beyond the host: the kubelet copies it into every pod's
+# resolv.conf beside `options ndots:5`, so a pod asking for a cluster service
+# first tries `<service>.home`. CoreDNS forwards that to the Pi-holes, which
+# logged 32,899 such NXDOMAIN queries in the 24 h to 2026-12-10, 15,175 of them
+# carrying a cluster service name. The `resolvconf` package
 # stays installed on `nas` and `nuc0` on purpose: with the symlink moved it
 # writes a file nothing reads, and removing a package is a host change this card
 # does not need.
@@ -88,4 +93,27 @@
       /etc/resolv.conf names
       {{ resolver_resolv_conf.stdout_lines | default([]) | join(', ') }};
       it must name exactly {{ resolver_nameservers | join(', ') }}.
+  when: not ansible_check_mode
+
+- name: Read the search domains the host now hands to its pods
+  ansible.builtin.command:
+    argv:
+      - awk
+      - '$1 == "search" { for (i = 2; i <= NF; i++) print $i }'
+      - /etc/resolv.conf
+  register: resolver_search_domains
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Refuse a search domain the kubelet would copy into every pod
+  ansible.builtin.assert:
+    that:
+      - "'home' not in resolver_search_domains.stdout_lines"
+    fail_msg: >-
+      /etc/resolv.conf carries `search
+      {{ resolver_search_domains.stdout_lines | join(' ') }}`. The kubelet
+      copies that list into every pod's resolv.conf; with `options ndots:5`
+      each cluster name is tried first as `<name>.home`, and CoreDNS forwards
+      those attempts to the edge Pi-holes. Refuse the DHCP domain with
+      `use-domains: false`.
   when: not ansible_check_mode
