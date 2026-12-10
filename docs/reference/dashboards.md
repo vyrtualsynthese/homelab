@@ -8,7 +8,7 @@
 >
 > **Sources** `cluster/helm/monitoring/grafana/export/traefik/` and `cluster/helm/monitoring/grafana/export/security/`,
 > the two snapshots in git and nothing that applies them; the live Grafana instance and its Prometheus
-> and Loki datasources, read through the HTTP API on 2026-11-21 and 2026-11-25.
+> and Loki datasources, read through the HTTP API on 2026-11-21, 2026-11-25 and 2026-12-10.
 
 ## Dashboards
 
@@ -155,9 +155,10 @@ clamp_max(
           or absent(homelab_security_exporter_last_success_timestamp_seconds)
           or absent(fw_bouncer_banned_ips) or absent(cs_active_decisions)
           or absent(cs_parser_hits_ok_total)
-          or (kube_daemonset_status_number_ready{namespace="security",daemonset="crowdsec-agent"}
-              < kube_daemonset_status_desired_number_scheduled{namespace="security",daemonset="crowdsec-agent"})
-          or absent(kube_daemonset_status_number_ready{namespace="security",daemonset="crowdsec-agent"})
+          or (sum(kube_daemonset_status_number_ready{namespace="security",daemonset="crowdsec-agent"})
+              != bool sum(kube_daemonset_status_desired_number_scheduled{namespace="security",daemonset="crowdsec-agent"}))
+          or sum(absent(kube_daemonset_status_number_ready{namespace="security",daemonset="crowdsec-agent"}))
+          or sum(absent(cs_features{feature="waf",type="appsec"}))
           or vector(0)) > bool 0)
   + (sum(cs_active_decisions{origin="crowdsec"}) > bool 0 or vector(0))
   + (100 * sum(rate(traefik_router_requests_total{code=~"4.."}[15m]))
@@ -167,9 +168,10 @@ clamp_max(
 ```
 
 **Level 2 means act now**: more than 20 decisions created here in an hour, the posture counts moved,
-the security pipeline is blind (the exporter stale or a family it publishes gone, or one agent pod of
-the `crowdsec-agent` DaemonSet not ready), or refusals above 85 % of everything. **Level 1 means
-watch**: a ban this installation created is active, or more than 20 sign-ins failed in 15 minutes.
+the security pipeline is blind (the exporter stale or a family it publishes gone, the AppSec scrape
+gone, or one agent pod of the `crowdsec-agent` DaemonSet not ready), or refusals above 85 % of
+everything. **Level 1 means watch**: a ban this installation created is active, or more than 20
+sign-ins failed in 15 minutes.
 
 The CAPI blocklist's size is **not** a term. Until 2026-12-04 one was
 `sum(fw_bouncer_banned_ips) > bool 0`, which is true for as long as a blocklist exists — about fifteen
@@ -180,6 +182,22 @@ agent-readiness term was added the same day, after one agent spent forty hours d
 stayed green: the AppSec pod publishes `cs_parser_hits_ok_total`, so the family-level `absent()` could
 not see a single missing agent. The recovery is in
 [`runbooks/crowdsec.md`](../runbooks/crowdsec.md#an-agent-that-will-not-start).
+
+The AppSec term joined on **2026-12-10** (card #1239), for the same reason as `SecurityStackBlind`'s:
+the middleware is fail-open, so a dead `crowdsec-appsec` blocks nothing and refuses nothing — the
+tile stayed at 1 with the WAF off. It is `sum(absent(cs_features{feature="waf",type="appsec"}))`, and
+the `sum` is the whole trick: `absent()` on a selector returns a series carrying that selector's
+labels, and a labelled series does not join an arithmetic `+` whose other terms are label-free — it is
+dropped, so the term would be silently ignored and the tile would keep its old value. The sum over the
+one-element vector drops the labels and the term counts. (Written the other way round, without the
+group's `or vector(0)`, the dropped term leaves the sum empty and the tile shows no value at all; it
+was written that way first and the tile went blank, which is how the trap was found.)
+
+The two DaemonSet terms were rewritten in the same change, and one of them was wrong in a way that
+mattered. The `absent()` over the ready count carries `namespace`/`daemonset` too, so it had the same
+label trap — the agent outage those terms exist for would have been dropped from the sum. The
+comparison was worse: a plain `<` keeps the ready count as its value, so `0 < 2` — the whole DaemonSet
+down — is a sample of `0`, which the tile read as calm. Both are now `sum(...)` and `!= bool`.
 
 The first version had a top term that counted `ALERTS{alertname=~"Security.*"}` — and it was dead
 on arrival. **Grafana evaluates every rule in this cluster**, so Prometheus's `ALERTS` family is

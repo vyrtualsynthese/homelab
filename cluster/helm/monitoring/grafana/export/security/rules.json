@@ -455,7 +455,7 @@
         "datasourceUid": "PBFA97CFB590B2093",
         "model": {
           "editorMode": "code",
-          "expr": "(time() - homelab_security_exporter_last_success_timestamp_seconds > 600) or absent(homelab_security_exporter_last_success_timestamp_seconds) or absent(fw_bouncer_banned_ips) or absent(cs_active_decisions) or absent(cs_parser_hits_ok_total) or (kube_daemonset_status_number_ready{namespace=\"security\",daemonset=\"crowdsec-agent\"} < kube_daemonset_status_desired_number_scheduled{namespace=\"security\",daemonset=\"crowdsec-agent\"}) or absent(kube_daemonset_status_number_ready{namespace=\"security\",daemonset=\"crowdsec-agent\"}) or vector(0)",
+          "expr": "(time() - homelab_security_exporter_last_success_timestamp_seconds > 600) or absent(homelab_security_exporter_last_success_timestamp_seconds) or absent(fw_bouncer_banned_ips) or absent(cs_active_decisions) or absent(cs_parser_hits_ok_total) or (sum(kube_daemonset_status_number_ready{namespace=\"security\",daemonset=\"crowdsec-agent\"}) != bool sum(kube_daemonset_status_desired_number_scheduled{namespace=\"security\",daemonset=\"crowdsec-agent\"})) or absent(kube_daemonset_status_number_ready{namespace=\"security\",daemonset=\"crowdsec-agent\"}) or absent(cs_features{feature=\"waf\",type=\"appsec\"}) or vector(0)",
           "instant": true,
           "intervalMs": 1000,
           "maxDataPoints": 43200,
@@ -547,11 +547,11 @@
         }
       }
     ],
-    "updated": "2026-11-25T16:30:45Z",
+    "updated": "2026-12-10T00:43:18Z",
     "noDataState": "Alerting",
     "execErrState": "Alerting",
     "annotations": {
-      "description": "One of the four inputs stopped: the exporter has not read the API for ten minutes, a family it publishes is gone, an agent pod of the crowdsec-agent DaemonSet is not ready, or no line reached the access log for ten minutes. The traffic never pauses that long on this cluster \u2014 the quietest ten-minute window held 50 lines \u2014 so silence is a dead tail, not a quiet night. Check `kubectl -n security get pods`: an agent stuck at `Init:0/1` whose init log ends in `403 ... user already exist` is the registration trap, and its recovery is in docs/runbooks/crowdsec.md. Also check the fluent-bit DaemonSet; the dashboard's *Posture* tile carries the exporter's age.",
+      "description": "One of the five inputs stopped: the exporter has not read the API for ten minutes, a family it publishes is gone, the crowdsec-appsec component's scrape is gone, an agent pod of the crowdsec-agent DaemonSet is not ready, or no line reached the access log for ten minutes. The traffic never pauses that long on this cluster \u2014 the quietest ten-minute window held 50 lines \u2014 so silence is a dead tail, not a quiet night. Check `kubectl -n security get pods`: a missing crowdsec-appsec pod is the silent one \u2014 the WAF is fail-open, so the sign-in page keeps answering without being inspected; an agent stuck at `Init:0/1` whose init log ends in `403 ... user already exist` is the registration trap, and its recovery is in docs/runbooks/crowdsec.md. Also check the fluent-bit DaemonSet; the dashboard's *Posture* tile carries the exporter's age.",
       "summary": "The security pipeline is blind"
     },
     "labels": {

@@ -8,8 +8,8 @@
 > **Use it when** a chatty address is being refused, a legitimate visitor was banned, the sign-in
 > page is being hammered, a WAF alert needs reading, or the `SecurityStackBlind` alert says the stack
 > has stopped seeing anything · **Verified** partly: proof 5 ran on 2026-11-27 and was re-checked on
-> 2026-12-08, proof 8 on 2026-12-10, the reboot recovery on 2026-12-05, proofs 1–4, 6 and 7 have
-> not · **Kind:** how-to
+> 2026-12-08, proofs 8 and 9 on 2026-12-10, the reboot recovery on 2026-12-05, proofs 1–4, 6 and 7
+> have not · **Kind:** how-to
 >
 > **Sources** `cluster/helm/security/crowdsec/values.yaml`, `cluster/helm/authentik/values.yaml`
 > (the server's log level), `cluster/helm/platform/traefik/values.yaml` and
@@ -18,8 +18,8 @@
 > `ansible/roles/crowdsec/tasks/main.yml`, `ansible/roles/crowdsec/templates/bouncer.yaml.j2`,
 > `cluster/helm/monitoring/prometheus/values.yaml`
 
-**Status: pending — proof 5 was run on 2026-11-27 and re-checked on 2026-12-08, and proof 8 on
-2026-12-10; proofs 1–4, 6 and 7 have not been run.**
+**Status: pending — proof 5 was run on 2026-11-27 and re-checked on 2026-12-08, and proofs 8 and 9
+on 2026-12-10; proofs 1–4, 6 and 7 have not been run.**
 
 Four pieces do the work. The **agent** reads logs and turns a pattern it recognises into a
 **decision** (CrowdSec's instruction to refuse one address for a while). The **LAPI** (CrowdSec's
@@ -175,6 +175,38 @@ the burst in proof 3 come from a LAN machine.
    probe is the designed behaviour, not a failure; to see the alert, read `cscli appsec-rules list`,
    pick two in-band rules, and send a payload for each from the same phone inside a minute. CRS
    remains out-of-band throughout: its config is in the list, and no CRS rule can block on its own.
+||||||| parent of 2d215240 (🚀 feat(security): alert when the AppSec scrape is gone)
+9. **A dead WAF reaches a person.** The middleware is fail-open, so a stopped component changes
+   nothing a visitor sees: no refused request, no error, only the scrape gone. Two dead ends first.
+   Scaling the Deployment down is reverted by the `crowdsec` Application's automated self-heal inside
+   twenty seconds. A deny-all `NetworkPolicy` stopped working on 2026-12-10, when `security` gained an
+   ingress floor: NetworkPolicies are additive, so a second policy cannot take away what the floor
+   grants Prometheus on `6060`. Take the scrape away at the pod instead, which nothing reconciles:
+
+   ```bash
+   kubectl -n security annotate pod <appsec pod> prometheus.io/port=1 --overwrite
+   ```
+
+   Prometheus moves the target to `:1` and `up` reads `0` within a scrape interval; the `cs_features`
+   series then expires with the five-minute lookback — a moved target is not staled at once, so allow
+   up to five minutes more than the rule's own `for`. `absent(cs_features{feature="waf",type="appsec"})`
+   reads `1` when it does, `SecurityStackBlind` goes Pending and fires five minutes later, its
+   description naming the crowdsec-appsec component, while
+   `https://authentik.kub.home.ashudev.com/` answers `302` the whole time — the silent failure the
+   term exists for. Annotate `prometheus.io/port=6060` back; the rule returns to Normal once the next
+   scrape succeeds and the next evaluation runs, about two minutes measured.
+
+   **2026-12-10 — proved, twice.** The first run at 00:11Z used an empty-ingress policy, because the
+   floor had not landed yet: `crowdsec-appsec` was `1/1 Running` on `nas`, the series was gone and
+   `up{namespace="security",pod=~"crowdsec-appsec.*"}` read `0` at 00:12:41Z, and the rule fired at
+   00:17:55Z. The second run at 00:20Z, with the floor live, annotated the pod's
+   `prometheus.io/port` to `1`: `up` read `0` on `10.42.1.28:1`, the `cs_features` series had expired
+   by 00:26:08Z — where the rule was observed Pending, its true start being a moment earlier — and it
+   was Alerting by 00:30:22Z. The port was restored at 00:30:25Z and the rule was Normal by 00:32:18Z.
+   Both runs answered `302` on the sign-in route throughout. The Security dashboard's *Danger state*
+   tile gained the same term in the same change:
+   it read `1` with the WAF already dead before that, and `2` while the WAF was dead once the term was
+   live.
 
    **2026-12-10 — proved.** After ArgoCD synced `develop` `992a5909`, `appsec-acquis-config` carried
    `appsec_configs: [crowdsecurity/appsec-default, crowdsecurity/crs]`, and the new pod's log printed
@@ -187,15 +219,15 @@ the burst in proof 3 come from a LAN machine.
 
 ## When these were last run
 
-Proof 5 was run on 2026-11-27 and re-checked a week later, on 2026-12-08, and proof 8 on 2026-12-10,
-each with its command and its output under it. Proofs 1–4, 6 and 7 have not been run, so apart from
-those two nothing above has been observed on this cluster: it is what the code is meant to do, not a
-record of a ban. When the others are run, the operator writes one dated line per proof under the list
-above with the command and the output it gave, and the shelf row's status becomes `proved <date>`; in
-the same commit this opening sentence becomes the dated result, and the banner's **Verified** and
-this page's **Status:** line are replaced by that date, so a `proved` shelf row never sits above a
-body that still says the proofs were never run. One proof that fails is a fix to the chart or the
-role, not a note here.
+Proof 5 was run on 2026-11-27 and re-checked a week later, on 2026-12-08, and proofs 8 and 9 on
+2026-12-10, each with its command and its output under it. Proofs 1–4, 6 and 7 have not been run, so
+apart from those three nothing above has been observed on this cluster: it is what the code is meant
+to do, not a record of a ban. When the others are run, the operator writes one dated line per proof
+under the list above with the command and the output it gave, and the shelf row's status becomes
+`proved <date>`; in the same commit this opening sentence becomes the dated result, and the banner's
+**Verified** and this page's **Status:** line are replaced by that date, so a `proved` shelf row never
+sits above a body that still says the proofs were never run. One proof that fails is a fix to the
+chart or the role, not a note here.
 
 ## Undo a ban
 
@@ -274,10 +306,16 @@ inside the router: at the default, about twenty-six concurrent 10 MB posts would
 router's 256Mi limit and taken every route down with it. A sign-in form is a few kilobytes, and the
 rest of a larger body is still forwarded unchanged — only what the WAF reads is shortened.
 
-The cost of that choice is that an AppSec outage is **silent** — the sign-in page keeps working. The
-visible signal is that `cs_features{feature="waf"}` and the `cs_appsec_*` families disappear from
-Prometheus; the component's `/metrics` is scraped on `6060`. `SecurityStackBlind` does not read those
-yet, so a missing `crowdsec-appsec` pod is a manual check until card #1239 adds the term.
+The cost of that choice is that an AppSec outage is **silent** — the sign-in page keeps working, and a
+dead WAF produces no `403` and no rule hit, which are the signals a WAF alert would read. The visible
+signal is that the component's scrape stops: the `cs_features{feature="waf",type="appsec"}` series and
+the `cs_appsec_*` families it publishes leave Prometheus, whose scrape of the pod's `/metrics` on
+`6060` is the only thing watching it. (`cs_features{feature="waf"}` on its own does not disappear: the
+LAPI and the agents publish it too, valued `0`.) `SecurityStackBlind` reads that scrape
+since 2026-12-10 (card #1239) through `absent(cs_features{feature="waf",type="appsec"})`, so a missing
+or unreachable `crowdsec-appsec` pod pages instead of waiting for someone to notice. The selector has
+to name `type="appsec"`: the LAPI and the agents publish `cs_features{feature="waf"}` too, valued `0`,
+so the bare family-wide `absent()` would stay green.
 
 The `cs_appsec_*` families attribute traffic to the **caller**, not the visitor:
 `cs_appsec_reqs_total` and `cs_appsec_rule_hits` carry `source` = the address of the component that
@@ -428,15 +466,18 @@ outage is not silent from 2026-12-04 onward.
 ## When a rule says the stack is blind
 
 `SecurityStackBlind` fires when no new line reaches the log, when the agent has not parsed one, when
-an agent pod of the DaemonSet is not ready, when the LAPI is unreachable, or when the bouncer's
-listener is down. In order:
+an agent pod of the DaemonSet is not ready, when the AppSec component's scrape is gone, when the LAPI
+is unreachable, or when the bouncer's listener is down. In order:
 
 1. `kubectl -n security get pods` — an `Init:0/1` agent is normally `wait-for-lapi`, so check the LAPI
    first; if its init log says `403 ... user already exist`, nothing is wrong with the LAPI and it is
    the registration trap: [delete the pod](#an-agent-that-will-not-start). The `agent-guard` CronJob
    deletes such a pod within about five minutes on its own; if it is still there after ten, suspect
    the guard (see its Job logs) before deleting by hand. Two agent pods are expected, one per node;
-   one missing is the node's file, not the detector.
+   one missing is the node's file, not the detector. A `crowdsec-appsec` pod that is Running and
+   Ready can still be the fault: check `up{namespace="security",pod=~"crowdsec-appsec.*"}` — `0`
+   means its `/metrics` on `6060` is not being scraped, or something between Prometheus and the pod
+   is blocking the scrape. The WAF is fail-open, so the sign-in page keeps answering either way.
 2. `kubectl -n security logs ds/crowdsec-agent | grep -i 'file\|parse\|acquis'` — a parser that
    matches nothing says so once and then stays quiet.
 3. `tail -c 200 /var/log/traefik/access.log` on `streaming` — no recent timestamp means the router
