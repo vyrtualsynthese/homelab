@@ -141,8 +141,11 @@ redirects to it after the LAN check.
 
 ## First run and the token
 
-The builder reads the token from Secret `github-docs-ro` key `token`, seeded from the machine token in
-`~/.config/secrets/keys.env` — no GitHub UI step. First run, rotation and rollback are in
+The builder reads the token from Secret `github-docs-ro` key `token`, fed from `GITHUB_DOCS_READ_TOKEN`
+in `~/.config/secrets/keys.env` — no GitHub UI step beyond creating that token. At the start of every
+run it proves the token is read-only: GitHub reports no permission list for a fine-grained token, so it
+deletes a git ref that cannot exist and requires the refusal (`403`); a token that can write answers
+`422` and the run stops before anything is built. First run, rotation and rollback are in
 `docs/runbooks/docs-site-first-run.md`.
 
 ## Rendering locally

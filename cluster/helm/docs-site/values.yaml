@@ -28,7 +28,7 @@ builder:
   # builder records this in its state so a deploy retries the pairs the
   # previous build failed; without it, a manifest-only fix would leave them
   # parked until each branch head moved.
-  revision: "6"
+  revision: "7"
   resources:
     requests:
       cpu: 100m
@@ -56,7 +56,8 @@ node: nuc0
 
 secret:
   # Created by hand, see docs/runbooks/docs-site-first-run.md. Fine-grained
-  # token, Contents: read and Metadata: read only.
+  # token, Contents: read and Metadata: read only; the builder refuses a token
+  # that can write, so a wrong one stops the job instead of publishing with it.
   name: github-docs-ro
   key: token
 
