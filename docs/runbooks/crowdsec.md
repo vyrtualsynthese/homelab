@@ -175,7 +175,6 @@ the burst in proof 3 come from a LAN machine.
    probe is the designed behaviour, not a failure; to see the alert, read `cscli appsec-rules list`,
    pick two in-band rules, and send a payload for each from the same phone inside a minute. CRS
    remains out-of-band throughout: its config is in the list, and no CRS rule can block on its own.
-||||||| parent of 2d215240 (🚀 feat(security): alert when the AppSec scrape is gone)
 9. **A dead WAF reaches a person.** The middleware is fail-open, so a stopped component changes
    nothing a visitor sees: no refused request, no error, only the scrape gone. Two dead ends first.
    Scaling the Deployment down is reverted by the `crowdsec` Application's automated self-heal inside
@@ -224,8 +223,9 @@ Proof 5 was run on 2026-11-27 and re-checked a week later, on 2026-12-08, and pr
 apart from those three nothing above has been observed on this cluster: it is what the code is meant
 to do, not a record of a ban. When the others are run, the operator writes one dated line per proof
 under the list above with the command and the output it gave, and the shelf row's status becomes
-`proved <date>`; in the same commit this opening sentence becomes the dated result, and the banner's
-**Verified** and this page's **Status:** line are replaced by that date, so a `proved` shelf row never
+`proved <date>`; in the same commit this opening sentence becomes the dated result, the banner's
+**Verified** and this page's **Status:** line are replaced by that date, and the fifth paragraph of
+[the security page](../security/README.md) is brought to the same state, so a `proved` shelf row never
 sits above a body that still says the proofs were never run. One proof that fails is a fix to the
 chart or the role, not a note here.
 
