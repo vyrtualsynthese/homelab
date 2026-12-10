@@ -56,57 +56,58 @@ traefik:
             - key: traefik
               path: traefik-bouncer-key
       # The vendored CrowdSec plugin, rendered by templates/plugin-configmap.yaml
-      # with one key per file. `items` is what restores the module's directory
-      # tree: a ConfigMap volume is flat, and Yaegi needs pkg/ and vendor/ where
-      # the Go source expects them. A key named here but absent from the
-      # ConfigMap fails the mount, which is the loud failure and the intended
-      # one. Regenerate this list with the procedure in
+      # with one key per file (`<path with / as ->`). `items` is what restores the
+      # module's directory tree: a ConfigMap volume is flat, and Yaegi needs pkg/
+      # and vendor/ where the Go source expects them. A key named here but absent
+      # from the ConfigMap fails the mount; a file added without a line here is
+      # NOT caught at mount time — hack/tests/test_traefik_crowdsec_plugin.py is
+      # the check for that direction. Regenerate this list with the procedure in
       # docs/runbooks/traefik-release.md § The CrowdSec plugin.
       - name: traefik-crowdsec-plugin
         configMap:
           name: traefik-crowdsec-plugin
           items:
-            - key: traefik-yml
+            - key: .traefik.yml
               path: .traefik.yml
             - key: LICENSE
               path: LICENSE
-            - key: ban-html
+            - key: ban.html
               path: ban.html
-            - key: bouncer-go
+            - key: bouncer.go
               path: bouncer.go
-            - key: captcha-html
+            - key: captcha.html
               path: captcha.html
-            - key: go-mod
+            - key: go.mod
               path: go.mod
-            - key: pkg-cache-cache-go
+            - key: pkg-cache-cache.go
               path: pkg/cache/cache.go
-            - key: pkg-captcha-captcha-go
+            - key: pkg-captcha-captcha.go
               path: pkg/captcha/captcha.go
-            - key: pkg-configuration-configuration-go
+            - key: pkg-configuration-configuration.go
               path: pkg/configuration/configuration.go
-            - key: pkg-ip-ip-go
+            - key: pkg-ip-ip.go
               path: pkg/ip/ip.go
-            - key: pkg-location-location-go
+            - key: pkg-location-location.go
               path: pkg/location/location.go
-            - key: pkg-logger-logger-go
+            - key: pkg-logger-logger.go
               path: pkg/logger/logger.go
-            - key: vendor-github-com-leprosus-golang-ttl-map--gitignore
+            - key: vendor-github.com-leprosus-golang-ttl-map-.gitignore
               path: vendor/github.com/leprosus/golang-ttl-map/.gitignore
-            - key: vendor-github-com-leprosus-golang-ttl-map-License-md
+            - key: vendor-github.com-leprosus-golang-ttl-map-License.md
               path: vendor/github.com/leprosus/golang-ttl-map/License.md
-            - key: vendor-github-com-leprosus-golang-ttl-map-Readme-md
+            - key: vendor-github.com-leprosus-golang-ttl-map-Readme.md
               path: vendor/github.com/leprosus/golang-ttl-map/Readme.md
-            - key: vendor-github-com-leprosus-golang-ttl-map-map-go
+            - key: vendor-github.com-leprosus-golang-ttl-map-map.go
               path: vendor/github.com/leprosus/golang-ttl-map/map.go
-            - key: vendor-github-com-maxlerebourg-simpleredis-LICENSE
+            - key: vendor-github.com-maxlerebourg-simpleredis-LICENSE
               path: vendor/github.com/maxlerebourg/simpleredis/LICENSE
-            - key: vendor-github-com-maxlerebourg-simpleredis-README-md
+            - key: vendor-github.com-maxlerebourg-simpleredis-README.md
               path: vendor/github.com/maxlerebourg/simpleredis/README.md
-            - key: vendor-github-com-maxlerebourg-simpleredis-simpleredis-go
+            - key: vendor-github.com-maxlerebourg-simpleredis-simpleredis.go
               path: vendor/github.com/maxlerebourg/simpleredis/simpleredis.go
-            - key: vendor-modules-txt
+            - key: vendor-modules.txt
               path: vendor/modules.txt
-            - key: version-go
+            - key: version.go
               path: version.go
 
   # Recreate, not a rolling update: a rolling one runs both pods together for a

@@ -21,8 +21,7 @@ MODULE = "github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin"
 
 def key_for(relative_path: str) -> str:
     """The ConfigMap key templates/plugin-configmap.yaml derives from a path."""
-    key = relative_path.replace("/", "-").replace(".", "-")
-    return key[1:] if key.startswith("-") else key
+    return relative_path.replace("/", "-")
 
 
 class PluginTests(unittest.TestCase):
