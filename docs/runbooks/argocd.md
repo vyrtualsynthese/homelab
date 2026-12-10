@@ -180,6 +180,14 @@ logs every session out once; that is the one logout left, and the reason
 CD leaves them behind, signing key included: no Application prunes them, so the CRDs
 (`<kind>.dex.coreos.com`) and their objects in `argocd` are deleted by hand when the release goes.
 
+The first start after the CRDs appear needs a second one. Dex creates the twelve CRDs, then lists the
+`connectors` resource before the API server has finished initializing the new type; the answer is
+`429 storage is (re)initializing`, Dex logs `failed to initialize server` and serves nothing —
+`/api/dex/keys` answers `502` and no single sign-on works. It does not retry, so run the rollout
+restart once more; the CRDs exist by then. Then `/api/dex/keys` answers the key set and
+`kubectl get signingkeies.dex.coreos.com -n argocd` lists `openid-connect-keys`. Measured on
+2026-12-10, on the first start after this page's `storage` block landed.
+
 ## What deleting the Application file does
 
 It removes the Application record and nothing else. No `resources-finalizer.argocd.argoproj.io` is
