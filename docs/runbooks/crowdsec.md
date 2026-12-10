@@ -8,7 +8,7 @@
 > **Use it when** a chatty address is being refused, a legitimate visitor was banned, the sign-in
 > page is being hammered, a WAF alert needs reading, or the `SecurityStackBlind` alert says the stack
 > has stopped seeing anything · **Verified** partly: proof 5 ran on 2026-11-27 and was re-checked on
-> 2026-12-08, the reboot recovery on 2026-12-05, proofs 1–4, 6 and 7 have not · **Kind:** how-to
+> 2026-12-08, the reboot recovery on 2026-12-05, proofs 1–4 and 6–8 have not · **Kind:** how-to
 >
 > **Sources** `cluster/helm/security/crowdsec/values.yaml`, `cluster/helm/authentik/values.yaml`
 > (the server's log level), `cluster/helm/platform/traefik/values.yaml` and
@@ -17,15 +17,16 @@
 > `ansible/roles/crowdsec/tasks/main.yml`, `ansible/roles/crowdsec/templates/bouncer.yaml.j2`,
 > `cluster/helm/monitoring/prometheus/values.yaml`
 
-**Status: pending — proof 5 was run on 2026-11-27 and re-checked on 2026-12-08; proofs 1–4, 6 and 7
+**Status: pending — proof 5 was run on 2026-11-27 and re-checked on 2026-12-08; proofs 1–4 and 6–8
 have not been run.**
 
 Four pieces do the work. The **agent** reads logs and turns a pattern it recognises into a
 **decision** (CrowdSec's instruction to refuse one address for a while). The **LAPI** (CrowdSec's
 local API) is the database of decisions and the endpoint every enforcer reads. The **firewall
 bouncer** is the host service that turns a decision into a dropped packet. The **AppSec component**
-is a WAF: it looks at the request Traefik sends it, not at the address's behaviour, and in this first
-phase it alerts without blocking. The agent is a DaemonSet
+is a WAF: it looks at the request Traefik sends it, not at the address's behaviour. It refuses a
+request that matches a known exploit (the in-band rules) and only alerts on the OWASP Core Rule Set
+(CRS, out-of-band). The agent is a DaemonSet
 with one pod on each node that writes a log it reads — the router's on `streaming`, authentik's on
 `nuc0` — and the bouncer runs on `streaming` because that is where the routing is; the LAPI and
 AppSec run on `nas` because the LAPI's SQLite is state, and `nas` is where state is backed up.
@@ -37,7 +38,7 @@ AppSec run on `nas` because the LAPI's SQLite is state, and `nas` is where state
 | Agent | DaemonSet `crowdsec-agent`: one pod on `streaming`, one on `nuc0` | `kubectl -n security logs ds/crowdsec-agent` — add `-c crowdsec-agent` only if the pod ever gains a sidecar |
 | LAPI | Deployment `crowdsec-lapi`, node `nas` | `kubectl -n security logs deploy/crowdsec-lapi` |
 | AppSec (the WAF) | Deployment `crowdsec-appsec`, node `nas`, Service `crowdsec-appsec-service:7422` | `kubectl -n security logs deploy/crowdsec-appsec`; `cs_features{feature="waf"}` reads `1` on the pod's `/metrics` while it runs |
-| What the WAF has seen | the LAPI's alert list, scenario `crowdsec-appsec-outofband` | `kubectl -n security exec deploy/crowdsec-lapi -- cscli alerts list`; the web UI's Alerts tab reads the same list |
+| What the WAF has seen | the LAPI's alert list: scenario `crowdsec-appsec-outofband` for CRS, `crowdsec/appsec-vpatch` for an in-band block | `kubectl -n security exec deploy/crowdsec-lapi -- cscli alerts list`; the web UI's Alerts tab reads the same list |
 | What the agent reads | `/var/log/traefik/access.log` on `streaming`, and the authentik pods' CRI files under `/var/log/pods` on `nuc0` | `kubectl -n security exec ds/crowdsec-agent -- cat /etc/crowdsec/acquis.yaml`; `cscli metrics` on the same pod lists the sources it parsed |
 | Decisions | LAPI's SQLite, `local-path` claim on `nas` | `kubectl -n security exec deploy/crowdsec-lapi -- cscli decisions list` |
 | Whether CAPI is registered, and when it last pulled | the LAPI | `kubectl -n security exec deploy/crowdsec-lapi -- cscli capi status` for the registration; `cs_capi_last_pull_timestamp` in Prometheus for the pull, which reads `0` on a new pod until its first pull — a restart does not cost the identity, only that reading |
@@ -70,7 +71,7 @@ commands run on `streaming`, not on a laptop; the `kubectl` ones run from a lapt
 kubeconfig. The burst in proof 1 comes from a phone on mobile data; the LAN-side check in proof 2 and
 the burst in proof 3 come from a LAN machine.
 
-## The seven proofs, run once when each piece was built
+## The proofs, run once when each piece was built, and re-run when its config moves
 
 1. **A decision is created.** From an address outside the LAN — a phone on mobile data, against
    `https://ashuvidz.com` — request ten paths that do not exist, inside about ten seconds
@@ -137,26 +138,47 @@ the burst in proof 3 come from a LAN machine.
    runs on the node whose disk holds that line. A wrong password re-renders the form with `200`, so
    the router's access log is not evidence and `crowdsecurity/http-bf` cannot see the attempt. Undo
    the decision with the command below, or the phone stays refused for the decision's four hours.
-7. **The WAF sees the sign-in and does not block in phase one.** Four checks. First, the component:
+7. **The WAF sees the sign-in, and a CRS probe alerts without blocking.** Four checks. First, the
+   component:
    `kubectl -n security get pods -l type=appsec` is `Running` and `cs_features{feature="waf"}` reads
    `1` on its `/metrics` (`kubectl -n security exec deploy/crowdsec-appsec -- wget -qO-
    127.0.0.1:6060/metrics | grep 'cs_features.*waf'`; the image is Alpine and has `wget`, not
    `curl`). Second, a benign request keeps its answer:
    `curl -s -o /tmp/a -w '%{http_code}' https://authentik.kub.home.ashudev.com/` returns the same
    status as before the middleware (a `302` to the sign-in flow, not a `403`), and
-   `cs_appsec_reqs_total` on the AppSec pod rose. Third, a probe alerts without blocking: send one
-   request with a path-traversal sequence in the path or query
-   (`curl -s -o /dev/null -w '%{http_code}' --path-as-is 'https://authentik.kub.home.ashudev.com/../../etc/passwd'`);
-   the status is the app's own, not `403`, `cs_appsec_rule_hits{type="outofband"}` rises, and
-   `cscli alerts list` names `crowdsec-appsec-outofband` with the phone's address. Fourth, in a
+   `cs_appsec_reqs_total` on the AppSec pod rose. Third, a CRS probe: send one request with a
+   path-traversal sequence in the path or query
+   (`curl -s -o /dev/null -w '%{http_code}' --path-as-is 'https://authentik.kub.home.ashudev.com/../../etc/passwd'`)
+   from a phone on mobile data. CRS is out-of-band, so a request that only CRS matches alerts and is
+   not blocked: `cs_appsec_rule_hits{type="outofband"}` rises and `cscli alerts list` names
+   `crowdsec-appsec-outofband` with the phone's address. A `403` here is not a CRS block — an in-band
+   generic rule matched the same payload, which is proof 8 working; read `cs_appsec_rule_hits` by
+   `type` to say which layer answered. Fourth, in a
    browser: the sign-in page renders, a real sign-in succeeds, and a wrong password re-renders the
    form rather than a `403` or a blank page. The fourth is the operator's, because it needs a browser;
    the first three can run from a phone on mobile data.
+8. **The in-band rules refuse a known exploit.** Phase two's proof, and the one an operator runs
+   after a release that touches the AppSec config. Three checks, run from a phone on mobile data as
+   in proof 7. First, the three collections are installed: `kubectl -n security exec deploy/crowdsec-appsec
+   -- cscli collections list | grep appsec` names `appsec-crs`, `appsec-virtual-patching` and
+   `appsec-generic-rules`, and `cscli appsec-configs list` names `crowdsecurity/appsec-default` and
+   `crowdsecurity/crs`. Second, the virtual-patching probe upstream documents is refused:
+   `curl -s -o /dev/null -w '%{http_code}' https://authentik.kub.home.ashudev.com/.env` returns
+   `403` rather than the app's `404`, and `cs_appsec_rule_hits{type="inband"}` rose on the AppSec
+   pod — the `wget` above, with `grep 'cs_appsec_rule_hits.*inband'`. Third, the identity provider is
+   still usable: the sign-in page renders, a real sign-in succeeds, and a wrong password re-renders
+   the form.
+   A `403` is the whole check for one probe: the **`crowdsecurity/appsec-vpatch`** scenario is leaky
+   with a capacity of one distinct rule, so the LAPI raises its alert only when two different in-band
+   rules match from one address inside a minute. `cscli alerts list` showing nothing after a single
+   probe is the designed behaviour, not a failure; to see the alert, read `cscli appsec-rules list`,
+   pick two in-band rules, and send a payload for each from the same phone inside a minute. CRS
+   remains out-of-band throughout: its config is in the list, and no CRS rule can block on its own.
 
 ## When these were last run
 
 Proof 5 was run on 2026-11-27 and re-checked a week later, on 2026-12-08, with its command and its
-output under it. Proofs 1–4, 6 and 7 have not been run, so apart from proof 5 nothing above has been
+output under it. Proofs 1–4 and 6–8 have not been run, so apart from proof 5 nothing above has been
 observed on this cluster: it is what the code is meant to do, not a record of a ban. When the others
 are run, the operator writes one dated line per proof under the list above with the command and the
 output it gave, and the shelf row's status becomes `proved <date>`; in the same commit this opening
@@ -226,9 +248,13 @@ Three properties are deliberate:
 - **Mode `appsec`, not `live`.** The plugin's own IP check is off. The nftables bouncer already drops
   a banned address on every forwarded port, including the ones Traefik never sees; there is one
   enforcement point, and it is the firewall.
-- **Out-of-band only.** `crowdsecurity/appsec-crs` is installed, and its CRS rules alert through
-  `crowdsec-appsec-outofband` without blocking. A week with no CRS alert from normal use is the
-  evidence for phase two, which adds the in-band CVE rules (card #1229).
+- **Two rule layers.** `crowdsecurity/appsec-virtual-patching` and
+  `crowdsecurity/appsec-generic-rules` are in-band: a request matching a known-exploited CVE or a
+  generic attack signature is refused with `403` before it reaches authentik. `crowdsecurity/crs`
+  stays out-of-band: a CRS match raises an alert through `crowdsec-appsec-outofband` and never blocks
+  by itself. The in-band collections were added after phase one's week with five CRS alerts and no
+  false positive from the operator's own use (design §6.3, card #1229). The acquisition lists both
+  configs, `crowdsecurity/appsec-default` first and `crowdsecurity/crs` second.
 
 Every AppSec failure knob is `false`: if the component is down, unreachable, or cannot buffer a body,
 the request proceeds. A WAF that takes the identity provider down with it is worse than no WAF. The
@@ -296,6 +322,24 @@ written and the LAPI keeps recording decisions — they simply have no enforcer.
 choose while a false positive is being understood, rather than deleting decisions one at a time.
 Re-enable by starting the service again: the bouncer re-reads the current decisions, including any
 that accumulated while it was stopped.
+
+### Stop the WAF blocking without stopping the firewall
+
+An in-band `403` is AppSec refusing the request itself, not a decision, so the commands above do not
+stop it: with the bouncer stopped, a request matching a virtual-patching or generic rule is still
+refused. That matters on the sign-in page, where a false positive is a lockout. Two git changes undo
+it, in order of how much protection they give up:
+
+- Drop `crowdsecurity/appsec-virtual-patching` and `crowdsecurity/appsec-generic-rules` from
+  `appsec.env.COLLECTIONS` in `cluster/helm/security/crowdsec/values.yaml`, leave
+  `crowdsecurity/appsec-crs`, and push it; ArgoCD re-syncs and the AppSec pod comes back alert-only,
+  as it was in phase one. The sign-in page stops refusing.
+- Take the WAF off the route entirely, without touching the component: remove
+  `kube-system-crowdsec-appsec@kubernetescrd` from the authentik route in
+  `cluster/helm/authentik/` and re-sync. That is also the recovery for a plugin that fails to load
+  (above), and it keeps the AppSec pod running so its metrics stay visible while the block is off.
+
+Both are commits, never a `kubectl edit`: the Application's self-heal puts a hand edit back.
 
 ## An agent that will not start
 

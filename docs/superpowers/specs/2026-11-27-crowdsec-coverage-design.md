@@ -2,11 +2,12 @@
 
 2026-11-27.
 
-> **Status: A merged; B implemented, its proof outstanding; C not planned.** Workstream A is built
-> and live, with the blocklist filter corrected in PR #1672; proof 5 passed on 2026-11-27 and proofs
-> 1–4 are outstanding. Workstream B is on its branch, planned in
+> **Status: A merged; B implemented, its proof outstanding; C implemented, both phases.** Workstream
+> A is built and live, with the blocklist filter corrected in PR #1672; proof 5 passed on 2026-11-27
+> and proofs 1–4 are outstanding. Workstream B is on its branch, planned in
 > `docs/superpowers/plans/2026-12-02-crowdsec-authentik-brute-force.md`; proof 6 is what is left. C
-> is not planned yet.
+> shipped in two phases: 3a (the AppSec component and out-of-band CRS) on 2026-12-02, and 3b (the
+> in-band virtual-patching and generic rules) on its branch, card #1229.
 
 ## Intent
 
@@ -386,7 +387,11 @@ estimated here.
 - A benign request to the authentik host returns the same status and body as before the middleware,
   and appears in the AppSec access metrics.
 - A request carrying a known CRS test payload (a path-traversal probe is enough) produces an alert
-  and **does not** block in phase one, and blocks in phase two.
+  and **does not** block in either phase: CRS is out-of-band throughout. Phase two is proved with an
+  in-band payload instead — `/.env`, the probe upstream documents for virtual patching, which now
+  returns `403`. **Corrected 2026-12-10:** a CRS probe no in-band rule also matches still alerts and
+  does not block; a probe that returns `403` matched an in-band generic rule, which is phase two
+  working. Read `cs_appsec_rule_hits` by `type` to tell the two layers apart.
 - Phase two is only entered after a week with zero CRS alerts from the operator's own use.
 
 Since this touches what a browser sees, the change is verified in a browser as well: the sign-in
@@ -403,7 +408,7 @@ a component and a plugin that both need their own proof before a request depends
 | 1 | Workstream A + the alert fix | `cs_features{capi}=1`, no LAN address banned, no `SecurityBanBurst` |
 | 2 | Workstream B | the four proofs in the runbook pass |
 | 3a | AppSec install, CRS out-of-band, authentik route | a week of zero false positives |
-| 3b | in-band CVE rules | — |
+| 3b | in-band virtual-patching and generic rules | — |
 
 ## 8. Verification
 
@@ -430,7 +435,7 @@ observable facts, not on a rendered manifest:
 | The second agent widens `allowed_ranges` | one /24, documented, and the failure mode of a missing range is a crash-looping init container, not a silent hole |
 | The DaemonSet's empty `/var/log/traefik` on `nuc0` | read-only mount, no writer, noted in the values file |
 | A Traefik plugin is downloaded at startup | pinned `v1.8.2`; a failed download leaves Traefik without the middleware, which the AppSec metric check catches |
-| AppSec blocks the operator out of the identity provider | phase one cannot block; phase two's in-band rules are CVE-specific; fail-open on AppSec unavailability |
+| AppSec blocks the operator out of the identity provider | phase two's in-band rules are virtual-patching and generic signatures; a false positive is undone by dropping the two in-band collections from `COLLECTIONS` and re-syncing, which is the runbook's stop-the-WAF-blocking step; fail-open on AppSec unavailability |
 | A WAF false positive on a password field | phase one is exactly the instrument that finds it, on the one route users sign in through |
 
 ## 10. Documentation changes
