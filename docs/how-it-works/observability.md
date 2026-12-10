@@ -96,7 +96,9 @@ Health.
   rules watch that disk coarser.
 - **Backup freshness is a CronJob age, not a repository fact**: `BackupStreamStale` reads
   `kube_cronjob_status_last_successful_time`, and the verifier reads each repository's newest
-  snapshot. Neither proves a restored file, which is why the drill log matters
+  snapshot. The second copy has the same shape one provider further out: `BackupCopyStale` reads
+  `backup-copy`'s last success, and nothing lists the Scaleway snapshots themselves. Neither proves a
+  restored file, which is why the drill log matters
   ([Backups](backups.md), [`runbooks/restore.md`](../runbooks/restore.md)).
 - **No vulnerability scanning**: nothing reports which flaws the running images carry.
 - **The public names are probed, narrowly**: a blackbox prober on `nas` checks three HTTPS endpoints
