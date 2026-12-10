@@ -91,3 +91,19 @@ class PeerShapeTests(unittest.TestCase):
             "from": [{"ipBlock": {"cidr": "192.0.2.10/32"}}],
             "ports": [{"protocol": "TCP", "port": 443}],
         }])
+
+    def test_a_range_peer_is_refused(self):
+        # One address is the whole justification for a cidr peer; a range
+        # admits callers nobody named, and a typo (`0.0.0.0/0`) would open the
+        # port to every pod and host the network reaches.
+        path = self.render_values({
+            "defaultDeny": True,
+            "accept": [{
+                "name": "probe",
+                "podSelector": {"app.kubernetes.io/name": "probe"},
+                "from": [{"cidr": "192.0.2.0/24", "ports": [443]}],
+            }],
+        })
+        with self.assertRaises(subprocess.CalledProcessError) as caught:
+            render(path, "probe")
+        self.assertIn("one address", caught.exception.stderr)

@@ -61,7 +61,7 @@ A values file is the matrix a reviewer reads. `accept[].from[]` takes:
 |---|---|
 | `namespace` | a pod in that namespace, matched through `kubernetes.io/metadata.name`; omit it for this namespace |
 | `podSelector` | narrow to these pod labels; with `namespace` it names one pod of another namespace |
-| `cidr` | an address, not a pod, rendered as `ipBlock` — the one shape a host service on a node needs. It takes no `namespace` and no `podSelector` |
+| `cidr` | one address, not a pod, rendered as `ipBlock` — the shape a host service on a node needs. `/32` only (`/128` for IPv6), and it takes no `namespace` and no `podSelector` |
 | `ports` | the TCP ports that peer may use, as numbers |
 
 Application consumers in another namespace name that namespace and no pod, because their pod labels come
