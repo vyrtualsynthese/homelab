@@ -27,6 +27,12 @@ gpu-operator:
   operator:
     repository: nvcr.io/nvidia
     image: gpu-operator
+    # The manager joins `image:` with a sibling `version:` and drops the
+    # `repository:` beside it, so it would look up `gpu-operator` on Docker Hub.
+    # The annotation names the full path; .github/renovate.json switches the
+    # bare lookup off. `image:` is still read for the sibling version, so a bump
+    # below has to move every `image: gpu-operator` twin with it.
+    # renovate: datasource=docker depName=nvcr.io/nvidia/gpu-operator
     version: v26.7.3
     # The operator keeps its CRDs on uninstall. The cutover uninstalls the
     # hand-installed release before ArgoCD syncs this chart, and the existing
@@ -59,6 +65,7 @@ gpu-operator:
   validator:
     repository: nvcr.io/nvidia
     image: gpu-operator
+    # renovate: datasource=docker depName=nvcr.io/nvidia/gpu-operator
     version: v26.7.3
     # The validator runs to completion per rollout; its memory is a transient.
     resources:
@@ -71,6 +78,7 @@ gpu-operator:
   toolkit:
     repository: nvcr.io/nvidia/k8s
     image: container-toolkit
+    # renovate: datasource=docker depName=nvcr.io/nvidia/k8s/container-toolkit
     version: v1.19.0
     # K3s keeps containerd under /var/lib/rancher/k3s and listens on its own
     # socket. These four values are the whole reason this file exists: without
@@ -95,6 +103,7 @@ gpu-operator:
   devicePlugin:
     repository: nvcr.io/nvidia
     image: k8s-device-plugin
+    # renovate: datasource=docker depName=nvcr.io/nvidia/k8s-device-plugin
     version: v0.19.0
     resources:
       requests:
@@ -106,6 +115,7 @@ gpu-operator:
   gfd:
     repository: nvcr.io/nvidia
     image: k8s-device-plugin
+    # renovate: datasource=docker depName=nvcr.io/nvidia/k8s-device-plugin
     version: v0.19.0
     resources:
       requests:
@@ -117,6 +127,7 @@ gpu-operator:
   dcgmExporter:
     repository: nvcr.io/nvidia/k8s
     image: dcgm-exporter
+    # renovate: datasource=docker depName=nvcr.io/nvidia/k8s/dcgm-exporter
     version: 4.5.1-4.8.0-distroless
     # This container holds ~530 MiB for its whole life: it embeds nv-hostengine
     # rather than talking to a standalone DCGM, which is why the limits sit far
@@ -134,6 +145,7 @@ gpu-operator:
     # ever replaced.
     repository: nvcr.io/nvidia/cloud-native
     image: k8s-mig-manager
+    # renovate: datasource=docker depName=nvcr.io/nvidia/cloud-native/k8s-mig-manager
     version: v0.14.0
     resources:
       requests:

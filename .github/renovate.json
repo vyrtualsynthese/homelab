@@ -30,7 +30,7 @@
   "customManagers": [
     {
       "customType": "regex",
-      "description": "A pin in a chart's values.yaml that is not an `image:` block, written as `# renovate: datasource=<ds> depName=<package>` on the line above the value. Today that is qBittorrent's VueTorrent release, the Alpine base of its installer, and n8n's tag (read from GitHub releases because Docker Hub carries no prerelease flag). The key list is deliberately narrow: an `image:` block's `tag:` is already read by the helm-values manager, so a `tag:` only comes through here when it carries the annotation, and the packageRules switch the docker entry off.",
+      "description": "A pin in a chart's values.yaml that is not an `image:` block, written as `# renovate: datasource=<ds> depName=<package>` on the line above the value. Today that is qBittorrent's VueTorrent release, the Alpine base of its installer, n8n's tag (read from GitHub releases because Docker Hub carries no prerelease flag), and the five GPU Operator images, whose chart writes each image as `repository` + `image` + `version` — three keys the helm-values manager joins wrongly, so their annotations name the full `nvcr.io/...` path. The key list is deliberately narrow: an `image:` block's `tag:` is already read by the helm-values manager, so a `tag:` only comes through here when it carries the annotation, and the packageRules switch the docker entry off.",
       "managerFilePatterns": [
         "/^cluster\\/helm\\/.+\\/values\\.ya?ml$/"
       ],
@@ -87,6 +87,20 @@
       ],
       "matchPackageNames": [
         "n8nio/n8n"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "The GPU Operator chart writes every NVIDIA image as a `repository` + `image` + `version` triplet, and the helm-values manager joins `image:` with the sibling `version:` while dropping the `repository:` beside it. It therefore looked up the bare names below on Docker Hub, where none of them exists, and the nightly run reported six lookup failures (issue #135). Each `version:` in cluster/helm/platform/gpu-operator/values.yaml now carries an annotation with the full `nvcr.io/...` path; this rule switches the bare lookups off so the same pin is not read twice.",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "gpu-operator",
+        "container-toolkit",
+        "k8s-device-plugin",
+        "dcgm-exporter",
+        "k8s-mig-manager"
       ],
       "enabled": false
     },
