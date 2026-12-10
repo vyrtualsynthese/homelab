@@ -2502,12 +2502,21 @@ def resolve_invisible(
     about a repository that no longer exists is worse than saying nothing. A
     forgotten repository loses the tree it published, unless the caller may not
     write (`remove_sites=False`, a dry run).
+
+    One 404 is enough to forget, and that is a decision rather than an oversight.
+    A fine-grained token answers the same 404 for a repository outside its
+    selection as for a repository that is gone, so no guard can tell the two
+    apart: a second 404 a run later says the same thing, and an unauthenticated
+    lookup proves only that a *public* repository still exists. Several in one
+    run is the shape a narrowed token takes, so that case says so on one line
+    instead of one line per repository.
     """
     known = {repo_of(key) for key in state["refs"] if isinstance(key, str)}
     known.update(state.get("invisible") or [])
     vanished = sorted(known - set(listed))
     invisible: list[str] = []
     readable_again: list[str] = []
+    forgotten: list[str] = []
 
     for name in vanished:
         try:
@@ -2525,15 +2534,24 @@ def resolve_invisible(
         if answer == "readable":
             readable_again.append(name)
         elif answer == "gone":
-            if not forget_repo(
-                state, name, site_root if remove_sites else None
-            ) and name in (state.get("invisible") or []):
+            if forget_repo(state, name, site_root if remove_sites else None):
+                forgotten.append(name)
+            elif name in (state.get("invisible") or []):
                 # The tree could not be removed. A name with no `refs` rows has
                 # this list as its only trace, so dropping it would leave a
                 # served tree nothing remembers and no run retries.
                 invisible.append(name)
         else:
             invisible.append(name)
+
+    if len(forgotten) > 1:
+        # The line names the action, because an alert reads it rather than a person:
+        # one repository gone is a deletion, several in one run is a narrowed token.
+        names = ", ".join(forgotten)
+        print(
+            f"# removal burst: {len(forgotten)} repositories forgotten in one run"
+            f" ({names}); check that the token still selects them"
+        )
 
     state["invisible"] = sorted(invisible)
     return readable_again

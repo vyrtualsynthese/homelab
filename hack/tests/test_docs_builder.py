@@ -1368,6 +1368,52 @@ class DocsBuilderTest(unittest.TestCase):
         )
         self.assertNotIn("gone/main", state["refs"])
 
+    def test_a_deleted_repository_removal_is_said_on_one_line(self) -> None:
+        """The line an alert reads exists for a single removal, and says what happened."""
+        state = {"refs": {"solo/main": {"status": "ok"}}, "invisible": []}
+        original = self.build.probe_repo
+        self.build.probe_repo = lambda name: "gone"
+        try:
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.build.resolve_invisible(state, [])
+        finally:
+            self.build.probe_repo = original
+        printed = out.getvalue()
+        self.assertIn(
+            "# forgot solo: GitHub answers 404, so the repository is gone", printed
+        )
+        self.assertNotIn(
+            "removal burst", printed, "one deletion was reported as a burst"
+        )
+
+    def test_a_run_that_forgets_several_says_so_for_the_alert(self) -> None:
+        """One 404 deletes; several in one run is the narrowed-token shape.
+
+        A fine-grained token answers the same 404 for a repository outside its
+        selection, so the builder cannot tell that from a deletion. It deletes
+        either way and prints this line, which the `DocsSiteRemovalBurst` rule
+        matches, so the deletion is not silent.
+        """
+        state = {
+            "refs": {"gone-a/main": {"status": "ok"}, "gone-b/main": {"status": "ok"}},
+            "invisible": [],
+        }
+        original = self.build.probe_repo
+        self.build.probe_repo = lambda name: "gone"
+        try:
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.build.resolve_invisible(state, [])
+        finally:
+            self.build.probe_repo = original
+        self.assertIn(
+            "# removal burst: 2 repositories forgotten in one run"
+            " (gone-a, gone-b); check that the token still selects them",
+            out.getvalue(),
+        )
+        self.assertEqual(state["refs"], {}, "a burst kept state rows")
+
     def test_a_github_outage_does_not_fail_the_run(self) -> None:
         """An unreachable GitHub builds nothing, and breaks nothing either.
 
