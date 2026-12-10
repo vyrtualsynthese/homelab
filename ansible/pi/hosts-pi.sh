@@ -67,6 +67,15 @@ SSHD_CONFIG="/etc/ssh/sshd_config"
 SSHD_DROPIN="/etc/ssh/sshd_config.d/00-homelab.conf"
 SUDOERS="/etc/sudoers"
 CLOUD_INIT_SUDOERS="/etc/sudoers.d/90-cloud-init-users"
+# The one passwordless grant on a Pi, and the account it names. ansible/roles/
+# automation creates the account, writes its declared keys and writes this line;
+# the script repairs the file when it is absent, because a reflashed Pi that has
+# not had the Ansible runs would otherwise look converged with no account to log
+# in as. The two writers must agree on this line: the roles' copy is what the
+# fleet carries, and a test compares the two records.
+AUTOMATION_USER="ansible"
+AUTOMATION_SUDOERS="/etc/sudoers.d/00-homelab-automation"
+AUTOMATION_GRANT="$AUTOMATION_USER ALL=(ALL) NOPASSWD: ALL"
 ADMINS_GROUP="admins"
 ADMINS_GRANT="%admins ALL=(ALL) NOPASSWD: ALL"
 
@@ -432,6 +441,18 @@ desired_sshd_dropin() {
 # Written by ansible/pi/hosts-pi.sh; an edit here is reverted on the next setup.
 PasswordAuthentication no
 X11Forwarding no
+EOF
+}
+
+# The same one line ansible/roles/automation writes, with this script's header.
+# The write is a repair, not a convergence: `ensure_automation_sudoers` leaves a
+# file that already carries the grant alone, so the role's header and this one
+# never flip the file on every run.
+desired_automation_sudoers() {
+    cat <<EOF
+# Written by ansible/pi/hosts-pi.sh; an edit here is reverted on the next setup.
+# The automation account's one grant; ansible/roles/automation writes the same line.
+$AUTOMATION_GRANT
 EOF
 }
 
@@ -1139,6 +1160,51 @@ ensure_sudo_policy() {
         CHANGED=$((CHANGED + 1))
         echo "sudo: removed the $ADMINS_GROUP group"
     fi
+
+    ensure_automation_sudoers
+}
+
+# The automation account's grant. `roles/automation` writes it on the Ansible
+# runs; this writes it when the file is gone or the line is, which is the state a
+# reflash leaves behind until that run. A file that already carries the line is
+# left alone — the role's header must not be rewritten by every setup — and only
+# its mode and owner are corrected. A broken sudoers takes every account's sudo
+# away at once, so the content passes visudo before it is installed.
+ensure_automation_sudoers() {
+    local file="$ROOT$AUTOMATION_SUDOERS" tmp
+
+    if [ -f "$file" ] && grep -qxF "$AUTOMATION_GRANT" "$file"; then
+        if [ "$(stat -c %a "$file")" != "440" ]; then
+            chmod 0440 "$file"
+            CHANGED=$((CHANGED + 1))
+            echo "sudo: set $AUTOMATION_SUDOERS to 0440"
+        fi
+        if [ -z "$ROOT" ] && [ "$(stat -c %U:%G "$file")" != "root:root" ]; then
+            chown root:root "$file"
+            CHANGED=$((CHANGED + 1))
+            echo "sudo: set $AUTOMATION_SUDOERS to root:root"
+        fi
+        return 0
+    fi
+
+    tmp="$(mktemp)"
+    desired_automation_sudoers > "$tmp"
+    if [ -z "$ROOT" ]; then
+        if ! visudo -cf "$tmp" >/dev/null; then
+            rm -f "$tmp"
+            echo "refusing: the automation grant does not pass visudo; $AUTOMATION_SUDOERS is untouched" >&2
+            exit 1
+        fi
+        mkdir -p "$(dirname "$file")"
+        install -m 0440 -o root -g root "$tmp" "$file"
+    else
+        mkdir -p "$(dirname "$file")"
+        cat "$tmp" > "$file"
+        chmod 0440 "$file"
+    fi
+    rm -f "$tmp"
+    CHANGED=$((CHANGED + 1))
+    echo "sudo: wrote $AUTOMATION_SUDOERS"
 }
 
 # The SSH half: a drop-in numbered ahead of cloud-init's, the two directives in
@@ -2125,6 +2191,9 @@ cmd_render() {
     echo "then the $ADMINS_GROUP group itself; %sudo stays as Ubuntu ships it"
     echo "--- $CLOUD_INIT_SUDOERS"
     echo "removed: cloud-init's grant for the retired ubuntu account"
+    echo "--- $AUTOMATION_SUDOERS"
+    echo "written when the grant is absent; ansible/roles/automation writes the same line"
+    desired_automation_sudoers
     echo "--- ufw (the host firewall, enabled by setup on a real host)"
     echo "default: deny incoming, allow outgoing, allow routed (the containers keep egress)"
     desired_firewall_commands
@@ -2578,6 +2647,27 @@ cmd_verify() {
     fi
     if [ -e "$ROOT$CLOUD_INIT_SUDOERS" ]; then
         echo "DIFFERS $ROOT$CLOUD_INIT_SUDOERS is still there"
+        problems=1
+    fi
+    if [ ! -f "$ROOT$AUTOMATION_SUDOERS" ]; then
+        echo "MISSING $ROOT$AUTOMATION_SUDOERS"
+        problems=1
+    else
+        if ! grep -qxF "$AUTOMATION_GRANT" "$ROOT$AUTOMATION_SUDOERS"; then
+            echo "DIFFERS $ROOT$AUTOMATION_SUDOERS: no '$AUTOMATION_GRANT' line"
+            problems=1
+        fi
+        if [ "$(stat -c %a "$ROOT$AUTOMATION_SUDOERS")" != "440" ]; then
+            echo "DIFFERS $ROOT$AUTOMATION_SUDOERS: mode $(stat -c %a "$ROOT$AUTOMATION_SUDOERS"), not 440"
+            problems=1
+        fi
+        if [ -z "$ROOT" ] && [ "$(stat -c %U:%G "$ROOT$AUTOMATION_SUDOERS")" != "root:root" ]; then
+            echo "DIFFERS $ROOT$AUTOMATION_SUDOERS: owner $(stat -c %U:%G "$ROOT$AUTOMATION_SUDOERS"), not root:root"
+            problems=1
+        fi
+    fi
+    if [ -z "$ROOT" ] && ! getent passwd "$AUTOMATION_USER" >/dev/null 2>&1; then
+        echo "MISSING the $AUTOMATION_USER account (pi-reflash.md step 8 creates it)"
         problems=1
     fi
     if [ -z "$ROOT" ]; then
