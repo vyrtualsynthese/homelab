@@ -1006,6 +1006,31 @@ def test_the_shared_settings_keep_the_default_api_session_allowance():
     assert "FTLCONF_webserver_api_max_sessions=64" not in settings
 
 
+def test_the_shared_settings_declare_the_panel_settings_env_can_carry():
+    """Both panels carried these five and no file did, so a reflash lost them and
+    `hack/check_pihole_parity.py` named them as drift git cannot reproduce.
+
+    The two `FTLCONF_MAX*` lines were the v5 names: v6 has no key for either, so
+    they set nothing while `database.maxDBdays` and `database.network.expire`
+    stayed 30 in each host's `pihole.toml`. `eth0` is the container's only LAN
+    interface, and `/macvendor.db` is the file the image carries — the FTL
+    default `/etc/pihole/macvendor.db` does not exist on either host (measured
+    2026-12-10 with `docker exec pihole ls`)."""
+    settings = (
+        REPO / "ansible/playbooks/templates/runners/pihole.settings"
+    ).read_text().splitlines()
+
+    for line in (
+        "FTLCONF_database_maxDBdays=30",
+        "FTLCONF_database_network_expire=30",
+        "FTLCONF_dns_interface=eth0",
+        "FTLCONF_dns_reply_host_force4=true",
+        "FTLCONF_files_macvendor=/macvendor.db",
+    ):
+        assert line in settings, line
+    assert not [line for line in settings if line.startswith("FTLCONF_MAX")]
+
+
 def test_the_panel_closes_plain_http():
     """80 served the login and the session cookie in clear text over the LAN.
     Serving only the secure 443 is fail-closed: with `s` and no `o`, an

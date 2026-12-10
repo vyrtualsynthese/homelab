@@ -38,6 +38,13 @@ FTLCONF_dns_listeningMode=ALL
 # day to DNS4EU for its own neighbours.
 FTLCONF_dns_revServers=true,192.168.1.0/24,192.168.1.1,local
 
+# The container's only LAN interface, and an A record for the host's own name even
+# when only AAAA is asked. Both were set in each panel and in no file — drift a
+# reflash dropped to FTL's defaults ("" and false). `eth0` is measured, not
+# assumed: `docker exec pihole ip -br addr` shows it as the address holder.
+FTLCONF_dns_interface=eth0
+FTLCONF_dns_reply_host_force4=true
+
 # API sessions. 16 is the panel's own default and a seat lasts 30 minutes. It
 # was raised to 64 while hack/check_pihole_parity.py leaked a seat per run, and
 # it is written out rather than deleted because an environment variable sets a
@@ -58,9 +65,18 @@ FTLCONF_misc_etc_dnsmasq_d=true
 # source, not two.
 FTLCONF_misc_dnsmasq_lines=
 
-# How long the query database keeps its detail.
-FTLCONF_MAXNETAGE=30
-FTLCONF_MAXDBDAYS=30
+# How long the query database keeps its detail. The two lines here were
+# FTLCONF_MAXNETAGE and FTLCONF_MAXDBDAYS, the v5 names: v6 has no key for
+# either, so they set nothing and each panel kept the 30 its migration had
+# written into `pihole.toml`. These are the names FTL reads.
+FTLCONF_database_maxDBdays=30
+FTLCONF_database_network_expire=30
+
+# The vendor table's path. FTL's default is /etc/pihole/macvendor.db, which this
+# image does not carry; the file is at /macvendor.db (measured 2026-12-10 with
+# `docker exec pihole ls`). A panel edit had set it and no file declared it, so a
+# reflash pointed FTL at a path with no table in it.
+FTLCONF_files_macvendor=/macvendor.db
 
 # The panel and API certificate: one combined PEM (certificate then key) per
 # host, from the internal CA. Pi-hole reads both from `webserver.tls.cert`; the
