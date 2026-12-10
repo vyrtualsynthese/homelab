@@ -36,8 +36,10 @@ minute. A second workload is an unprivileged nginx that serves the resulting dir
 - A repository joins by carrying a `docs/` folder with at least one Markdown file. Nothing is added
   to this repo, the chart or a list — discovery is the GitHub API. A repository leaves by dropping
   the folder, or by being deleted on GitHub: the run that finds GitHub answering `404` for it removes
-  `/<repo>/` whole and its rows with the catalogue entry. A repository the token merely lost access
-  to is not that — it keeps its tree, frozen, and its row says why.
+  `/<repo>/` whole and its rows with the catalogue entry. GitHub answers `404` for a repository a
+  selected token cannot see too, so that case also loses its tree and is rebuilt if it returns. A
+  repository the token can no longer read but which answers `403` is not that — it keeps its tree,
+  frozen, and its row says why.
 - A repository that ships its own `mkdocs.yml` is built from it. Otherwise the shared template in
   `files/mkdocs.yml.tpl` is used: the shared theme, search, Mermaid, navigation from the file tree, so
   adding a page needs no nav edit. A site whose documentation has no `index.md` gets a generated

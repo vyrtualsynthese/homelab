@@ -99,11 +99,14 @@ it is the last good site, if there was one — so the page is old, not absent.
 **The page is not in the navigation.** This repository lists its nav by hand in its own `mkdocs.yml`;
 an unlisted page renders at its address but no link leads to it.
 
-**The token cannot see the repository.** The row reads `not readable by the token`, a verdict only for
-a repository the builder has seen before; one never listed is missing from the catalogue silently, so
-check the token's repository selection — a *selected* fine-grained token hides the rest. A repository
-that answers `404` is different: deleted or renamed, it leaves the catalogue and its path stops
-answering on the next run, rather than sitting there for ever.
+**The token cannot see the repository.** The row reads `not readable by the token`, a verdict for a
+repository GitHub refuses (`403`) rather than denies the existence of — a rate limit, a block. A
+repository a *selected* fine-grained token cannot see is different: GitHub answers `404`, exactly as
+for a deleted one, so the builder treats it as gone — its tree is removed and its row leaves the
+catalogue. It is rebuilt from scratch if the repository becomes visible again. Check the token's
+repository selection before blaming a deletion. A repository that answers `404` is therefore deleted,
+renamed, or outside the token's reach, and all three leave the catalogue and stop answering on the
+next run.
 
 ## Read a failure
 
