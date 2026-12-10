@@ -203,13 +203,18 @@ until 2026-11-26.
 
 `8443` is not among the ports the router forwards — only the list at the top of this page is — so the
 panel is reachable from the LAN and not from outside, the same position Pi-hole's own `443` holds.
+Pi-hole's panel serves `443` alone: the image default also answered on plain `80`, so the settings
+now close `80` and carry an ACL that admits only the LAN, the tunnel and wg-easy's masqueraded panel
+address (`FTLCONF_webserver_port=443s`, `FTLCONF_webserver_acl`).
 
-Both hosts run `ufw` with default deny incoming and allow routed. The edge rule set opens 22, 80, 443
-and 53 to the LAN, 53 from the compose network `172.30.0.0/24`, 53, 80 and 443 to the WireGuard tunnel
-`10.8.0.0/24`, and 9100, 9323 and 9902 to the four cluster nodes; `ansible/roles/firewall/vars/main.yml`
-is the record and `ansible/pi/hosts-pi.sh` applies it. The tunnel's own rules match nothing while wg-easy
-masquerades a peer's traffic to its container address, so the `172.30.0.0/24` pair is what lets a peer
-resolve through Pi-hole; before 2026-11-27 no rule admitted that source and the query was dropped.
+Both hosts run `ufw` with default deny incoming and allow routed. The edge rule set opens 22, 443
+and 53 to the LAN, 53 and 443 to the WireGuard tunnel `10.8.0.0/24`, 53 from the compose network
+`172.30.0.0/24`, and 9100, 9323 and 9902 to the four cluster nodes;
+`ansible/roles/firewall/vars/main.yml` is the record and `ansible/pi/hosts-pi.sh` applies it. Port
+80 is not opened: the panel serves `443` alone, so an `80` rule would filter nothing. The tunnel's
+own rules match nothing while wg-easy masquerades a peer's traffic to its container address, so the
+`172.30.0.0/24` pair is what lets a peer resolve through Pi-hole; before 2026-11-27 no rule admitted
+that source and the query was dropped.
 Pi-hole's `443` and the SMART exporter's `9902` are host-network ports and need their rules. The
 published container ports on this page — the WireGuard listener and Caddy's `8443` — are DNAT'd before
 `INPUT` and are not filtered by `ufw` at all. The SMART exporter was the third until 2026-12-10: moved

@@ -125,10 +125,10 @@ to one alone fails.
 | Port | Protocol | Source | What uses it |
 |---|---|---|---|
 | 22 | TCP | `lan` | SSH, key only |
-| 80, 443 | TCP | `lan` | the Pi-hole web interface (443 over HTTPS) |
+| 443 | TCP | `lan` | the Pi-hole panel and API, HTTPS only |
 | 53 | TCP and UDP | `lan` | DNS for the house |
 | 53 | TCP and UDP | `vpn` | DNS for a client on the tunnel |
-| 80, 443 | TCP | `vpn` | the Pi-hole panel from the tunnel |
+| 443 | TCP | `vpn` | the Pi-hole panel from the tunnel, HTTPS only |
 | 53 | TCP and UDP | `panel` | DNS for a peer, after wg-easy masquerades it |
 | 9100 | TCP | `nodes` | node-exporter, scraped from a pod |
 | 9323 | TCP | `nodes` | the Docker metrics endpoint `daemon.json` opens on `0.0.0.0` |
@@ -159,7 +159,9 @@ that is absent reads like an oversight.
 **Host-network ports are the opposite case.** A container or process with `network_mode: host` is not
 rewritten, so its port reaches `INPUT`. Pi-hole's 443 is one: it serves its panel from the host, so
 the edge set carries the rule and a default deny would take the panel, and
-`hack/check_pihole_parity.py`, off the LAN. The host-network exporters are the other:
+`hack/check_pihole_parity.py`, off the LAN. Port 80 is not in the table because the panel no longer
+answers on it: `pihole.settings` serves `443` alone and admits only the LAN, the tunnel and wg-easy's
+masqueraded panel address through `webserver.acl`. The host-network exporters are the other:
 node-exporter's 9100 and Docker's metrics endpoint on 9323, both scraped from `nas`, both silent when
 the rule is missing — the target stops answering and nothing on the host errors.
 

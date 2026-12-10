@@ -104,10 +104,11 @@ one record alone fails a test rather than leaving half the fleet on the other.
   that is still adding the rule which allows it. Run it from the LAN or the console: 22 is allowed
   from the LAN only, and `sudo` drops `SSH_CLIENT`, so no guard inside the script can see where you
   came from.
-- **What is open:** 22, 80, 443 and 53 from the LAN; 53, 80 and 443 from the WireGuard tunnel
+- **What is open:** 22, 443 and 53 from the LAN; 53 and 443 from the WireGuard tunnel
   `10.8.0.0/24`; 53 from the compose network `172.30.0.0/24`; 9100 and 9323 from the four cluster
   nodes. 443 is Pi-hole's own HTTPS panel: it runs with `network_mode: host`, so it reaches `INPUT`,
-  and `hack/check_pihole_parity.py` reads it.
+  and `hack/check_pihole_parity.py` reads it. Port 80 is no longer opened: the panel serves 443
+  alone (see the panel section below), so a rule for 80 would filter nothing.
 - **The tunnel's own address never reaches ufw.** wg-easy masquerades a peer's traffic to its own
   address on that compose network before it leaves, so the four `10.8.0.0/24` rules match nothing and
   the `172.30.0.0/24` pair is what gives a connected peer a resolver. Measured on `rbp0` on
@@ -216,12 +217,21 @@ peer.
   both from `webserver.tls.cert` — the key is not a separate setting — and `pihole.settings` names the
   path through `FTLCONF_webserver_tls_cert`. The compose mounts `./certs` read-only into the pihole
   container, the same directory Caddy reads.
+- **443 only, and only for the LAN, the tunnel and the panel network.** The image default served the
+  same login on plain `80` too, with an empty `webserver.acl` that admitted every source. The settings
+  now carry `FTLCONF_webserver_port=443s` and
+  `FTLCONF_webserver_acl=+192.168.1.0/24,+10.8.0.0/24,+172.30.0.0/24`. The ACL denies by default, so
+  each allowed source is listed: the LAN (the operator, the exporter pod egressing as its node, and
+  the parity check), the tunnel, and `172.30.0.0/24` — the address wg-easy masquerades a peer's
+  traffic to, since a peer never arrives as `10.8.0.x`. There is no `o` flag on the port, so the
+  secure port is mandatory: an unreadable leaf stops the web server rather than falling back to
+  plaintext.
 - **The leaf belongs to the panel's own account.** Pi-hole's web server drops to the image's `pihole`
   user, uid 1000 — the same number as `vronteix` on a fresh image — and reads the certificate as that
   account. `setup` therefore hands `certs/` and `certs/pihole.pem` to it, and leaves the Caddy pair
   beside them root-only, because nothing but root needs the VPN key. A leaf installed `0600 root:root`,
   which is how the runbook copies one, is unreadable to the panel: FTL does not fall back to a
-  self-signed pair, it refuses to start its web server, and 80 and 443 stop answering on that host.
+  self-signed pair, it refuses to start its web server, and 443 stops answering on that host.
   That was measured on both Pis on 2026-11-26, after the leaves went in.
 - **The exporter trusts the root**, mounts it as a ConfigMap and dials the names. There is no
   `SKIP_TLS_VERIFICATION` left in its environment.
