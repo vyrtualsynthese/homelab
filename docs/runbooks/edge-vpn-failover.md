@@ -39,9 +39,11 @@ The two edge Pis serve one VPN, not two look-alikes.
   `/var/lib/wg-easy-sync/wg-easy.db`. `rbp1` pulls it over SSH every minute and replaces its own copy
   only when something changed.
 - **One address.** keepalived moves `192.168.1.9/24` on `eth0` from `rbp0` to `rbp1` when `rbp0` stops
-  advertising. The router's only WireGuard forward, `51821/udp`, points at that address, so the public
-  endpoint never changes. The WireGuard listener is published on `0.0.0.0:51821` by both hosts, so the
-  address can arrive after the container starts.
+  advertising. The WireGuard listener is published on `0.0.0.0:51821` by both hosts, so the address
+  can arrive after the container starts. **The router does not point at it yet** (measured
+  2026-12-10): its `51821/udp` rule goes to `rbp0` and its `51822/udp` rule to `rbp1`, so a client
+  that dials the public `51821` still loses its path when `rbp0` dies. Moving the forward and deleting
+  the second rule is card #1197, and the procedure is [below](#the-router).
 - **One authority.** When the two panels disagree, `rbp0` is right and `rbp1` moves. A change made on
   the standby is refused, never erased silently.
 

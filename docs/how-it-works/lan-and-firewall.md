@@ -44,7 +44,7 @@ on any host; nothing in the network layout refuses it, which is what makes the p
 real boundary.
 
 The router is also the whole IPv4 exposure: the internet reaches the house only through its forward
-table, five ports to `streaming` plus one WireGuard forward to the edge pair, and the list itself is
+table, five ports to `streaming` plus a WireGuard forward to each edge Pi, and the list itself is
 [network.md's first section](network.md#how-a-request-arrives). It forwards neither the wg-easy panel
 nor the SMART exporter, so both are LAN-only. There is no IPv6 prefix on the line, so nothing in the
 house answers over IPv6 from outside. The rules removed, the 2026-11-26 snapshot and the addresses are
