@@ -19,7 +19,7 @@ The overview — what runs where, its sizing, and how to query the stack:
 
 Grafana unified alerting, folder `Homelab`, **two rule groups split by cadence
 on 2026-11-18**: `homelab-core-fast` at **60 s** (32 rules) and `homelab-core` at
-**300 s** (34 rules). **66 rules**, **two contact points**, and four child routes: two by severity and
+**300 s** (35 rules). **67 rules**, **two contact points**, and four child routes: two by severity and
 two on `board=card` — one to each contact point.
 
 The split rule is the `for` duration: a rule sits in the fast group when its `for`
@@ -28,12 +28,13 @@ longer — `CoreDeploymentDown`, `CoreStatefulSetDown`, `CoreDaemonSetDown`,
 `MediaDeploymentDown` and, since 2026-11-20, `CloudDnsCheckFailing` at ten minutes,
 and `ScrapeTargetDown` at fifteen because its whole job is noticing that data
 stopped arriving. Everything else is
-checked every five minutes: `CertificateExpiring`, `CloudTlsCertificateExpiring` and
-`RestoreDrillOverdue` (`for: 1h`), the three disk-fill predictions (`for: 30m`), the temperature and
+checked every five minutes: `CertificateExpiring`, `CloudTlsCertificateExpiring`,
+`RestoreDrillOverdue` and `ArgoAppAutoSyncOff` (all `for: 1h`), the three disk-fill predictions (`for: 30m`), the temperature and
 SLO-ish checks (`for: 10m` and above). The slowest ratio is the `for: 10m` rules in
 `homelab-core`: half their own `for` between checks, so an alert is delayed by up to five
-minutes and never by more than that. At 66 rules (measured 2026-12-10) the load is
-**38.8 evaluations a minute** — 32 rules every 60 s plus 34 every 300 s — just above 35.0 when the
+minutes and never by more than that. At 67 rules (measured 2026-12-10, `ArgoAppAutoSyncOff`
+included) the load is
+**39.0 evaluations a minute** — 32 rules every 60 s plus 35 every 300 s — just above 35.0 when the
 split was made, with all 35 rules of that day on the fast cadence.
 
 **Delivery**: contact point `discord-homelab` (type `discord`).
@@ -68,9 +69,9 @@ Discord accepted the post. That test is also the only way to see the template re
 message itself cannot be read back.
 
 **A failure that leaves no work item is a ticket, not a message** (2026-11-27; the Traefik rule
-joined on 2026-11-28). Eight rules carry `board: card`: `JobFailed`, `BackupStreamStale`,
-`BackupJobAbsent`, `BackupCopyStale`, `PostgresDumpStale`, `PostgresDumpAbsent`, `DriveWorn` and
-`TraefikConfigReloadFailing`. The reasoning is the one class of failure whose silence is invisible:
+joined on 2026-11-28; `ArgoAppAutoSyncOff` on 2026-12-10). Nine rules carry `board: card`: `JobFailed`, `BackupStreamStale`,
+`BackupJobAbsent`, `BackupCopyStale`, `PostgresDumpStale`, `PostgresDumpAbsent`, `DriveWorn`,
+`TraefikConfigReloadFailing` and `ArgoAppAutoSyncOff`. The reasoning is the one class of failure whose silence is invisible:
 nothing on a dashboard looks wrong when the nightly dump stops producing files, and a warning that
 repeats every 12 h scrolls out of Discord by morning. The `postgres-dump` failure of 2026-11-27 is
 the specimen — three refused pods at 02:30Z, one Discord message, and no work item anywhere, so
@@ -78,7 +79,9 @@ deciding to fix it was a conversation rather than a card waiting in `Backlog`. `
 it for every Job, not only the dump, because a batch workload that exhausts its retries is a failure
 somebody has to look at; `DriveWorn` keeps it from before, being the drive rule that asks rather than
 pages; and a refused Traefik configuration keeps serving the last good one, so the card is where the
-refusal waits for a person even though the router logs it. The cost is the same for all eight: one
+refusal waits for a person even though the router logs it. An Application with its sync switched off
+belongs to the same class from the other side: it stays `Synced`, so every dashboard shows it healthy
+while each merge to `develop` that changes it waits for someone to press Sync. The cost is the same for all nine: one
 notice, `1y` between repeats, and one card per incident that the relay never closes — a warning that
 recovers on its own still leaves its card for a person to move. For `JobFailed` that is one card for
 *all* failing Jobs, not one each: the routes group on `[alertname, instance]` and `instance` is
@@ -108,7 +111,8 @@ added on 2026-11-22, the `DriveWorn`/`DriveFailing` split and the `DiskTooHot` /
 threshold corrections on 2026-11-25, the two Traefik rules retuned to a request
 count and `CloudDnsCheckFailing` to a sustained failure on 2026-12-05, and
 `SnapraidParityStale`, which is created through Grafana's provisioning API after
-its metric reached `develop`, and `BackupCopyStale` on 2026-12-10 — the state below is the state it was
+its metric reached `develop`, and `BackupCopyStale` on 2026-12-10, and
+`ArgoAppAutoSyncOff` on 2026-12-10 — the state below is the state it was
 written with, confirmed by the first read-back):**
 
 | Rule | Condition | for | Severity | State |
@@ -140,6 +144,7 @@ written with, confirmed by the first read-back):**
 | `OOMKilled` | terminated by OOM in the last hour | 5m | warning | inactive |
 | `JobFailed` | any Job with a failed pod, no success, and younger than 2 h | 5m | warning | inactive |
 | `ArgoAppRenderFailing` | an Application carrying a `ComparisonError` — Argo CD could not render it, so it no longer reports sync state | 10m | warning | inactive |
+| `ArgoAppAutoSyncOff` | an Application whose `syncPolicy.automated` is switched off, so a merge to `develop` waits for a person while the Application stays `Synced` | 1h | warning, `board: card` | inactive |
 | `RecyclarrNotSucceeding` | no successful recyclarr sync in 26 h, read from the server's own `recyclarr_sync_job_duration_seconds_count` (since 2026-12-04) | 5m | warning | inactive |
 | `BackupStreamStale` | a backup CronJob other than the copy whose last success is older than its window — 26 h nightly, 8 days for the weekly `backup-prune` | 10m | warning | **firing** on `backup-nfs` |
 | `BackupJobAbsent` | a backup CronJob with no `kube_cronjob_status_last_successful_time` series, so it is gone or has never succeeded | 5m | warning | inactive |
@@ -223,6 +228,20 @@ The metric is not free: the controller publishes no condition at all until
 `project` and `condition`. The proof on the card: a throwaway Application pointing at a path that
 does not exist went `pending` → `firing`, the summary named it, and deleting it cleared the rule;
 `for: 10m` is what keeps a render that fails once and succeeds on the retry quiet.
+
+**`ArgoAppAutoSyncOff`** (2026-12-10) is the other way an Application stops reading git: its
+automation switch is off, so the merge is never applied. Its expression is
+`argocd_app_info{autosync_enabled="false"} == 1`. The controller already exports the policy as a
+label on the Application's own series, so the series exists only while the switch is off and the
+threshold is "above 0"; nothing had to be added to the scrape. It is the rule that would have caught
+the two gaps a person found on 2026-12-10 by hand: `network-policy-filebrowser` had carried only
+`syncOptions: [Prune=true]` since 2026-11-26, and `network-policy-security` was created the same way
+that day (#653 and #709). `for: 1h`, because the switch is turned off on purpose to debug a pod and
+back on afterwards: a diagnostic window shorter than an hour should not write a card, and one longer
+than that should. It carries `board: card`, since the Application stays `Synced` throughout and no
+dashboard shows why the next merge did not apply. The proof: `/api/v1/eval` with the rule's own
+`data` answers no instance while all 69 Applications are automated, and the same pipeline with the
+expression narrowed to one live Application returns it and fires the threshold.
 
 **`RecyclarrNotSucceeding`** covers the other half: a server that runs but never
 finishes a sync leaves no failure to alert on. Recyclarr 9 has no CronJob, so
@@ -904,7 +923,9 @@ reports `firing` on the Health dashboard.
   sync is usually one Kubernetes refusal with the object and the message in the event — the dashboard
   is the better reader. The card's other candidate, a share of failed repo-server requests, is no
   longer available either: it would read `grpc_server_handled_total`, which is one of the families
-  the scrape drops.
+  the scrape drops. The automation switch is a different failure and is covered:
+  `ArgoAppAutoSyncOff` reports an Application whose sync is off, which leaves it `Synced` and
+  silently waiting rather than failed.
 - **qBittorrent's `cross-seed` alias is a literal ClusterIP.** The pod keeps
   `dnsPolicy: None`, so `hostAliases` maps `cross-seed` to `crossSeedServiceIP`
   in the chart. If that Service is recreated with a new IP, the completion hook
