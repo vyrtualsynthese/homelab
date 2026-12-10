@@ -177,6 +177,15 @@ answered `2027-11-25 23:00:00 UTC` — and it reports nothing about the granted 
 own page is the only source for those. [`secrets.md`](../secrets.md) lists the Secret; this table is
 the record of its type and permissions.
 
+**The expiry is watched, since 2026-12-10.** The chart's second CronJob, `renovate-token-expiry`, makes
+one authenticated call a day and writes the header into
+`/var/lib/node-exporter/textfile/renovate_token.prom` on `nas`; the Grafana rule
+`RenovateTokenExpiring` files a card on the `alerts` board and posts to Discord when less than **30
+days** remain. Thirty days before 2027-11-25 23:00 UTC is 2027-10-26 — the renewal date in the table,
+so the alert is what replaces a person remembering it. The token's **permissions** cannot be watched
+this way: GitHub publishes nothing about them, and a token narrowed to read-only keeps the expiry
+alert quiet while Renovate fails on its first write.
+
 **`develop` is protected since 2026-11-26**: it requires a pull request, and refuses a direct or
 force push even from an admin. Renovate does not need that access — it writes `renovate/*` branches,
 which no rule protects, and opens the pull request into `develop`.
@@ -228,6 +237,8 @@ delete.
 | `403` with `rate limit` | GitHub's hourly cap; a manual run after the nightly one can hit it | wait an hour; it is not a configuration fault |
 | `Repository is disabled` for every repository | `renovate.json` is missing from that repository's default branch, or its `ignorePaths` no longer matches | check `.github/renovate.json` on `develop` |
 | Job failed with no renovate output | the container never started — image pull, missing Secret | `kubectl -n renovate describe pod <pod>` |
+| Alert `RenovateTokenExpiring` | the fine-grained token expires in under 30 days | rotate it, below; the next 04:00 run rewrites the marker |
+| Job `renovate-token-expiry` Failed | its log names the cause: no `github-authentication-token-expiration` (a classic token, or an API change), a value `date` cannot read, or the host directory not writable | `kubectl -n renovate logs job/<job>`; the marker is left as it was, so the expiry alert still holds the last date it saw |
 | every open Renovate PR reads `dirty` with ~275 changed files, and Renovate does not rebase them | `develop` was force-pushed, so the branches still carry the history that no longer exists on the base | rebase each `renovate/*` branch onto `develop` by hand; see the 2026-11-25 note below |
 
 ## What a force-push does to the open branches, 2026-11-25
@@ -314,8 +325,9 @@ referenced by `existingSecret` only.
 
 **The expiry is readable, but only with the token.** An authenticated call carries it in the
 `github-authentication-token-expiration` response header, so a check can read it without anybody
-typing the date; nothing else exposes it. Regenerating at the renewal date keeps the same permissions
-and repository access.
+typing the date; nothing else exposes it. `renovate-token-expiry` is that check, and the next 04:00
+run rewrites the marker from whatever the regenerated token answers, so a renewal needs no cluster
+action. Regenerating at the renewal date keeps the same permissions and repository access.
 
 ## Changing the schedule
 

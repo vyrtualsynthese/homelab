@@ -7,12 +7,12 @@
 > log's field list on 2026-11-25.
 >
 > **Use it when** a panel is blank or a metric reads wrong, before trusting a series or volume count
-> or a retention claim, or before proposing a new metric · **Verified** 2026-11-29 · **Kind:** reference
+> or a retention claim, or before proposing a new metric · **Verified** 2026-12-10 · **Kind:** reference
 >
 > **Sources** `cluster/helm/monitoring/prometheus/values.yaml`,
 > `cluster/helm/monitoring/loki/values.yaml`, `cluster/helm/monitoring/fluent-bit/values.yaml`,
 > `cluster/helm/monitoring/prometheus-smartctl/values.yaml`,
-> `cluster/helm/monitoring/blackbox-exporter/values.yaml`,
+> `cluster/helm/monitoring/blackbox-exporter/values.yaml`, `cluster/helm/renovate/`,
 > `cluster/helm/platform/traefik/values.yaml`, and the charts under `cluster/helm/media-stack/`,
 > with the two edge Pis' writers in `ansible/pi/hosts-pi.sh`.
 > The live Prometheus and Loki APIs were read on 2026-11-19, 2026-11-21, 2026-11-25 and 2026-11-29.
@@ -38,16 +38,21 @@ The overview — what runs where, its sizing, and how to query the stack:
   `streaming` 2, `rbp2` 1, `rbp0` 1 and `rbp1` 1. The two edge Pi drives carry
   no `node` label; use `instance` to name them.
 
-**SnapRAID** (`snapraid-exporter` on `nas`, one metric):
-`homelab_snapraid_last_sync_timestamp_seconds` is **written, not measured** — the runner installed by
+**SnapRAID and the Renovate token** (`snapraid-exporter` on `nas`, two metrics, each written by a
+different job): `homelab_snapraid_last_sync_timestamp_seconds` is **written, not measured** — the
+runner installed by
 `ansible/roles/snapraid` writes `/var/lib/node-exporter/textfile/snapraid.prom` after a sync exits
-cleanly, and the pod serves it. It is a second node-exporter with `--collector.disable-defaults`, so
+cleanly, and the pod serves it. `renovate_token_expiry_timestamp_seconds` is written the same way by
+the chart's `renovate-token-expiry` CronJob, which reads GitHub's
+`github-authentication-token-expiration` response header into
+`/var/lib/node-exporter/textfile/renovate_token.prom` once a day; it is the token's expiry, not a
+countdown. The pod is a second node-exporter with `--collector.disable-defaults`, so
 **no metric of the host itself comes from it** — no `node_cpu_*`, `node_memory_*`,
-`node_filesystem_*`. It publishes the timestamp, `node_textfile_mtime_seconds`
+`node_filesystem_*`. It publishes those two values, `node_textfile_mtime_seconds`
 and `node_scrape_collector_success{collector="textfile"}`, which are the textfile collector's own.
 That last one answering `0` means
-node-exporter rejected the file — a corrupt body, not a healthy sync — and the rule's no-data state
-reports the metric's absence separately.
+node-exporter rejected one of the files — a corrupt body, not a healthy value — and the two alerts'
+no-data states report the metrics' absence separately.
 
 **The edge Pis write three families**, each from a script in `/usr/local/lib/wg-vpn/`:
 `wg_vpn_vrrp_master` (1 on the host holding `192.168.1.9`, written by keepalived's notify script on
