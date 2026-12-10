@@ -52,7 +52,7 @@ PI_ROOT=/tmp/fake-pi ./hosts-pi.sh setup rbp0
 | `/etc/hosts` | **no** | cloud-init rewrites it from its own template on every boot (`manage_etc_hosts: true`); its copy already names the host and localhost |
 | Docker's repository and the four packages | yes | a fresh image has no runtime; `setup` installs the pinned set from `download.docker.com` |
 | `pihole.env` | **no** | it holds the Pi-hole panel password and nothing else: `FTLCONF_webserver_api_password`, `0600`, owned by the account that runs compose, gitignored. `setup` requires it and names it when it is missing. The v5 name `WEBPASSWORD` is ignored by this image |
-| `certs/` | **no** | three files: `tls.pem` and `tls-key.pem`, this host's own leaf from the internal CA (`hack/internal-cert.sh --host vpn-rbp0.kub.local`) that Caddy serves on 8443, and `pihole.pem`, the same kind of leaf for the Pi-hole panel, combined certificate and key in one file. Required by `setup`, never written, and carried off the host by `backup` |
+| `certs/` | **no** | three files: `tls.pem` and `tls-key.pem`, this host's own leaf from the internal CA (`hack/internal-cert.sh --host vpn-rbp0.kub.local`) that Caddy serves on 8443, and `pihole.pem`, the same kind of leaf for the Pi-hole panel, combined certificate and key in one file, carrying `pihole-rbp0.kub.local` and `pi.hole`. Required by `setup`, never written, and carried off the host by `backup` |
 | `config/` (wg-easy's database) | **no** | since wg-easy 15 the panel account, host, port, DNS and peers live in `config/wg-easy.db`, not in an environment file. `backup` copies it with the rest of the stack. A fresh container writes it `0644`, so `setup` narrows it to `0600` root-owned once the panel has created it — every peer's private key and the panel's password hash are in that file — and `verify` reads the mode back |
 | `/etc/keepalived/keepalived.conf`, `/usr/local/lib/wg-vpn/` | yes | the VRRP instance, the notify script, and the snapshot and sync scripts. `setup` writes them, keeps the timers armed and restarts keepalived only when the instance changed |
 | `/etc/systemd/system/wg-vpn-{snapshot,sync}.{service,timer}` | yes | the snapshot timer on `rbp0` and the pull timer on `rbp1`. The authority carries no sync unit: `verify` names one left there as drift |
@@ -269,6 +269,11 @@ peer.
 - **One leaf per host**, `pihole-rbp0.kub.local` and `pihole-rbp1.kub.local`, from the same internal
   CA as the rest. The names are in `02-my-wildcard-dns.conf` above the `*.kub.local` wildcard, because
   the wildcard points at the router and dnsmasq serves the longest suffix.
+- **The leaf carries `pi.hole` too.** FTL compares the certificate with `webserver.domain` at every
+  start, and that setting is still its default, `pi.hole`: a leaf that named only the host would leave
+  both panels reporting `CERTIFICATE_DOMAIN_MISMATCH`. So the mint names both, with `--alt pi.hole`,
+  and `webserver.domain` stays out of `pihole.settings` — the file remains one file for both hosts, and
+  a reflash starts at the default it already had.
 - **One combined PEM per host** at `certs/pihole.pem`: certificate first, then the key. Pi-hole reads
   both from `webserver.tls.cert` — the key is not a separate setting — and `pihole.settings` names the
   path through `FTLCONF_webserver_tls_cert`. The compose mounts `./certs` read-only into the pihole

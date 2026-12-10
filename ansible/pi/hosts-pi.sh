@@ -787,7 +787,8 @@ require_env() {
     done
     if [ "$missing" -eq 1 ]; then
         echo "pihole.env holds the Pi-hole panel password, and certs/ the TLS" >&2
-        echo "leaves and key minted by 'hack/internal-cert.sh --host <name>'." >&2
+        echo "leaves and key minted by 'hack/internal-cert.sh --host <name>';" >&2
+        echo "the Pi-hole leaf also names pi.hole: mint it with --alt pi.hole." >&2
         echo "Both are gitignored. After a reflash, 'restore' is what brings" >&2
         echo "them back from the backup; on a fresh host, write or copy them" >&2
         echo "once by hand." >&2
@@ -2193,9 +2194,9 @@ cmd_render() {
     echo "--- $STACK_DIR/certs/pihole.pem"
     echo "required, never printed and never written: one combined PEM (certificate"
     echo "then key) for $(pihole_host "$host"), from the same CA, minted with"
-    echo "'hack/internal-cert.sh --host $(pihole_host "$host")'. Pi-hole reads it"
-    echo "through FTLCONF_webserver_tls_cert; ./certs is mounted read-only into"
-    echo "the pihole container and the cluster's exporter verifies it on 443"
+    echo "'hack/internal-cert.sh --host $(pihole_host "$host") --alt pi.hole'."
+    echo "Pi-hole reads it through FTLCONF_webserver_tls_cert; ./certs is mounted"
+    echo "read-only into the pihole container and the cluster's exporter verifies"
     echo "--- /usr/local/sbin/hosts-pi.sh"
     echo "this script, installed at mode 0555: systemd starts it from /, not from a checkout"
     echo "--- restic $RESTIC_VERSION"

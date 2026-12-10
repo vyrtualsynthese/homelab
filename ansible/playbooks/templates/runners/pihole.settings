@@ -90,7 +90,9 @@ FTLCONF_files_macvendor=/macvendor.db
 # default is the self-signed pair it mints at /etc/pihole/tls.pem, whose only
 # name is pi.hole and which no client can verify against the address it dials.
 # The file is /certs/pihole.pem on both hosts, minted with
-# `hack/internal-cert.sh --host pihole-rbp0.kub.local`, and the compose mounts
+# `hack/internal-cert.sh --host pihole-rbp0.kub.local --alt pi.hole` — both
+# names, because FTL compares the leaf with `webserver.domain` at every start
+# and that setting is still its default, `pi.hole`. The compose mounts
 # ./certs read-only. hosts-pi.sh requires it, so `setup` refuses to run without
 # it rather than start a panel whose certificate is the one it minted itself.
 FTLCONF_webserver_tls_cert=/certs/pihole.pem
