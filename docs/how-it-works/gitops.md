@@ -5,7 +5,7 @@
 > auto-sync switch — leave that path.
 >
 > **Use it when** you are changing an application, adding one, or wondering why a sync did not happen
-> · **Verified** 2026-11-17, paths re-checked 2026-11-23, branch gates and release method 2026-11-26 · **Kind:** explanation · **Sources**
+> · **Verified** 2026-12-10, paths re-checked 2026-11-23, branch gates and release method 2026-11-26 · **Kind:** explanation · **Sources**
 > `cluster/argocd/`, `cluster/helm/`, `cluster/infrastructure/`, `docs/charts/README.md`.
 
 ## A commit's journey
@@ -71,8 +71,12 @@ is how the NFS provisioners sat broken until 2026-11-19. `AGENTS.md` §7 keeps t
 Auto-sync is a switch per Application in the ArgoCD interface, and no Application file records it —
 the root Application is the exception, because its job is to keep `cluster/argocd` itself in step.
 
-A pull request that adds `syncPolicy.automated` is therefore a regression: the next root-app sync
-rewrites the Application to match git and automation quietly turns off.
+A pull request that adds `syncPolicy.automated` is therefore a regression, though not for the reason
+it reads like: a root-app sync does not rewrite the field, because Argo CD does not report it as a
+difference. On 2026-12-10 the root app's last sync left all 69 Applications `Synced`, 67 of them
+automated in the live object while git records the field for none. A file that writes it is a claim
+git cannot keep true, and a reader who trusts it is wrong about which switch is on. Leave it out and
+set the switch in the interface.
 
 What to do when a sync stops:
 
@@ -82,7 +86,9 @@ What to do when a sync stops:
 3. `Unknown` or `Missing` usually means the chart or values path is wrong.
 
 Never `kubectl edit` or `apply` a resource ArgoCD manages: `selfHeal` reverts it at the next
-comparison.
+comparison. An Application's own `syncPolicy` is the exception, for the reason above — the root app
+does not track it — which is why [restore.md](../runbooks/restore.md) pauses an Application's
+automation with a `kubectl patch` and it holds.
 
 ## What to edit for a change
 
