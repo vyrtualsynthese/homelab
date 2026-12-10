@@ -14,6 +14,10 @@ Date: 2026-11-16 — the generator was MkDocs Material that day. The builder mov
 `# zensical exit <code>:` rather than `# mkdocs exit <code>:`, and the page it renders is the same
 theme under the Zensical engine. The measured output is kept as it was produced.
 
+Since 2026-12-10 (board card 845) the whole builder pod runs as uid 65534 with every capability
+dropped, so the steps below no longer start a root process: the `SETUID`/`SETGID`/`DAC_OVERRIDE`
+note under [Measured](#measured) describes the chart as it was on 2026-11-17.
+
 **Changes the cluster:** creates the `docs` namespace, one Secret, one claim and two workloads. See
 [Rollback](#rollback) for how all of it is removed again.
 
@@ -94,9 +98,12 @@ build, and never names a ref a person could have made.
 
 - the builder refuses to build with a token that can write, so a mistake in the steps above stops the
   job instead of publishing with it;
-- the build runs as uid 65534, so a repository's `hooks:` code cannot read the token out of the
-  builder's `/proc/1/environ`;
-- the pod mounts no service-account token, so that code cannot reach the API server either;
+- the whole pod runs as one unprivileged uid, 65534, with every capability dropped and no root in it,
+  so nothing that parses a repository's files reaches further than `/data`;
+- the token is in that uid's environment, and no repository code runs at all — `hooks:` are refused —
+  so the most a renderer bug can reach is that read-only token, over the repositories the build
+  already downloads, and another repository's published site;
+- the pod mounts no service-account token, so nothing in the build can reach the API server either;
 - the token is never written to the state file, a log line, or the served tree.
 
 ## Step 2 — the namespace and the Secret

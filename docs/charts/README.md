@@ -221,6 +221,11 @@ its PV and the PV to its hostPath, `chown -R 1100:1100` that directory over SSH 
 `runAsUser`, `runAsGroup` and `runAsNonRoot`. Scale back up and confirm the app can still write its
 own state — a pod that starts and then fails on a write is the failure this order avoids.
 
+A chart that cannot rely on a manual step does the hand-over itself: a root init container that runs
+`chown -R <uid>:<gid> /data` only when the top of the volume is not already the build user's, with
+`CHOWN` as its single capability. `docs-site` is the specimen (card #845) — its builder is a CronJob
+that may recreate the claim, and the process that parses every repository's files must not be root.
+
 **New volumes now arrive writable by any UID.** The `local-path` chart sets `userPattern` and
 `groupPattern` to `1100` and leaves `permPattern` empty, so the provisioner's setup script creates
 each volume directory `0777` and chowns it to `1100:1100`. A chart running as 1100 owns its claim; a
