@@ -21,7 +21,6 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "hack"))
 
 import check_exposure  # noqa: E402
-import gen_docs  # noqa: E402
 
 VALUES = ROOT / "cluster/helm/security/security-exporter/values.yaml"
 
@@ -35,22 +34,15 @@ class ReconciledConstantsTests(unittest.TestCase):
             set(self.values["publicHosts"]), set(check_exposure.PUBLIC_HOSTS)
         )
 
-    def test_the_expected_counts_are_present_and_explained(self):
-        expected = self.values["expected"]
-        self.assertEqual(expected["ingressRoutes"], 78)
-        self.assertEqual(expected["publicHosts"], 9)
-        self.assertEqual(expected["privilegedWorkloads"], 7)
-        # Every number is a claim about the cluster today; the note says when it
-        # was read, so a stale constant is visible rather than plausible.
-        self.assertIn("2026-11-25", self.values["expectedNote"])
-
-    def test_the_page_and_the_threshold_hold_the_same_live_count(self):
-        # The routes page publishes the live count from `gen_docs.LIVE_INGRESS_ROUTES`,
-        # and the alert family compares against `expected.ingressRoutes`. Two copies of
-        # one number, so neither may move alone.
-        self.assertEqual(
-            gen_docs.LIVE_INGRESS_ROUTES, self.values["expected"]["ingressRoutes"]
-        )
+    def test_the_chart_carries_no_drift_baseline(self):
+        # `SecurityExposureDrift` compares against literals in its own rule, in
+        # Grafana's database; the readable copy is
+        # cluster/helm/monitoring/grafana/export/security/rules.json. An `expected`
+        # block here was rendered by nothing, so a commit to it changed the chart
+        # and not what the alert treats as normal. It is kept out rather than left
+        # as a value that looks authoritative and does nothing.
+        self.assertNotIn("expected", self.values)
+        self.assertNotIn("expectedNote", self.values)
 
 
 class WhitelistTests(unittest.TestCase):

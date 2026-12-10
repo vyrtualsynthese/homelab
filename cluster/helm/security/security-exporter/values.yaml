@@ -1,47 +1,17 @@
-# The numbers the posture families are compared against. They are claims about
-# the cluster on a date, not a policy: a change here is a change to what the
-# `SecurityExposureDrift` rule treats as normal, so it moves only with the route
-# it describes, and `expectedNote` says when the live side was last read.
+# The drift baseline is not in this chart. `SecurityExposureDrift` compares
+# `homelab_security_public_hosts - 9` and `homelab_security_privileged_workloads
+# - 7`, and both literals live in the rule itself, in Grafana's database; the
+# copy for reading and restoring is
+# `cluster/helm/monitoring/grafana/export/security/rules.json`. The rule does not
+# compare the route count at all: `homelab_security_ingress_routes` is a posture
+# gauge, and the live object count is explained in `docs/reference/routes.md`.
 #
-# Read on 2026-11-25 through the read-only MCP ServiceAccount: 73 IngressRoute
-# objects live, 9 public hosts, and 9 privileged workloads. The privileged count
-# was read again on 2026-11-26 at 8 — pihole-exporter's pod was not Running after
-# its chart dropped the flag — and mktxp's flag went the same day, which leaves 7
-# once it syncs. `ingressRoutes` reads 78 because the changes it records also add
-# `crowdsec-web-ui`, whose two routes are live from its first sync, and
-# `traefik-gate`'s legacy-redirect pair, live from its first sync too, and
-# `loki`'s push route, live from its first sync as well; the
-# date stays the last live read, not the last claim. It is the object count, the
-# unit `kubectl get ingressroute | wc -l` prints; the number the charts render is
-# counted by hack/gen_docs.py, not typed in, and the one route that explains the
-# gap is named in docs/reference/routes.md, which test_security_exporter.py ties
-# to `LIVE_INGRESS_ROUTES`.
-#
-# `privilegedWorkloads` counts distinct controllers with at least one Running pod
-# that declares a privileged container, in `containers` or `initContainers`. The
-# controller is the pod's first owner, with a ReplicaSet's trailing pod-template
-# hash dropped so a rollout does not move the number (qbittorrent-7c9bcbc9b7 is
-# qbittorrent). Pods with no owner are not a workload this repository decides on
-# (k3s's own jobs), and a pod whose phase is not Running is over, so completed
-# and failed jobs never enter the count.
-#
-# That is seven today: the five gpu-operator DaemonSets (gpu-feature-discovery,
-# nvidia-container-toolkit-daemonset, nvidia-dcgm-exporter,
-# nvidia-device-plugin-daemonset, nvidia-operator-validator), qbittorrent and
-# prometheus-smartctl. mktxp and pihole-exporter left the list on 2026-11-26:
-# both only call an API over TCP, so neither ever needed the host. The per-pod
-# count is higher and must not be used: prometheus-smartctl alone runs one pod
-# per node, and the k3s job pods come and go. The GPU operator's pods are this
-# repository's the moment their chart is in it; they enter the number by
-# ownership and phase, not by being someone else's decision. A count of the
-# charts in the repository (2) cannot be computed from what the exporter can see,
-# which is pods.
+# An `expected` block here would be a value nothing renders: a commit to it would
+# look like a change to what the alert treats as normal while the rule kept its
+# own numbers. The counting rules themselves are the `posture()` and
+# `privileged()` docstrings in `files/exporter.py`, and the alert's row is in
+# `docs/reference/alerts.md`.
 securityExporter:
-  expected:
-    ingressRoutes: 78
-    publicHosts: 9
-    privilegedWorkloads: 7
-  expectedNote: "73 routes and 9 privileged controllers read 2026-11-25; 77 routes with the two crowdsec-web-ui routes and the legacy-redirect pair, live at their first sync, 78 with loki's push route, live at its first sync; 8 privileged controllers read 2026-11-26, 7 with mktxp's flag dropped; see docs/reference/routes.md"
   # The same list as `PUBLIC_HOSTS` in hack/check_exposure.py, which owns it.
   # test_security_exporter.py fails the moment the two differ, because a copy in
   # a chart is how a posture panel starts lying.
