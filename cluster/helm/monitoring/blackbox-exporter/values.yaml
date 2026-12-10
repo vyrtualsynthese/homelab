@@ -158,3 +158,20 @@ blackbox:
           preferred_ip_protocol: ip4
           query_name: example.com
           query_type: A
+      # The other half of the same path: a name Pi-hole answers from its own
+      # `02-my-wildcard-dns.conf`, so the query never reaches the recursor. A
+      # failure here is the local answers being lost (the file unread because
+      # `misc_etc_dnsmasq_d` is off, the mount missing), which takes every
+      # `*.kub.internal` name down while the internet still resolves. The
+      # address is pinned because it is this Pi's own override, not a public
+      # record: an answer of anything else is the wrong zone answering.
+      dns_a_lan_kub_internal:
+        prober: dns
+        timeout: 5s
+        dns:
+          preferred_ip_protocol: ip4
+          query_name: grafana.kub.internal
+          query_type: A
+          validate_answer_rrs:
+            fail_if_none_matches_regexp:
+              - 192\.168\.1\.46

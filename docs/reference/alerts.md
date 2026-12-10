@@ -214,7 +214,7 @@ written with, confirmed by the first read-back):**
 | `SecurityBouncerStalled` | the bouncer's decision-stream requests flat for 10 minutes | 5m | critical | inactive |
 | `PiholeRateLimitSustained` | a client rate-limited by an edge Pi for at least 10 s in the last 5 min (Loki, `{job="pihole-ftl"}`) | 1m | warning | inactive |
 | `PiholeRateLimitRepeated` | the same stream, at least three rate-limit lines for one client in 5 min | 1m | warning | inactive |
-| `PiholeDnsDown` | `probe_success{job="blackbox-pihole"} == 0` — the edge Pi named by `host` stopped answering an `example.com` A query on its own `:53` (2026-12-10) | 5m | critical | inactive |
+| `PiholeDnsDown` | `probe_success{job="blackbox-pihole"} == 0` — the edge Pi named by `host` stopped answering one of the two questions asked on its own `:53`: `example.com` A (the `public` check, which proves the recursor) or `grafana.kub.internal` A (the `lan` check, which proves its own local answers), named by `check` (2026-12-10, `lan` since card #729) | 5m | critical | inactive |
 | `PiholeExporterFailing` | more than five exporter warnings naming one edge Pi in 10 min — a rejected password, a refused connection or a TLS failure (Loki, `{job="fluent-bit", service_name="pihole-exporter"}`, 2026-12-10) | 5m | warning | inactive |
 
 **`DocsSiteRemovalBurst`** (2026-12-10) is the one rule that watches a deletion rather than a failure.
@@ -858,11 +858,32 @@ name the client in the annotation and the Pi in `host`. The stream starts when t
 (`noDataState: OK`).
 
 **The two Pi-hole liveness rules** (2026-12-10, card #867) answer a different question from the
-rate-limit pair: is the Pi still there at all? `PiholeDnsDown` is a resolver probe — a new
-`blackbox-pihole` job asks each Pi's own `192.168.1.22:53` / `192.168.1.38:53` for `example.com`
-every minute, and the rule fires when `probe_success` is `0` for five. That is the path a LAN client
-takes, so the alert means what a client experiences, and it does not involve `pihole-exporter` at
-all. `PiholeExporterFailing` reads the exporter's own warning lines instead, per `host`:
+rate-limit pair: is the Pi still there at all? `PiholeDnsDown` is a resolver probe — a
+`blackbox-pihole` job asks each Pi's own `192.168.1.22:53` / `192.168.1.38:53` every minute, and
+the rule fires when `probe_success` is `0` for five. That is the path a LAN client takes, so the
+alert means what a client experiences, and it does not involve `pihole-exporter` at all. Two
+questions are asked of each Pi, because since card #872 the path has two halves (card #729):
+
+- `check: "public"` asks `example.com` A. Pi-hole forwards it to its own Unbound recursor, so a
+  failure is the recursor (`127.0.0.1#5335`) or the Pi's `:53` listener — no public name resolves
+  for any client using that Pi.
+- `check: "lan"` asks `grafana.kub.internal` A, which Pi-hole answers itself from
+  `02-my-wildcard-dns.conf` (the `address=/kub.internal/192.168.1.46` override), so the query never
+  reaches the recursor. A failure is the local answers being lost — the file unread because
+  `FTLCONF_misc_etc_dnsmasq_d` is off, or the mount missing — and every `*.kub.internal` name then
+  fails while the internet still resolves. This is the 2026-11-27 regression class, and nothing
+  else watches it.
+
+The public failure alone means the recursor; the LAN failure alone means dnsmasq's own answers;
+both at once is the Pi. The `check` label carries which one, and the description names it. The
+public check can lag by one TTL — five minutes for `example.com` — after the recursor stops,
+because Pi-hole keeps serving the cached answer until it expires, which is also what a client gets;
+the LAN check reads the override rather than a cache, so it flips on the first probe.
+The port is probed rather than the recursor, deliberately: Unbound publishes no Prometheus
+metrics of its own, and a scrape target would need a second container, `unbound-control` on the
+host's loopback and its own credential to answer "how much" — a question nobody asks at 3 a.m.
+Whether the house resolves is the question, and the probe answers it on the path a client takes.
+`PiholeExporterFailing` reads the exporter's own warning lines instead, per `host`:
 
 ```logql
 sum by (host) (count_over_time({job="fluent-bit", service_name="pihole-exporter"}
@@ -1106,10 +1127,13 @@ reports `firing` on the Health dashboard.
   [`runbooks/renovate.md`](../runbooks/renovate.md) records them by hand.
 - **No metrics for the NFS provisioners**, and the Pi-holes' own counters are only what the
   exporter last read. Their liveness is covered since 2026-12-10: `PiholeDnsDown` probes each Pi's
-  own `:53` and `PiholeExporterFailing` reads the exporter's warnings from Loki, while a rate-limit
-  episode is an event (`PiholeRateLimitSustained`, `PiholeRateLimitRepeated`). What no rule reads is
-  whether Pi-hole is still blocking: `pihole_status` goes to `0` when blocking is disabled on a Pi
-  that keeps answering, and nothing alerts on it.
+  own `:53` for a public and a LAN name (card #729 added the second), and `PiholeExporterFailing`
+  reads the exporter's warnings from Loki, while a rate-limit episode is an event
+  (`PiholeRateLimitSustained`, `PiholeRateLimitRepeated`). **The Unbound recursor has no scrape
+  target of its own, by decision** (card #729): it publishes no Prometheus metrics, and the probe
+  already reports the failure a client sees when it stops. What no rule reads is whether Pi-hole is
+  still blocking: `pihole_status` goes to `0` when blocking is disabled on a Pi that keeps
+  answering, and nothing alerts on it.
 - **Two switches are covered, and their identity strings are wrong.** The CRS326
   calls itself `CR326` and the CRS309 keeps the default `MikroTik`, so the rules
   and the Network dashboard map `routerboard_address`, not the identity. Any

@@ -216,7 +216,8 @@ def test_the_rendered_settings_are_read_as_environment_keys():
     rendered = parity.read_rendered_settings(path)
 
     assert rendered["dns_blockTTL"] == "2"
-    assert rendered["dns_upstreams"] == "86.54.11.100;86.54.11.200"
+    # Card #872 moved the upstream to the Pi's own Unbound recursor.
+    assert rendered["dns_upstreams"] == "127.0.0.1#5335"
     assert "FTLCONF_" not in "".join(rendered)
     assert "TZ" not in rendered
 
