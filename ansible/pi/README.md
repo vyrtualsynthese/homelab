@@ -281,10 +281,11 @@ peer.
 - **443 only, and only for the LAN, the tunnel and the panel network.** The image default served the
   same login on plain `80` too, with an empty `webserver.acl` that admitted every source. The settings
   now carry `FTLCONF_webserver_port=443s` and
-  `FTLCONF_webserver_acl=+192.168.1.0/24,+10.8.0.0/24,+172.30.0.0/24`. The ACL denies by default, so
-  each allowed source is listed: the LAN (the operator, the exporter pod egressing as its node, and
-  the parity check), the tunnel, and `172.30.0.0/24` — the address wg-easy masquerades a peer's
-  traffic to, since a peer never arrives as `10.8.0.x`. There is no `o` flag on the port, so the
+  `FTLCONF_webserver_acl=+192.168.1.0/24,+10.8.0.0/24,+172.30.0.0/24,+127.0.0.1/32`. The ACL denies by
+  default, so each allowed source is listed: the LAN (the operator, the exporter pod egressing as its
+  node, and the parity check), the tunnel, `172.30.0.0/24` — the address wg-easy masquerades a peer's
+  traffic to, since a peer never arrives as `10.8.0.x` — and loopback, so Pi-hole's own CLI and an
+  on-host status call keep working. There is no `o` flag on the port, so the
   secure port is mandatory: an unreadable leaf stops the web server rather than falling back to
   plaintext. The edge firewall's `443` rule names that same `panel` source, so the ACL and ufw agree;
   before that rule the ACL named a source ufw still dropped, and a remote admin was refused twice.

@@ -66,3 +66,37 @@ def test_a_host_leaf_can_carry_a_second_name(tmp_path):
     ).stdout
     assert "DNS:panel.example.kub.local" in san
     assert "DNS:pi.hole" in san
+
+
+def test_a_name_the_leaf_cannot_carry_is_refused(tmp_path):
+    """A name with a comma or a space would rewrite the extension file, not name a host."""
+    env = dict(os.environ, HOME=str(tmp_path))
+    for bad in ("pi.hole,IP:10.0.0.1", "two words"):
+        result = subprocess.run(
+            [
+                "bash",
+                str(REPO / "hack/internal-cert.sh"),
+                "--host",
+                "panel.example.kub.local",
+                "--alt",
+                bad,
+            ],
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        assert result.returncode == 2, result.stderr
+        assert "not a name" in result.stderr
+    assert not (tmp_path / ".config/secrets/kub-local/panel.example.kub.local.pem").exists()
+
+
+def test_alt_without_host_is_refused(tmp_path):
+    """Only a host leaf takes a second name; the cluster leaf is not one."""
+    result = subprocess.run(
+        ["bash", str(REPO / "hack/internal-cert.sh"), "--alt", "pi.hole"],
+        env=dict(os.environ, HOME=str(tmp_path)),
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 2
+    assert "--alt needs --host" in result.stderr
