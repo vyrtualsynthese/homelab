@@ -71,3 +71,23 @@ FTLCONF_MAXDBDAYS=30
 # ./certs read-only. hosts-pi.sh requires it, so `setup` refuses to run without
 # it rather than start a panel whose certificate is the one it minted itself.
 FTLCONF_webserver_tls_cert=/certs/pihole.pem
+
+# The panel answers on 443 only, over TLS. The image default is
+# `80o,443os,[::]:80o,[::]:443os`: port 80 served the same login and session
+# cookie in clear text, readable by any device on the flat LAN, and ufw opened
+# it so the panel was reachable from every one of them. `s` is secure and the
+# absent `o` is deliberate — without `o`, a certificate the panel cannot read
+# stops the web server instead of falling back to plaintext, which is the
+# failure a 0600 root:root leaf caused on 2026-11-26. `setup` requires the PEM,
+# so this is the fail-closed state, not a panel that can go dark.
+FTLCONF_webserver_port=443s
+
+# Who may open the panel at all. An empty ACL allows every source; a non-empty
+# one denies by default, so each allowed subnet carries a `+`. The LAN covers
+# the operator, the cluster's pihole-exporter pod (it egresses as its node) and
+# hack/check_pihole_parity.py. The tunnel range is the WireGuard clients, and
+# 172.30.0.0/24 is the address wg-easy masquerades a peer's traffic to before
+# it leaves the container — the peer never arrives as 10.8.0.x, so that range
+# alone would lock a remote admin out. The subnets match `vpn_cidrs` and
+# `panel_cidrs` in ansible/inventory/group_vars/edge.yml; the tests compare.
+FTLCONF_webserver_acl=+192.168.1.0/24,+10.8.0.0/24,+172.30.0.0/24
