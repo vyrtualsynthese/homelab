@@ -494,3 +494,24 @@ commit.
 
 The four facts, the PR link, the rule's uid, the three states, and the card moved to `Validation` with
 `percent_done: 1.0`. Then write the session's memory summary.
+
+---
+
+## Deltas between this plan and what shipped
+
+Recorded after the security reading and the whole-branch review, so the plan does not describe a
+script that is not the one running.
+
+- **The GET is its own step.** The plan piped `curl` into `tr` into `awk`, and a pipeline reports
+  `awk`'s status: a `401` from an expired or revoked token fell into the empty-header branch and was
+  reported as "a classic token". The shipped script captures the response first and names the `401`.
+- **The epoch has a bound.** A digit string naming 2099 would have been written and would have muted
+  the alert for as long as it claimed. The shipped script refuses anything outside `now - 1 day` ..
+  `now + 2 years`.
+- **The stale temp file is removed.** A killed run's `.renovate_token.prom.<pid>` is invisible to
+  node-exporter 1.13.1, which reads only `*.prom` (its source, read 2026-12-10), but the next
+  successful run deletes it anyway.
+- **The job takes its name from `app.fullname`.** The plan gave `tokenExpiry` its own
+  `fullnameOverride` key; the shipped shape sets the top-level `fullnameOverride` and
+  `nameOverride`, which is the form `docs/charts/README.md` requirement 7 asks for and keeps the
+  values block at the root, where `.Values.tokenExpiry` resolves.

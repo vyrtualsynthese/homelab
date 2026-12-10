@@ -29,7 +29,11 @@ longer — `CoreDeploymentDown`, `CoreStatefulSetDown`, `CoreDaemonSetDown`,
 `MediaDeploymentDown`, `CloudDnsCheckFailing` at ten minutes (since 2026-11-20),
 `MergerfsBranchMissing` at ten (since 2026-12-10),
 and `ScrapeTargetDown` at fifteen because its whole job is noticing that data
-stopped arriving. Everything else is
+stopped arriving. Two rules with `for: 0s` stay in the slow group on purpose, because
+their input is an event rather than a state: `DocsSiteRemovalBurst` counts a line
+the docs builder prints at most once a run, and `GrafanaRelayDeliveryFailing` reads
+a counter that only moves when a delivery fails, so five times the checks buys
+nothing. Everything else is
 checked every five minutes: `CertificateExpiring`, `CloudTlsCertificateExpiring`,
 `RestoreDrillOverdue` and `ArgoAppAutoSyncOff` (all `for: 1h`), the three disk-fill predictions (`for: 30m`), the temperature and
 SLO-ish checks (`for: 10m` and above). The slowest ratio is the `for: 10m` rules in
@@ -80,10 +84,11 @@ uid means "keep the stored one", so it writes nothing when nothing was stored. T
 only way to see the Discord template render, since the message itself cannot be read back.
 
 **A failure that leaves no work item is a ticket, not a message** (2026-11-27; the Traefik rule
-joined on 2026-11-28; `ArgoAppAutoSyncOff` on 2026-12-10). Twelve rules carry `board: card`: `JobFailed`,
+joined on 2026-11-28; `ArgoAppAutoSyncOff` on 2026-12-10; `RenovateTokenExpiring` on 2026-12-10).
+Thirteen rules carry `board: card`: `JobFailed`,
 `BackupStreamStale`, `BackupJobAbsent`, `BackupCopyStale`, `PostgresDumpStale`, `PostgresDumpAbsent`,
 `DriveWorn`, `EdgeBackupBroken`, `TraefikConfigReloadFailing`, `TraefikPluginDisabled`,
-`ArgoAppAutoSyncOff` and `DocsSiteRemovalBurst`. The reasoning is the one class of failure whose silence is invisible:
+`ArgoAppAutoSyncOff`, `DocsSiteRemovalBurst` and `RenovateTokenExpiring`. The reasoning is the one class of failure whose silence is invisible:
 nothing on a dashboard looks wrong when the nightly dump stops producing files, and a warning that
 repeats every 12 h scrolls out of Discord by morning. The `postgres-dump` failure of 2026-11-27 is
 the specimen — three refused pods at 02:30Z, one Discord message, and no work item anywhere, so
@@ -93,7 +98,7 @@ somebody has to look at; `DriveWorn` keeps it from before, being the drive rule 
 pages; and a refused Traefik configuration keeps serving the last good one, so the card is where the
 refusal waits for a person even though the router logs it. An Application with its sync switched off
 belongs to the same class from the other side: it stays `Synced`, so every dashboard shows it healthy
-while each merge to `develop` that changes it waits for someone to press Sync. The cost is the same for all nine: one
+while each merge to `develop` that changes it waits for someone to press Sync. The cost is the same for all thirteen: one
 notice, `1y` between repeats, and one card per incident that the relay never closes — a warning that
 recovers on its own still leaves its card for a person to move. For `JobFailed` that is one card for
 *all* failing Jobs, not one each: the routes group on `[alertname, instance]` and `instance` is
@@ -172,7 +177,6 @@ written with, confirmed by the first read-back):**
 | `EdgeBackupBroken` | an edge Pi's nightly restic run exited non-zero, or its last success is more than 26 h old, read from the host's own `pi_backup_*` metrics | 15m | warning | inactive |
 | `RestoreDrillOverdue` | newest restore-drill timestamp older than 90 days | 1h | warning | inactive |
 | `SnapraidParityStale` | no completed snapraid sync on `nas` for 7 days, or no marker at all | 10m | warning | inactive |
-| `MergerfsBranchMissing` | one of the six `/mnt/hdd0`–`/mnt/hdd5` branches with no filesystem mounted, or the union smaller than those six mounts' sum | 10m | critical | inactive |
 | `FluentBitDroppingLogs` | output batches abandoned after retries, or records dropped from the logger queue | 10m | warning | inactive |
 | `CertificateExpiring` | newest Traefik cert per SAN <21 days | 1h | warning | inactive |
 | `TraefikRouterErrorRate` | 5xx share above 10 % per router, on a router handling at least 50 requests in 5 minutes (2026-12-05) | 10m | warning | inactive |
@@ -472,8 +476,8 @@ series arrives without another exporter. The expression is
 `renovate_token_expiry_timestamp_seconds - time()` and the **30-day** comparison sits in the
 threshold, because a false PromQL comparison returns an empty vector and this rule reports no data as
 Alerting. Thirty days is the renewal date the runbook already records: the token expires
-2027-11-25 23:00 UTC, so the rule fires on 2027-10-26, the date
-[`runbooks/renovate.md`](../runbooks/renovate.md) names. The value is a **timestamp, not a
+2027-11-25 23:00 UTC, so the condition becomes true on 2027-10-26 and the rule fires an hour later,
+the date [`runbooks/renovate.md`](../runbooks/renovate.md) names. The value is a **timestamp, not a
 countdown**, so a job that stops leaves a number that still names the right expiry instead of one
 that quietly shrinks. A **`[no value]` summary** means the marker or the exporter is missing — never
 that the token is healthy. It carries `board: card`: the action is one renewal a year, and the card
