@@ -9,7 +9,8 @@
 > **Sources** `cluster/helm/monitoring/prometheus/values.yaml`,
 > `cluster/helm/monitoring/loki/values.yaml`, `cluster/helm/monitoring/grafana/values.yaml`,
 > `cluster/helm/monitoring/fluent-bit/values.yaml`, `cluster/helm/monitoring/blackbox-exporter/values.yaml`,
-> `cluster/helm/platform/traefik/values.yaml`, `ansible/roles/traefik_logs/tasks/main.yml`,
+> `cluster/helm/renovate/values.yaml`, `cluster/helm/platform/traefik/values.yaml`,
+> `ansible/roles/traefik_logs/tasks/main.yml`,
 > `ansible/roles/traefik_logs/defaults/main.yml` (the 200 MB and seven copies),
 > `docs/reference/metrics.md` and `docs/reference/alerts.md`. The live stack was read through
 > Prometheus and Grafana on 2026-11-25 and again on 2026-12-10.
@@ -94,7 +95,8 @@ before lowering Loki further.
 Four exporters live beside them: `mktxp` and `pihole-exporter`
 on `nuc0`, `prometheus-smartctl` as a DaemonSet (its pods on `nas`, `nuc0`,
 `streaming`, `rbp2`), and `snapraid-exporter` on `nas` — a second node-exporter with every default
-collector off, serving the one file the snapraid runner writes after a sync it finished
+collector off, serving the two files written into `/var/lib/node-exporter/textfile`: the snapraid
+runner's last finished sync and the Renovate token's expiry
 ([`reference/alerts.md`](reference/alerts.md#alerting)). `mktxp` reads the CRS326 and CRS309
 switches; since 2026-11-18 it is scheduled by `nodeSelector` on `nuc0` rather than by the retired
 `node-type` label. Its image stays on `latest`: the registry publishes no
