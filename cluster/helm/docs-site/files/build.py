@@ -1287,8 +1287,10 @@ REFBAR_SCAN = 16384
 # presence check — so they are computed once, by `layout_of`, and passed down.
 #
 # The rule must be *stable*: the URL of a repository may not change shape because
-# a single build is having a bad day. A branch counts when a site is or was there,
-# which is what `status == "ok"`, a recorded `built_at`, or a served index says.
+# a single build is having a bad day. A branch counts when a site is there, or was
+# there and is being rebuilt over (`failed` with a `built_at`), or when the served
+# tree holds one. `absent` never counts: a branch that holds no documentation, and
+# a branch that no longer exists, have no site to name.
 #
 # Three functions answer "which branches does this repository publish", and they
 # answer two different questions. The map matters because reading the wrong one is
@@ -1345,8 +1347,11 @@ def layout_of(
     being rebuilt over a previous one (`failed` with a `built_at`), or when the
     served tree holds a site the state has not caught up with — a run killed
     between its two renames leaves exactly that, and the shape must not move
-    until the rebuild restores it. `absent` never counts: that branch holds no
-    documentation at all.
+    until the rebuild restores it. `absent` never counts, with or without a
+    `built_at`: that branch holds no documentation at all, and a branch that has
+    gone is recorded as gone before the tree it left is removed (`execute`). The
+    `built_at` half of the old rule kept a vanished branch's URL — and every row
+    and link that followed it — in the layout for ever.
 
     The tree is read in both shapes, because either can be the current one: a
     branch directory, or the repository root for a repository that publishes one
@@ -1363,7 +1368,9 @@ def layout_of(
         if ref not in order or not isinstance(entry, dict):
             continue
         recorded.setdefault(repo, set()).add(ref)
-        if entry.get("status") == "ok" or entry.get("built_at"):
+        if entry.get("status") == "ok" or (
+            entry.get("status") == "failed" and entry.get("built_at")
+        ):
             published.setdefault(repo, set()).add(ref)
 
     for repo, candidates in recorded.items():
@@ -1718,6 +1725,87 @@ def prune_sites(
             f"{sorted(site_path(repo, ref, published) for ref in published)}"
         )
     return pruned
+
+
+def remove_pair_site(
+    site_root: Path,
+    repo: str,
+    ref: str,
+    entry: dict[str, Any],
+    layout: dict[str, list[str]],
+) -> bool:
+    """Remove the tree one absent pair published; True when none of it remains.
+
+    A branch that goes away, and a branch that drops its `docs/`, must stop
+    answering: a site left in the served tree is a page nobody maintains, and
+    `layout_of` counts a tree it finds whatever the state says, so it would also
+    keep the branch in every URL shape. The tree is where the pair was last
+    published, which is the recorded `path`; a state written before that field
+    existed is answered from the run's layout when the pair is in it — the
+    repository root for a one-branch shape, `<repo>/<ref>` when it has more.
+
+    A pair with neither a record nor a place in the layout owns no tree this run
+    can identify, so nothing is touched: a directory named after a branch may be
+    a page's own directory, and deleting a page because a branch shares its name
+    is worse than leaving a stale tree for `prune_sites` to move.
+
+    A recorded path at the repository root is only removed when no other branch
+    of that repository is published: otherwise the root is also the directory
+    the surviving branch's tree lives under, and removing it would take every
+    page of that branch at once, before its own build has published. Leaving it
+    means the collapsed URL serves the vanished pair's old tree until the
+    survivor is rebuilt — on its head moving, or on the daily full rebuild —
+    because a stale root sitting at the shape path reads as present to
+    `published_missing`. That is the better trade of the two. Returns False when
+    a removal failed, so the caller keeps the entry; True otherwise, including
+    when the pair has no tree at the served shape.
+    """
+    site_root = Path(site_root)
+    try:
+        check_name("repository", repo)
+        check_name("ref", ref)
+    except ConfigError:
+        # A name this builder would never publish cannot name a tree of its own.
+        return True
+    published = layout.get(repo) or []
+    recorded = _safe_site_path(entry.get("path"))
+    if recorded:
+        parts = recorded.split("/")
+        if parts[0] != repo or (len(parts) == 2 and parts[1] != ref):
+            # The state names another pair's tree, which no run publishes for
+            # this one: a hand-edited or corrupt entry may not steer a removal
+            # into a neighbour's site. Fall back to the run's layout instead.
+            recorded = ""
+    if recorded:
+        if "/" not in recorded and any(other != ref for other in published):
+            return True
+        target = site_root / recorded
+    elif ref in published:
+        target = site_dir(site_root, repo, ref, published)
+    else:
+        return True
+    if target.is_symlink():
+        # A symlink where a tree belongs is not a tree: unlink it, rather than
+        # let `rmtree` refuse it and keep the entry retrying for ever.
+        try:
+            target.unlink()
+        except OSError as exc:
+            print(
+                f"warning: could not remove {target} ({scrub(str(exc))})",
+                file=sys.stderr,
+            )
+            return False
+        print(f"# removed {repo}/{ref} -> {target} (symlink)")
+        return True
+    if not target.is_dir():
+        return True
+    try:
+        shutil.rmtree(target)
+    except OSError as exc:
+        print(f"warning: could not remove {target} ({scrub(str(exc))})", file=sys.stderr)
+        return False
+    print(f"# removed {repo}/{ref} -> {target}")
+    return True
 
 
 def stamp_sites(
@@ -2209,13 +2297,16 @@ def classify(
     # A pair that has published before and whose published index is now missing
     # lost its site to something other than its own build: a swap killed between
     # its two renames, a failed swap whose restore failed, a site deleted by
-    # hand. `built_at` is the marker that a site was there — a `failed` entry
-    # keeps it — so a pair that never published is not caught here and keeps its
-    # backoff. Without the `failed` half, a swap failure that recorded `failed`
-    # would walk the counter to the limit and then wait forever for a head that
-    # nothing in this repository will move.
+    # hand. The guard names the two entries that keep a site — `ok`, and `failed`
+    # over a previous build — which is `layout_of`'s own membership rule, so the
+    # answer cannot vary with a layout the pair is not already in. A branch that
+    # holds no documentation is not rebuilt: `absent` never keeps a site, and
+    # its own head check drives it. Without the `failed` half, a swap failure
+    # that recorded `failed` would walk the counter to the limit and then wait
+    # forever for a head that nothing in the repository will move.
     lost = (
-        stored.get("status") == "ok" or bool(stored.get("built_at"))
+        stored.get("status") == "ok"
+        or (stored.get("status") == "failed" and stored.get("built_at"))
     ) and published_missing(repo, ref, layout)
     rebuild = (
         full
@@ -2268,8 +2359,8 @@ def plan_run(
       exactly once (`probe_head`) and only the classification is repeated;
     - the layout-varying decisions are exactly the pairs already in `layout_of`,
       so the layout cannot move once they are classified. `classify` asks the
-      layout only for the `lost` check, and that check is guarded by "the state
-      says `ok` or has a `built_at`" — which is `layout_of`'s own membership
+      layout only for the `lost` check, and that check is guarded by "`ok`, or
+      `failed` over a previous build" — which is `layout_of`'s own membership
       rule. A pair outside the layout therefore reaches `lost` as false whatever
       the layout is, so its decision cannot vary. Membership moves only by the
       `build` decisions of those non-members, and those are fixed, so the second
@@ -2815,15 +2906,25 @@ def execute(
         stored = state["refs"].get(key) or {}
 
         if decision.action == "absent":
-            state["refs"][key] = {
-                "sha": None,
-                "etag": None,
-                "digest": entry_digest(None, None),
-                "built_at": stored.get("built_at"),
-                "status": "absent",
-                "detail": "no such branch",
-                "failures": 0,
-            }
+            # A branch that no longer exists has no site and no row. Its tree is
+            # removed first: the layout counts a tree it finds, so an entry left
+            # behind would keep the pair published even with its `built_at` gone,
+            # and a failed removal keeps the entry so the next run retries it.
+            if remove_pair_site(
+                settings.site_root, decision.repo, decision.ref, stored, layout
+            ):
+                state["refs"].pop(key, None)
+            else:
+                state["refs"][key] = {
+                    "sha": None,
+                    "etag": None,
+                    "digest": entry_digest(None, None),
+                    "built_at": None,
+                    "status": "absent",
+                    "detail": "no such branch",
+                    "path": _safe_site_path(stored.get("path")),
+                    "failures": 0,
+                }
             continue
 
         if decision.action != "build":
@@ -2836,14 +2937,23 @@ def execute(
             absent = missing_docs(fetched)
             if absent is not None:
                 # The ref exists, so its head is recorded: the pair is skipped
-                # until it moves, and the index can say why there is no site.
+                # until it moves, and the index can say why there is no site. The
+                # tree it published before the folder went away is removed. The
+                # entry stays so the row keeps naming the reason, and it keeps the
+                # recorded `path`: when a removal fails the retry comes with the
+                # next rebuild of this pair — a moved head, or the daily full run
+                # — because nothing else asks an `absent` pair to build.
+                remove_pair_site(
+                    settings.site_root, decision.repo, decision.ref, stored, layout
+                )
                 state["refs"][key] = {
                     "sha": decision.sha,
                     "etag": decision.etag,
                     "digest": entry_digest(decision.sha, decision.etag),
-                    "built_at": stored.get("built_at"),
+                    "built_at": None,
                     "status": "absent",
                     "detail": absent,
+                    "path": _safe_site_path(stored.get("path")),
                     "failures": 0,
                 }
                 print(f"# absent {key}: {absent}")

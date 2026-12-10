@@ -19,14 +19,18 @@ minute. A second workload is an unprivileged nginx that serves the resulting dir
   so a failed build (whose previous site still answers) keeps the front door, while a handbook with no
   site at all sends the reader to `/sites/` instead of a 404.
 - `/sites/` is the catalogue, and the only place a failed build says why: one card per repository,
-  one row per branch, the time of its last build and, when there is no site, the reason. It is
-  deliberately unlinked from the front door — a reader arrives there because a failed build sent them
-  the address, or by knowing it — and nginx never writes it; the builder does, one directory down,
-  because a root `index.html` would be served in place of the redirect.
+  one row per branch that exists, the time of its last build and, when there is no site, the reason.
+  A branch that has gone keeps neither: its path stops answering and its row leaves the catalogue. It
+  is deliberately unlinked from the front door — a reader arrives there because a failed build sent
+  them the address, or by knowing it — and nginx never writes it; the builder does, one directory
+  down, because a root `index.html` would be served in place of the redirect.
 - A failed build never replaces a working site: the previous one keeps serving and the catalogue
-  says what broke and when. A repository whose branch count changes moves its whole tree, and the
-  path it left behind is removed — so a URL that names a branch stops answering once that branch is
-  no longer one of several. A state written before the shape was recorded per pair is answered from
+  says what broke and when. A branch that disappears, and a branch that drops its `docs/` folder,
+  lose the tree they published instead — the first leaves the catalogue, the second keeps its row
+  explaining the hole. Only a failed build on a branch that still exists keeps the previous site. A
+  repository whose branch count changes moves its whole tree, and the path it left behind is removed
+  — so a URL that names a branch stops answering once that branch is no longer one of several. A
+  state written before the shape was recorded per pair is answered from
   the served tree instead: an index at the repository root belongs to the one-branch shape, so a
   repository that just gained a second branch has that index removed with the rest of the old tree.
 - A repository joins by carrying a `docs/` folder with at least one Markdown file. Nothing is added
