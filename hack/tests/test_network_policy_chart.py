@@ -1,0 +1,93 @@
+"""Tests for the network-policy chart's rendered shapes.
+
+The security floor's one non-pod caller is the CrowdSec firewall bouncer on
+`streaming`: a systemd service on the host, so it reaches `crowdsec-lapi-host`
+from the node's own address and a NetworkPolicy sees an address, not a pod. The
+chart rendered every peer as a selector until 2026-12-10, which left the LAPI
+unreachable from `streaming` and the ban layer fail-open; these tests hold that
+peer in place and keep the peer shape honest.
+"""
+
+import pathlib
+import subprocess
+import tempfile
+import unittest
+
+import yaml
+
+CHART = pathlib.Path(__file__).resolve().parents[2] / "cluster/helm/platform/network-policy"
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+INVENTORY = ROOT / "ansible/inventory/hosts.yml"
+BOUNCER_NODE = "192.168.1.46/32"
+
+
+def render(values_file, namespace):
+    out = subprocess.run(
+        ["helm", "template", "network-policy", str(CHART), "-f", str(values_file),
+         "--namespace", namespace],
+        check=True, capture_output=True, text=True,
+    ).stdout
+    return [d for d in yaml.safe_load_all(out) if d]
+
+
+def policy(docs, name):
+    return next(d for d in docs if d["kind"] == "NetworkPolicy" and d["metadata"]["name"] == name)
+
+
+class SecurityValuesTests(unittest.TestCase):
+    def test_the_lapi_admits_the_host_bouncer_by_address(self):
+        docs = render(CHART / "values/security.yaml", "security")
+        lapi = policy(docs, "allow-lapi")
+        by_cidr = {peer["ipBlock"]["cidr"]: rule["ports"] for rule in lapi["spec"]["ingress"]
+                   for peer in rule["from"] if "ipBlock" in peer}
+        self.assertIn(BOUNCER_NODE, by_cidr)
+        self.assertEqual(by_cidr[BOUNCER_NODE], [{"protocol": "TCP", "port": 8080}])
+
+    def test_the_bouncer_address_is_the_inventory_one(self):
+        # The address is a host fact: `ansible/inventory/hosts.yml` writes each
+        # host once, and a policy naming a stale address is the outage this test
+        # exists for.
+        hosts = yaml.safe_load(INVENTORY.read_text())
+        streaming = hosts["all"]["children"]["cluster"]["hosts"]["streaming"]["ansible_host"]
+        self.assertEqual(BOUNCER_NODE, f"{streaming}/32")
+
+    def test_every_values_file_renders(self):
+        for values_file in sorted((CHART / "values").glob("*.yaml")):
+            with self.subTest(values_file=values_file.name):
+                docs = render(values_file, values_file.stem)
+                self.assertTrue(any(d["kind"] == "NetworkPolicy" for d in docs))
+
+
+class PeerShapeTests(unittest.TestCase):
+    def render_values(self, values):
+        with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False) as handle:
+            yaml.safe_dump(values, handle)
+            return handle.name
+
+    def test_a_peer_without_a_source_is_refused(self):
+        path = self.render_values({
+            "defaultDeny": True,
+            "accept": [{
+                "name": "probe",
+                "podSelector": {"app.kubernetes.io/name": "probe"},
+                "from": [{"ports": [80]}],
+            }],
+        })
+        with self.assertRaises(subprocess.CalledProcessError) as caught:
+            render(path, "probe")
+        self.assertIn("a peer needs", caught.exception.stderr)
+
+    def test_a_cidr_peer_renders_as_an_ipblock(self):
+        path = self.render_values({
+            "defaultDeny": True,
+            "accept": [{
+                "name": "probe",
+                "podSelector": {"app.kubernetes.io/name": "probe"},
+                "from": [{"cidr": "192.0.2.10/32", "ports": [443]}],
+            }],
+        })
+        ingress = policy(render(path, "probe"), "allow-probe")["spec"]["ingress"]
+        self.assertEqual(ingress, [{
+            "from": [{"ipBlock": {"cidr": "192.0.2.10/32"}}],
+            "ports": [{"protocol": "TCP", "port": 443}],
+        }])

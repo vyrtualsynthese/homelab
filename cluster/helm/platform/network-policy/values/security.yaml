@@ -53,13 +53,18 @@ accept:
           app.kubernetes.io/name: prometheus
           app.kubernetes.io/component: server
         ports: [6060]
-    # The firewall bouncer on `streaming` is a host service, so it is not a
-    # peer here: it reaches `crowdsec-lapi-host` from the node's own network
-    # namespace, and a NetworkPolicy does not apply to node-originated traffic
-    # (README, "The checks"). The exemption is every process on every node and
-    # every `hostNetwork` pod, not one bouncer, and it is covered by the
-    # ClusterIP reservation and the bouncer key rather than by this file. The
-    # kubelet's probes ride the same exemption.
+      # The firewall bouncer on `streaming` is a systemd service, not a pod, so
+      # it reaches `crowdsec-lapi-host` from the node's own address and no
+      # selector can name it. The floor does apply to node-originated traffic
+      # here: kube-router rejects it in the source node's OUTPUT chain, measured
+      # 2026-12-10 — refused from `streaming` and from `nuc0`, 200 from a pod on
+      # `nas`, and no SYN left `streaming`. Without this peer the bouncer
+      # crash-loops and the ban layer is fail-open while the WAF keeps working.
+      # 192.168.1.46 is `streaming` in `ansible/inventory/hosts.yml`, the one
+      # host the bouncer runs on; a second bouncer host is a second entry, and
+      # `hack/tests/test_network_policy_chart.py` fails when the two disagree.
+      - cidr: 192.168.1.46/32
+        ports: [8080]
 
   # The WAF. Its 7422 listener is the caller that must not be forgotten: no
   # scrape and no page tells you it is being refused.

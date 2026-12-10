@@ -8,12 +8,20 @@ A peer with `namespace` is a pod in another namespace, matched through
 no other label is needed. A peer with `podSelector` and no `namespace` is a pod
 in the namespace the Application targets. Both together narrow to one pod of
 another namespace, which is what the infrastructure callers use.
+
+A peer with `cidr` is an address, not a pod: the one caller here is a host
+service on a cluster node, which a pod selector cannot name. It is rendered as
+`ipBlock`, and it names no namespace and no selector — a peer is one of the
+three shapes, never two.
 */}}
 {{- range .Values.accept }}
 {{- $entry := . }}
 {{- range .from }}
-{{- if and (not .namespace) (not .podSelector) }}
-{{- fail (printf "accept.%s: a peer needs a namespace or a podSelector" $entry.name) }}
+{{- if and (not .namespace) (not .podSelector) (not .cidr) }}
+{{- fail (printf "accept.%s: a peer needs a namespace, a podSelector or a cidr" $entry.name) }}
+{{- end }}
+{{- if and .cidr (or .namespace .podSelector) }}
+{{- fail (printf "accept.%s: a cidr peer names no namespace and no podSelector" $entry.name) }}
 {{- end }}
 {{- end }}
 ---
@@ -33,7 +41,10 @@ spec:
   ingress:
   {{- range .from }}
     - from:
-      {{- if .namespace }}
+      {{- if .cidr }}
+        - ipBlock:
+            cidr: {{ .cidr }}
+      {{- else if .namespace }}
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: {{ .namespace }}
