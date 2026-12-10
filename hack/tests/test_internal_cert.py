@@ -1,8 +1,10 @@
 """The cluster leaf is issued by hand, so nothing renders it. These checks pin the two names it has
 to carry: the zone every route serves, and the old one the wildcard redirect still answers."""
 
+import os
 import pathlib
 import re
+import subprocess
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 
@@ -31,3 +33,36 @@ def test_the_help_text_no_longer_claims_a_single_zone():
     text = (REPO / "hack/internal-cert.sh").read_text()
     header = text.split("set -euo pipefail", 1)[0]
     assert "kub.internal" in header
+
+
+def test_a_host_leaf_can_carry_a_second_name(tmp_path):
+    """`--alt` adds a DNS name beside the host's own, for a service that answers two."""
+    env = dict(os.environ, HOME=str(tmp_path))
+    subprocess.run(
+        ["bash", str(REPO / "hack/internal-cert.sh")],
+        env=env,
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        [
+            "bash",
+            str(REPO / "hack/internal-cert.sh"),
+            "--host",
+            "panel.example.kub.local",
+            "--alt",
+            "pi.hole",
+        ],
+        env=env,
+        check=True,
+        capture_output=True,
+    )
+    pem = tmp_path / ".config/secrets/kub-local/panel.example.kub.local.pem"
+    san = subprocess.run(
+        ["openssl", "x509", "-in", str(pem), "-noout", "-ext", "subjectAltName"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    assert "DNS:panel.example.kub.local" in san
+    assert "DNS:pi.hole" in san
