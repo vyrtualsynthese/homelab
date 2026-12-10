@@ -110,9 +110,13 @@ whatever root-owned revision wrote it and hands it over with `CHOWN` as its only
 The token is in that uid's environment, so a bug in the renderer could read it — accepted, because
 it is a read-only fine-grained PAT over exactly the repositories the builder already downloads, and
 no repository code runs: Zensical executes nothing from a checkout and a non-empty `hooks:` is
-refused. The same uid also means a renderer bug could write another repository's published site,
-which is the second half of the same trade: no root anywhere in the path, at the price of one user
-that may touch everything it publishes. The pod mounts no service-account token, so nothing in the
+refused. The render child itself is given an allowlist, not the builder's whole environment
+(`BUILD_ENV_KEYS` in `build.py`): the run's settings, `PATH` and `LANG`, plus the `HOME` and
+`XDG_CACHE_HOME` that point into the disposable checkout — and nothing else, so a credential whose
+name nobody thought to deny never reaches it. The same uid means a renderer bug can
+still read `/proc/1/environ` and can write another repository's published site, which is the second
+half of the same trade: no root anywhere in the path, at the price of one user that may touch
+everything it publishes. The pod mounts no service-account token, so nothing in the
 build can reach the API server. `docs_dir` is also checked against the checkout before the build, by
 reading the config as YAML and refusing a value that resolves outside it; that check is a guardrail,
 not the boundary, which remains which repositories are in scope.
