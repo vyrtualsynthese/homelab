@@ -8,7 +8,7 @@
 > **Sources** `cluster/helm/vikunja/values.yaml`, `cluster/helm/databases/postgres/`,
 > `cluster/helm/platform/network-policy/values/databases.yaml`
 
-Date: 2026-11-15
+Date: 2026-11-16
 
 **Changes the cluster:** creates a namespace, a role, a database and one Secret. Reversible only
 while the board holds nothing — see [Rollback](#rollback).

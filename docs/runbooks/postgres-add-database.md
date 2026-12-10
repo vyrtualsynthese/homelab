@@ -4,7 +4,7 @@
 > as the `postgres` superuser, and recorded in the log at the end of this page.
 >
 > **Use it when** an application is rebuilt and needs its own database on the shared instance ·
-> **Verified** 2026-11-14, the last run logged below · **Kind:** how-to
+> **Verified** 2026-11-19, the last run logged below · **Kind:** how-to
 >
 > **Sources** `cluster/helm/databases/postgres/`,
 > `cluster/helm/platform/network-policy/values/databases.yaml`, `docs/runbooks/vikunja-database.md`
@@ -222,6 +222,8 @@ the input to a rebuild: nothing recreates these databases automatically.
 |---|---|---|---|---|---|---|
 | 2026-11-13 | `acceptance` (throwaway) | `acceptance` | `wiki` | `databases/pg-acceptance` + `wiki/acceptance-app` | operator | W2 acceptance drill; two rows written to a `drill` table, then dumped and the dump verified with `pg_restore --list`. The first role this procedure ever created, so the SQL, the two Secrets and the connection test are proved. The restore half is recorded in `postgres-restore.md`.
 | 2026-11-14 | `authentik` | `authentik` | `authentik` | `databases/pg-authentik` + `authentik/authentik-env` | operator | Instance rebuilt empty during the SSO programme; the check pod from the `authentik` namespace wrote and dropped a table. `authentik-env` also carries `AUTHENTIK_SECRET_KEY` and the `akadmin` bootstrap password, which are documented in `../secrets.md`. |
+| 2026-11-16 | `vikunja` (the board) | `vikunja` | `vikunja` | `vikunja/vikunja-db` only — **no** `databases/pg-vikunja` | operator | Created by [`vikunja-database.md`](vikunja-database.md) before the board's first start. `vikunja-db` holds `VIKUNJA_DATABASE_PASSWORD` and is the only copy of the password, unlike every other row here; its omission from `databases/` is deliberate. |
+| 2026-11-19 | `koillection` (the catalogue) | `koillection` | `koillection` | `databases/pg-koillection` + `koillection/koillection` | operator | Created when the catalogue was rebuilt after the Longhorn loss. The `koillection` Secret carries `DB_NAME`, `DB_HOST`, `DB_USER` and `DB_PASSWORD` as well as `APP_SECRET` and `JWT_PASSPHRASE`, and the app connects from its own namespace. |
 
 ## Success, in one place
 
