@@ -29,7 +29,7 @@ Six machines are in scope: the four K3s nodes and the two edge Pis that sit in f
 |---|---|---|
 | `baseline` | all | marks the host as managed from here: writes `HOMELAB_MANAGED=1` into `/etc/profile.d/99-homelab.sh` |
 | `automation` | all | creates the `ansible` account, writes the declared SSH keys into it, and gives it the one passwordless sudo rule |
-| `accounts` | all six; the Pis through `pi/hosts-pi.sh` until they are reflashed | removes the `%admins ALL=(ALL) NOPASSWD: ALL` grant and its group, closes password logins, turns X11 forwarding off, and removes cloud-init's grant for the retired `ubuntu` account |
+| `accounts` | all six | removes the `%admins ALL=(ALL) NOPASSWD: ALL` grant and its group, closes password logins, turns X11 forwarding off, and removes cloud-init's grant for the retired `ubuntu` account |
 | `packages` | all | removes what `inventory/host_vars/<host>.yml` names, after resolving each pattern against dpkg |
 | `system` | all | one time zone, two kernels kept (the running one and the newest other), `apt autoremove --purge`, the `rc` residue purged |
 | `firewall` | `cluster`; the Pis through `pi/hosts-pi.sh` | `ufw`, default deny in, and the ports each host runs opened to the addresses that use them |
@@ -108,17 +108,20 @@ on; [Adopting a laptop for Ansible](../runbooks/ansible-laptop-onboarding.md) is
 The trade — passwordless root for one named identity instead of a group — is
 [the automation-account decision](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-24-automation-sudo-account.md).
 
-## The two Pis are the exception
+## The two Pis are in the layer now
 
-The two edge Pis are the exception until they are reflashed: the 24.04 image has no `ansible` account,
-so a run that includes them answers `unreachable` for those two hosts and exits non-zero (card #481).
-Use `--limit cluster` for the drift report, and read an `unreachable` on a Pi as this state, not as
-drift.
+Both edge Pis were reflashed and bootstrapped, so they carry the `ansible` account and its one
+passwordless grant like the four cluster nodes (measured 2026-12-10: `ansible@192.168.1.22` and
+`ansible@192.168.1.38`, `uid 1001`, `(ALL) NOPASSWD: ALL`). `make check` reaches them; an `unreachable`
+on a Pi is a host whose reflash has not had step 8 of [Reflashing an edge Pi](../runbooks/pi-reflash.md)
+yet, not the normal state. Until that run, use `--limit cluster` for the drift report.
 
-That silence is not a claim that the Pis match. What `accounts` and `firewall` own on the nodes —
-key-only SSH, no X11 forwarding, no `%admins` grant, no cloud-init `ubuntu` grant, `ufw` with default
-deny in — `pi/hosts-pi.sh` owns on the two Pis, and `hack/tests/test_pi_script.py` compares the two
-records so a change to one alone fails.
+The two halves still divide the work. `roles/automation` creates the account, writes the keys
+`trusted_ssh_keys` declares and writes the grant. `pi/hosts-pi.sh` writes that grant when it is absent
+— so a restored Pi is not left silently without it — names the file and the missing account in
+`verify`, and carries the file in the reflash copy. The SSH policy is the two records it always was:
+`roles/accounts` on the nodes, `pi/hosts-pi.sh` on the Pis, compared by `hack/tests/test_pi_script.py`
+(card #731).
 
 ## What the layer deliberately does not do
 

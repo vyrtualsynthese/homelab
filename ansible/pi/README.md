@@ -47,6 +47,7 @@ PI_ROOT=/tmp/fake-pi ./hosts-pi.sh setup rbp0
 | `/etc/sudoers` | yes, the grant only | removes `%admins ALL=(ALL) NOPASSWD: ALL`; `%sudo` stays as Ubuntu ships it, so the human account keeps a password on sudo. The edit passes `visudo` before it is installed |
 | the `admins` group | yes, its removal | it exists only to carry that grant. Removed after the line, the order `roles/accounts` uses |
 | `/etc/sudoers.d/90-cloud-init-users` | yes, its removal | cloud-init's grant for the `ubuntu` account the image's rename retired: a live passwordless root the moment anything creates that account again |
+| `/etc/sudoers.d/00-homelab-automation` | yes, when the grant is absent | the one passwordless grant, `ansible ALL=(ALL) NOPASSWD: ALL`. `roles/automation` writes it on the Ansible runs; `setup` writes it on a reflashed Pi that has not had them, `verify` names it when it is gone, and `backup` carries it |
 | `ufw` | yes | the edge rule set, the default deny incoming and the allow routed the containers need. Rules first, the defaults second, `enable` last |
 | `/home/vronteix/.ssh/authorized_keys` | **no** | the operator's keys: written by the image's `user-data` and, on the cluster nodes, by `roles/accounts`. `setup` reads it and refuses to close password logins when it holds no key |
 | `/etc/hosts` | **no** | cloud-init rewrites it from its own template on every boot (`manage_etc_hosts: true`); its copy already names the host and localhost |
@@ -82,7 +83,10 @@ rest of it. `verify` names a difference in any of them, the netplan file include
   `/etc/sudoers.d/00-homelab-automation`; `playbooks/site.yml` covers `hosts: all`, the `edge` group
   included, so both Pis carry it. A run that logs in as `ansible` therefore installs, verifies and
   pulls with no password (`ssh ansible@rbp1.local 'sudo -n true'` exits 0, measured 2026-12-02), and
-  the operator's own account keeps its prompt.
+  the operator's own account keeps its prompt. `setup` writes that file when the grant is absent —
+  a reflashed Pi that has not had the Ansible runs gets it back — `verify` names it and the missing
+  account, and `backup` carries it with the rest of the reflash copy. `roles/automation` remains the
+  owner of the account and of the `trusted_ssh_keys` list (card #731).
 - **`/etc/sudoers.d/90-cloud-init-users` is removed** when it is present: it grants the retired
   `ubuntu` account root without a password.
 
@@ -406,6 +410,11 @@ sudo ./hosts-pi.sh verify  rbp1
 cloud-init wrote, and `pihole.env` does not exist — `setup` refuses both, correctly, since it will
 not configure a host as something else and will not invent a secret. `restore` puts the backup back,
 and `setup` then finds a host that already calls itself `rbp1`.
+
+The `verify` above names the missing `ansible` account on a reflashed host: `setup` writes its grant
+file, but the account itself comes from step 8 of
+[the reflash runbook](../../docs/runbooks/pi-reflash.md). The `verify` after that step is the one
+whose exit code counts.
 
 `rbp1` goes first. `rbp0` answers LAN DNS and WireGuard while it is down, and the reverse order takes
 the house's resolver offline with nothing to fall back to.
