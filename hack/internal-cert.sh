@@ -17,6 +17,9 @@
 #   hack/internal-cert.sh --out DIR      where to write (default: below)
 #   hack/internal-cert.sh --host NAME    a leaf for one host that is not the
 #                                        cluster's; same CA, its own name and key
+#   hack/internal-cert.sh --host NAME --alt NAME
+#                                        add a second name to that leaf's SAN,
+#                                        for a service that answers on two
 #
 # Nothing here is committed: keys never enter the repository. Replacing the Secret
 # takes effect at once, without a Traefik restart — but it has to be deleted and
@@ -42,6 +45,7 @@ set -euo pipefail
 OUT="${HOME}/.config/secrets/kub-local"
 FORCE_CA=0
 HOST_NAME=""
+ALT_NAMES=()
 CA_DAYS=3650
 LEAF_DAYS=730
 # One label only: `*.kub.internal` covers calibre.kub.internal, not
@@ -54,10 +58,16 @@ while [ $# -gt 0 ]; do
     --out) OUT="${2:?--out needs a directory}"; shift 2 ;;
     --force-ca) FORCE_CA=1; shift ;;
     --host) HOST_NAME="${2:?--host needs a name}"; shift 2 ;;
-    -h|--help) sed -n '2,39p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --alt) ALT_NAMES+=("${2:?--alt needs a name}"); shift 2 ;;
+    -h|--help) sed -n '2,42p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
+
+if [ "${#ALT_NAMES[@]}" -gt 0 ] && [ -z "$HOST_NAME" ]; then
+  echo "--alt needs --host: only a host leaf takes a second name" >&2
+  exit 2
+fi
 
 command -v openssl >/dev/null || { echo "openssl is required" >&2; exit 1; }
 
@@ -111,9 +121,15 @@ if [ -n "$HOST_NAME" ]; then
   fi
   HOST_CRT="$HOST_NAME.pem"
   HOST_KEY="$HOST_NAME-key.pem"
+  # A service may answer on more than one name — Pi-hole does, on its own and
+  # on FTL's default domain — so the leaf vouches for every name it is given.
+  host_san="DNS:$HOST_NAME"
+  for alt in "${ALT_NAMES[@]}"; do
+    host_san="$host_san,DNS:$alt"
+  done
   echo "==> reusing the existing CA: $OUT/$CA_CRT"
   echo "==> signing the leaf for: $HOST_NAME"
-  sign_leaf "$HOST_NAME" "DNS:$HOST_NAME" "$HOST_CRT" "$HOST_KEY"
+  sign_leaf "$HOST_NAME" "$host_san" "$HOST_CRT" "$HOST_KEY"
 
   echo
   echo "leaf   : $OUT/$HOST_CRT"
