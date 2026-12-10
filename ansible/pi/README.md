@@ -185,9 +185,12 @@ prints `changed=0` on a host that already matches.
   to `8.8.8.8`, and a container resolves around the blocklist from inside the host that serves it. The
   file names no server at all — netplan is the one record of the two addresses.
 - **Panel drift is checked from the workspace**, not from the host: `hack/check_pihole_parity.py`
-  reads both `/api/config` and `/api/lists` through `PIHOLE_RBP0_API_KEY` and `PIHOLE_RBP1_API_KEY`
-  and exits 1 naming every setting that differs. A list added in one panel is invisible to `verify`
-  and visible to it. It dials HTTPS and trusts only each panel's own certificate, kept in
+  reads `/api/config?detailed=true`, `/api/lists` and `/api/domains` through `PIHOLE_RBP0_API_KEY`
+  and `PIHOLE_RBP1_API_KEY` and exits 1 naming every difference. A list or a domain added in one
+  panel is invisible to `verify` and visible to it. It also compares each panel with the rendered
+  `pihole.settings`, so the two panels agreeing is not enough: a setting changed in both, a rendered
+  name the panel has no key for (`FTLCONF_MAXNETAGE`), or a setting the file never declares
+  (`dns.bogusPriv`) is a failure. It dials HTTPS and trusts only each panel's own certificate, kept in
   `hack/pihole/`, so the app password never crosses the LAN in the clear; a changed leaf — a renewal,
   or a reflash that did not restore `certs/pihole.pem` — fails the check until the new pair is
   re-exported and committed.

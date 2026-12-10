@@ -20,6 +20,42 @@ def panel(block_ttl=2, listening="ALL", lists=("https://example.test/a.txt",)):
     )
 
 
+def leaf(value, default=None, env_var=True, kind="string", modified=None):
+    """One leaf of `/api/config?detailed=true`, as the panel answers it."""
+    if default is None:
+        default = value
+    return {
+        "value": value,
+        "default": default,
+        "modified": value != default if modified is None else modified,
+        "type": kind,
+        "flags": {"env_var": env_var},
+    }
+
+
+def detailed_panel(block_ttl=2, bogus_priv=True, upstreams=("86.54.11.100", "86.54.11.200")):
+    """A snapshot whose config carries the typed leaves of `detailed=true`."""
+    return {
+        "config": {
+            "dns": {
+                "blockTTL": leaf(block_ttl, kind="unsigned integer"),
+                "bogusPriv": leaf(bogus_priv, default=True, env_var=False, kind="boolean"),
+                "upstreams": leaf(list(upstreams), kind="string array"),
+                "revServers": leaf(
+                    ["true,192.168.1.0/24,192.168.1.1,local"], kind="string array"
+                ),
+            },
+            "misc": {"etc_dnsmasq_d": leaf(True, kind="boolean")},
+            "webserver": {
+                "api": {"max_sessions": leaf(64, kind="unsigned integer")},
+                "tls": {"cert": leaf("/certs/pihole.pem")},
+            },
+        },
+        "lists": [],
+        "domains": [],
+    }
+
+
 def test_identical_panels_produce_no_diff():
     assert parity.diff_panels(panel(), panel()) == []
 
@@ -63,6 +99,123 @@ def test_the_clean_line_counts_a_tree_that_holds_lists():
     assert parity.count_settings(panel()) > 0
 
 
+def test_a_domain_on_one_panel_only_is_named_by_its_own_name():
+    """`/api/domains` holds the allow and deny entries the updater manages; a
+    difference there is a finding, not a list dump."""
+    source = panel()
+    replica = panel()
+    source["domains"] = [("deny", "regex", "(^|\\.)ads\\.test$", True)]
+
+    differences = parity.diff_panels(source, replica)
+
+    assert len(differences) == 1
+    assert "(^|\\.)ads\\.test$" in differences[0]
+    assert "rbp0" in differences[0]
+
+
+def test_a_domain_whose_enabled_flag_flips_is_named():
+    source = panel()
+    replica = panel()
+    source["domains"] = [("allow", "exact", "kept.test", True)]
+    replica["domains"] = [("allow", "exact", "kept.test", False)]
+
+    differences = parity.diff_panels(source, replica)
+
+    assert len(differences) == 1
+    assert "kept.test" in differences[0] and "enabled" in differences[0]
+
+
+def test_a_panel_that_matches_the_rendered_file_is_clean():
+    rendered = {
+        "dns_blockTTL": "2",
+        "dns_upstreams": "86.54.11.100;86.54.11.200",
+        "dns_revServers": "true,192.168.1.0/24,192.168.1.1,local",
+        "misc_etc_dnsmasq_d": "true",
+        "webserver_api_max_sessions": "64",
+        "webserver_tls_cert": "/certs/pihole.pem",
+    }
+
+    assert parity.diff_rendered(detailed_panel(), rendered) == []
+
+
+def test_a_panel_value_that_differs_from_the_rendered_file_is_named():
+    """The check must compare with git, not only with the other panel: a value
+    both panels share but the file does not set is still drift."""
+    rendered = {"dns_blockTTL": "2"}
+
+    differences = parity.diff_rendered(detailed_panel(block_ttl=86400), rendered)
+
+    assert len(differences) == 1
+    assert "dns.blockTTL" in differences[0]
+    assert "86400" in differences[0] and "2" in differences[0]
+
+
+def test_a_setting_the_file_never_declares_is_named_even_when_both_panels_agree():
+    """`dns.bogusPriv` is false on both panels against FTL's default true, and
+    in no rendered file: the panel-to-panel check passes it, this one must not."""
+    differences = parity.diff_rendered(detailed_panel(bogus_priv=False), {})
+
+    assert len(differences) == 1
+    assert "dns.bogusPriv" in differences[0]
+    assert "no rendered line" in differences[0]
+
+
+def test_a_rendered_key_with_no_config_key_sets_nothing_and_is_named():
+    """`FTLCONF_MAXNETAGE` is a v5 name: v6 has no such key, so the line is dead."""
+    differences = parity.diff_rendered(detailed_panel(), {"MAXNETAGE": "30"})
+
+    assert len(differences) == 1
+    assert "FTLCONF_MAXNETAGE" in differences[0]
+    assert "no key" in differences[0]
+
+
+def test_a_rendered_key_the_environment_cannot_set_is_named():
+    """`flags.env_var=false` means the panel ignores the variable: the file says
+    one thing and the panel keeps another, silently."""
+    differences = parity.diff_rendered(detailed_panel(), {"dns_bogusPriv": "true"})
+
+    assert len(differences) == 1
+    assert "dns.bogusPriv" in differences[0]
+    assert "env_var" in differences[0]
+
+
+def test_a_rendered_secret_key_is_never_printed():
+    """The settings file does not carry a secret today, but the check must not
+    print one if a later line names a key whose value it would compare."""
+    snapshot = detailed_panel()
+    snapshot["config"]["webserver"]["api"]["password"] = leaf("panel-secret")
+
+    differences = parity.diff_rendered(
+        snapshot, {"webserver_api_password": "rendered-secret"}
+    )
+
+    printed = " ".join(differences)
+    assert "rendered-secret" not in printed and "panel-secret" not in printed
+
+
+def test_a_secret_leaf_is_never_printed():
+    snapshot = detailed_panel()
+    snapshot["config"]["webserver"]["api"] = {
+        "app_pwhash": leaf("********", default="", env_var=False, modified=True)
+    }
+
+    differences = parity.diff_rendered(snapshot, {})
+
+    printed = " ".join(differences)
+    assert "pwhash" not in printed and "****" not in printed
+
+
+def test_the_rendered_settings_are_read_as_environment_keys():
+    path = HACK.parent / "ansible/playbooks/templates/runners/pihole.settings"
+
+    rendered = parity.read_rendered_settings(path)
+
+    assert rendered["dns_blockTTL"] == "2"
+    assert rendered["dns_upstreams"] == "86.54.11.100;86.54.11.200"
+    assert "FTLCONF_" not in "".join(rendered)
+    assert "TZ" not in rendered
+
+
 class Answer:
     """A urlopen answer holding only what `_call` reads from it."""
 
@@ -88,6 +241,7 @@ def test_the_api_key_is_posted_over_https_only(monkeypatch):
             {"session": {"sid": "s1"}},
             {"config": {"dns": {"blockTTL": 2}}},
             {"lists": []},
+            {"domains": []},
             {},
         ]
     )
@@ -102,8 +256,9 @@ def test_the_api_key_is_posted_over_https_only(monkeypatch):
 
     assert [request.full_url for request, _ in calls] == [
         "https://192.168.1.22/api/auth",
-        "https://192.168.1.22/api/config",
+        "https://192.168.1.22/api/config?detailed=true",
         "https://192.168.1.22/api/lists",
+        "https://192.168.1.22/api/domains",
         "https://192.168.1.22/api/auth/session/s1",
     ]
     assert b"dummy-key" in calls[0][0].data
