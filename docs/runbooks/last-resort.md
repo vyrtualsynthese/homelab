@@ -8,7 +8,7 @@
 > providers is lost, or the backups need proving from outside the cluster · **Verified** 2026-11-22
 > for the four OVH repositories, read from this laptop with no cluster and values taken from
 > Bitwarden; 2026-12-10 for the second copy, created, filled and drilled from
-> [`backup-mirror.md`](backup-mirror.md) · **Kind:** how-to
+> [`backup-mirror.md`](backup-mirror.md), and for the item read by its id · **Kind:** how-to
 >
 > **Sources** `docs/secrets.md`, `docs/how-it-works/backups.md`, `cluster/helm/backup/values.yaml`,
 > [`backup-mirror.md`](backup-mirror.md)
@@ -27,7 +27,7 @@ exists that the house cannot take with it.
 
 | Secret | Where a copy lives today | Failure domain | If it is lost |
 |---|---|---|---|
-| restic repository password | Bitwarden, item `homelab-backup-last-resort` (Homelab folder, re-prompt on) | cloud vault | the bucket is ciphertext; nothing on this page works |
+| restic repository password | Bitwarden, item `homelab-backup-last-resort`, id `37b7e624-1994-4b2e-87e0-b50a0016273f` (Homelab folder, re-prompt on) | cloud vault | the bucket is ciphertext; nothing on this page works |
 | OVH S3 key pair for the bucket | the same vault item, and the `backup-restic` Secret in the cluster | cloud vault | without it the bucket cannot be opened, though the data is intact |
 | mirror repository password (`MIRROR_PASSWORD`) | Bitwarden, item `scaleway-homelab-backup` (Homelab folder) | cloud vault | the second copy is ciphertext; the OVH side still opens |
 | Scaleway S3 key pair for the mirror bucket | the same item, and the `backup-mirror` Secret in the cluster | cloud vault | the mirror cannot be read here, though its data is intact |
@@ -88,25 +88,44 @@ copy job stops is stale rather than gone — `BackupCopyStale` is the rule that 
 ## Before you start
 
 - A laptop, any operating system. Nothing else in this section needs the homelab.
+- The Bitwarden CLI, `bw`, signed in and unlocked: `bw status` says `unlocked`, and `bw unlock --raw`
+  prints the session key to export as `BW_SESSION` if it does not. Without it, every `bw get item`
+  below fails and the values come back empty.
+- `jq`, to read one field out of a vault item.
 - `restic` and `rclone`. The jobs run `0.19.1` and the 2026-11-22 proof used `0.18.0`; both read
   these repositories. It is one static binary: take it from
   `https://github.com/restic/restic/releases` and put it on the `PATH`. The mirror is read through
   `rclone`, so that binary is needed for the second copy alone.
-- Two Bitwarden items: `homelab-backup-last-resort` (the primary's password and OVH pair) and
-  `scaleway-homelab-backup` (the mirror's password and Scaleway pair). Both need the master password
-  and the 2FA device.
+- Two Bitwarden items: `homelab-backup-last-resort`, id
+  `37b7e624-1994-4b2e-87e0-b50a0016273f` (the primary's password and OVH pair), and
+  `scaleway-homelab-backup`, id `c754e14e-78bd-403b-a44f-b50f000b8a1d` (the mirror's password and
+  Scaleway pair). Both need the master password and the 2FA device.
 - About 30 GB free disk. The four OVH repositories settle between 15 and 25 GB, and the mirror held
   9.46 GiB on 2026-12-10, so one repository at a time from either side fits.
 
+**Read the items by id.** `homelab-backup-last-resort` is also written in the notes of `homelab-env`
+and `homelab-keys-env`, so `bw get item homelab-backup-last-resort` answers `More than one result was
+found` and lists three items — the count on 2026-12-10. Both items are secure notes, not logins, so
+there is no login password to read: `bw get password` answers `Not found` whatever id you give it. A
+value is a hidden field, and an id is what selects an item.
+
 ## Step 1 — prove the password before pulling anything
 
-Set the primary's four values from the vault. Nothing below reads a file on the homelab, and nothing
-needs `kubectl`.
+Set the three values this step needs from the vault, by id. Nothing below reads a file on the
+homelab, and nothing needs `kubectl`.
 
 ```bash
-export RESTIC_PASSWORD='<RESTIC_PASSWORD from the item>'
-export AWS_ACCESS_KEY_ID='<S3_ACCESS_KEY_ID>'
-export AWS_SECRET_ACCESS_KEY='<S3_SECRET_ACCESS_KEY>'
+LAST_RESORT=37b7e624-1994-4b2e-87e0-b50a0016273f
+field() {  # field <item-id> <field-name>
+  local v
+  v=$(bw get item "$1" | jq -r --arg n "$2" '.fields[] | select(.name == $n) | .value')
+  [ -n "$v" ] || echo "empty field $2 — is the vault unlocked? (bw status)" >&2
+  printf '%s' "$v"
+}
+
+export RESTIC_PASSWORD="$(field "$LAST_RESORT" RESTIC_PASSWORD)"
+export AWS_ACCESS_KEY_ID="$(field "$LAST_RESORT" S3_ACCESS_KEY_ID)"
+export AWS_SECRET_ACCESS_KEY="$(field "$LAST_RESORT" S3_SECRET_ACCESS_KEY)"
 export AWS_DEFAULT_REGION=gra
 export RESTIC_CACHE_DIR="$HOME/.cache/restic"
 
@@ -120,8 +139,14 @@ for r in "$NODES_NAS" "$NODES_NUC0" "$NODES_STREAMING" "$NFS"; do
 done
 ```
 
-Success is one snapshot row per repository. What the 2026-11-22 run found, one line per repository,
-reformatted from `restic snapshots --json`:
+Success is one snapshot row per repository. The three values were read from the item by id on
+2026-12-10, from this workstation and with no cluster access, and `nodes-nas` opened and listed its
+snapshots — so that id and its three fields are all Step 1 needs from the homelab.
+
+If `RESTIC_PASSWORD` came back empty, `bw` was locked or the field name is wrong: the `wrong password`
+and `Access Denied` errors below are then symptoms, not causes.
+
+What the 2026-11-22 run found, one line per repository, reformatted from `restic snapshots --json`:
 
 ```
 nodes-nas       2026-11-22T00:33:45  44e80ca9   108.2 MiB
@@ -143,13 +168,14 @@ with the mirror's password and the Scaleway key. `restic` calls `rclone` for an 
 repository; the remote `scw` exists only in the environment, so nothing needs a config file:
 
 ```bash
-export MIRROR_PASSWORD='<MIRROR_PASSWORD from the scaleway-homelab-backup item>'
+MIRROR=c754e14e-78bd-403b-a44f-b50f000b8a1d
+export MIRROR_PASSWORD="$(field "$MIRROR" MIRROR_PASSWORD)"
 export RCLONE_CONFIG_SCW_TYPE=s3
 export RCLONE_CONFIG_SCW_PROVIDER=Scaleway
 export RCLONE_CONFIG_SCW_REGION=fr-par
 export RCLONE_CONFIG_SCW_ENDPOINT=https://s3.fr-par.scw.cloud
-export RCLONE_CONFIG_SCW_ACCESS_KEY_ID='<Scaleway access key>'
-export RCLONE_CONFIG_SCW_SECRET_ACCESS_KEY='<Scaleway secret key>'
+export RCLONE_CONFIG_SCW_ACCESS_KEY_ID="$(field "$MIRROR" SCW_S3_ACCESS_KEY)"
+export RCLONE_CONFIG_SCW_SECRET_ACCESS_KEY="$(field "$MIRROR" SCW_S3_SECRET_KEY)"
 export RCLONE_CONFIG_SCW_NO_CHECK_BUCKET=true
 
 for s in nodes-nas nodes-nuc0 nodes-streaming nfs; do
@@ -318,6 +344,7 @@ provider is still to be made.
 | Date | From | Result | By |
 |---|---|---|---|
 | 2026-11-22 | this workstation, cluster not consulted | four repositories listed (`nodes-nas` `44e80ca9`, `nodes-nuc0` `80f5025f`, `nodes-streaming` `d434572d`, `nfs` `c517d884`) with values read from Bitwarden; a tree listing from `nfs` decrypted. **Caveat:** the vault item was written from this machine the same morning, so this proves the procedure and the credentials, not yet a second machine | opencode (agent) |
+| 2026-12-10 | this workstation, cluster not consulted | the item read by id alone opened `nodes-nas`, and its `RESTIC_PASSWORD` is the value the `edge-rbp0.env` note carries. **Caveat:** same machine as the copies, so a credential check, not the yearly proof | opencode (agent) |
 
 The line to add every year is the same shape, and the rule is that it must be run somewhere else. A
 proof from the machine that holds the working copies is not a proof about the copy that matters.
