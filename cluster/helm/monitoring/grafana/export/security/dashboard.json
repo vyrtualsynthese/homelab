@@ -95,7 +95,7 @@
               "type": "prometheus",
               "uid": "PBFA97CFB590B2093"
             },
-            "expr": "clamp_max( 2 * (delta(sum(cs_active_decisions{origin=\"crowdsec\"})[1h:1m]) > bool 20 or vector(0)) + 2 * (count(homelab_security_ungated_routes > 0)        or count(homelab_security_public_hosts != 9)        or count(homelab_security_privileged_workloads != 7) or vector(0)) + 2 * (((time() - homelab_security_exporter_last_success_timestamp_seconds > 600) or absent(homelab_security_exporter_last_success_timestamp_seconds) or absent(fw_bouncer_banned_ips) or absent(cs_active_decisions) or absent(cs_parser_hits_ok_total) or (kube_daemonset_status_number_ready{namespace=\"security\",daemonset=\"crowdsec-agent\"} < kube_daemonset_status_desired_number_scheduled{namespace=\"security\",daemonset=\"crowdsec-agent\"}) or absent(kube_daemonset_status_number_ready{namespace=\"security\",daemonset=\"crowdsec-agent\"}) or vector(0)) > bool 0) + (sum(cs_active_decisions{origin=\"crowdsec\"}) > bool 0 or vector(0)) + (100 * sum(rate(traefik_router_requests_total{code=~\"4..\"}[15m])) / sum(rate(traefik_router_requests_total[15m])) > bool 85 or vector(0)) + (sum(homelab_authentik_signins_15m{outcome=\"failure\"} > bool 20) or vector(0)), 2)",
+            "expr": "clamp_max( 2 * (delta(sum(cs_active_decisions{origin=\"crowdsec\"})[1h:1m]) > bool 20 or vector(0)) + 2 * (count(homelab_security_ungated_routes > 0)        or count(homelab_security_public_hosts != 9)        or count(homelab_security_privileged_workloads != 7) or vector(0)) + 2 * (((time() - homelab_security_exporter_last_success_timestamp_seconds > 600) or absent(homelab_security_exporter_last_success_timestamp_seconds) or absent(fw_bouncer_banned_ips) or absent(cs_active_decisions) or absent(cs_parser_hits_ok_total) or (sum(kube_daemonset_status_number_ready{namespace=\"security\",daemonset=\"crowdsec-agent\"}) != bool sum(kube_daemonset_status_desired_number_scheduled{namespace=\"security\",daemonset=\"crowdsec-agent\"})) or sum(absent(kube_daemonset_status_number_ready{namespace=\"security\",daemonset=\"crowdsec-agent\"})) or sum(absent(cs_features{feature=\"waf\",type=\"appsec\"})) or vector(0)) > bool 0) + (sum(cs_active_decisions{origin=\"crowdsec\"}) > bool 0 or vector(0)) + (100 * sum(rate(traefik_router_requests_total{code=~\"4..\"}[15m])) / sum(rate(traefik_router_requests_total[15m])) > bool 85 or vector(0)) + (sum(homelab_authentik_signins_15m{outcome=\"failure\"} > bool 20) or vector(0)), 2)",
             "instant": true,
             "range": false,
             "refId": "A"
@@ -109,7 +109,7 @@
           "type": "prometheus",
           "uid": "PBFA97CFB590B2093"
         },
-        "description": "Two numbers that are not the same event. *local bans* is what this installation decided, from cs_active_decisions{origin=\"crowdsec\"}; it is the one to read when the question is whether an address is being refused. *blocklist* is the CAPI blocklist the kernel also holds, from fw_bouncer_banned_ips — about fifteen thousand entries whenever it exists, and not an incident count. Neither has a line in the access log: a dropped request never reaches Traefik. The list behind each is `cscli decisions list` on the LAPI.",
+        "description": "Two numbers that are not the same event. *local bans* is what this installation decided, from cs_active_decisions{origin=\"crowdsec\"}; it is the one to read when the question is whether an address is being refused. *blocklist* is the CAPI blocklist the kernel also holds, from fw_bouncer_banned_ips \u2014 about fifteen thousand entries whenever it exists, and not an incident count. Neither has a line in the access log: a dropped request never reaches Traefik. The list behind each is `cscli decisions list` on the LAPI.",
         "fieldConfig": {
           "defaults": {
             "color": {
@@ -862,7 +862,7 @@
     "timezone": "browser",
     "title": "Homelab \u00b7 Security",
     "uid": "homelab-security",
-    "version": 12
+    "version": 16
   },
   "folderUid": "homelab",
   "overwrite": true

@@ -26,10 +26,11 @@ EXPORT = ROOT / "cluster/helm/monitoring/grafana/export/security/dashboard.json"
 
 LOCAL = 'cs_active_decisions{origin="crowdsec"}'
 AGENT_READY = (
-    'kube_daemonset_status_number_ready{namespace="security",daemonset="crowdsec-agent"}'
-    " < "
-    'kube_daemonset_status_desired_number_scheduled{namespace="security",daemonset="crowdsec-agent"}'
+    'sum(kube_daemonset_status_number_ready{namespace="security",daemonset="crowdsec-agent"})'
+    " != bool "
+    'sum(kube_daemonset_status_desired_number_scheduled{namespace="security",daemonset="crowdsec-agent"})'
 )
+APP_SEC = 'sum(absent(cs_features{feature="waf",type="appsec"}))'
 
 
 class SecurityDashboardExportTests(unittest.TestCase):
@@ -49,6 +50,29 @@ class SecurityDashboardExportTests(unittest.TestCase):
     def test_the_danger_state_sees_one_dead_agent(self):
         expression = self.panels["Danger state"]["targets"][0]["expr"]
         self.assertIn(AGENT_READY, expression)
+        # `!= bool` rather than `<`: a plain comparison keeps the ready count as
+        # its value, so `0 < 2` — the whole DaemonSet down — is a `0` the tile
+        # reads as calm. The `bool` turns the disagreement into a `1`.
+        self.assertNotIn(
+            'kube_daemonset_status_number_ready{namespace="security",daemonset="crowdsec-agent"}) < ',
+            expression,
+        )
+        # `absent()` on a selector carries the selector's labels, and a labelled
+        # series is dropped from an arithmetic sum of label-free ones — it has to
+        # be summed away, or the term silently does nothing.
+        self.assertIn(
+            'sum(absent(kube_daemonset_status_number_ready{namespace="security",daemonset="crowdsec-agent"}))',
+            expression,
+        )
+
+    def test_the_danger_state_sees_a_dead_appsec_component(self):
+        # The WAF is fail-open, so a dead `crowdsec-appsec` blocks nothing and
+        # appears in no request count. Its scrape is the only signal, and the
+        # term must name the series only it publishes: the LAPI and the agents
+        # carry `cs_features{feature="waf"}` too, valued 0.
+        expression = self.panels["Danger state"]["targets"][0]["expr"]
+        self.assertIn(APP_SEC, expression)
+        self.assertNotIn('absent(cs_features{feature="waf"})', expression)
 
     def test_the_ban_panel_names_the_two_sets_apart(self):
         targets = self.panels["Bans active"]["targets"]

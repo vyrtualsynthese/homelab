@@ -1,7 +1,7 @@
 # Security dashboard: an export, not a source
 
 Grafana's database is the authority for `Homelab · Security`. This file is a **snapshot taken on
-2026-11-25, corrected on 2026-11-27 and again on 2026-12-04**, committed so the panels and their
+2026-11-25, corrected on 2026-11-27, 2026-12-04 and 2026-12-10**, committed so the panels and their
 expressions can be read in a pull request and restored
 by hand if the database is lost. Nothing in this repository applies it: there is no configmap, no
 sidecar and no provisioning entry, and Grafana never reads this directory — the same rule the Traefik
@@ -9,7 +9,7 @@ export beside it states, for the same reason (two sources of truth in one folder
 
 | File | What it holds |
 |---|---|
-| `dashboard.json` | A direct `POST /api/dashboards/db` body: `{dashboard, folderUid: "homelab", overwrite: true}`. Nine panels, uid `homelab-security`, version 12. |
+| `dashboard.json` | A direct `POST /api/dashboards/db` body: `{dashboard, folderUid: "homelab", overwrite: true}`. Nine panels, uid `homelab-security`, version 16. |
 | `rules.json` | The eight security rules, as `GET /api/v1/provisioning/alert-rules` returns them, in that order. Seven are in `homelab-core-fast`, `SecurityExposureDrift` in `homelab-core`. `SecurityAttackSustained` was deleted from the database on 2026-11-26 and is no longer in this copy; `AuthentikSignInSuccessAfterBurst` was added the same day. |
 
 The 2026-12-04 correction removed one defect and one blind spot. `Bans active` now carries *local
@@ -18,6 +18,12 @@ named values, because the second is about fifteen thousand CAPI entries whenever
 being read as an incident count. The danger state dropped `sum(fw_bouncer_banned_ips) > 0`, which
 pinned the tile at 1 forever, and gained the `crowdsec-agent` DaemonSet's ready count, because the
 AppSec pod kept `cs_parser_hits_ok_total` alive through a forty-hour agent outage on 2026-12-03.
+
+The 2026-12-10 correction is the rule and tile side of the same install: `SecurityStackBlind` gained
+`absent(cs_features{feature="waf",type="appsec"})` and its message now names a missing AppSec pod
+(card #1239), and the danger state gained the same term. The WAF is fail-open, so its death leaves
+the sign-in page answering and blocks nothing: no refused request, no rule hit, nothing that would
+alert by itself — only the scrape that stopped.
 
 ## What the nine panels read
 

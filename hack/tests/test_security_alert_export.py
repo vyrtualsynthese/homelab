@@ -40,9 +40,16 @@ class SecurityAlertExportTests(unittest.TestCase):
         # node joins the check on its own.
         expression = self.rules["SecurityStackBlind"]["data"][0]["model"]["expr"]
         self.assertIn(
-            'kube_daemonset_status_number_ready{namespace="security",daemonset="crowdsec-agent"}'
-            " < "
-            'kube_daemonset_status_desired_number_scheduled{namespace="security",daemonset="crowdsec-agent"}',
+            'sum(kube_daemonset_status_number_ready{namespace="security",daemonset="crowdsec-agent"})'
+            " != bool "
+            'sum(kube_daemonset_status_desired_number_scheduled{namespace="security",daemonset="crowdsec-agent"})',
+            expression,
+        )
+        # `<` would keep the ready count as the sample's value, so `0 < 2` — the
+        # whole DaemonSet down — is a `0` the rule reads as healthy. `!= bool`
+        # makes it a clean `1`.
+        self.assertNotIn(
+            'kube_daemonset_status_number_ready{namespace="security",daemonset="crowdsec-agent"} < ',
             expression,
         )
         # Nothing may publish a zero for the missing DaemonSet either: alert on
@@ -51,3 +58,15 @@ class SecurityAlertExportTests(unittest.TestCase):
             'absent(kube_daemonset_status_number_ready{namespace="security",daemonset="crowdsec-agent"})',
             expression,
         )
+
+    def test_the_blind_rule_reads_the_appsec_scrape(self):
+        # The AppSec middleware is fail-open: if the component dies the sign-in
+        # route keeps answering and nothing else notices. Its scrape is the
+        # signal, and the term has to name the series only *it* publishes. The
+        # LAPI and both agents also carry `cs_features{feature="waf"}`, valued
+        # 0, so a bare `absent(cs_features{feature="waf"})` stays green while
+        # the AppSec pod is gone (measured 2026-12-10: four series, one of them
+        # `type="appsec"`).
+        expression = self.rules["SecurityStackBlind"]["data"][0]["model"]["expr"]
+        self.assertIn('absent(cs_features{feature="waf",type="appsec"})', expression)
+        self.assertNotIn('absent(cs_features{feature="waf"})', expression)

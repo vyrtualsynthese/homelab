@@ -179,7 +179,7 @@ written with, confirmed by the first read-back):**
 | `HostFirewallBlockBurst` | more than 200 `UFW BLOCK` lines on one host in 5 minutes | 5m | warning | inactive |
 | `HostMachineCheck` | a kernel `Machine check events logged` line on any host, in the last 15 min (2026-12-05) | 0s | critical | inactive |
 | `SecurityExposureDrift` | an ungated route, or the public-host or privileged-controller count off its expected value | 10m | critical | inactive |
-| `SecurityStackBlind` | the exporter stale or a family gone, an agent pod not ready, or no access-log line in 10 minutes (`noDataState: Alerting`) | 5m | critical | inactive |
+| `SecurityStackBlind` | the exporter stale or a family gone, the AppSec scrape gone, an agent pod not ready, or no access-log line in 10 minutes (`noDataState: Alerting`) | 5m | critical | inactive |
 | `SecurityBouncerStalled` | the bouncer's decision-stream requests flat for 10 minutes | 5m | critical | inactive |
 | `PiholeRateLimitSustained` | a client rate-limited by an edge Pi for at least 10 s in the last 5 min (Loki, `{job="pihole-ftl"}`) | 1m | warning | inactive |
 | `PiholeRateLimitRepeated` | the same stream, at least three rate-limit lines for one client in 5 min | 1m | warning | inactive |
@@ -659,7 +659,7 @@ check.
 | `HostSshBruteForce` | `{source="journal", unit="ssh"}` filtered to failed passwords | 4 in 24 hours across the whole cluster on the day it was written |
 | `HostFirewallBlockBurst` | `{source="journal", unit="kernel"}` filtered to `UFW BLOCK` | about eight per five minutes per node is the background; 200 is a scan |
 | `SecurityExposureDrift` | the exporter's three posture gauges | expected 0 ungated, 9 public hosts, 7 privileged controllers |
-| `SecurityStackBlind` | the exporter's age, three families, the `crowdsec-agent` DaemonSet's ready count, and the access-log count | ten minutes — no ten-minute window has ever held zero lines |
+| `SecurityStackBlind` | the exporter's age, three families, the AppSec component's scrape, the `crowdsec-agent` DaemonSet's ready count, and the access-log count | ten minutes — no ten-minute window has ever held zero lines |
 | `SecurityBouncerStalled` | `rate(cs_lapi_bouncer_requests_total[10m])`, Prometheus | 0.1 req/s is the normal poll, one every 10 s; zero across ten minutes is a dead stream, not a quiet one |
 
 **`SecurityBouncerStalled`** (2026-11-26) is the half `SecurityStackBlind` cannot see. The bouncer's
@@ -706,9 +706,9 @@ name the client in the annotation and the Pi in `host`. The stream starts when t
 
 **`SecurityStackBlind` is the rule that makes the other six believable**: each of them reports an event, and this one reports that nobody is watching for events. It is the only rule here with two
 datasources, so it is a classic condition over two queries rather than one expression —
-`A > 0 || B < 1`, where `A` is the Prometheus half (exporter older than 600 s, a family missing, or
-an agent pod of the `crowdsec-agent` DaemonSet not ready) and `B` the Loki half (access-log lines in
-10 minutes).
+`A > 0 || B < 1`, where `A` is the Prometheus half (exporter older than 600 s, a family missing, the
+AppSec scrape gone, or an agent pod of the `crowdsec-agent` DaemonSet not ready) and `B` the Loki
+half (access-log lines in 10 minutes).
 
 The agent term was added on **2026-12-04**, after the failure it exists for had already happened. On
 2026-12-03 at 01:54 the `streaming` agent pod died; its `wait-for-lapi-and-register` init container
@@ -719,8 +719,26 @@ family-wide `absent()` could not see that one of two agents had stopped parsing 
 `SecurityBanBurst` cannot cover it either — it reads this installation's decisions, and a set of zero
 bans is the normal state, not a fault. The rule now compares the DaemonSet's ready count against its
 desired count, which follows a third node on its own, and alerts when kube-state-metrics publishes no
-ready count at all. The provocation is in
+ready count at all. It compares with `!= bool` rather than `<`, and that matters: a plain comparison
+keeps the left sample's value, so `0 < 2` — every pod of the DaemonSet down — is a sample of `0`,
+which the rule's `A > 0` reads as healthy. The one outage that takes the whole DaemonSet was the one
+case the comparison missed; the `bool` turns it into a `1`. The provocation is in
 [`runbooks/crowdsec.md`](../runbooks/crowdsec.md#an-agent-that-will-not-start).
+
+**The AppSec term was added on 2026-12-10** (card #1239), because the WAF is the one component whose
+death has no other symptom: the middleware is fail-open, so the sign-in page keeps answering, and a
+dead WAF produces no refusal and no rule hit — the very signals a WAF alert would read. The term is
+`absent(cs_features{feature="waf",type="appsec"})`, and its selector is the whole point. The LAPI and
+both agents also publish `cs_features{feature="waf"}`, valued `0` — it is the feature they do not run
+— so the bare `absent(cs_features{feature="waf"})` stays green while the AppSec pod is in pieces
+(four series measured on 2026-12-10, one of them `type="appsec"`). `type` is the pod label every
+series from that component carries, so the series disappears exactly when its scrape does. The proof
+is the ninth in
+[`runbooks/crowdsec.md`](../runbooks/crowdsec.md#the-proofs-run-once-when-each-piece-was-built-and-re-run-when-its-config-moves):
+pointing the AppSec pod's scrape annotation at a dead port leaves it Running and Ready while Prometheus
+records `up = 0`, the `cs_features` series expires, `A`'s Prometheus half returns a `1`, and the rule
+fires after its five minutes — with the sign-in page answering the whole time, which is the failure
+the term exists to report.
 
 Both halves end in `or vector(0)`, and that is not decoration. On the first evaluation the rule sat
 **Pending (NoData) on a healthy cluster**: `A` returns nothing when everything is fine, a classic
