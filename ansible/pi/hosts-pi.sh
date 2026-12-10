@@ -1901,23 +1901,29 @@ sync_key_drift() {
 # host because the container runs as root, so 0600 keeps every local account out
 # and the panel itself in.
 # The recursor is the only resolver in Pi-hole's path, so `setup` refuses to
-# move Pi-hole onto a new one that never started. `docker compose up -d` returns
-# when the container is created, not when unbound has read its config: a rejected
-# directive leaves a restart loop, and the log says why.
+# move Pi-hole onto one that never started. `docker compose up -d` returns when
+# the container is created, not when unbound has read its config: a rejected
+# directive leaves a restart loop that is briefly "running" each round, so a
+# bare state check is not enough. Three things have to hold together — running,
+# the start line in its log, and a restart count that does not move while we
+# watch — because a container that started and then crashed still has the old
+# line in its log.
 wait_for_unbound() {
-    local waited=0
+    local waited=0 restarts
 
+    # Read after the start (or recreate) this call is checking, so a crash loop
+    # below moves the number and the check keeps failing.
+    restarts="$(docker inspect -f '{{.RestartCount}}' unbound 2>/dev/null || echo 0)"
     while [ "$waited" -lt "$UNBOUND_WAIT" ]; do
-        if docker logs unbound 2>&1 | grep -q "start of service"; then
+        if [ "$(docker inspect -f '{{.State.Running}}' unbound 2>/dev/null || echo false)" = "true" ] &&
+           [ "$(docker inspect -f '{{.RestartCount}}' unbound 2>/dev/null || echo 0)" = "$restarts" ] &&
+           docker logs unbound 2>&1 | grep -q "start of service"; then
             return 0
-        fi
-        if [ "$(docker inspect -f '{{.State.Running}}' unbound 2>/dev/null || echo false)" != "true" ]; then
-            break
         fi
         sleep 1
         waited=$((waited + 1))
     done
-    echo "unbound: no 'start of service' after ${UNBOUND_WAIT}s; Pi-hole is left on its current upstream" >&2
+    echo "unbound: not answering after ${UNBOUND_WAIT}s (state, start line and restart count); Pi-hole is left on its current upstream" >&2
     echo "read 'docker compose logs unbound' before running setup again" >&2
     return 1
 }
@@ -2407,6 +2413,23 @@ cmd_setup() {
     install -d -m 0755 "$ROOT$STACK_DIR/logs/pihole" "$ROOT$STACK_DIR/logs/fluent-bit"
 
     if [ -z "$ROOT" ]; then
+        # The recursor first, on its own, and checked before anything else is
+        # recreated. It is the only resolver in Pi-hole's path, and the stack
+        # run below recreates Pi-hole when its definition changed — the
+        # `depends_on` that named the recursor did exactly that on 2026-12-10 —
+        # so a recursor that did not start would otherwise take the house's DNS
+        # with it while the run kept going.
+        ( cd "$STACK_DIR" && docker compose up -d unbound >/dev/null )
+        echo "stack: docker compose up -d unbound"
+        # A changed config is a bind mount, which is read when the container
+        # starts: `up -d` sees no definition change and leaves it running.
+        if [ "$unbound_changed" -eq 1 ]; then
+            ( cd "$STACK_DIR" && docker compose up -d --force-recreate unbound >/dev/null )
+            echo "stack: docker compose up -d --force-recreate unbound"
+        fi
+        if ! wait_for_unbound; then
+            exit 1
+        fi
         # --remove-orphans is what takes a service off a host when this template
         # stops declaring it: `up -d` starts what the file names and leaves
         # everything else running. Without the flag, the router this template no
@@ -2417,18 +2440,6 @@ cmd_setup() {
         # one that applies a definition or image change to the other five. This
         # one is here because a bind mount is resolved when the container starts:
         # a file written above is invisible to a pihole that kept running.
-        # The recursor first: the pihole recreated below asks it from its first
-        # query, and recreating the two in one go would race that start.
-        if [ "$unbound_changed" -eq 1 ]; then
-            ( cd "$STACK_DIR" && docker compose up -d --force-recreate unbound >/dev/null )
-            echo "stack: docker compose up -d --force-recreate unbound"
-            # Before Pi-hole is repointed below: a recursor that did not start
-            # would take the house's DNS with it, and the old upstream is still
-            # in the running container until it is recreated.
-            if ! wait_for_unbound; then
-                exit 1
-            fi
-        fi
         if [ "$pihole_changed" -eq 1 ]; then
             ( cd "$STACK_DIR" && docker compose up -d --force-recreate pihole >/dev/null )
             echo "stack: docker compose up -d --force-recreate pihole"
@@ -2477,7 +2488,7 @@ check_text() {
 }
 
 cmd_verify() {
-    local host="$1" problems=0 file content
+    local host="$1" problems=0 file content mode
 
     require_templates
 
@@ -2522,6 +2533,15 @@ cmd_verify() {
     fi
     if ! check_text "$ROOT$STACK_DIR/unbound.conf" "$(desired_unbound)"; then
         problems=1
+    fi
+    # setup forces this mode because the recursor reads the file as uid 101; a
+    # copy narrowed by hand starts a recursor that cannot read its own config.
+    if [ -f "$ROOT$STACK_DIR/unbound.conf" ]; then
+        mode="$(stat -c %a "$ROOT$STACK_DIR/unbound.conf")"
+        if [ "$mode" != "644" ]; then
+            echo "DIFFERS $ROOT$STACK_DIR/unbound.conf mode $mode, expected 644"
+            problems=1
+        fi
     fi
     if ! check_text "$ROOT/etc/netplan/50-cloud-init.yaml" "$(desired_netplan)"; then
         problems=1

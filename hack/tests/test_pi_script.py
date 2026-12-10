@@ -774,11 +774,22 @@ def test_setup_places_the_recursor_settings(tmp_path):
     (stack / "unbound.conf").write_text("server:\n    port: 53\n")
     assert run("verify", "rbp1", root=root).returncode == 1
 
+    (stack / "unbound.conf").write_text(
+        (REPO / "ansible/playbooks/templates/runners/unbound.conf").read_text()
+    )
+    (stack / "unbound.conf").chmod(0o600)
+    assert run("verify", "rbp1", root=root).returncode == 1, (
+        "a mode the recursor cannot read back is drift, not a detail"
+    )
 
-def test_setup_refuses_to_repoint_pihole_at_a_dead_recursor():
+
+def test_setup_starts_the_recursor_before_repointing_pihole():
     """The recursor is the only resolver in Pi-hole's path. `up -d` returns when
-    the container exists, not when unbound has accepted its config, so setup
-    waits for the start line and stops before the pihole recreate."""
+    the container exists, not when unbound has accepted its config, and the full
+    stack run recreates pihole when its definition changed — the depends_on that
+    named the recursor did that on 2026-12-10 — so the guard has to sit between
+    the recursor's own run and the full one, not only before the pihole recreate.
+    """
     text = SCRIPT.read_text()
     assert "start of service" in text
     guard = "if ! wait_for_unbound; then"
@@ -786,6 +797,10 @@ def test_setup_refuses_to_repoint_pihole_at_a_dead_recursor():
     assert text.index(guard) < text.index(
         "docker compose up -d --force-recreate pihole >/dev/null"
     ), "the guard has to run before pihole is repointed"
+    assert text.index("docker compose up -d unbound >/dev/null") < text.index(guard)
+    assert text.index(guard) < text.index(
+        "docker compose up -d --remove-orphans >/dev/null"
+    ), "the full run recreates pihole too, so it comes after the check"
 
 
 def test_setup_restarts_the_recursor_before_pihole():

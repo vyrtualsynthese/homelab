@@ -74,6 +74,9 @@ class NoForeignPublicResolver(unittest.TestCase):
         self.assertEqual(data["dns"]["nameservers"], AIRVPN)
 
     def test_pi_hole_forwards_to_its_recursor(self):
+        """The stack's own invariants — the loopback-only publish, the account
+        and the capabilities — are `test_pi_script.py`'s; this file only holds
+        that no public resolver is written beside the Pi-hole."""
         settings = (
             ROOT / "ansible/playbooks/templates/runners/pihole.settings"
         ).read_text()
@@ -82,19 +85,6 @@ class NoForeignPublicResolver(unittest.TestCase):
             "a public resolver beside the Pi-hole answers around the blocklist, "
             "and the recursor replaced it"
         ))
-        compose = yaml.safe_load(
-            (ROOT / "ansible/playbooks/templates/runners/docker-compose.yml").read_text()
-        )
-        self.assertIn("unbound", compose["services"], (
-            "the recursor is the service the upstream name points at"
-        ))
-
-    def test_the_recursor_is_not_published_to_the_lan(self):
-        compose = yaml.safe_load(
-            (ROOT / "ansible/playbooks/templates/runners/docker-compose.yml").read_text()
-        )
-        for port in compose["services"]["unbound"]["ports"]:
-            self.assertTrue(port.startswith("127.0.0.1:"), port)
 
 
 if __name__ == "__main__":
