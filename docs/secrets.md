@@ -31,8 +31,13 @@ and re-read on 2026-11-26 — 52 Secrets, 109 key values, every one matched on r
 notes that covered the Secrets deleted on 2026-11-23 were purged from the vault's trash on
 2026-11-26.
 
-- `homelab-backup-last-resort` — the restic password, the backup bucket's S3 pair and the K3s server
-  token. Losing these loses the backups, not just their configuration.
+- `homelab-backup-last-resort`, id `37b7e624-1994-4b2e-87e0-b50a0016273f` — the restic password, the
+  backup bucket's S3 pair and the K3s server token, as the hidden fields `RESTIC_PASSWORD`,
+  `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` and `K3S_SERVER_TOKEN`. Losing these loses the backups,
+  not just their configuration. Cite it by id, not by name: the name is also written in the notes of
+  `homelab-env` and `homelab-keys-env`, so a lookup by name answers more than one item; and it is a
+  secure note, so `bw get password` has nothing to return. The read is in
+  [`last-resort.md`](runbooks/last-resort.md) Step 1.
 - `homelab-env`, `homelab-keys-env`, `homelab-ovh-state-backend` — the API tokens and shell
   credentials from the two files in `~/.config/secrets`, and the OpenTofu state backend pair. The
   edge Pis' `PIHOLE_RBP0_API_KEY` and `PIHOLE_RBP1_API_KEY` — app passwords that
@@ -292,7 +297,7 @@ one Secret K3s reads from outside a chart.
 
 | Credential | Why losing it matters | Where it is kept | Failure domain |
 |---|---|---|---|
-| the restic repository password | every repository is ciphertext under it; without it the bucket is noise, not a backup | Bitwarden, item `homelab-backup-last-resort` (Homelab folder, master-password re-prompt on), written 2026-11-22 | cloud vault |
+| the restic repository password | every repository is ciphertext under it; without it the bucket is noise, not a backup | Bitwarden, item `homelab-backup-last-resort`, id `37b7e624-1994-4b2e-87e0-b50a0016273f` (Homelab folder, master-password re-prompt on), written 2026-11-22 | cloud vault |
 | the **mirror** repository password (`MIRROR_PASSWORD`) | the four Scaleway copies are ciphertext under it; without it the second copy is noise, and the primary's password does not open it | Bitwarden, item `scaleway-homelab-backup` (Homelab folder), with the Scaleway key pair | cloud vault |
 | the OVH S3 pair for the bucket | the bucket cannot be opened, though its contents are intact. The cluster's copy is the `backup-restic` Secret, which dies with the cluster | the same vault item, and derivable: `tofu output -raw access_key_id` in `infra-main/infra-main/ovh` reprints it from the OVH API key | cloud vault, and re-derivable |
 | the K3s server join token (`/var/lib/rancher/k3s/server/token`) | an etcd snapshot is encrypted with a key derived from it, so restoring onto a rebuilt host with a different token produces an unreadable snapshot | the same vault item, field `K3S_SERVER_TOKEN` | cloud vault |
