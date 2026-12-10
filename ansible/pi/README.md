@@ -167,9 +167,15 @@ prints `changed=0` on a host that already matches.
   serves from 2026-11-27, and `*.kub.local`, which stays until the soak ends because the edge Pi names
   and the wildcard redirect still need it. Six of the file's entries were also in each host's
   `FTLCONF_misc_dnsmasq_lines`, which the settings file now clears: the duplicate is gone and this file
-  carries all six, `ashudev.com` included. `ADLISTS_URL` went with them, since no timer or entrypoint
-  runs `pihole-updatelists` on these hosts — the blocklists in `gravity.db` are edited through the
-  panel.
+  carries all six, `ashudev.com` included. `ADLISTS_URL` and the other list settings live in
+  `etc-pihole-updatelists/pihole-updatelists.conf`, not in the environment: the updater reads that file
+  on its next run.
+- **The blocklists belong to `pihole-updatelists`, not the panel.** The image runs
+  `pihole-updatelists.sh run` from a weekly cron entry inside the container (a Sunday, in the small
+  hours), and it rewrites `gravity.db` from the sources in `pihole-updatelists.conf`. Every list and
+  every domain entry it writes carries a `Managed by pihole-updatelists` comment, so the panel is not
+  the source of truth for them: an edit made to a managed entry in the panel is reverted on the next
+  run. Change the list configuration in the conf file, and `setup` writes it to both hosts.
 - **The blocklist set is pinned in `pihole-blocklists.txt`**, beside the updater's config and named by
   its `BLOCKLISTS_URL`. Nothing runs the updater on these hosts, so `gravity.db` is the live record and
   those two files are the recipe a hand run follows. The set is firebog's tick list minus urlhaus: the
