@@ -2855,7 +2855,14 @@ done
 
 DOCKER_SYNC_STUB = """#!/bin/bash
 printf '%s\\n' "$*" >> "$DOCKER_LOG"
-exit 0
+case "$*" in
+  *"ps --status running --services"*)
+    # A host whose Panel is up answers with its service name; DOCKER_PANEL_STOPPED
+    # is the `docker compose start` that failed and left the container down.
+    [ -n "${DOCKER_PANEL_STOPPED:-}" ] || printf 'wg-easy\\n' ;;
+  *"start wg-easy"*)
+    [ -z "${DOCKER_START_FAILS:-}" ] ;;
+esac
 """
 
 
@@ -2993,13 +3000,53 @@ def test_the_sync_installs_a_changed_snapshot_and_records_it(tmp_path):
 
 
 def test_the_sync_does_nothing_when_nothing_changed(tmp_path):
-    """Restarting the Panel on a host every minute is how a tunnel drops."""
+    """Restarting the Panel on a host every minute is how a tunnel drops. The run
+    still asks Docker whether the Panel is up — that is the repair — but starts
+    and stops nothing."""
     script, root, logs, env = _sync_fixture(tmp_path)
     out = subprocess.run([str(script)], capture_output=True, text=True, env=env)
     assert out.returncode == 0, out.stderr
-    assert "docker" not in logs["docker"].read_text()
+    docker = logs["docker"].read_text()
+    assert "stop wg-easy" not in docker
+    assert "start wg-easy" not in docker
     assert "wg_vpn_sync_ok 1" in (root / SYNC_PROM).read_text()
     assert "wg_vpn_sync_diverged 0" in (root / SYNC_PROM).read_text()
+
+
+def test_a_run_with_nothing_to_install_starts_a_panel_left_stopped(tmp_path):
+    """The install writes the stamp before it starts the Panel, so a start that
+    failed leaves every later run on the nothing-changed path — which reported
+    `ok 1` over a standby that answered no tunnel until a failover found it."""
+    script, root, logs, env = _sync_fixture(tmp_path)
+    env["DOCKER_PANEL_STOPPED"] = "1"
+    out = subprocess.run([str(script)], capture_output=True, text=True, env=env)
+    assert out.returncode == 0, out.stderr
+    assert "start wg-easy" in logs["docker"].read_text()
+    assert "stop wg-easy" not in logs["docker"].read_text(), (
+        "nothing was installed, so the Panel was never stopped"
+    )
+    assert "wg_vpn_sync_ok 1" in (root / SYNC_PROM).read_text()
+
+
+def test_a_panel_that_will_not_start_is_published_as_a_failure(tmp_path):
+    """The one failure the operator has to see now: the copy is current and the
+    Panel that serves it is down. A run that reported healthy here would stay
+    invisible until the address moved, and a run that stamped the clock would
+    hide it from the staleness rule as well."""
+    script, root, logs, env = _sync_fixture(tmp_path)
+    prom = root / SYNC_PROM
+    prom.parent.mkdir(parents=True, exist_ok=True)
+    prom.write_text("wg_vpn_sync_timestamp_seconds 1700000000\n")
+    env["DOCKER_PANEL_STOPPED"] = "1"
+    env["DOCKER_START_FAILS"] = "1"
+    out = subprocess.run([str(script)], capture_output=True, text=True, env=env)
+    assert out.returncode == 1
+    assert "would not start" in out.stderr
+    written = prom.read_text()
+    assert "wg_vpn_sync_ok 0" in written
+    assert "wg_vpn_sync_timestamp_seconds 1700000000" in written, (
+        "a failure must leave the timestamp the staleness rule counts from"
+    )
 
 
 def test_the_sync_defers_while_this_host_holds_the_address(tmp_path):
@@ -3024,30 +3071,89 @@ def test_the_fetch_never_asks_for_a_pty(tmp_path):
     assert " -T " in f" {ssh_calls[0]} ", ssh_calls[0]
 
 
-def test_a_second_run_while_the_first_holds_the_lock_does_nothing(tmp_path):
-    """Both runs write the same `incoming.db`. On rbp1 the timer's refusal deleted
-    the fetched copy under the by-hand `--force` run, which then reported that the
-    database the authority sent could not be read."""
+def test_a_second_run_waits_for_the_one_holding_the_lock(tmp_path):
+    """Both runs stop the Panel and swap the database, and both write the same
+    `incoming.db`: on rbp1 the timer's refusal deleted the fetched copy under the
+    by-hand `--force` run, which then reported that the database the authority
+    sent could not be read. The second run waits instead of skipping, so a
+    `--force` typed during the tick still does its copy."""
     script, root, logs, env = _sync_fixture(tmp_path)
     lock = root / "var/lib/wg-easy-sync/sync.lock"
+    lock.parent.mkdir(parents=True, exist_ok=True)
     ready = tmp_path / "held"
     holder = subprocess.Popen(
         ["flock", str(lock), "bash", "-c", 'echo held > "$1"; sleep 10', "bash", str(ready)]
     )
+    waiter = None
     try:
         for _ in range(200):
             if ready.exists():
                 break
             time.sleep(0.05)
         assert ready.exists(), "the lock holder never started"
+        waiter = subprocess.Popen(
+            [str(script)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env
+        )
+        time.sleep(1)
+        assert waiter.poll() is None, "the second run did not wait for the lock"
+        assert logs["ssh"].read_text() == "", "it fetched while another run held the lock"
+        assert logs["docker"].read_text() == ""
+        assert not (root / SYNC_PROM).exists(), "it published while it held no lock"
+    finally:
+        holder.kill()
+        holder.wait()
+    out, err = waiter.communicate(timeout=30)
+    assert waiter.returncode == 0, err
+    assert logs["ssh"].read_text() != "", "the run the lock released does its fetch"
+    assert "wg_vpn_sync_ok 1" in (root / SYNC_PROM).read_text()
+
+
+def test_a_run_that_waits_out_the_lock_fails_and_publishes_nothing(tmp_path):
+    """A `--force` typed while a wedged run holds the lock exits 1: the operator
+    has to see that its copy did not happen. Nothing is published, because the
+    run holding the lock is the one that records the result."""
+    script, root, logs, env = _sync_fixture(tmp_path)
+    env["WG_SYNC_LOCK_WAIT"] = "1"
+    lock = root / "var/lib/wg-easy-sync/sync.lock"
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    holder = subprocess.Popen(
+        ["flock", str(lock), "bash", "-c", "sleep 10"]
+    )
+    try:
+        time.sleep(0.2)
         out = subprocess.run([str(script)], capture_output=True, text=True, env=env)
     finally:
         holder.kill()
         holder.wait()
-    assert out.returncode == 0, out.stderr
-    assert logs["ssh"].read_text() == "", "a run that holds no lock must not fetch"
-    assert logs["docker"].read_text() == ""
-    assert not (root / SYNC_PROM).exists(), "a skipped run publishes nothing"
+    assert out.returncode == 1
+    assert "nothing done" in out.stderr
+    assert logs["ssh"].read_text() == ""
+    assert not (root / SYNC_PROM).exists()
+
+
+def test_a_run_that_gives_up_the_lock_leaves_the_holders_copy_alone(tmp_path):
+    """The fetched copy and the staged database are the holder's while it works.
+    A waiter that timed out, or a wait cut short by Ctrl-C, must not unlink them:
+    that is the deletion of `incoming.db` under rbp1's first forced run
+    (2026-12-02), one layer up in the same script."""
+    script, root, logs, env = _sync_fixture(tmp_path)
+    env["WG_SYNC_LOCK_WAIT"] = "1"
+    lock = root / "var/lib/wg-easy-sync/sync.lock"
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    in_flight = root / "var/lib/wg-easy-sync/incoming.db"
+    in_flight.write_bytes(b"SQLite format 3\x00the holder's fetch")
+    staged = pathlib.Path(f"{root / SYNC_DB}.tmp")
+    staged.write_bytes(b"SQLite format 3\x00the holder's staged swap")
+    holder = subprocess.Popen(["flock", str(lock), "bash", "-c", "sleep 10"])
+    try:
+        time.sleep(0.2)
+        out = subprocess.run([str(script)], capture_output=True, text=True, env=env)
+    finally:
+        holder.kill()
+        holder.wait()
+    assert out.returncode == 1
+    assert in_flight.read_bytes() == b"SQLite format 3\x00the holder's fetch"
+    assert staged.read_bytes() == b"SQLite format 3\x00the holder's staged swap"
 
 
 def test_the_forced_copy_overwrites_a_diverged_standby(tmp_path):

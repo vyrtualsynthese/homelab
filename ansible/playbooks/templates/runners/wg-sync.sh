@@ -5,7 +5,7 @@
 # not the one carrying the address, and this script is the only writer of that
 # database other than the Panel itself.
 #
-# Two rules are what make an unattended run every minute safe:
+# Four rules are what make an unattended run every minute safe:
 #
 # - It refuses to overwrite a database that was edited on this host. The stamp
 #   holds one line per table, hashed, as the database stood after the last
@@ -15,6 +15,13 @@
 # - It does nothing while this host holds the shared address. Restarting the
 #   Panel here is what drops the tunnel, so a run in that state reports healthy
 #   and leaves everything alone.
+# - It is the only run at a time. A manual `vpn-sync --force` and the timer both
+#   stop the Panel and swap the database, so a run takes a lock before it starts
+#   and the second one waits rather than interleaving with it.
+# - It leaves no Panel stopped behind it. A run whose copy does not move starts
+#   the Panel when it finds it stopped: the run that installed the copy wrote the
+#   stamp before the start, so every later run would otherwise take the
+#   nothing-changed path and report healthy over a host serving nothing.
 #
 # The series are how a standby that stopped updating becomes visible. The
 # timestamp moves only on a run that left the database current, so a host that
@@ -34,13 +41,11 @@ PROM="$WG_ROOT@TEXTFILE_DIR@/wg-vpn-sync.prom"
 VRRP_STATE="$WG_ROOT@VRRP_STATE_FILE@"
 AUTHORITY="@WG_SYNC_AUTHORITY@"
 WG_SYNC_FORCE="${WG_SYNC_FORCE:-0}"
+COMPOSE=(docker compose -f "$STACK_DIR/docker-compose.yml")
 
 # The fetched copy and the half-built database both hold every peer's key, so
-# everything this script creates is owner-only from the first byte, and both are
-# removed however the run ends — including a kill or a failure inside `publish`,
-# which the per-path removals could not cover.
+# everything this script creates is owner-only from the first byte.
 umask 077
-trap 'rm -f "$DL" "$DB.tmp"' EXIT
 
 # The tables the Panel writes and the column each is ordered by. They are one
 # list on purpose: a line added here is a line in the stamp, and the five cannot
@@ -127,6 +132,21 @@ fail() {
     exit 1
 }
 
+# A copy that did not move is not a Panel that runs. The run that installed the
+# database writes the stamp before it starts the Panel, so a start that failed
+# leaves the next run with nothing to install — and it would publish `ok 1` over
+# a standby that answers no tunnel, surfacing only at failover. Starting it is
+# the repair; a start that fails is the failure the operator has to see now.
+ensure_panel_running() {
+    if "${COMPOSE[@]}" ps --status running --services 2>/dev/null |
+        grep -qx wg-easy; then
+        return 0
+    fi
+    if ! "${COMPOSE[@]}" start wg-easy; then
+        fail 0 "wg-easy was not running and would not start; the Panel is down"
+    fi
+}
+
 # Both directories are this script's to create. The timer runs it as root on a
 # host where the sync has not run yet, and a series that silently never appears
 # is the failure the alert is watching.
@@ -136,19 +156,37 @@ mkdir -p "$(dirname "$DL")" "$(dirname "$PROM")"
 # `vpn-sync` overlaps the tick, and both write the same $DL: on rbp1's first
 # forced run the timer's refusal deleted the fetched copy while the manual run
 # was still reading it, and the manual run reported "the database ... sent could
-# not be read". The second run waits for nothing: the first is doing its work,
-# and exiting quietly leaves the series describing the last run that finished.
+# not be read". A second run waits for the first to finish instead of skipping:
+# a `--force` that exited quietly would tell the operator its copy was installed
+# when nothing was, and the run it waits on is a few seconds of fetch and swap.
+# The wait is bounded so a run that wedges on the fetch cannot hold this one
+# forever; a run that cannot take the lock exits without publishing, because the
+# run holding it is the one that records the result, and exits 1 so a by-hand
+# `--force` that lost the wait reads as the failure it is.
 LOCK="@WG_SYNC_DIR@/sync.lock"
+LOCK_WAIT="${WG_SYNC_LOCK_WAIT:-20}"
 exec 9>>"$WG_ROOT$LOCK"
-if ! flock -n 9; then
-    echo "sync: another run holds $WG_ROOT$LOCK; nothing to do" >&2
-    exit 0
+if ! flock -w "$LOCK_WAIT" 9; then
+    echo "sync: another run held $WG_ROOT$LOCK for ${LOCK_WAIT}s; nothing done" >&2
+    exit 1
 fi
+
+# Only now, with the lock in hand, does this run own `$DL` and `$DB.tmp`, so only
+# now may it remove them however it ends — including a kill or a failure inside
+# `publish`, which the per-path removals could not cover. A run still waiting
+# above shares neither file with the holder it waits for, and a trap set before
+# the lock would have deleted the holder's in-flight copy on a timeout or a
+# Ctrl-C: the cross-run deletion this lock exists to prevent.
+trap 'rm -f "$DL" "$DB.tmp"' EXIT
 
 # The host that holds the address is the host clients are using. Fetching is
 # harmless, but the swap stops the Panel, and that drops every tunnel this host
 # is carrying. So it defers, and reports healthy: the copy it has is as current
-# as it needs to be while the authority is the one being read.
+# as it needs to be while the authority is the one being read. The Panel is not
+# started here, though the nothing-changed path below is: keepalived's track
+# script drops the address when the container is down, so this state belongs to
+# the handover, and a `compose` call here would be a second writer on the host
+# carrying the traffic.
 if [ -f "$VRRP_STATE" ] &&
     [ "$(tr -d '[:space:]' < "$VRRP_STATE")" = master ]; then
     publish 1 0
@@ -213,11 +251,10 @@ snapshot_fp="$(fingerprint "$DL")" ||
 if [ -n "$stamp_fp" ] && [ "$snapshot_fp" = "$stamp_fp" ] &&
     [ "$local_fp" = "$stamp_fp" ]; then
     rm -f "$DL"
+    ensure_panel_running
     publish 1 0
     exit 0
 fi
-
-COMPOSE=(docker compose -f "$STACK_DIR/docker-compose.yml")
 
 # The Panel holds the database open and writes to it, so it is stopped before the
 # file under it is replaced. The window is a few seconds on a host no client is

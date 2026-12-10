@@ -13,7 +13,11 @@ After=docker.service
 Type=oneshot
 # A oneshot runs a minute at a time and systemd starts no second copy while it
 # is active, so a fetch to a host that stopped answering would wedge the sync
-# until TCP gave up. The script's ssh timeouts bound the fetch; this bounds the
-# whole run, and a killed run publishes nothing, which the staleness rule reads.
-TimeoutStartSec=30s
+# until TCP gave up. The script's ssh timeouts bound the fetch (20 s at the
+# worst), and a by-hand run holding the lock adds up to 20 s of wait before that;
+# the Panel's stop and start each have their own grace on top, which is what this
+# budget leaves room for. A run still going when the next tick is due makes
+# systemd skip that tick rather than start a second copy, and a killed run
+# publishes nothing, which the staleness rule reads.
+TimeoutStartSec=90s
 ExecStart=@WG_LIB@/wg-sync.sh
