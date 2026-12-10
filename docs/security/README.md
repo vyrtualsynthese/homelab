@@ -21,6 +21,12 @@ route by the `Host` header alone. A hostname therefore answers the internet whet
 resolves publicly. The list of names allowed to answer is in `hack/check_exposure.py`, and every other
 route must carry `kube-system-lan-only`.
 
+**One front door, two layers.** A TCP or UDP route has no hostname to allowlist and cannot carry
+`lan-only`, which is an HTTP middleware. Those pass by entry point instead: the four the router
+forwards on purpose — Minecraft on `25565/TCP`, Syncthing on `22000` TCP and UDP and `21027/UDP` — are
+named in `PUBLIC_L4_ENTRY_POINTS` in the same file, and any other layer-4 route is a violation, as is
+one that names no entry point at all.
+
 **One gate.** `kube-system-authentik-forwardauth` asks authentik about every request and is the
 fallback for an app that cannot speak OpenID Connect itself. It is a gate, not an identity: every
 browser that passes it arrives as the same visitor, which is why native sign-in is preferred.

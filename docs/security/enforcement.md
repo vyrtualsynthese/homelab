@@ -17,6 +17,7 @@ Each one prints nothing, or a short list, when the guarantee holds.
 |---|---|---|
 | Only the allowlist answers the internet | `PUBLIC_HOSTS` in `hack/check_exposure.py`, checked against every chart's rendered routes | `hack/check-exposure.sh` |
 | Every non-public route is gated to the LAN | the same checker: a non-public host must carry `kube-system-lan-only` | `hack/check-exposure.sh` |
+| Only the forwarded layer-4 ports answer the internet | `PUBLIC_L4_ENTRY_POINTS` in the same checker: a TCP/UDP route passes on a listed entry point only, and one naming no entry point fails | `hack/check-exposure.sh` |
 | The public list is the one we think it is | the same file, one list, and the generated [routes table](../reference/routes.md) | `grep -n "PUBLIC_HOSTS" -A 25 hack/check_exposure.py` |
 | One gate, and it is authentik | `kube-system-authentik-forwardauth`, applied by the `traefik-gate` chart | `kubectl get middleware -n kube-system` |
 | Internal names carry the internal CA | the default `kube-system/local-cert` and the `internal-tls` TLSOption | `kubectl get tlsstore,tlsoption -n kube-system` |
