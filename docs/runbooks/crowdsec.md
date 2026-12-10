@@ -8,8 +8,8 @@
 > **Use it when** a chatty address is being refused, a legitimate visitor was banned, the sign-in
 > page is being hammered, a WAF alert needs reading, or the `SecurityStackBlind` alert says the stack
 > has stopped seeing anything · **Verified** partly: proof 5 ran on 2026-11-27 and was re-checked on
-> 2026-12-08, proofs 8 and 9 on 2026-12-10, the reboot recovery on 2026-12-05, proofs 1–4, 6 and 7
-> have not · **Kind:** how-to
+> 2026-12-08, proofs 8 and 9 on 2026-12-10, the reboot recovery on 2026-12-05, the `firewall` key
+> rotation on 2026-12-10; proofs 1–4, 6 and 7 have not · **Kind:** how-to
 >
 > **Sources** `cluster/helm/security/crowdsec/values.yaml`, `cluster/helm/authentik/values.yaml`
 > (the server's log level), `cluster/helm/platform/traefik/values.yaml` and
@@ -19,8 +19,8 @@
 > `cluster/helm/monitoring/prometheus/values.yaml`
 
 **Status: pending — proof 5 was run on 2026-11-27 and re-checked on 2026-12-08, and proofs 8 and 9
-on 2026-12-10; proofs 1–4, 6 and 7 have not been run, and the rotation procedure in
-[Rotate a bouncer key](#rotate-a-bouncer-key) has neither.**
+on 2026-12-10; proofs 1–4, 6 and 7 have not been run. The `firewall` key rotation was run end to end
+on 2026-12-10; the `traefik` half has not.**
 
 Four pieces do the work. The **agent** reads logs and turns a pattern it recognises into a
 **decision** (CrowdSec's instruction to refuse one address for a while). The **LAPI** (CrowdSec's
@@ -261,8 +261,13 @@ again. For `traefik` the window is wider: AppSec answers `401` to the plugin and
 fail-open, so requests reach authentik without the WAF until the router restarts. An address already in
 the kernel set is still dropped throughout either.
 
-**Status: pending** — written on 2026-12-10 from the start-up script and the role, not yet run on this
-cluster. Replace this line with `proved <date>` once it has been.
+**Status: proved 2026-12-10.** The `firewall` key was rotated end to end with these steps that day: the
+LAPI logged `Registered bouncer for firewall` after its restart, `cscli bouncers list` showed the
+bouncer polling again within ten seconds of the role run, `fw_bouncer_banned_ips` on `60601` carried
+the community and the local bans, and `SecurityBouncerStalled` stayed `Normal` throughout. The
+`traefik` steps have not been run; its row in `cscli bouncers list` shows no API pull, because the
+plugin runs in AppSec mode and never asks for the decision list — which is why its own verification
+reads the router's log instead.
 
 Preconditions, and how to check them:
 
