@@ -115,7 +115,7 @@ vikunja:
               enablecaldav: false
               enablelinksharing: false
               enableemailreminders: false
-              motd: "Board of record. Rules: the board-and-worktrees page of the config docs"
+              motd: "Board of record. Rules: the board-and-worktrees page in the handbook"
             defaultsettings:
               timezone: "Europe/Paris"
             webhooks:
