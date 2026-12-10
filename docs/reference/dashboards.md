@@ -25,7 +25,7 @@ screen:
 | Homelab · Network | `homelab-network` | 8 | Switches: reachability, CPU temperature, SFP faults, throughput, port errors, optics and linked ports |
 | Homelab · Logs | `homelab-logs` | 8 + rows | Volume, errors and warnings by container, log volume by node, ingest rate, compression and rejected writes, live stream |
 | Homelab · Disks | `homelab-disks` | 6 | SMART per drive: three counts, then the fleet table with verdict, life, temperature and sectors, then the two trends that move (temperature, reallocated and pending) |
-| Homelab · Showcase | `homelab-showcase` | 9 | Presentation screen: drawn topology, three big numbers, network, disk, GPU and data stored |
+| Homelab · Showcase | `homelab-showcase` | 9 | Presentation screen: a topology header with the six machines colour-coded by role, four headline numbers, network traffic, a storage donut and two GPU gauges |
 | Homelab · Media | `homelab-media` | 9 + rows | Media stack: app health issues, queues, missing items, indexers, release intake, qBittorrent transfer, Plex sessions and library |
 | Cloud | `cloud-services` | 6 | Internet-facing side: endpoints answering, DNS checks passing, days to the earliest certificate, per-probe success and latency, every check in one table |
 | Homelab · Backups | `homelab-backups` | 7 | Backup health: stream age, repository size, snapshot count, each server's etcd upload age, the second copy's age, estimated monthly cost, failed jobs |
@@ -155,6 +155,8 @@ already used on a single label. The Ports join is inner, so a port that is down 
 blank row, and both tables are full width because eight SFP columns do not fit in half a screen.
 Rendering `homelab-network` shows the five modules with the one optical module's 850 nm wavelength and
 zero on both fault bits, and all 13 linked ports on both switches with their speed and duplex.
+
+**Showcase was rebuilt as a presentation screen** on 2026-12-10, after the operator asked for something to show an audience. It carries no media-stack content by request. The rewrite is a canvas header that draws Internet → Router → Switch → the six machines, each box bordered in its role's colour (storage teal, media and GPU amber, apps blue, control plane slate, the two edge Pis green), with a title strip above it. Under the header: four headline numbers at 56 px (machines online out of six, containers running, drives healthy out of eighteen, bytes stored), a filled network-traffic chart, a storage donut with used and free in TiB, and two large radial gauges for GPU utilisation and temperature. The empty panels were dropped rather than filled, and no metric that only the media stack publishes appears anywhere on the screen.
 
 Neither pass touched a query; the measured bands and thresholds in [`alerts.md`](alerts.md) stand.
 One data problem the second pass found is not a dashboard defect: the bouncer's metrics endpoint,
