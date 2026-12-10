@@ -62,6 +62,7 @@ how a card is written.
 | Backups | [Backups](backup/README.md) | what leaves the house nightly, what it would cost to lose, and the page for each loss |
 | Identity | [Who gets in](how-it-works/identity.md) | authentik's job, the three groups, and how a route is protected |
 | Monitoring | [What watches the cluster](how-it-works/observability.md) | metrics and logs, the dashboards, where alerts go, the known holes |
+| LAN | [The LAN and its firewalls](how-it-works/lan-and-firewall.md) | the router, the two switches, the flat `/24` and what each host's firewall admits |
 | Media | [The media pipeline](how-it-works/media.md) | from finding releases to playback, the storage paths, the two book apps |
 
 Two pages finish the set: [Applications](how-it-works/applications.md) is the catalogue — every
@@ -82,6 +83,7 @@ which is why it is here and not with them.
 | Is this hostname reachable from outside, and what gates it? | [routes.md](reference/routes.md) | reference, generated |
 | Who signs in to what, and how? | [sso-applications.md](reference/sso-applications.md) | reference |
 | How does a request reach an application? | [network.md](how-it-works/network.md) | explanation |
+| What does a host's firewall allow, and what does `ufw` never see? | [lan-and-firewall.md](how-it-works/lan-and-firewall.md) | explanation |
 | Where does a secret come from? | [secrets.md](secrets.md) | reference |
 | What is backed up, and when? | [backups.md](how-it-works/backups.md) | explanation |
 | What is broken right now? | [every-day.md](running-it/every-day.md) | how-to |

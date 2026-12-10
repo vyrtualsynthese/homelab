@@ -54,6 +54,7 @@ nav:
       - GitOps: how-it-works/gitops.md
       - Storage: how-it-works/storage.md
       - Network: how-it-works/network.md
+      - LAN and host firewalls: how-it-works/lan-and-firewall.md
       - Identity: how-it-works/identity.md
       - Observability: how-it-works/observability.md
       - Media: how-it-works/media.md

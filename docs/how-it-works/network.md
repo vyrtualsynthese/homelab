@@ -31,6 +31,8 @@ The second rule, `51822`, is deleted with the change that made the pair answer a
 dead `51820` rule to `rbp1`. Nothing else is forwarded: the four Plex and DLNA rules the box still
 carried are deleted. [The Livebox record](../audit/livebox-2026-11-26.md) is the measured table and
 the removals; [`docs/runbooks/edge-vpn-failover.md`](../runbooks/edge-vpn-failover.md) is the pair.
+What sits under that door — the two switches, the flat `/24` and each host's own firewall — is
+[lan-and-firewall.md](lan-and-firewall.md).
 
 The two hosts agree on who holds that address by VRRP, which is IP protocol 112 and carries no port,
 so the firewall rule that lets it through names `proto vrrp` and a source of the other Pi alone.
