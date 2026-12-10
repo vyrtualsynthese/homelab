@@ -60,7 +60,7 @@ develop` and points at one chart, or at a values file for a remote chart.
   new external charts are D.
 - **D — wrapper chart.** A small chart here pins the official chart as a dependency at an exact
   version and pins every image it renders. The way new external charts are consumed: `monitoring/`,
-  `authentik`, `dashy`, `filebrowser`, and `nfs/provisioner`, whose one chart serves all eight NFS
+  `authentik`, `dashy`, `filebrowser`, and `nfs/provisioner`, whose one chart serves all seven NFS
   exports with a values file each.
 
 An Application that points at a path with no chart renders nothing and still reports `Synced`, which

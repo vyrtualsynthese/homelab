@@ -50,10 +50,10 @@ Four of the rules in that file exist because of a failure, and they read as arbi
   with a 2020 Ubuntu image. Every real release carries the build suffix, so requiring it keeps the
   releases and drops the base tags, which is what the dashboard gate of 2026-11-19 used to hold back
   one tag at a time.
-- **The repository's own `develop` reference is disabled.** All 60 Applications pin
+- **The repository's own `develop` reference is disabled.** All 68 Applications pin
   `targetRevision: develop` on this repository. There is no version to move to, and a tag written
-  there would stop the GitOps sync, so renaming it a dependency only invented 60 rows on the
-  dashboard.
+  there would stop the GitOps sync, so renaming it a dependency only invented a row per
+  Application on the dashboard.
 - **n8n's tag is read from GitHub releases, not Docker Hub.** n8n publishes its prerelease builds to
   Docker Hub as ordinary version tags (`2.49.1`, `3.3.0`) and marks them as prereleases only in the
   GitHub release, so the docker datasource treated `3.3.0` as a normal major upgrade (pull request

@@ -13,10 +13,10 @@ Everything below was derived from the repo; items marked **[verify]** need clust
 A single K3s homelab managed by ArgoCD (GitOps) plus Ansible for host prep.
 
 - GitOps branch: `develop` (every Application pins `targetRevision: develop`).
-- 60 ArgoCD `Application` objects in `cluster/argocd/projects/**/*.yaml`, plus the root application
+- 68 ArgoCD `Application` objects in `cluster/argocd/projects/**/*.yaml`, plus the root application
   at `cluster/argocd/argocd-root.yaml`. The old `calibre` Application and its chart were retired once
   Calibre-Web Automated had the collection.
-- 55 Helm charts under `cluster/helm/`.
+- 57 Helm charts under `cluster/helm/`.
 - No CI. Renovate updates images/chart versions; nothing runs on PR.
 - Secrets are never committed. See §5.
 
@@ -138,7 +138,7 @@ time. Examples:
   are opened by people with no account. Nothing else. `hack/check-exposure.sh` enforces it and must
   pass before a PR.
 - Stateful apps: `strategy: Recreate`; one PVC per concern; `storageClassName: local-path` for config.
-  Shared media/data volumes use one of the eight NFS classes, each a release of
+  Shared media/data volumes use one of the seven NFS classes, each a release of
   `cluster/helm/nfs/provisioner` with its own values file. There is no
   replicated volume class: Longhorn was abandoned after the 2026 disk failure and is not coming back.
 - **Backups: `cluster/helm/backup/values.yaml` is the coverage matrix.** One OVH bucket in `GRA` and
@@ -259,7 +259,7 @@ are in `docs/superpowers/plans/`.
    `cluster/argocd/argocd-root.yaml` is the one that must (§8.4 of the design).
 2. `cluster/infrastructure/**` is outside GitOps (§2).
 3. **Backups run, a copy comes back, and a claim has been rebuilt from one.** One OVH bucket in
-   `GRA`, four restic repositories (`nodes-nas`, `nodes-nuc0`, `nodes-streaming`, `nfs`), six CronJobs
+   `GRA`, four restic repositories (`nodes-nas`, `nodes-nuc0`, `nodes-streaming`, `nfs`), seven CronJobs
    in `cluster/helm/backup`, nightly. `docs/how-it-works/backups.md` is the page. The drill log in
    `docs/runbooks/restore.md` holds four read-only restores: the PostgreSQL dumps, Sonarr's database
    and a Syncthing file on 2026-11-21, and all four repositories read from a laptop with no cluster at
