@@ -19,7 +19,7 @@ The overview — what runs where, its sizing, and how to query the stack:
 
 Grafana unified alerting, folder `Homelab`, **two rule groups split by cadence
 on 2026-11-18**: `homelab-core-fast` at **60 s** (33 rules) and `homelab-core` at
-**300 s** (36 rules). **69 rules**, **two contact points**, and four child routes: two by severity and
+**300 s** (41 rules). **74 rules**, **two contact points**, and four child routes: two by severity and
 two on `board=card` — one to each contact point.
 
 The split rule is the `for` duration: a rule sits in the fast group when its `for`
@@ -33,9 +33,9 @@ checked every five minutes: `CertificateExpiring`, `CloudTlsCertificateExpiring`
 `RestoreDrillOverdue` and `ArgoAppAutoSyncOff` (all `for: 1h`), the three disk-fill predictions (`for: 30m`), the temperature and
 SLO-ish checks (`for: 10m` and above). The slowest ratio is the `for: 10m` rules in
 `homelab-core`: half their own `for` between checks, so an alert is delayed by up to five
-minutes and never by more than that. At 69 rules (measured 2026-12-10, `ArgoAppAutoSyncOff`
-and `MergerfsBranchMissing` included) the load is
-**40.2 evaluations a minute** — 33 rules every 60 s plus 36 every 300 s — just above 35.0 when the
+minutes and never by more than that. At 74 rules (measured 2026-12-10, `ArgoAppAutoSyncOff`,
+`MergerfsBranchMissing`, `DocsSiteRemovalBurst` and the five edge-VPN rules included) the load is
+**41.2 evaluations a minute** — 33 rules every 60 s plus 41 every 300 s — just above 35.0 when the
 split was made, with all 35 rules of that day on the fast cadence.
 
 **Delivery**: contact point `discord-homelab` (type `discord`).
@@ -70,9 +70,10 @@ Discord accepted the post. That test is also the only way to see the template re
 message itself cannot be read back.
 
 **A failure that leaves no work item is a ticket, not a message** (2026-11-27; the Traefik rule
-joined on 2026-11-28; `ArgoAppAutoSyncOff` on 2026-12-10). Nine rules carry `board: card`: `JobFailed`, `BackupStreamStale`,
-`BackupJobAbsent`, `BackupCopyStale`, `PostgresDumpStale`, `PostgresDumpAbsent`, `DriveWorn`,
-`TraefikConfigReloadFailing` and `ArgoAppAutoSyncOff`. The reasoning is the one class of failure whose silence is invisible:
+joined on 2026-11-28; `ArgoAppAutoSyncOff` on 2026-12-10). Twelve rules carry `board: card`: `JobFailed`,
+`BackupStreamStale`, `BackupJobAbsent`, `BackupCopyStale`, `PostgresDumpStale`, `PostgresDumpAbsent`,
+`DriveWorn`, `EdgeBackupBroken`, `TraefikConfigReloadFailing`, `TraefikPluginDisabled`,
+`ArgoAppAutoSyncOff` and `DocsSiteRemovalBurst`. The reasoning is the one class of failure whose silence is invisible:
 nothing on a dashboard looks wrong when the nightly dump stops producing files, and a warning that
 repeats every 12 h scrolls out of Discord by morning. The `postgres-dump` failure of 2026-11-27 is
 the specimen — three refused pods at 02:30Z, one Discord message, and no work item anywhere, so
@@ -127,6 +128,7 @@ written with, confirmed by the first read-back):**
 | `MediaDeploymentDown` | a `media-stack` Deployment at 0 available | 10m | warning | inactive |
 | `KubeStateMetricsDown` | `absent(up{service=...} == 1)` | 5m | critical | inactive |
 | `NodeFilesystemReadOnly` | filesystem mounted read-only | 5m | critical | inactive |
+| `MergerfsBranchMissing` | one of `nas`'s six `/mnt/hddN` branches has no filesystem, or the union is smaller than the sum of the branches — the media on it is invisible through `/mnt/storage` | 10m | critical | inactive |
 | `MonitoringDown` | `1 - up{job="prometheus"}`; `execErrState: Alerting` | 5m | critical | inactive |
 | `DriveWorn` (`bg5bcigrw9xxcb`) | rated life under 10 %, or smartctl exit bit 32 — the error log holds records, nothing is failing yet | 1h | warning | **firing** on `nas /dev/sdf` |
 | `DriveFailing` (`eg5bcfrf3qs5cf`) | SMART failed, a pending or offline-uncorrectable sector, or exit bits 1–16 / 64 — the damage bits | 10m | critical | inactive |
@@ -178,6 +180,7 @@ written with, confirmed by the first read-back):**
 | `EdgeVpnSnapshotStale` | `time() - wg_vpn_snapshot_timestamp_seconds > 600` on the authority, or the series absent — the copy stops advancing and a failover would serve an old peer set | 10m | warning | inactive |
 | `EdgeVpnStandbyStale` | `time() - maximum(wg_vpn_sync_timestamp_seconds) > 900`, or the series absent on the standby — the pull has stopped; the timestamp only moves on a run that ended current | 10m | warning | inactive |
 | `EdgeVpnSyncDiverged` | `wg_vpn_sync_diverged == 1` — the standby's copy was edited locally and the sync refuses to overwrite it, so the two disagree until somebody decides | 10m | warning | inactive |
+| `EdgeVpnSplitBrain` | `sum(wg_vpn_vrrp_master)` above 1 for ten minutes — both Pis claim `192.168.1.9`, so the router's forward reaches whichever host answers first | 10m | critical | inactive |
 | `CloudDnsCheckFailing` | `1 - max_over_time(probe_success{job="blackbox-dns"}[20m])` — every probe for one check failed across 20 minutes (2026-12-05) | 10m | critical | inactive |
 | `CloudTlsCertificateExpiring` | days to the earliest public certificate, firing below 21 | 1h | warning | inactive |
 | `SecurityBanBurst` | more than 20 new decisions created here in 10 minutes | 5m | warning | inactive |
@@ -204,18 +207,35 @@ line and is meant to pass quietly; a GitHub outage never reaches the probe at al
 repository listing fails first and the run returns without deleting anything (4–10 such lines a day,
 all of them a dropped connection).
 
-The **four edge VPN rules** (2026-11-27) are one story in four pieces: two hosts answering for one
-address, a database copy that must keep arriving, and a refusal that must be seen when it fires. Each
-sits in `homelab-core` at `300 s` with `for: 10m`, and `noDataState: Alerting` where the series is the
-signal — a stopped timer writes nothing, so absence is the failure, not a quiet state. The staleness
-rules subtract from `time()` because the timestamp series never ages by itself: a script that stops
-leaves its last value standing, which is what makes the subtraction work.
+The **five edge VPN rules** (created 2026-11-27, restored 2026-12-10, the split-brain rule added the
+same day) are one story in five pieces: two hosts answering for one address, a database copy that must
+keep arriving, a refusal that must be seen when it fires, and the state where both hosts claim the
+address. Each sits in `homelab-core` at `300 s` with `for: 10m`, and all five are
+`noDataState: Alerting` — a stopped timer writes nothing, so absence is the failure, not a quiet
+state. They are live: `wg_vpn_vrrp_master`, `wg_vpn_snapshot_timestamp_seconds`,
+`wg_vpn_sync_timestamp_seconds` and `wg_vpn_sync_diverged` all answer from `rbp0` and `rbp1`.
 
-**They are not live.** Grafana held none of the four on 2026-11-29, and the `wg_vpn_*` series they
-read are absent from Prometheus too, so a rule restored today would fire on no data rather than on a
-real fault. The scripts that write those series come from `hosts-pi.sh setup`, which aborts before it
-reaches them on the missing wg-sync key (card 888). The rows stay as the description of what to
-restore; the four are not counted in the totals above.
+**The shapes avoid the no-data trap.** A rule whose expression returns an empty vector while healthy
+cannot use `noDataState: Alerting` — it would page on every healthy evaluation, the mistake
+`RestoreDrillOverdue` avoids by putting its comparison in the threshold. These five therefore return a
+sample in both states:
+
+| Rule | Expression | Threshold |
+|---|---|---|
+| `EdgeVpnAddressUnheld` | `1 - sum(wg_vpn_vrrp_master)` | above 0 (critical) |
+| `EdgeVpnSnapshotStale` | `(time() - wg_vpn_snapshot_timestamp_seconds) and on(job) (wg_vpn_vrrp_master == 1)` | above 600 s |
+| `EdgeVpnStandbyStale` | `(time() - wg_vpn_sync_timestamp_seconds) * on(job) (wg_vpn_vrrp_master == bool 0)` | above 900 s |
+| `EdgeVpnSyncDiverged` | `wg_vpn_sync_diverged` | above 0 |
+| `EdgeVpnSplitBrain` | `sum(wg_vpn_vrrp_master) > bool 1` | above 0 (critical) |
+
+The `and on(job)` on the snapshot rule selects the current authority, and the multiplication on the
+standby rule yields `0` while that host holds the address, so a backup that has taken over is not
+reported stale. The split-brain rule uses `> bool 1` for the same no-data reason: a bare comparison
+would return `0` on a healthy pair and the threshold above 0 would stay quiet, while `bool` makes the
+healthy case an explicit `0`. Its ten-minute gate is what separates a handover — two hosts at `1` in
+adjacent scrapes — from a sustained two-holder state. The staleness rules subtract from `time()`
+because the timestamp series never ages by itself: a script that stops leaves its last value standing,
+which is what makes the subtraction work.
 
 **`JobFailed`** is the batch-workload rule. Its expression is
 `((kube_job_status_failed > 0) unless on(namespace, job_name) (kube_job_status_succeeded > 0)) and on(namespace, job_name) ((time() - kube_job_status_start_time) < 7200)`:
@@ -916,10 +936,10 @@ reports `firing` on the Health dashboard.
   message cannot print the address: it names the failure count, and the address is read in authentik's
   Events page or the gated access log. The family carries the twenty busiest repeatedly failing
   sources; `homelab_authentik_signins_by_source_omitted` says when the cap left one out.
-- **The edge VPN pair is unwatched until its rules are restored.** Reinstalling a rule before its
-  series exist only pages on no data, so the order is: install the scripts, confirm the series,
-  restore the four rules — and until then a failover that stops is noticed by a client that cannot
-  dial, not by a rule. Card 945 holds the decision; the four rules are described above.
+- **`EdgeVpnSplitBrain` waits ten minutes on purpose.** A handover can show both hosts at `1` in
+  adjacent scrapes while the address moves, so the rule sits on the same ten-minute gate as the other
+  edge-VPN rules rather than in the fast group. The runbook's manual check — two hosts at `1` across
+  several scrapes — remains the way to confirm it before restarting anything.
 - **`EdgeBackupBroken` cannot see a host that stops publishing.** Its series exist only while the Pi
   writes them, and `noDataState` is `OK` like every other rule here, because "no data" is otherwise
   the same reading as "`monitor` was never run on this host". A Pi that is off is `NodeDown`'s (it

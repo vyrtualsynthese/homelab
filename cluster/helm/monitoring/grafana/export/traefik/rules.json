@@ -1,179 +1,5 @@
 [
   {
-    "annotations": {
-      "description": "Check the app behind the router first: a 502 or 504 here is Traefik answering for a backend that is down or refusing the port. A 500 that is steady across several routers means the router itself is broken. The dashboard panel '5xx share by router' carries the same numbers. The router label is namespace/template-hash, so the name is the route's IngressRoute, not the hostname: get it with kubectl get ingressroute -A | grep <name>.",
-      "summary": "Traefik router {{ $labels.router }} is failing more than 10 % of its requests"
-    },
-    "condition": "C",
-    "data": [
-      {
-        "datasourceUid": "PBFA97CFB590B2093",
-        "model": {
-          "editorMode": "code",
-          "expr": "(sum by (router) (rate(traefik_router_requests_total{code=~\"5..\"}[5m])) / clamp_min(sum by (router) (rate(traefik_router_requests_total[5m])), 0.001) > 0.10) and on(router) (sum by (router) (rate(traefik_router_requests_total[5m])) > 0.01)",
-          "instant": true,
-          "intervalMs": 1000,
-          "maxDataPoints": 43200,
-          "range": false,
-          "refId": "A"
-        },
-        "queryType": "",
-        "refId": "A",
-        "relativeTimeRange": {
-          "from": 600,
-          "to": 0
-        }
-      },
-      {
-        "datasourceUid": "__expr__",
-        "model": {
-          "conditions": [
-            {
-              "evaluator": {
-                "params": [
-                  0
-                ],
-                "type": "gt"
-              },
-              "operator": {
-                "type": "and"
-              },
-              "query": {
-                "params": [
-                  "A"
-                ]
-              },
-              "reducer": {
-                "type": "last"
-              },
-              "type": "query"
-            }
-          ],
-          "datasource": {
-            "type": "__expr__",
-            "uid": "__expr__"
-          },
-          "expression": "A",
-          "intervalMs": 1000,
-          "maxDataPoints": 43200,
-          "refId": "C",
-          "type": "threshold"
-        },
-        "queryType": "",
-        "refId": "C",
-        "relativeTimeRange": {
-          "from": 0,
-          "to": 0
-        }
-      }
-    ],
-    "execErrState": "OK",
-    "folderUID": "homelab",
-    "for": "10m",
-    "id": 52,
-    "isPaused": false,
-    "keep_firing_for": "0s",
-    "labels": {
-      "severity": "warning"
-    },
-    "noDataState": "OK",
-    "notification_settings": null,
-    "orgID": 1,
-    "provenance": "api",
-    "record": null,
-    "ruleGroup": "homelab-core",
-    "title": "TraefikRouterErrorRate",
-    "uid": "bg4zwo7qyoyrkc",
-    "updated": "2026-11-21T19:30:13Z"
-  },
-  {
-    "annotations": {
-      "description": "The router itself adds microseconds; a p95 this high means the backend is slow or queueing. Compare with the app's own request duration before touching Traefik. Threshold is provisional: the busiest router averaged 76 ms on 2026-11-21, and the buckets were only widened that day, so re-tune after a week of real p95. Panel 'p95 and p99 latency by router' has the shape, and the 99th percentile separates 'one slow endpoint' from 'everything is slow'.",
-      "summary": "Traefik router {{ $labels.router }} has a p95 above 1 s"
-    },
-    "condition": "C",
-    "data": [
-      {
-        "datasourceUid": "PBFA97CFB590B2093",
-        "model": {
-          "editorMode": "code",
-          "expr": "(histogram_quantile(0.95, sum by (le, router) (rate(traefik_router_request_duration_seconds_bucket[5m]))) > 1) and on(router) (sum by (router) (rate(traefik_router_requests_total[5m])) > 0.01)",
-          "instant": true,
-          "intervalMs": 1000,
-          "maxDataPoints": 43200,
-          "range": false,
-          "refId": "A"
-        },
-        "queryType": "",
-        "refId": "A",
-        "relativeTimeRange": {
-          "from": 600,
-          "to": 0
-        }
-      },
-      {
-        "datasourceUid": "__expr__",
-        "model": {
-          "conditions": [
-            {
-              "evaluator": {
-                "params": [
-                  0
-                ],
-                "type": "gt"
-              },
-              "operator": {
-                "type": "and"
-              },
-              "query": {
-                "params": [
-                  "A"
-                ]
-              },
-              "reducer": {
-                "type": "last"
-              },
-              "type": "query"
-            }
-          ],
-          "datasource": {
-            "type": "__expr__",
-            "uid": "__expr__"
-          },
-          "expression": "A",
-          "intervalMs": 1000,
-          "maxDataPoints": 43200,
-          "refId": "C",
-          "type": "threshold"
-        },
-        "queryType": "",
-        "refId": "C",
-        "relativeTimeRange": {
-          "from": 0,
-          "to": 0
-        }
-      }
-    ],
-    "execErrState": "OK",
-    "folderUID": "homelab",
-    "for": "10m",
-    "id": 53,
-    "isPaused": false,
-    "keep_firing_for": "0s",
-    "labels": {
-      "severity": "warning"
-    },
-    "noDataState": "OK",
-    "notification_settings": null,
-    "orgID": 1,
-    "provenance": "api",
-    "record": null,
-    "ruleGroup": "homelab-core",
-    "title": "TraefikRouterLatencyHigh",
-    "uid": "cg4zwo7t93m68f",
-    "updated": "2026-11-21T19:30:13Z"
-  },
-  {
     "id": 54,
     "uid": "cg4zwo7xexiwwe",
     "orgID": 1,
@@ -269,7 +95,7 @@
     "noDataState": "OK",
     "execErrState": "OK",
     "annotations": {
-      "description": "Traefik logged a dynamic-configuration error — a Middleware, IngressRoute or certificate resolver it could not resolve. The router keeps serving the last good configuration, so the routes may still answer while the object you just applied is not in effect; the log line is the evidence. Read it with `kubectl -n kube-system logs deploy/traefik --tail=100`. This rule counts the router's own configuration-error lines in Loki over 15 minutes, because Traefik v3 exposes no reload-failure counter and advances `traefik_config_last_reload_success` even when part of the configuration fails to build. The old no-successful-reload-in-24-h branch was removed on 2026-11-28: it fired after 29 quiet hours on a healthy router, because a cluster with no route changes legitimately reloads nothing. It does not cover a Helm values file that fails to render, which never reaches Traefik, or an unreachable /metrics endpoint, which ScrapeTargetDown owns.",
+      "description": "Traefik logged a dynamic-configuration error \u2014 a Middleware, IngressRoute or certificate resolver it could not resolve. The router keeps serving the last good configuration, so the routes may still answer while the object you just applied is not in effect; the log line is the evidence. Read it with `kubectl -n kube-system logs deploy/traefik --tail=100`. This rule counts the router's own configuration-error lines in Loki over 15 minutes, because Traefik v3 exposes no reload-failure counter and advances `traefik_config_last_reload_success` even when part of the configuration fails to build. The old no-successful-reload-in-24-h branch was removed on 2026-11-28: it fired after 29 quiet hours on a healthy router, because a cluster with no route changes legitimately reloads nothing. It does not cover a Helm values file that fails to render, which never reaches Traefik, or an unreachable /metrics endpoint, which ScrapeTargetDown owns.",
       "summary": "Traefik refused a configuration reload"
     },
     "labels": {
@@ -379,12 +205,186 @@
     "noDataState": "OK",
     "execErrState": "OK",
     "annotations": {
-      "description": "Traefik could not build the CrowdSec plugin at start-up and logged 'Plugins are disabled because an error has occurred.'. The module is a local plugin vendored in cluster/helm/platform/traefik/files/plugins/crowdsec-bouncer-traefik-plugin, so the fault is a bad push: a module edited wrongly, or a ConfigMap items list that no longer matches. `abortOnPluginFailure` is false on purpose, so the rest of the router keeps serving — but the authentik route names the `crowdsec-appsec` middleware, so it answers 500 while the plugin is gone, and every SSO sign-in with it. Read the error with `kubectl -n kube-system logs deploy/traefik | grep -i plugin`; the recovery is to remove `kube-system-crowdsec-appsec@kubernetescrd` from the authentik route and re-sync, which brings the page back without the WAF. docs/runbooks/crowdsec.md § The WAF.",
+      "description": "Traefik could not build the CrowdSec plugin at start-up and logged 'Plugins are disabled because an error has occurred.'. The module is a local plugin vendored in cluster/helm/platform/traefik/files/plugins/crowdsec-bouncer-traefik-plugin, so the fault is a bad push: a module edited wrongly, or a ConfigMap items list that no longer matches. `abortOnPluginFailure` is false on purpose, so the rest of the router keeps serving \u2014 but the authentik route names the `crowdsec-appsec` middleware, so it answers 500 while the plugin is gone, and every SSO sign-in with it. Read the error with `kubectl -n kube-system logs deploy/traefik | grep -i plugin`; the recovery is to remove `kube-system-crowdsec-appsec@kubernetescrd` from the authentik route and re-sync, which brings the page back without the WAF. docs/runbooks/crowdsec.md \u00a7 The WAF.",
       "runbook_url": "https://github.com/vyrtualsynthese/homelab/blob/develop/docs/runbooks/crowdsec.md",
       "summary": "the router is running without the CrowdSec plugin"
     },
     "labels": {
       "board": "card",
+      "severity": "warning"
+    },
+    "provenance": "api",
+    "isPaused": false,
+    "notification_settings": null,
+    "record": null,
+    "for": "10m",
+    "keep_firing_for": "0s"
+  },
+  {
+    "id": 52,
+    "uid": "bg4zwo7qyoyrkc",
+    "orgID": 1,
+    "folderUID": "homelab",
+    "ruleGroup": "homelab-core",
+    "title": "TraefikRouterErrorRate",
+    "condition": "C",
+    "data": [
+      {
+        "refId": "A",
+        "queryType": "",
+        "relativeTimeRange": {
+          "from": 600,
+          "to": 0
+        },
+        "datasourceUid": "PBFA97CFB590B2093",
+        "model": {
+          "editorMode": "code",
+          "expr": "((sum by (router) (rate(traefik_router_requests_total{code=~\"5..\"}[5m])) / clamp_min(sum by (router) (rate(traefik_router_requests_total[5m])), 0.001) > 0.10) and on(router) (sum by (router) (increase(traefik_router_requests_total[5m])) > 50))",
+          "instant": true,
+          "intervalMs": 1000,
+          "maxDataPoints": 43200,
+          "range": false,
+          "refId": "A"
+        }
+      },
+      {
+        "refId": "C",
+        "queryType": "",
+        "relativeTimeRange": {
+          "from": 0,
+          "to": 0
+        },
+        "datasourceUid": "__expr__",
+        "model": {
+          "conditions": [
+            {
+              "evaluator": {
+                "params": [
+                  0
+                ],
+                "type": "gt"
+              },
+              "operator": {
+                "type": "and"
+              },
+              "query": {
+                "params": [
+                  "A"
+                ]
+              },
+              "reducer": {
+                "type": "last"
+              },
+              "type": "query"
+            }
+          ],
+          "datasource": {
+            "type": "__expr__",
+            "uid": "__expr__"
+          },
+          "expression": "A",
+          "intervalMs": 1000,
+          "maxDataPoints": 43200,
+          "refId": "C",
+          "type": "threshold"
+        }
+      }
+    ],
+    "updated": "2026-12-04T18:06:53Z",
+    "noDataState": "OK",
+    "execErrState": "OK",
+    "annotations": {
+      "description": "A router is answering 5xx to more than 10 % of its requests, on a router handling at least 50 requests in 5 minutes. The count floor is what keeps a single failure among a handful of requests from reading as an outage: on 2026-12-04 one 5xx in nine Plex requests was 11 % and fired. Check the app behind the router first: a 502 or 504 here is Traefik answering for a backend that is down or refusing the port. The dashboard panel '5xx share by router' carries the same numbers.",
+      "summary": "Traefik router {{ $labels.router }} is failing more than 10 % of its requests"
+    },
+    "labels": {
+      "severity": "warning"
+    },
+    "provenance": "api",
+    "isPaused": false,
+    "notification_settings": null,
+    "record": null,
+    "for": "10m",
+    "keep_firing_for": "0s"
+  },
+  {
+    "id": 53,
+    "uid": "cg4zwo7t93m68f",
+    "orgID": 1,
+    "folderUID": "homelab",
+    "ruleGroup": "homelab-core",
+    "title": "TraefikRouterLatencyHigh",
+    "condition": "C",
+    "data": [
+      {
+        "refId": "A",
+        "queryType": "",
+        "relativeTimeRange": {
+          "from": 600,
+          "to": 0
+        },
+        "datasourceUid": "PBFA97CFB590B2093",
+        "model": {
+          "editorMode": "code",
+          "expr": "((1 - (sum by (router) (rate(traefik_router_request_duration_seconds_bucket{le=\"1.0\"}[5m])) / clamp_min(sum by (router) (rate(traefik_router_request_duration_seconds_count[5m])), 0.001))) > 0.5) and on(router) (sum by (router) (increase(traefik_router_request_duration_seconds_count[5m])) > 50)",
+          "instant": true,
+          "intervalMs": 1000,
+          "maxDataPoints": 43200,
+          "range": false,
+          "refId": "A"
+        }
+      },
+      {
+        "refId": "C",
+        "queryType": "",
+        "relativeTimeRange": {
+          "from": 0,
+          "to": 0
+        },
+        "datasourceUid": "__expr__",
+        "model": {
+          "conditions": [
+            {
+              "evaluator": {
+                "params": [
+                  0
+                ],
+                "type": "gt"
+              },
+              "operator": {
+                "type": "and"
+              },
+              "query": {
+                "params": [
+                  "A"
+                ]
+              },
+              "reducer": {
+                "type": "last"
+              },
+              "type": "query"
+            }
+          ],
+          "datasource": {
+            "type": "__expr__",
+            "uid": "__expr__"
+          },
+          "expression": "A",
+          "intervalMs": 1000,
+          "maxDataPoints": 43200,
+          "refId": "C",
+          "type": "threshold"
+        }
+      }
+    ],
+    "updated": "2026-12-10T02:03:16Z",
+    "noDataState": "OK",
+    "execErrState": "OK",
+    "annotations": {
+      "description": "More than half of a router's requests in the last 5 minutes took longer than 1 s, on a router handling at least 50 requests. A share is used rather than a p95 because these routers carry too little traffic for a percentile to mean anything: on 2026-12-03 one request over 10 s out of 15 pushed the p95 to 10 s and fired this rule while 50 requests failed to make 5 % of a busy router. Traefik itself adds microseconds, so this is the backend queueing, not the router. Thresholds re-tuned on 2026-12-05; the p95 detail stays on the Traefik dashboard. https://grafana.kub.internal/d/homelab-traefik",
+      "summary": "Traefik router {{ $labels.router }}: more than half its requests took over 1 s"
+    },
+    "labels": {
       "severity": "warning"
     },
     "provenance": "api",

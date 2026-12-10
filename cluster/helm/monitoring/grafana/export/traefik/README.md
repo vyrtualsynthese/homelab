@@ -6,14 +6,14 @@ rules. These two files are a **snapshot first taken on 2026-11-21 and re-exporte
 recovered by hand if the database is lost. Nothing in this repository applies them: there is no configmap, no
 sidecar and no provisioning entry, and Grafana never reads this directory.
 
-Why not provision them: the other eleven dashboards and the other 62 rules live in the same database.
+Why not provision them: the other eleven dashboards and the other 70 rules live in the same database.
 Provisioning two objects from git would give that folder two sources of truth, and the next person to
 edit a panel would have to know which one wins. The exception is recorded in
 [`docs/reference/dashboards.md`](../../../../../../docs/reference/dashboards.md).
 
 | File | What it holds |
 |---|---|
-| `dashboard.json` | A direct `POST /api/dashboards/db` body: `{dashboard, folderUid: "homelab", overwrite: true}`. Fourteen panels in five rows, uid `homelab-traefik`, version 14. |
+| `dashboard.json` | A direct `POST /api/dashboards/db` body: `{dashboard, folderUid: "homelab", overwrite: true}`. Fourteen panels in five rows, uid `homelab-traefik`, version 16. |
 | `rules.json` | The four rules as `GET /api/v1/provisioning/alert-rules` returns them, in group `homelab-core` (300 s), severity `warning`; `TraefikConfigReloadFailing` and `TraefikPluginDisabled` also carry `board: card`. |
 
 Both files were re-exported the same day, after the v3 move, because the v3 router stops exporting two
@@ -33,11 +33,20 @@ re-exported once more on 2026-11-28, version 12: that snapshot catches up the *R
 (the two Loki panels that read the access log, added on 2026-11-25) and corrects the two reload panel
 descriptions, which had repeated the false 24 h premise. The rules changed with it.
 
-On 2026-12-10, version 14, the dashboard gained one stat panel — *CrowdSec plugin failures, 24 h*, a
+On 2026-12-10, version 15, the dashboard gained one stat panel — *CrowdSec plugin failures, 24 h*, a
 Loki count of the router's `Plugins are disabled because an error has occurred.` line — and the
 snapshot gained a fourth rule, `TraefikPluginDisabled`, which counts the same line over the last hour. A
 failed plugin load leaves the router serving with the WAF gone, and the authentik route answering 500;
 the runbook is [`docs/runbooks/crowdsec.md` § The WAF](../../../../../../docs/runbooks/crowdsec.md#the-waf).
+The same re-export rebalanced the *Health* row to three panels per row and corrected the
+`TraefikRouterLatencyHigh` summary, which now says what the rule tests — more than half the router's
+requests over 1 s, not a p95.
+
+Re-exported again on 2026-12-10, version 16, after the render pass found two panels that had stopped
+painting: the entry-point panel's `$__rate_interval` became a fixed `5m` (the UI resolved the variable
+to an empty interval and the panel answered *No data*), and the certificate table now accepts the
+`Value` field Grafana 13 supplies as well as `Value #A`. Both render again in the Playwright pass
+described in [`docs/observability-conventions.md`](../../../../../../docs/observability-conventions.md#rendering-a-board).
 
 ## Re-applying after a wipe
 

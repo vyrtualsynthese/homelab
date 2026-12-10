@@ -4,7 +4,7 @@
 > query Prometheus, Loki and Grafana without cluster access, and how metrics get in.
 >
 > **Use it when** you want a number out of the stack, or you are adding an exporter · **Verified**
-> 2026-12-09, with the Prometheus basic auth live · **Kind:** reference
+> 2026-12-10, with the Prometheus basic auth live · **Kind:** reference
 >
 > **Sources** `cluster/helm/monitoring/prometheus/values.yaml`,
 > `cluster/helm/monitoring/loki/values.yaml`, `cluster/helm/monitoring/grafana/values.yaml`,
@@ -12,7 +12,7 @@
 > `cluster/helm/platform/traefik/values.yaml`, `ansible/roles/traefik_logs/tasks/main.yml`,
 > `ansible/roles/traefik_logs/defaults/main.yml` (the 200 MB and seven copies),
 > `docs/reference/metrics.md` and `docs/reference/alerts.md`. The live stack was read through
-> Prometheus and Grafana on 2026-11-25.
+> Prometheus and Grafana on 2026-11-25 and again on 2026-12-10.
 
 The general practice — how to choose a threshold, lay out a screen, verify a panel — lives in the
 `observability-and-alerting` skill the agent stack ships; this repository names it in
@@ -28,8 +28,8 @@ after the media chart repairs. Re-verify a measured number before trusting it in
 | Component | Version | Placement |
 |---|---|---|
 | Prometheus | 3.16.0 | `nas`, 2 GiB limit |
-| Grafana | 13.3.1 | `nas`, 768 MiB limit |
-| Loki | 3.7.9 | `nas`, monolithic |
+| Grafana | 13.4.0 | `nas`, 768 MiB limit |
+| Loki | 3.7.11 | `nas`, monolithic |
 | Fluent Bit | 5.2.1 | DaemonSet, all 4 nodes |
 | blackbox exporter | v0.29.1 | `nas`, 64 MiB limit |
 
@@ -202,6 +202,23 @@ Grafana's own data: where they live, and what that costs, is in
 [`reference/dashboards.md`](reference/dashboards.md) and
 [`reference/alerts.md#known-gaps`](reference/alerts.md#known-gaps).
 
+### Rendering a board
+
+The Grafana image renderer is not installed, so the MCP's `get_panel_image` and the `/render`
+endpoint answer `500`. The boards are rendered with Playwright against the real UI instead:
+
+```bash
+source ~/.config/secrets/homelab.env
+npx --yes playwright@1.65.2 install chromium   # once, if the browser is missing
+node hack/render-dashboards.mjs                # all twelve, into out/wip/dashboard-renders
+node hack/render-dashboards.mjs homelab-health # one board
+```
+
+[`hack/render-dashboards.mjs`](../hack/render-dashboards.mjs) sends `GRAFANA_TOKEN` as an
+`Authorization` header, so no browser sign-in is needed. `PW_CHROME` names a specific Chromium
+binary; `OUT_DIR` moves the output. The twelve dashboards all live in the `Homelab` folder, which is
+what lets the MCP service account read them.
+
 ## How metrics get in
 
 - Scraping is **annotation-based only** (`prometheus.io/scrape`). There is no
@@ -282,6 +299,13 @@ the change against 1,185 MiB over the 24 hours before it. The request was then s
 working set above it — a sizing question, not a scrape one, answered on 2026-11-19 by raising it to
 1.25 GiB ([the sizing table](#resource-sizing)); the detail is in
 [`reference/metrics.md`](reference/metrics.md#what-prometheus-throws-away-before-storing).
+
+**Re-measured on 2026-12-10:** **98,111 head series** and **1,289 samples/s** over **87 targets**,
+with **6.50 GB** of TSDB blocks against the 25 GiB `prometheus-server` claim and 915 MiB of working
+set. The 33 % series growth since 18 November follows the exporters added since — CrowdSec, Argo CD
+and the edge Pi-hole streams — so the next drop-rule pass starts by asking which of those families no
+panel and no rule reads. At the observed rate the 25 GiB claim projects to roughly 75–80 days, short of
+the 90-day retention: re-check the block size before trusting the full window.
 
 Argo CD joined the same job on 2026-11-22: its three components expose 3,384 series, the drop rule
 keeps at most 350, and the first scrape after the restarted pods stored 189 — a process that has not

@@ -1,7 +1,7 @@
 {
   "dashboard": {
     "description": "The router in front of everything: traffic, latency, errors, the certificate store and the config reloads. Created 2026-11-21 and exported to cluster/helm/monitoring/grafana/export/traefik/.",
-    "id": 3022991006629888,
+    "id": null,
     "links": [
       {
         "asDropdown": false,
@@ -147,7 +147,7 @@
               "type": "prometheus",
               "uid": "PBFA97CFB590B2093"
             },
-            "expr": "sum by (entrypoint) (rate(traefik_entrypoint_requests_total[$__rate_interval]))",
+            "expr": "sum by (entrypoint) (rate(traefik_entrypoint_requests_total[5m]))",
             "legendFormat": "{{entrypoint}}",
             "range": true,
             "refId": "A"
@@ -720,7 +720,8 @@
               "include": {
                 "names": [
                   "sans",
-                  "Value #A"
+                  "Value #A",
+                  "Value"
                 ]
               }
             }
@@ -734,6 +735,7 @@
                 "sans": 0
               },
               "renameByName": {
+                "Value": "days left",
                 "Value #A": "days left"
               }
             }
@@ -783,7 +785,7 @@
         },
         "gridPos": {
           "h": 4,
-          "w": 4,
+          "w": 6,
           "x": 12,
           "y": 36
         },
@@ -844,8 +846,8 @@
         },
         "gridPos": {
           "h": 4,
-          "w": 4,
-          "x": 16,
+          "w": 6,
+          "x": 18,
           "y": 36
         },
         "id": 13,
@@ -909,9 +911,9 @@
         },
         "gridPos": {
           "h": 4,
-          "w": 4,
-          "x": 20,
-          "y": 36
+          "w": 6,
+          "x": 12,
+          "y": 40
         },
         "id": 14,
         "options": {
@@ -949,7 +951,7 @@
           "type": "loki",
           "uid": "P8E80F9AEF21F6940"
         },
-        "description": "The router logs 'Plugins are disabled because an error has occurred.' when it cannot build the CrowdSec plugin at start-up. abortOnPluginFailure is false, so the router keeps serving while the WAF (the web application firewall, CrowdSec's AppSec component) is gone, and the authentik route that names the crowdsec-appsec middleware answers 500. Anything above 0 means a start-up in the last day failed; TraefikPluginDisabled alerts on it. The fix is in docs/runbooks/crowdsec.md § The WAF.",
+        "description": "The router logs 'Plugins are disabled because an error has occurred.' when it cannot build the CrowdSec plugin at start-up. abortOnPluginFailure is false, so the router keeps serving while the WAF (the web application firewall, CrowdSec's AppSec component) is gone, and the authentik route that names the crowdsec-appsec middleware answers 500. Anything above 0 means a start-up in the last day failed; TraefikPluginDisabled alerts on it. The fix is in docs/runbooks/crowdsec.md \u00a7 The WAF.",
         "fieldConfig": {
           "defaults": {
             "color": {
@@ -976,8 +978,8 @@
         },
         "gridPos": {
           "h": 4,
-          "w": 4,
-          "x": 12,
+          "w": 6,
+          "x": 18,
           "y": 40
         },
         "id": 19,
@@ -1025,9 +1027,9 @@
       "to": "now"
     },
     "timezone": "browser",
-    "title": "Homelab · Traefik",
+    "title": "Homelab \u00b7 Traefik",
     "uid": "homelab-traefik",
-    "version": 14
+    "version": 16
   },
   "folderUid": "homelab",
   "overwrite": true
