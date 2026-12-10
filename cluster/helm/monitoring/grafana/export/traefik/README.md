@@ -2,7 +2,7 @@
 
 Grafana's database is the authority for the `Homelab · Traefik` dashboard and for its four alert
 rules. These two files are a **snapshot first taken on 2026-11-21 and re-exported on 2026-11-22,
-2026-11-28 and 2026-12-10**, committed so the panels and expressions can be read in a pull request and
+2026-11-28 and twice on 2026-12-10**, committed so the panels and expressions can be read in a pull request and
 recovered by hand if the database is lost. Nothing in this repository applies them: there is no configmap, no
 sidecar and no provisioning entry, and Grafana never reads this directory.
 
@@ -13,7 +13,7 @@ edit a panel would have to know which one wins. The exception is recorded in
 
 | File | What it holds |
 |---|---|
-| `dashboard.json` | A direct `POST /api/dashboards/db` body: `{dashboard, folderUid: "homelab", overwrite: true}`. Fourteen panels in five rows, uid `homelab-traefik`, version 16. |
+| `dashboard.json` | A direct `POST /api/dashboards/db` body: `{dashboard, folderUid: "homelab", overwrite: true}`. Fourteen panels in five rows, uid `homelab-traefik`, version 18. |
 | `rules.json` | The four rules as `GET /api/v1/provisioning/alert-rules` returns them, in group `homelab-core` (300 s), severity `warning`; `TraefikConfigReloadFailing` and `TraefikPluginDisabled` also carry `board: card`. |
 
 Both files were re-exported the same day, after the v3 move, because the v3 router stops exporting two
@@ -47,6 +47,11 @@ painting: the entry-point panel's `$__rate_interval` became a fixed `5m` (the UI
 to an empty interval and the panel answered *No data*), and the certificate table now accepts the
 `Value` field Grafana 13 supplies as well as `Value #A`. Both render again in the Playwright pass
 described in [`docs/observability-conventions.md`](../../../../../../docs/observability-conventions.md#rendering-a-board).
+
+Re-exported once more on 2026-12-10, version 18, after the layout and render passes described in
+[`docs/reference/dashboards.md`](../../../../../../docs/reference/dashboards.md#dashboards): the panel
+count is unchanged, and the latency and 5xx-share charts gained the 1 s and 10 % threshold lines their
+rules use.
 
 ## Re-applying after a wipe
 

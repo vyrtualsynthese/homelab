@@ -1,7 +1,9 @@
 {
   "dashboard": {
     "description": "The router in front of everything: traffic, latency, errors, the certificate store and the config reloads. Created 2026-11-21 and exported to cluster/helm/monitoring/grafana/export/traefik/.",
-    "id": null,
+    "editable": true,
+    "graphTooltip": 1,
+    "id": 3022991006629888,
     "links": [
       {
         "asDropdown": false,
@@ -161,7 +163,7 @@
           "type": "prometheus",
           "uid": "PBFA97CFB590B2093"
         },
-        "description": "Requests per second by status class. 5xx is Traefik answering a broken backend or a broken route; 499 is the client leaving first.",
+        "description": "Requests per second by status class. 5xx is Traefik answering a broken backend or a broken route; 4xx is mostly bots and the forward-auth gate.",
         "fieldConfig": {
           "defaults": {
             "custom": {
@@ -260,7 +262,7 @@
           "type": "prometheus",
           "uid": "PBFA97CFB590B2093"
         },
-        "description": "Computed from the histogram buckets the release now keeps. Before 2026-11-21 Prometheus dropped them, so no percentile existed.",
+        "description": "The 95th and 99th percentile response time per router (the time under which 95 and 99 of 100 requests fall). Red at the 1 s the rule uses.",
         "fieldConfig": {
           "defaults": {
             "custom": {
@@ -271,7 +273,28 @@
               "stacking": {
                 "group": "A",
                 "mode": "none"
+              },
+              "thresholdsStyle": {
+                "lineWidth": 1,
+                "mode": "dashed"
               }
+            },
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "color": "green",
+                  "value": null
+                },
+                {
+                  "color": "orange",
+                  "value": 0.5
+                },
+                {
+                  "color": "red",
+                  "value": 1
+                }
+              ]
             },
             "unit": "s"
           },
@@ -305,7 +328,7 @@
               "type": "prometheus",
               "uid": "PBFA97CFB590B2093"
             },
-            "expr": "histogram_quantile(0.95, sum by (le, router) (rate(traefik_router_request_duration_seconds_bucket[5m])))",
+            "expr": "histogram_quantile(0.95, sum by (le, router) (rate(traefik_router_request_duration_seconds_bucket[5m]))) and on(router) sum by (router) (rate(traefik_router_requests_total[5m])) > 0",
             "legendFormat": "p95 {{router}}",
             "range": true,
             "refId": "A"
@@ -315,7 +338,7 @@
               "type": "prometheus",
               "uid": "PBFA97CFB590B2093"
             },
-            "expr": "histogram_quantile(0.99, sum by (le, router) (rate(traefik_router_request_duration_seconds_bucket[5m])))",
+            "expr": "histogram_quantile(0.99, sum by (le, router) (rate(traefik_router_request_duration_seconds_bucket[5m]))) and on(router) sum by (router) (rate(traefik_router_requests_total[5m])) > 0",
             "legendFormat": "p99 {{router}}",
             "range": true,
             "refId": "B"
@@ -329,7 +352,7 @@
           "type": "prometheus",
           "uid": "PBFA97CFB590B2093"
         },
-        "description": "Broken backend responses as a share of that router's traffic. The panel shows every router; the rule needs the same 10 % and a router above 0.01 req/s, so a single 5xx on an idle router is visible here and stays quiet there.",
+        "description": "Broken backend responses as a share of that router's traffic. Amber at 1 %, red at the 10 % the rule uses.",
         "fieldConfig": {
           "defaults": {
             "custom": {
@@ -340,7 +363,28 @@
               "stacking": {
                 "group": "A",
                 "mode": "none"
+              },
+              "thresholdsStyle": {
+                "lineWidth": 1,
+                "mode": "dashed"
               }
+            },
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "color": "green",
+                  "value": null
+                },
+                {
+                  "color": "orange",
+                  "value": 0.01
+                },
+                {
+                  "color": "red",
+                  "value": 0.1
+                }
+              ]
             },
             "unit": "percentunit"
           },
@@ -425,7 +469,7 @@
               "type": "loki",
               "uid": "P8E80F9AEF21F6940"
             },
-            "expr": "{job=\"fluent-bit\", container=\"traefik\"} | json | DownstreamStatus >= 400",
+            "expr": "{job=\"fluent-bit\", container=\"traefik\"} | json | DownstreamStatus >= 400 | line_format \"{{.ClientHost}}  {{.RequestHost}}  {{.DownstreamStatus}}\"",
             "queryType": "range",
             "refId": "A"
           }
@@ -1029,7 +1073,7 @@
     "timezone": "browser",
     "title": "Homelab \u00b7 Traefik",
     "uid": "homelab-traefik",
-    "version": 16
+    "version": 18
   },
   "folderUid": "homelab",
   "overwrite": true

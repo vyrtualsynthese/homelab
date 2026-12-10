@@ -24,7 +24,7 @@ screen:
 | Homelab · Platform | `homelab-platform` | 15 | Nodes, control plane and Prometheus when the problem is not an app |
 | Homelab · Network | `homelab-network` | 8 | Switches: reachability, CPU temperature, SFP faults, throughput, port errors, optics and linked ports |
 | Homelab · Logs | `homelab-logs` | 8 + rows | Volume, errors and warnings by container, log volume by node, ingest rate, compression and rejected writes, live stream |
-| Homelab · Disks | `homelab-disks` | 7 | SMART per drive: status, life, temperature, hours, sectors, wear |
+| Homelab · Disks | `homelab-disks` | 6 | SMART per drive: three counts, then the fleet table with verdict, life, temperature and sectors, then the two trends that move (temperature, reallocated and pending) |
 | Homelab · Showcase | `homelab-showcase` | 9 | Presentation screen: drawn topology, three big numbers, network, disk, GPU and data stored |
 | Homelab · Media | `homelab-media` | 9 + rows | Media stack: app health issues, queues, missing items, indexers, release intake, qBittorrent transfer, Plex sessions and library |
 | Cloud | `cloud-services` | 6 | Internet-facing side: endpoints answering, DNS checks passing, days to the earliest certificate, per-probe success and latency, every check in one table |
@@ -106,6 +106,56 @@ On 2026-12-10 the Playwright render pass found two panels that had stopped paint
 line (its `$__rate_interval` resolved empty) and the certificate table (it filtered on `Value #A`,
 while Grafana 13 supplies `Value`) — and both were fixed.
 
+A **second pass the same day** read all twelve against the skill again and changed what the first one
+had not reached:
+
+- Applications, Backups and Security had no row headers, and Logs declared its rows in an order its
+  grid positions did not follow. Every screen now carries one named row per idea, in render order,
+  three panels wide at most.
+- Cloud's `DNS checks passing` tile turned green at **28** while the zones publish **22** checks, so
+  it could never be green; the threshold and the description are now 22.
+- Media's `qBittorrent` stat mixed bytes per second, a count and a byte total under one `none`, and
+  Platform's CPU sensor carried the alert rule's 80 °C line although `streaming` runs its k10temp at
+  81–91 °C by design. The stat carries per-series units; the sensor's chart is green to 90 °C and red
+  at 95 °C, with the rule left as it is. Traefik's latency and 5xx-share charts carry the 1 s and
+  10 % the rules use, and Disks' temperature chart carries the 55 °C drive threshold.
+- Network's throughput panel had no legend, so its two lines were named from the raw metric; it now
+  reads `rx CRS326` and the like from the label the query already set.
+- Showcase's six numbers are set at 42 px, the size that holds up at television distance.
+- Disks' *Life left* trend repeated the Fleet table column for column and is gone, which takes the
+  screen from seven panels to six.
+- Every panel description that was empty now says what the number is and what an empty panel means.
+
+A **render pass then caught four panels that had stopped telling the truth**, which no query check
+would have shown:
+
+- `Cloud · Every check` had no result column: the filter and the rename both looked for
+  `Value #A`, while a single-target table names its value field after the metric. It reads the
+  metric name now, and the 1/0 is back with its green/red text.
+- `Platform · API and etcd latency` averaged **37 s**, because five-minute WATCH requests were in the
+  same mean as the 40 ms GETs. The API term now excludes WATCH and CONNECT and reads 8 ms, beside
+  etcd's 5 ms.
+- `Traefik · Failed requests` and `Security · Host firewall blocks` printed the raw JSON envelope.
+  Both now format the line: client, host and status for the router; node and UFW message for the
+  firewall.
+- `Disks · Fleet` showed 14 of 18 drives; the table is tall enough for the whole fleet, and the two
+  trend charts sort their legends by maximum, so the hottest drive and the one with 77 reallocated
+  sectors are at the top instead of buried in 18 rows.
+- Restart counts stop at the whole event (`12`, not `12.2`), and the showcase canvas labels fit
+  inside their boxes.
+
+**One defect was left open.** The two Network tables — *SFP modules* and *Ports linked* — still drop
+every value column after the first: the `labelsToFields` + `merge` recipe keeps only the first
+target's frame, and `joinByField` on the same data returns nothing in Grafana 13. The label columns
+render, the measurements do not, so port speed and duplex and the SFP wavelength and fault bits are
+missing from the screen. Rewriting those two panels is a card of its own.
+
+Neither pass touched a query; the measured bands and thresholds in [`alerts.md`](alerts.md) stand.
+One data problem the second pass found is not a dashboard defect: the bouncer's metrics endpoint,
+`streaming:60601`, answers nothing, so `fw_bouncer_banned_ips` is absent and *Bans active* shows
+*local bans* beside a blank *blocklist*. The panel renders the gap truthfully; `ScrapeTargetDown` is
+firing for it.
+
 All twelve refresh on a one-minute cadence or faster — Traefik every 30 s, the rest every 1 m — and
 hold a 6 h–24 h default range, except Homelab · Backups: it refreshes
 every 30 minutes over 7 days, because a backup ages in hours and the panels read the verifier's
@@ -119,7 +169,9 @@ still described here and applied through the API.
 **Two exceptions, and both are copies, not sources.** Homelab · Traefik and its four rules are
 exported to `cluster/helm/monitoring/grafana/export/traefik/` on 2026-11-21, and Homelab · Security to
 `cluster/helm/monitoring/grafana/export/security/` on 2026-11-25: each `dashboard.json` is a
-ready-to-post API body and each `rules.json` the rules as the API returns them. They are a snapshot to
+ready-to-post API body and each `rules.json` the rules as the API returns them. Both dashboards were
+re-exported after the second 2026-12-10 pass, so the copies at versions 17 and 18 match the database.
+They are a snapshot to
 read in a pull request and to restore after a wipe — the security one's `rules.json` arrives with
 Task 14's seven rules, so until then only the dashboard is there. Nothing applies either copy, no
 sidecar or configmap reads them, and editing them changes nothing in Grafana — the database stays
