@@ -46,6 +46,20 @@ class ModuleTests(unittest.TestCase):
         module = self.modules["dns_a_pihole"]
         self.assertNotIn("validate_answer_rrs", module["dns"])
 
+    def test_the_lan_module_asks_a_name_pihole_answers_itself(self):
+        """`grafana.kub.internal` comes from `02-my-wildcard-dns.conf`, so it
+        never reaches the recursor: a failure here is lost local answers, not a
+        dead upstream."""
+        module = self.modules["dns_a_lan_kub_internal"]
+        self.assertEqual(module["prober"], "dns")
+        self.assertEqual(module["dns"]["query_name"], "grafana.kub.internal")
+        self.assertEqual(module["dns"]["query_type"], "A")
+        self.assertEqual(module["dns"]["preferred_ip_protocol"], "ip4")
+        self.assertEqual(
+            module["dns"]["validate_answer_rrs"]["fail_if_none_matches_regexp"],
+            [r"192\.168\.1\.46"],
+        )
+
 
 class JobTests(unittest.TestCase):
     def setUp(self):
@@ -59,19 +73,25 @@ class JobTests(unittest.TestCase):
         targets = {}
         for entry in self.job["static_configs"]:
             for target in entry["targets"]:
-                targets[entry["labels"]["host"]] = target
+                targets[(entry["labels"]["host"], entry["labels"]["check"])] = target
         self.assertEqual(
             targets,
             {
-                "rbp0": f"{inventory_address('rbp0')}:53",
-                "rbp1": f"{inventory_address('rbp1')}:53",
+                ("rbp0", "public"): f"{inventory_address('rbp0')}:53",
+                ("rbp0", "lan"): f"{inventory_address('rbp0')}:53",
+                ("rbp1", "public"): f"{inventory_address('rbp1')}:53",
+                ("rbp1", "lan"): f"{inventory_address('rbp1')}:53",
             },
         )
 
-    def test_every_target_names_the_pihole_module(self):
+    def test_every_target_names_the_module_of_its_check(self):
+        # The public question proves the recursor; the LAN one proves dnsmasq's
+        # own answers. One module for both would test only one half of the path.
+        expected = {"public": "dns_a_pihole", "lan": "dns_a_lan_kub_internal"}
         for entry in self.job["static_configs"]:
-            self.assertEqual(entry["labels"]["module"], "dns_a_pihole")
-            self.assertEqual(entry["labels"]["check"], "dns")
+            self.assertEqual(
+                entry["labels"]["module"], expected[entry["labels"]["check"]]
+            )
 
     def test_the_job_rewrites_the_address_into_the_param(self):
         # The prober answers about whatever it is handed, so the target has to

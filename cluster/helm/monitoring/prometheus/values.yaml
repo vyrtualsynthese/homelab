@@ -617,8 +617,14 @@ prometheus:
     # LAN actually resolves through, so a Pi that stops answering is seen even
     # though its exporter still reports (the exporter keeps its last values when
     # a fetch fails, and `up` stays 1 because the scrape itself succeeded).
-    # `host` is the label an alert needs to name the Pi; `instance` becomes the
-    # address:port it dialled. One minute, like the other liveness probes.
+    # Two questions per Pi, because the path has two halves: `public` asks
+    # example.com, which Pi forwards to its own recursor, and `lan` asks
+    # grafana.kub.internal, which Pi answers from its dnsmasq overrides. A
+    # public-only failure is the recursor, a LAN-only failure is the overrides
+    # (every `*.kub.internal` name breaks while the internet works), and both
+    # failing is the Pi. `host` is the label an alert names the Pi by;
+    # `instance` stays address:port, so both checks on one Pi collapse into one
+    # message. One minute, like the other liveness probes.
     blackbox-pihole:
       enabled: true
       metrics_path: /probe
@@ -626,10 +632,16 @@ prometheus:
       static_configs:
         - targets:
             - 192.168.1.22:53
-          labels: {module: dns_a_pihole, check: dns, host: rbp0}
+          labels: {module: dns_a_pihole, check: public, host: rbp0}
+        - targets:
+            - 192.168.1.22:53
+          labels: {module: dns_a_lan_kub_internal, check: lan, host: rbp0}
         - targets:
             - 192.168.1.38:53
-          labels: {module: dns_a_pihole, check: dns, host: rbp1}
+          labels: {module: dns_a_pihole, check: public, host: rbp1}
+        - targets:
+            - 192.168.1.38:53
+          labels: {module: dns_a_lan_kub_internal, check: lan, host: rbp1}
       relabel_configs:
         - source_labels: [__address__]
           target_label: __param_target
