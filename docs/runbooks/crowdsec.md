@@ -19,7 +19,8 @@
 > `cluster/helm/monitoring/prometheus/values.yaml`
 
 **Status: pending — proof 5 was run on 2026-11-27 and re-checked on 2026-12-08, and proofs 8 and 9
-on 2026-12-10; proofs 1–4, 6 and 7 have not been run.**
+on 2026-12-10; proofs 1–4, 6 and 7 have not been run, and the rotation procedure in
+[Rotate a bouncer key](#rotate-a-bouncer-key) has neither.**
 
 Four pieces do the work. The **agent** reads logs and turns a pattern it recognises into a
 **decision** (CrowdSec's instruction to refuse one address for a while). The **LAPI** (CrowdSec's
@@ -242,6 +243,137 @@ on that pass.
 
 The web UI at `https://crowdsec.kub.internal` does the same deletion with a button, from a phone, and
 lists the alert behind the ban. It needs no Grafana: it reads the LAPI directly.
+
+## Rotate a bouncer key
+
+The LAPI registers a bouncer key once per name, and it never replaces one. Its start-up script — the
+image's entrypoint, mounted into the LAPI pod as `/docker_start.sh` from
+`crowdsec-docker-start-script-configmap` — calls `cscli bouncers add <name> -k <key>` only when the
+name is absent from `cscli bouncers list`. Writing a new value into the Secret and restarting the LAPI
+therefore changes nothing that works: the name is already there, the LAPI keeps accepting the old key,
+and the enforcer that presents the new one is answered `403` and stops pulling decisions. Deleting the
+registration is what lets the new key in, and deleting it is the half a rotation exists for — a retired
+key that still authenticates is the failure this procedure prevents.
+
+**Both windows are windows of no new enforcement, not of lifted bans.** For the `firewall` key the host
+service keeps in the kernel the decisions it last pulled and adds no new ones until it authenticates
+again. For `traefik` the window is wider: AppSec answers `401` to the plugin and the plugin is
+fail-open, so requests reach authentik without the WAF until the router restarts. An address already in
+the kernel set is still dropped throughout either.
+
+**Status: pending** — written on 2026-12-10 from the start-up script and the role, not yet run on this
+cluster. Replace this line with `proved <date>` once it has been.
+
+Preconditions, and how to check them:
+
+- the admin kubeconfig on the laptop: `cscli` runs inside the LAPI pod, and this repository's agent
+  shells answer `403` to `kubectl exec`;
+- `~/.config/secrets/homelab.env`, whose `CROWDSEC_BOUNCER_KEY` line is the same value as the
+  `api-key` key of `security/crowdsec-bouncer-key`;
+- both names are registered: `kubectl -n security exec deploy/crowdsec-lapi -- cscli bouncers list`
+  names `firewall` and `traefik`. The `firewall` row polls every ten seconds, so its last poll is
+  seconds old. Do not read a missing poll on the `traefik` row as a fault: the plugin runs in AppSec
+  mode and does not pull the decision list, so its proof is below rather than there.
+
+### The `firewall` key
+
+The value is written in two places, and both need the new one before the LAPI restarts: `api-key` of
+`security/crowdsec-bouncer-key`, which the LAPI reads as `BOUNCER_KEY_firewall`, and
+`CROWDSEC_BOUNCER_KEY` of `~/.config/secrets/homelab.env`, which `ansible/roles/crowdsec` reads to
+template the bouncer's file on `streaming`.
+
+The steps write the new value first, which suits a routine rotation. If the key is being rotated because
+it leaked, run step 2 before step 1: the old key's life ends at the delete, and the cost is a longer
+stretch with no authenticated bouncer.
+
+1. Mint the key, keep it in the password manager, and write it to both places:
+
+   ```bash
+   KEY=$(openssl rand -hex 32)
+   kubectl -n security patch secret crowdsec-bouncer-key --type merge \
+     -p "$(printf '{"data":{"api-key":"%s"}}' "$(printf %s "$KEY" | openssl base64 -A)")"
+   ```
+
+   Then set `CROWDSEC_BOUNCER_KEY=$KEY` in `~/.config/secrets/homelab.env` (mode 600). Before going on,
+   check the Secret carries the new value without printing it — nothing below should put the key in
+   shell scrollback:
+   `kubectl -n security get secret crowdsec-bouncer-key -o jsonpath='{.data.api-key}' | base64 -d | wc -c`
+   prints `64`.
+
+2. Delete the old registration. The running bouncer starts answering `403` on its next poll, which is
+   expected at this point:
+
+   ```bash
+   kubectl -n security exec deploy/crowdsec-lapi -- cscli bouncers delete firewall
+   ```
+
+3. Restart the LAPI. Its entrypoint finds no `firewall` and registers the value from the Secret:
+
+   ```bash
+   kubectl -n security rollout restart deploy/crowdsec-lapi
+   kubectl -n security rollout status deploy/crowdsec-lapi --timeout=120s
+   ```
+
+4. Re-run the role, which writes the new key into
+   `/etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml` and restarts the service through its
+   handler. From `ansible/`:
+
+   ```bash
+   ansible-playbook playbooks/site.yml --limit streaming --check --diff
+   ansible-playbook playbooks/site.yml --limit streaming
+   ```
+
+5. Verify, three ways. The LAPI knows the bouncer and it has polled since:
+
+   ```bash
+   kubectl -n security exec deploy/crowdsec-lapi -- cscli bouncers list
+   ```
+
+   The bouncer's own listener on `streaming` still counts the bans it holds:
+   `curl -s http://127.0.0.1:60601/metrics | grep fw_bouncer_banned_ips`. And
+   `journalctl -u crowdsec-firewall-bouncer -n 50` names no `403` since the restart;
+   `SecurityBouncerStalled` stays `Normal`.
+
+**To get back.** For a rotation done for convenience — a scheduled change, or a copy lost — the old
+value is still in the password manager: write it into both places again, register it by hand
+(`cscli bouncers add firewall -k <old key>`), and re-run the role. The bouncer polls the LAPI every ten
+seconds, so it recovers on its own after that. **If the key was rotated because it leaked, there is no
+way back**: destroy the stored value instead, and let the new key be the only one that works.
+
+### The `traefik` key
+
+Same delete-and-restart, with three differences: the key exists in two namespaces (`traefik` in
+`security/crowdsec-bouncer-key` and in `kube-system/crowdsec-bouncer-key`), the Traefik pod reads its
+copy from a mounted file at start, and AppSec is the component that rejects a wrong key (`401` on every
+request, which the plugin answers by letting the request through).
+
+1. Mint the key and write it to both Secrets:
+
+   ```bash
+   KEY=$(openssl rand -hex 32)
+   kubectl -n security patch secret crowdsec-bouncer-key --type merge \
+     -p "$(printf '{"data":{"traefik":"%s"}}' "$(printf %s "$KEY" | openssl base64 -A)")"
+   kubectl -n kube-system patch secret crowdsec-bouncer-key --type merge \
+     -p "$(printf '{"data":{"traefik":"%s"}}' "$(printf %s "$KEY" | openssl base64 -A)")"
+   ```
+
+2. Delete the registration and restart the LAPI:
+
+   ```bash
+   kubectl -n security exec deploy/crowdsec-lapi -- cscli bouncers delete traefik
+   kubectl -n security rollout restart deploy/crowdsec-lapi
+   kubectl -n security rollout status deploy/crowdsec-lapi --timeout=120s
+   ```
+
+3. Restart the router so it re-reads the mounted file:
+
+   ```bash
+   kubectl -n kube-system rollout restart deploy/traefik
+   ```
+
+4. Verify three things, none of which is the plugin's poll: `cscli bouncers list` names `traefik`,
+   `https://authentik.kub.home.ashudev.com/` still answers its `302`, and the router's log names no
+   `appsecQuery:unexpectedStatus` — the line the plugin writes when AppSec answers `401`.
 
 ## A sign-in failure is not a ban
 
@@ -502,5 +634,7 @@ from `crowdsec_lapi_url` and the `CROWDSEC_BOUNCER_KEY` line of `~/.config/secre
 `update_frequency: 10s` is the poll the rule
 measures. `kubectl -n security exec deploy/crowdsec-lapi -- cscli bouncers list` names the bouncer's
 last poll, and `journalctl -u crowdsec-firewall-bouncer -n 50` on `streaming` says why it stopped —
-a stale key answers `403`, and an unreachable LAPI names the address. Re-run the role once the key is
-in that file and the handler restarts the service.
+a stale key answers `403`, and an unreachable LAPI names the address. A `403` after a key rotation is
+the expected half of a procedure that was not finished: the LAPI registers a name once, so the
+registration has to be deleted before the new key can be — [Rotate a bouncer key](#rotate-a-bouncer-key).
+Re-run the role once the key is in that file and the handler restarts the service.
