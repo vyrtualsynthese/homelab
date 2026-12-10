@@ -25,7 +25,7 @@ screen:
 | Homelab · Network | `homelab-network` | 8 | Switches: reachability, CPU temperature, SFP faults, throughput, port errors, optics and linked ports |
 | Homelab · Logs | `homelab-logs` | 8 + rows | Volume, errors and warnings by container, log volume by node, ingest rate, compression and rejected writes, live stream |
 | Homelab · Disks | `homelab-disks` | 6 | SMART per drive: three counts, then the fleet table with verdict, life, temperature and sectors, then the two trends that move (temperature, reallocated and pending) |
-| Homelab · Showcase | `homelab-showcase` | 19 | Presentation screen to talk through: the rack, six headline numbers, containers per namespace, traffic, the machines, storage, the GPU, reliability, and a closing note on how it is built |
+| Homelab · Showcase | `homelab-showcase` | 24 | Presentation screen to talk through: the rack, six headline numbers, containers per namespace, traffic, the machines, storage, the GPU, the house's own day (DNS, blocking, devices, internet), reliability, and a closing note on how it is built |
 | Homelab · Media | `homelab-media` | 9 + rows | Media stack: app health issues, queues, missing items, indexers, release intake, qBittorrent transfer, Plex sessions and library |
 | Cloud | `cloud-services` | 6 | Internet-facing side: endpoints answering, DNS checks passing, days to the earliest certificate, per-probe success and latency, every check in one table |
 | Homelab · Backups | `homelab-backups` | 7 | Backup health: stream age, repository size, snapshot count, each server's etcd upload age, the second copy's age, estimated monthly cost, failed jobs |
@@ -158,7 +158,7 @@ zero on both fault bits, and all 13 linked ports on both switches with their spe
 
 **Showcase is the board to present the homelab with**, rebuilt on 2026-12-10 at the operator's request and twice revised. It carries no media-stack content by request, and it is deliberately longer than one screen: it is walked, section by section, rather than glanced at, so the 6–9 panel budget the other screens follow does not apply to it.
 
-Nine sections, nineteen panels:
+Ten sections, twenty-four panels:
 
 1. **The rack** — a canvas drawing Internet → Router → Switch → the six machines, each box bordered and faintly filled in its role's colour (storage teal, media and GPU amber, apps blue, control plane slate, the edge Pis green), with a title strip above.
 2. **At a glance** — six numbers in one strip: machines online of six, containers running, Argo CD Applications, Services, drives healthy of eighteen, bytes stored.
@@ -167,8 +167,9 @@ Nine sections, nineteen panels:
 5. **The machines** — processor load and memory available per host.
 6. **Storage** — used against free as a donut, and the fullest filesystem on each machine.
 7. **Graphics** — GPU utilisation and temperature as two large radial gauges.
-8. **Reliability** — days up, apps crash-looping, days before the soonest certificate expires.
-9. **How it is built** — a short text panel: K3s on six machines, git as the only way in, encrypted backups to two French providers.
+8. **The house today** — the daily life of the house rather than the cluster: names the two Pi-holes resolved since midnight, adverts and trackers the filter refused, distinct devices that asked, the share of the last day the public names answered their probes, and the day's DNS activity as a line. It is the section a non-technical audience asks about.
+9. **Reliability** — days up, apps crash-looping, days before the soonest certificate expires.
+10. **How it is built** — a short text panel: K3s on six machines, git as the only way in, encrypted backups to two French providers.
 
 The plain-language filter is the point: section titles say what a person sees ("The machines", "What runs here"), the gauges carry their thresholds visibly, and the numbers that would only mean something to an operator (queue depths, restart counts, error rates) stay on Health and Applications. Every panel carries a description that explains its number in one sentence, for the tooltip and for whoever is talking.
 
