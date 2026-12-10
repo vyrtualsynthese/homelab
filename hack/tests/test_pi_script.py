@@ -619,6 +619,39 @@ def test_verify_names_each_config_file_that_differs(tmp_path):
         placed.write_bytes(kept)
 
 
+UPDATELISTS_CONF = (
+    REPO / "ansible/playbooks/templates/runners/pihole-updatelists.conf"
+)
+BLOCKLIST_SET = REPO / "ansible/playbooks/templates/runners/pihole-blocklists.txt"
+RAW_PREFIX = "https://raw.githubusercontent.com/vyrtualsynthese/homelab/develop/"
+
+
+def test_the_updater_names_the_blocklist_set_committed_beside_it():
+    """The updater has no way to exclude one adlist, so its BLOCKLISTS_URL names
+    this repository's own file. The URL is checked against the tree rather than
+    trusted: a path that moved leaves a hand run with a 404 and, because a failed
+    list download disables what it used to manage, no blocklists at all."""
+    conf = UPDATELISTS_CONF.read_text()
+    assert "ADLISTS_URL" not in conf, "the deprecated key is aliased, not read"
+    match = re.search(r'^BLOCKLISTS_URL="([^"]+)"', conf, re.MULTILINE)
+    assert match, conf
+    url = match.group(1)
+    assert url.startswith(RAW_PREFIX), url
+    assert REPO / url[len(RAW_PREFIX) :] == BLOCKLIST_SET, url
+    assert BLOCKLIST_SET.is_file(), url
+
+
+def test_the_blocklist_set_leaves_out_the_list_that_answers_410():
+    """urlhaus's hostfile answers HTTP 410, and firebog's tick list still serves
+    it: the adlist stays in gravity.db, every refresh marks it unavailable and
+    FTL warns at start (card 866). The pin is what keeps it out."""
+    lines = [line.strip() for line in BLOCKLIST_SET.read_text().splitlines()]
+    urls = [line for line in lines if line and not line.startswith("#")]
+    assert urls, "the set is empty, so gravity would import no blocklist"
+    assert all(url.startswith("https://") for url in urls), urls
+    assert not any("urlhaus" in url for url in urls), urls
+
+
 def test_a_directory_in_place_of_a_config_file_is_refused_not_deleted(tmp_path):
     root = tmp_path / "pi"
     stack = _pi_fixture(root)
