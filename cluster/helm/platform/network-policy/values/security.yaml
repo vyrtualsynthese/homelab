@@ -1,0 +1,120 @@
+# security — the CrowdSec stack, and the one floor where a missed allow is quiet.
+#
+# Measured 2026-12-10 against the live cluster
+# (`kubectl -n security get pods -o jsonpath='{...}'`):
+#
+#   crowdsec-agent-*     k8s-app=crowdsec, type=agent    6060
+#   crowdsec-appsec-*    k8s-app=crowdsec, type=appsec   7422, 6060
+#   crowdsec-lapi-*      k8s-app=crowdsec, type=lapi     8080, 6060
+#   crowdsec-web-ui-*    app.kubernetes.io/name=crowdsec-web-ui       3000
+#   security-exporter-*  app.kubernetes.io/name=security-exporter     9105
+#
+# This namespace carries a trap the other fenced namespaces do not: the AppSec
+# path is fail-open on every error path, so a floor that forgets Traefik on 7422
+# leaves the WAF inspecting nothing while every route still answers its page and
+# every scrape still reports. The rules below are therefore written as the
+# listeners' callers, not as a port list.
+#
+# The selectors are the labels the pinned CrowdSec chart renders (`k8s-app:
+# crowdsec` with `type:`), not labels of our own, so a chart bump that relabels
+# its pods un-selects these allows. After such a bump, re-read
+# `kubectl -n security get pods --show-labels` before trusting a green scrape:
+# the quiet miss is Traefik's 7422 allow, which no check below notices.
+defaultDeny: true
+accept:
+  # The LAPI: the API the agent registers against and every bouncer reads.
+  - name: lapi
+    podSelector:
+      k8s-app: crowdsec
+      type: lapi
+    from:
+      # The agent pods register here and push their alerts, from their pod
+      # address rather than the node's (the LAPI's log shows `10.42.x` on the
+      # `watchers` calls).
+      - podSelector:
+          k8s-app: crowdsec
+          type: agent
+        ports: [8080]
+      # AppSec validates the bouncer key against the LAPI, and reads the
+      # decision list, while it inspects a request. Without this entry the WAF
+      # fails open exactly as it would without the Traefik one.
+      - podSelector:
+          k8s-app: crowdsec
+          type: appsec
+        ports: [8080]
+      # The web UI is the LAPI's other client: 8080 is its API, 6060 the
+      # Metrics tab (`CONFIG_INSTANCES_0_METRICS_0_URL` in its chart).
+      - podSelector:
+          app.kubernetes.io/name: crowdsec-web-ui
+        ports: [8080, 6060]
+      # The annotation-driven scrape, as on every exporter in the cluster.
+      - namespace: monitoring
+        podSelector:
+          app.kubernetes.io/name: prometheus
+          app.kubernetes.io/component: server
+        ports: [6060]
+    # The firewall bouncer on `streaming` is a host service, so it is not a
+    # peer here: it reaches `crowdsec-lapi-host` from the node's own network
+    # namespace, and a NetworkPolicy does not apply to node-originated traffic
+    # (README, "The checks"). The exemption is every process on every node and
+    # every `hostNetwork` pod, not one bouncer, and it is covered by the
+    # ClusterIP reservation and the bouncer key rather than by this file. The
+    # kubelet's probes ride the same exemption.
+
+  # The WAF. Its 7422 listener is the caller that must not be forgotten: no
+  # scrape and no page tells you it is being refused.
+  - name: appsec
+    podSelector:
+      k8s-app: crowdsec
+      type: appsec
+    from:
+      # The Traefik plugin, on the one route that carries the `crowdsec`
+      # middleware (`traefik-gate`'s `appsec.host`).
+      - namespace: kube-system
+        podSelector:
+          app.kubernetes.io/name: traefik
+        ports: [7422]
+      # The web UI's Metrics tab reads the engine's own families here; the LAPI
+      # publishes none of them.
+      - podSelector:
+          app.kubernetes.io/name: crowdsec-web-ui
+        ports: [6060]
+      - namespace: monitoring
+        podSelector:
+          app.kubernetes.io/name: prometheus
+          app.kubernetes.io/component: server
+        ports: [6060]
+
+  # The agents parse logs and publish counters; Prometheus is their only
+  # caller. They open the LAPI themselves, and egress is not policed here.
+  - name: agent
+    podSelector:
+      k8s-app: crowdsec
+      type: agent
+    from:
+      - namespace: monitoring
+        podSelector:
+          app.kubernetes.io/name: prometheus
+          app.kubernetes.io/component: server
+        ports: [6060]
+
+  # The web UI is served through Traefik like any other application.
+  - name: web-ui
+    podSelector:
+      app.kubernetes.io/name: crowdsec-web-ui
+    from:
+      - namespace: kube-system
+        podSelector:
+          app.kubernetes.io/name: traefik
+        ports: [3000]
+
+  # The security exporter, scraped by annotation.
+  - name: security-exporter
+    podSelector:
+      app.kubernetes.io/name: security-exporter
+    from:
+      - namespace: monitoring
+        podSelector:
+          app.kubernetes.io/name: prometheus
+          app.kubernetes.io/component: server
+        ports: [9105]

@@ -135,18 +135,22 @@ gate, then `lan-only` alone with the reason written next to it. Per-app detail i
 ## Pod to pod, inside the cluster
 
 Nothing above applies between two pods: Traefik is not involved, no middleware runs, and any Service is
-reachable by name from any namespace unless a `NetworkPolicy` says otherwise. The fence exists in four
-namespaces — `vikunja`, `filebrowser`, `databases` and `media-stack`, all since 2026-11-26 — and the rest
-of the cluster is still flat: a pod anywhere else reaches authentik, the CrowdSec LAPI, Prometheus and
-every other Service, and only each service's own login stands in the way.
+reachable by name from any namespace unless a `NetworkPolicy` says otherwise. The fence exists in five
+namespaces — `vikunja`, `filebrowser`, `databases` and `media-stack`, all since 2026-11-26, and
+`security` since 2026-12-10 — and the rest of the cluster is still flat: a pod anywhere else reaches
+authentik, the CrowdSec LAPI, Prometheus and every other Service, and only each service's own login
+stands in the way.
 
 `cluster/helm/platform/network-policy` holds the fence: a `default-deny-ingress` that selects every pod
 of a namespace, and one `allow-<consumer>` per caller that opens exactly the port it uses. It is applied
 once per namespace by its own Application, so a rollout and a rollback are one namespace wide —
-`vikunja`, `filebrowser`, `databases` and `media-stack` today. The first three were read from their
-charts; `media-stack` was measured from the running applications on 2026-11-26, because its
+`vikunja`, `filebrowser`, `databases`, `media-stack` and `security` today. The first three were read
+from their charts; `media-stack` was measured from the running applications on 2026-11-26, because its
 twenty-one pods call each other on addresses stored in the applications' own databases rather than in
-git, and `values/media-stack.yaml` names the source of each pair.
+git, and `values/media-stack.yaml` names the source of each pair. `security` was measured from its five
+running pods on 2026-12-10, and it is the one namespace where a missing allow is silent: its AppSec
+listener on `7422` is called by Traefik alone and that plugin is fail-open, so a floor without the
+Traefik peer leaves the WAF inspecting nothing while every route still answers.
 
 **Egress is not covered.** The chart denies inbound connections only, so a pod in one of those
 namespaces still opens whatever it likes on its own.
