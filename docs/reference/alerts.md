@@ -19,7 +19,7 @@ The overview — what runs where, its sizing, and how to query the stack:
 
 Grafana unified alerting, folder `Homelab`, **two rule groups split by cadence
 on 2026-11-18**: `homelab-core-fast` at **60 s** (33 rules) and `homelab-core` at
-**300 s** (41 rules). **74 rules**, **two contact points**, and four child routes: two by severity and
+**300 s** (42 rules). **75 rules**, **two contact points**, and four child routes: two by severity and
 two on `board=card` — one to each contact point.
 
 The split rule is the `for` duration: a rule sits in the fast group when its `for`
@@ -33,9 +33,10 @@ checked every five minutes: `CertificateExpiring`, `CloudTlsCertificateExpiring`
 `RestoreDrillOverdue` and `ArgoAppAutoSyncOff` (all `for: 1h`), the three disk-fill predictions (`for: 30m`), the temperature and
 SLO-ish checks (`for: 10m` and above). The slowest ratio is the `for: 10m` rules in
 `homelab-core`: half their own `for` between checks, so an alert is delayed by up to five
-minutes and never by more than that. At 74 rules (measured 2026-12-10, `ArgoAppAutoSyncOff`,
-`MergerfsBranchMissing`, `DocsSiteRemovalBurst` and the five edge-VPN rules included) the load is
-**41.2 evaluations a minute** — 33 rules every 60 s plus 41 every 300 s — just above 35.0 when the
+minutes and never by more than that. At 75 rules (measured 2026-12-10, `ArgoAppAutoSyncOff`,
+`MergerfsBranchMissing`, `DocsSiteRemovalBurst`, `GrafanaRelayDeliveryFailing` and the five edge-VPN
+rules included) the load is
+**41.4 evaluations a minute** — 33 rules every 60 s plus 42 every 300 s — just above 35.0 when the
 split was made, with all 35 rules of that day on the fast cadence.
 
 **Delivery**: contact point `discord-homelab` (type `discord`).
@@ -186,6 +187,7 @@ written with, confirmed by the first read-back):**
 | `SwitchLinkFlapping` | >5 link-down events in 1 h on a port | 10m | warning | inactive |
 | `LokiWriteFailing` | sustained 5xx on the Loki push route | 10m | warning | inactive |
 | `GrafanaAlertEvaluationFailing` | sustained rule-evaluation errors | 10m | warning | inactive |
+| `GrafanaRelayDeliveryFailing` | Grafana's `webhook` delivery counter increased in 10 min, or the failure counter appeared within 10 min — a notification did not reach the relay | 0s | warning | inactive |
 | `CloudEndpointDown` | `1 - probe_success{job="blackbox-http"}` — a public name answered something other than 200 | 5m | critical | inactive |
 | `EdgeVpnAddressUnheld` | neither edge host reports `wg_vpn_vrrp_master 1`, so nothing holds `192.168.1.9` and clients have nowhere to dial (`noDataState: Alerting`) | 10m | critical | inactive |
 | `EdgeVpnSnapshotStale` | `time() - wg_vpn_snapshot_timestamp_seconds > 600` on the authority, or the series absent — the copy stops advancing and a failover would serve an old peer set | 10m | warning | inactive |
@@ -544,6 +546,28 @@ stack itself, which needed two scrape jobs that did not exist before that day.
 Both use a 5-minute rate rather than `increase`, so a single rejected write or
 one bad evaluation is not a page; `LokiSilent` remains the rule for total
 silence.
+
+**`GrafanaRelayDeliveryFailing` watches the fourth thing that can go quiet: the delivery itself**
+(2026-12-10). Grafana marks a notification failed at its contact point and keeps no card, so a
+`RELAY_TOKEN` rotated on one side, an empty `authorization_scheme`, or a Service name that moved loses
+every card while the board simply stays empty — the `refused: no valid bearer token from …` lines of
+this very run-up are the specimen. The rule reads
+`grafana_alerting_notification_requests_failed_total{integration="webhook"}`, the counter behind the
+`vikunja-alerts` webhook, and needs two branches because of how Grafana publishes it. The counter is
+**registered only when it first increments**, so `increase()` sees nothing until it moves a second
+time — true for a relay retried every `group_interval`, false for one alert that fired once and
+resolved. The first branch is that `increase` over ten minutes; the second fires while the series is
+younger than ten minutes (`count(…) unless count(… offset 10m)`), gated on Prometheus having been up
+for 20 minutes so a Prometheus restart — whose fresh, empty history makes every series look new — does
+not page. `for: 0s`, because the group already checks every five minutes.
+
+It carries **no `board` label on purpose**: the path that opens a card is the thing that is broken, so
+routing this rule to `vikunja-alerts` would fail too and increment the same counter, and the rule would
+feed itself. `severity: warning` with no `board` label reaches `discord-homelab` through the default
+route and stops there. The consequence is that **Discord is the only channel that can report it**, and a
+broken Discord webhook is still unwatched — see *Known gaps*. Read the target the way the label is
+written: `integration` is the contact point's *type*, not its name, so the rule watches every webhook
+contact point — one today, `vikunja-alerts`.
 
 `FluentBitDroppingLogs` (2026-11-22) is the third component's own counter: Fluent
 Bit publishes on `fluent-bit.monitoring.svc:2020`, and the rule sums, over ten
@@ -1016,6 +1040,11 @@ reports `firing` on the Health dashboard.
 - **Alerting is a single point of failure**: Grafana evaluates and delivers. If
   Grafana, Prometheus or `nas` goes down, no message is sent. The operator
   accepts this risk (watchdog declined on 2026-11-12).
+- **A failed Discord delivery is still silent.** `GrafanaRelayDeliveryFailing` reads the `webhook`
+  counter, so a broken `discord-homelab` webhook is the one delivery whose failure sends nothing: the
+  rule would have to report its own channel. Covering it with the same expression
+  (`integration=~".+"`) is possible and was declined, because the message would only ever arrive when
+  Discord worked.
 - **No metrics for the NFS provisioners or the Pi-hole resolver itself** (only its
   exporter). A rate-limit episode is the exception, and it is an event rather than a metric:
   `PiholeRateLimitSustained` and `PiholeRateLimitRepeated` read the FTL log through Loki.
