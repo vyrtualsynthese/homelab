@@ -5,7 +5,7 @@
 > answers.
 >
 > **Use it when** you are adding a route, an app answers `403` or serves the wrong certificate, or you
-> need to know whether a hostname is reachable from outside · **Verified** 2026-11-27 ·
+> need to know whether a hostname is reachable from outside · **Verified** 2026-12-10 ·
 > **Kind:** explanation
 >
 > **Sources** `cluster/helm/**/templates/*.yaml`, `cluster/argocd/projects/**/*.yaml`,
@@ -25,10 +25,11 @@ Kubernetes `LoadBalancer` Service in
 22000/21027 entries are Minecraft and Syncthing, which Traefik owns as entry points; the 25565 rule
 was narrowed to TCP on 2026-11-26, because the `Service` publishes nothing on UDP.
 
-The router's only other rule is one WireGuard forward: `51821/udp` to `192.168.1.9`, the address
-keepalived moves between the two Pis, so a client's config keeps working when the first host dies.
-The second rule, `51822`, is deleted with the change that made the pair answer as one, and so is the
-dead `51820` rule to `rbp1`. Nothing else is forwarded: the four Plex and DLNA rules the box still
+The router's other two rules are the WireGuard pair, one per Pi: `51821/udp` to `rbp0` and `51822/udp`
+to `rbp1`, measured on 2026-12-10. The pair already answers on one address, `192.168.1.9`, which
+keepalived moves between the hosts, but the box's forwards have not caught up with it: pointing
+`51821` at that address and deleting the `51822` rule is card #1197, still open. The dead `51820` rule
+to `rbp1` is deleted. Nothing else is forwarded: the four Plex and DLNA rules the box still
 carried are deleted. [The Livebox record](../audit/livebox-2026-11-26.md) is the measured table and
 the removals; [`docs/runbooks/edge-vpn-failover.md`](../runbooks/edge-vpn-failover.md) is the pair.
 What sits under that door — the two switches, the flat `/24` and each host's own firewall — is

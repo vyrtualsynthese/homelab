@@ -321,11 +321,12 @@ It answers at `https://vpn-rbp0.kub.local:8443` on `rbp0` and `https://vpn-rbp1.
   an edge host goes through authentik: the VPN is the way back into the LAN, so it must open when the
   cluster is down ([the record](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-26-edge-pis-local-auth-only.md)).
   `wg-easy.env` and its unused OIDC secret were removed with the failover change on 2026-11-27.
-- **The published UDP port is the same on both, and the router points at the shared address.** The
+- **The published UDP port is the same on both, but the router still ties a client to one host.** The
   interface listens inside the container on the port the panel names, and the stack maps the same
-  number to the host on both hosts (`51821`), because keepalived moves `192.168.1.9` between them and
-  the router's `51821/udp` forward names that address, not a host. Changing one without the other
-  leaves clients dialling a closed port: the tunnel is up in the panel and nothing connects.
+  number to the host on both hosts (`51821`), because keepalived moves `192.168.1.9` between them. The
+  box's forwards do not name that address yet (measured 2026-12-10): `51821/udp` goes to `rbp0` and
+  `51822/udp` to `rbp1`, and moving them is card #1197. Changing one without the other leaves clients
+  dialling a closed port: the tunnel is up in the panel and nothing connects.
 - **The DNS handed to peers is `192.168.1.22` then `192.168.1.38`**, the two Pi-holes in that order, in
   both panels (set 2026-11-27). It is the panel's default, and every existing peer carries the same
   pair: a peer's own DNS entry overrides the default, and that entry is what its downloaded profile is
