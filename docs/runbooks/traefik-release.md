@@ -481,7 +481,21 @@ because the next reader has to know what runs before they can decide whether to 
 
 ### Checking it loads before the sync
 
-The render is the check, and the image can load it with no network at all:
+Two checks, and both are mechanical.
+
+**The provenance check.** The committed tree has to be the upstream archive and nothing else. Derive
+it again from the archive whose `sha256` you recorded, and diff:
+
+```bash
+# same V, WORK, S and D as the re-vendor block above
+mkdir -p /tmp/expected && find "$S" -name '*.go' ! -name '*_test.go' ! -path "${S}tests/*" -type f \
+  | while read -r f; do install -D "$f" "/tmp/expected/${f#"$S"}"; done
+cp -r "$S/vendor" "$S/go.mod" "$S/version.go" "$S/LICENSE" "$S/ban.html" "$S/captcha.html" /tmp/expected/
+grep -v '^iconPath:' "$S/.traefik.yml" > /tmp/expected/.traefik.yml
+diff -r /tmp/expected "$D"          # empty, or the directory carries a local edit
+```
+
+**The render.** The image can load it with no network at all:
 
 ```bash
 helm dependency build cluster/helm/platform/traefik
