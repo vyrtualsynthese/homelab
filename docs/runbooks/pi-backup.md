@@ -119,7 +119,8 @@ see what it would write without touching the host, `hosts-pi.sh render <host>` p
 the message compresses:
 
 ```bash
-curl -sG -u "ops:$PROMETHEUS_AUTH_PASSWORD" http://prometheus.kub.internal/api/v1/query \
+curl -sG --cacert ~/.config/secrets/kub-local/local-ca.pem \
+  -u "ops:$PROMETHEUS_AUTH_PASSWORD" https://prometheus.kub.internal/api/v1/query \
   --data-urlencode 'query={__name__=~"pi_backup_.*", job="rbp0"}'
 ```
 

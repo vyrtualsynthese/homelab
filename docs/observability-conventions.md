@@ -123,20 +123,25 @@ hostnames; Prometheus wants a password since 2026-11-26, Grafana has its own sig
 behind the authentik gate since 2026-11-22, so the recipes below carry a credential instead of
 reaching an open port.
 
-**Prometheus** — `http://prometheus.kub.internal`, basic auth, and the password is the only thing
+**Prometheus** — `https://prometheus.kub.internal`, basic auth, and the password is the only thing
 standing between a caller and every metric the cluster holds. It is Prometheus's own check
 (`--web.config.file` in `cluster/helm/monitoring/prometheus/values.yaml`), not the route's
 `lan-only` middleware, because that middleware admits the pod network as well as the LAN: a gate on
-the route would leave `/api/v1/*` open to every pod. The host is still on plain HTTP, so the password
-crosses the LAN where anything capturing traffic reads it; on WireGuard it is inside the tunnel.
-Moving the name to TLS needs a second router for the redirect, which the generated routes page
-cannot take until the live object count moves with it.
+the route would leave `/api/v1/*` open to every pod. The name moved to TLS on card 850: the
+credential is base64 in the header, so over plain HTTP it crossed the LAN readable to anyone
+capturing traffic; the plain-HTTP router now only redirects. On WireGuard it is inside the tunnel
+either way. Traefik terminates the TLS connection, so behind it the `Authorization` header reaches
+the pod over the pod network in plain HTTP — as it does for every internal route — and this closes
+the LAN capture path, not the pod-to-pod one. The recipe below passes
+`--cacert ~/.config/secrets/kub-local/local-ca.pem` because the host is served by the cluster's
+internal CA; `-k` would accept whatever answered and hand it the password.
 
 The user is `ops`, and the password is `PROMETHEUS_AUTH_PASSWORD` in `~/.config/secrets/homelab.env`:
 
 ```bash
 source ~/.config/secrets/homelab.env
-curl -sG -u "ops:$PROMETHEUS_AUTH_PASSWORD" http://prometheus.kub.internal/api/v1/query \
+curl -sG --cacert ~/.config/secrets/kub-local/local-ca.pem \
+  -u "ops:$PROMETHEUS_AUTH_PASSWORD" https://prometheus.kub.internal/api/v1/query \
   --data-urlencode 'query=count(up==1)'
 ```
 

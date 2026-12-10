@@ -1,4 +1,10 @@
 {{- /*
+Two routers for one host: the TLS one serves Prometheus, the plain-HTTP one only
+redirects to it. Neither sets `secretName` nor `certResolver`, so Traefik falls
+back to the cluster default certificate `kube-system/local-cert` — the
+`*.kub.internal` leaf signed by the ashulab internal CA. See
+docs/runbooks/internal-ca.md.
+
 `lan-only` stays as the outer gate on the whole host: the router forwards 80/443
 to one cluster address and routes on the Host header, so without it this name
 answers the internet. It is no longer the access control. Prometheus loads a web
@@ -6,15 +12,39 @@ config of its own (`values.yaml`) and answers `401` to a caller with no
 credential, whatever the source address — the gate admits the pod network too,
 which is why the check lives in the process.
 
-The route is still on `web`, so the credential is base64 on the LAN; moving it to
-`websecure` means a second router for the redirect, which the generated
-`docs/reference/routes.md` cannot take until the live object count moves with it.
-That move is its own card.
+The TLS router arrived with card 850: the credential is base64, so on `web` it
+crossed the LAN readable to anyone capturing traffic there. Order matters on the
+redirect router — `lan-only` first, so an off-LAN request is refused with `403`
+rather than redirected.
 */ -}}
 apiVersion: {{ .Values.traefik.apiVersion }}
 kind: IngressRoute
 metadata:
   name: {{ .Chart.Name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: {{ .Chart.Name }}
+    app.kubernetes.io/instance: {{ .Release.Name }}
+spec:
+  entryPoints:
+    - websecure
+  routes:
+    - match: Host(`{{ .Values.ingress.host }}`)
+      kind: Rule
+      middlewares:
+        - name: kube-system-lan-only@kubernetescrd
+      services:
+        - name: {{ .Values.ingress.service }}
+          port: {{ .Values.ingress.port }}
+  tls:
+    options:
+      name: internal-tls
+      namespace: kube-system
+---
+apiVersion: {{ .Values.traefik.apiVersion }}
+kind: IngressRoute
+metadata:
+  name: {{ .Chart.Name }}-redirect
   namespace: {{ .Release.Namespace }}
   labels:
     app.kubernetes.io/name: {{ .Chart.Name }}
@@ -27,6 +57,7 @@ spec:
       kind: Rule
       middlewares:
         - name: kube-system-lan-only@kubernetescrd
+        - name: kube-system-redirect-to-https@kubernetescrd
       services:
         - name: {{ .Values.ingress.service }}
           port: {{ .Values.ingress.port }}

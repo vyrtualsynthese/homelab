@@ -218,9 +218,11 @@ To re-measure (Prometheus is on `nas`):
 
 ```bash
 set -a; . ~/.config/secrets/homelab.env; set +a
-curl -sG -u "ops:$PROMETHEUS_AUTH_PASSWORD" http://prometheus.kub.internal/api/v1/query --data-urlencode \
+curl -sG --cacert ~/.config/secrets/kub-local/local-ca.pem \
+  -u "ops:$PROMETHEUS_AUTH_PASSWORD" https://prometheus.kub.internal/api/v1/query --data-urlencode \
   'query=max_over_time(container_memory_working_set_bytes{namespace="media-stack",pod=~"qbittorrent-.*",container="qbittorrent"}[5d])/2^20'
-curl -sG -u "ops:$PROMETHEUS_AUTH_PASSWORD" http://prometheus.kub.internal/api/v1/query --data-urlencode \
+curl -sG --cacert ~/.config/secrets/kub-local/local-ca.pem \
+  -u "ops:$PROMETHEUS_AUTH_PASSWORD" https://prometheus.kub.internal/api/v1/query --data-urlencode \
   'query=rate(container_cpu_usage_seconds_total{namespace="media-stack",pod=~"qbittorrent-.*",container="qbittorrent"}[5m])'
 ```
 
