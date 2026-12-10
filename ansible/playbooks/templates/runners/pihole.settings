@@ -7,13 +7,20 @@
 # which stays on the host and is never rendered.
 TZ=Europe/Paris
 
-# Upstream resolvers, DNS4EU's unfiltered pair — an EU member-state resolver,
-# per the providers decision, and unfiltered because Pi-hole is the only filter
-# in the path (https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-27-public-dns-is-dns4eu-unfiltered.md).
+# The upstream is Unbound, the recursor in this same stack, on the host's
+# loopback: Pi-hole runs with `network_mode: host`, so 127.0.0.1 is the Pi's own
+# loopback and not a container's. Unbound walks from the root servers and
+# validates DNSSEC, so no query leaves the house for DNS4EU any more; the `#` is
+# v6's port separator, and 5335 is where the recursor listens because Pi-hole
+# owns 53.
 # The old PIHOLE_DNS_ key was a v5 leftover: a throwaway container on
 # 2026-11-25 showed FTL ignores it, so the upstream actually in force was the one
 # written in pihole.toml, and the file said something else.
-FTLCONF_dns_upstreams=86.54.11.100;86.54.11.200
+FTLCONF_dns_upstreams=127.0.0.1#5335
+
+# Pi-hole does not validate on its own: the recursor does, and a second validator
+# in front of it only adds latency and a second place for a broken trust anchor.
+FTLCONF_dns_dnssec=false
 
 # How long a client caches a blocked answer, in seconds. Two, the default: a day
 # means a site unblocked this morning still fails tonight. rbp0 carried 86400.

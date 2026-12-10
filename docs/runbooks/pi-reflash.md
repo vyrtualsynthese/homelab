@@ -18,10 +18,10 @@
 
 ## What this touches
 
-Two Raspberry Pi 4 boards outside the cluster. Each runs five containers from `/home/vronteix/dockers`:
-Pi-hole, which is the LAN's DNS; wg-easy, which is the VPN, behind Caddy for its TLS; and two
-exporters. What each machine is for is in [the machines](../how-it-works/nodes.md); what it runs today
-is in the record.
+Two Raspberry Pi 4 boards outside the cluster. Each runs six containers from `/home/vronteix/dockers`:
+Pi-hole, which is the LAN's DNS; Unbound, the recursor Pi-hole asks; wg-easy, which is the VPN, behind
+Caddy for its TLS; and two exporters. What each machine is for is in
+[the machines](../how-it-works/nodes.md); what it runs today is in the record.
 
 | Host | Today | After | Hops |
 |---|---|---|---|
@@ -203,7 +203,8 @@ handed to `restore` is the one holding `dockers/`.
 `restore` copies the tree and then verifies, so on a fresh image it exits 1 for more than one reason: a
 file the copy predates or the image does not have yet, and an engine that is not installed. Both are
 `setup`'s job, and the `verify` that follows `setup` is the one whose exit code counts. `setup` writes the
-files the stack mounts (`docker-compose.yml`, `pihole.settings`, `etc-dnsmasq.d/02-my-wildcard-dns.conf`),
+files the stack mounts (`docker-compose.yml`, `pihole.settings`, `unbound.conf`,
+`etc-dnsmasq.d/02-my-wildcard-dns.conf`),
 the resolver list in `/etc/netplan/50-cloud-init.yaml`, the resolved drop-in
 (`/etc/systemd/resolved.conf.d/90-pihole-resolvers.conf`), `/etc/hostname`, and the SSH and sudo policy:
 the `00-homelab.conf` drop-in that closes password logins, the two directives in the main sshd config,

@@ -1,8 +1,36 @@
 services:
+  unbound:
+    # The recursor, and the only thing that now leaves the house: it walks from
+    # the root servers instead of forwarding to DNS4EU, and validates DNSSEC
+    # itself (the image's default trust anchor). Its config is the image default
+    # plus ./unbound.conf, which sets the port and the two clients allowed.
+    image: klutchell/unbound:1.26.3
+    container_name: unbound
+    volumes:
+      # A file, not a directory: Docker creates a missing bind-mount source as a
+      # directory, which would hide the shipped config and start a recursor on
+      # the image's default 0.0.0.0:53.
+      - './unbound.conf:/etc/unbound/custom.conf.d/edge.conf:ro'
+    ports:
+      # Loopback only, and 5335 because Pi-hole owns 53. Pi-hole runs on the host
+      # network, so it reaches this as 127.0.0.1#5335; the LAN has no published
+      # port to dial, so the recursor cannot become an open resolver. TCP as well
+      # as UDP: a truncated answer is retried over TCP, and a large DNSSEC
+      # response is truncated often.
+      - "127.0.0.1:5335:5335/tcp"
+      - "127.0.0.1:5335:5335/udp"
+    networks:
+      - panel
+    restart: unless-stopped
   pihole:
     container_name: pihole
     image: jacklul/pihole:2026.11.0
     network_mode: host
+    # Started behind the recursor, so a first boot has something to ask. The
+    # ordering is the first start only: a recursor restarted later costs the
+    # queries sent while it is down, and Pi-hole asks it again afterwards.
+    depends_on:
+      - unbound
     # Two files, in this order. pihole.settings is rendered from the template and
     # byte-identical on both Pis; pihole.env holds the panel password and stays
     # on the host. A key in both is won by the later file, i.e. the secret.

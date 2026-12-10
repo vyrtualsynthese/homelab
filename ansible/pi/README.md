@@ -38,6 +38,7 @@ PI_ROOT=/tmp/fake-pi ./hosts-pi.sh setup rbp0
 | `etc-pihole-updatelists/pihole-updatelists.conf` | yes | the file Pi-hole's list updater reads; without it Docker makes the source a directory |
 | `etc-dnsmasq.d/02-my-wildcard-dns.conf` | yes | the wildcard names the LAN resolves through this Pi-hole: `*.kub.internal`, and `*.kub.local` for as long as the soak lasts |
 | `pihole.settings` | yes | every Pi-hole setting, rendered from one template so the two hosts are byte-identical. The name avoids `.gitignore`'s `*.env` |
+| `unbound.conf` | yes | the recursor's settings, mounted over the image's `custom.conf.d`: the port, the two clients allowed, and nothing about itself. The image default, which this file is layered on, holds the root hints, the trust anchor and the cache. `setup` force-recreates `unbound` when it writes it, because a bind mount is resolved at container start |
 | `/etc/netplan/50-cloud-init.yaml` | yes | the resolvers: both Pi-holes, so a host resolves through its own blocklist. `setup` applies it with `netplan apply` |
 | `/etc/systemd/resolved.conf.d/90-pihole-resolvers.conf` | yes | a drop-in that keeps resolved's stub listener off, so `/etc/resolv.conf` lists the two Pi-holes and a container reads them instead of falling back to Docker's 8.8.8.8 |
 | `/etc/hostname` | yes | the name Pi-hole's DNS and the compose file depend on |
@@ -112,9 +113,11 @@ one record alone fails a test rather than leaving half the fleet on the other.
 - **`allow routed`, not deny.** Docker's containers egress through `FORWARD`; a deny there takes
   every one of them, Pi-hole included, off the network.
 - **What ufw never sees:** the published container ports — `51821/udp` (wg-easy) and `8443/tcp`
-  (Caddy). Docker's DNAT rewrites in `NAT` and `FORWARD` before `INPUT` is consulted, so a ufw rule
-  for them would filter nothing. The SMART exporter's `9902/tcp` was the third until 2026-12-10: it
-  runs on the host network now, so its rule is one of the ones ufw does filter.
+  (Caddy), and the recursor's `5335/tcp` and `/udp`, which are published on `127.0.0.1` and so are
+  not reachable from anywhere ufw could filter. Docker's DNAT rewrites in `NAT` and `FORWARD` before
+  `INPUT` is consulted, so a ufw rule for them would filter nothing. The SMART exporter's `9902/tcp`
+  was the third until 2026-12-10: it runs on the host network now, so its rule is one of the ones
+  ufw does filter.
 - **VRRP is a protocol, not a port.** keepalived's advertisements are IP protocol `112`, so the rule
   reads `proto vrrp` with no port, one rule per peer address and one in each direction. A `112/udp`
   rule would match nothing; `setup` applies the rule and `verify` reads it back. `ufw 0.36.1`
@@ -172,10 +175,19 @@ prints `changed=0` on a host that already matches.
   to false, so `/etc/dnsmasq.d` was ignored on both hosts and the overrides survived only through the
   env duplicate. Measured on 2026-11-25: with the key on, all six answer from `127.0.0.1`.
 - **The resolvers point at both Pis**, `192.168.1.22` then `192.168.1.38`, on both hosts. Never
-  `127.0.0.1`: a container cannot reach the host's loopback. Never `1.1.1.1`, and never any other
-  public resolver beside the Pi-holes: it answers around the blocklist. The two Pis forward to
-  DNS4EU's unfiltered pair and to nothing else, per
-  `https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-27-public-dns-is-dns4eu-unfiltered.md`.
+  `127.0.0.1`: a container cannot reach the host's loopback, and a host that asked itself would have
+  no resolver at all when the stack was down. Never `1.1.1.1`, and never any other public resolver
+  beside the Pi-holes: it answers around the blocklist. Pi-hole forwards to the recursor and to
+  nothing else.
+- **The recursor is Unbound, in this same stack.** One per host, so either Pi answers when the other
+  is down. It listens on 5335, because Pi-hole owns 53, and its port is published on `127.0.0.1` only:
+  Pi-hole runs with `network_mode: host`, so that is the Pi's own loopback, and the LAN has no
+  published port to dial — the recursor cannot be an open resolver. Unbound walks from the root
+  servers and validates DNSSEC itself, so the only hosts that see a name are the authoritative ones
+  and the DNS4EU pair is no longer in the path; `FTLCONF_dns_dnssec=false` tells Pi-hole not to
+  validate a second time. The image (`klutchell/unbound`) ships the root hints, the RFC 5011 trust
+  anchor and a cache; `unbound.conf` adds the port, the two clients allowed — loopback and the
+  panel network's gateway the published port arrives from — and the refusal of everything else.
 - **A resolver change is live.** `setup` runs `netplan apply` and restarts `systemd-resolved` when the
   bytes moved, and recreates the bridge services (`wg-easy`, `caddy`, `fluent-bit`), because a
   container's `/etc/resolv.conf` is a copy taken when it is created. If both Pi-holes are down, a host
@@ -274,7 +286,7 @@ this host's own certificate, and no ACME.
 
 ### The engine, which `setup` installs
 
-A reflashed image has no container runtime, and the stack is five containers: `setup` installs
+A reflashed image has no container runtime, and the stack is six containers: `setup` installs
 `docker-ce`, `docker-ce-cli`, `containerd.io` and `docker-compose-plugin` from Docker's own
 repository, and puts `vronteix` in the `docker` group.
 

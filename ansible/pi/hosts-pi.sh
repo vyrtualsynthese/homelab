@@ -316,6 +316,13 @@ desired_pihole_settings() {
     cat "$TEMPLATES/pihole.settings"
 }
 
+# The recursor's settings, the image's config on top of its own defaults. One
+# template, no per-host value: both hosts ask the recursor on their own loopback,
+# so the two files must be byte-identical, like pihole.settings.
+desired_unbound() {
+    cat "$TEMPLATES/unbound.conf"
+}
+
 # The resolver list, the same on both hosts: rbp0 first, the pair as the fallback.
 # Written under /etc/netplan and applied by setup. Cloud-init has held no seed for
 # this file since the image was built in 2023, so the repository can own it.
@@ -2072,6 +2079,8 @@ cmd_render() {
     echo "left to cloud-init, which rewrites it on every boot"
     echo "--- $STACK_DIR/pihole.settings"
     desired_pihole_settings
+    echo "--- $STACK_DIR/unbound.conf"
+    desired_unbound
     echo "--- /etc/netplan/50-cloud-init.yaml"
     desired_netplan
     echo "--- /etc/systemd/resolved.conf.d/90-pihole-resolvers.conf"
@@ -2243,7 +2252,7 @@ retire_legacy_backup() {
 }
 
 cmd_setup() {
-    local host="$1" current_name pihole_changed=0 caddy_changed=0 fluent_bit_changed=0 netplan_changed=0 resolved_changed=0
+    local host="$1" current_name pihole_changed=0 unbound_changed=0 caddy_changed=0 fluent_bit_changed=0 netplan_changed=0 resolved_changed=0
 
     require_templates
     check_host "$host"
@@ -2305,6 +2314,11 @@ cmd_setup() {
     if [ "$CHANGED_THIS_WRITE" -eq 1 ]; then
         pihole_changed=1
     fi
+    # Bind-mounted by the recursor, so a rewritten config is invisible to a
+    # running container until it is recreated, the same rule pihole's files
+    # follow.
+    write_abs "$ROOT$STACK_DIR/unbound.conf" "$(desired_unbound)"
+    unbound_changed="$CHANGED_THIS_WRITE"
     write_abs "$ROOT/etc/netplan/50-cloud-init.yaml" "$(desired_netplan)"
     netplan_changed="$CHANGED_THIS_WRITE"
     # netplan warns on every run that a world-readable file there is "too open",
@@ -2371,9 +2385,15 @@ cmd_setup() {
         ( cd "$STACK_DIR" && docker compose up -d --remove-orphans >/dev/null )
         echo "stack: docker compose up -d --remove-orphans"
         # `up -d <service>` converges that service alone, so the run above is the
-        # one that applies a definition or image change to the other four. This
+        # one that applies a definition or image change to the other five. This
         # one is here because a bind mount is resolved when the container starts:
         # a file written above is invisible to a pihole that kept running.
+        # The recursor first: the pihole recreated below asks it from its first
+        # query, and recreating the two in one go would race that start.
+        if [ "$unbound_changed" -eq 1 ]; then
+            ( cd "$STACK_DIR" && docker compose up -d --force-recreate unbound >/dev/null )
+            echo "stack: docker compose up -d --force-recreate unbound"
+        fi
         if [ "$pihole_changed" -eq 1 ]; then
             ( cd "$STACK_DIR" && docker compose up -d --force-recreate pihole >/dev/null )
             echo "stack: docker compose up -d --force-recreate pihole"
@@ -2463,6 +2483,9 @@ cmd_verify() {
         problems=1
     fi
     if ! check_text "$ROOT$STACK_DIR/pihole.settings" "$(desired_pihole_settings)"; then
+        problems=1
+    fi
+    if ! check_text "$ROOT$STACK_DIR/unbound.conf" "$(desired_unbound)"; then
         problems=1
     fi
     if ! check_text "$ROOT/etc/netplan/50-cloud-init.yaml" "$(desired_netplan)"; then

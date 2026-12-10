@@ -4,7 +4,9 @@ A resolver sees every name the house asks for, so the EU-only provider rule
 covers it, and Pi-hole is the only filter in the path. Two pods carry their own
 resolvers because they must not resolve through the cluster, which makes their
 `values.yaml` the one place a resolver address is written down: `blackbox-exporter`
-asks DNS4EU, and `qbittorrent` asks the resolver inside its AirVPN tunnel.
+asks DNS4EU, and `qbittorrent` asks the resolver inside its AirVPN tunnel. The
+edge Pi-holes carry none: since 2026-12-10 they forward to Unbound, the recursor
+in their own stack, which walks from the root servers.
 
 The decision is `https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-27-public-dns-is-dns4eu-unfiltered.md`.
 This test holds the chart half of it: the DNS4EU pair is the only public one
@@ -71,11 +73,28 @@ class NoForeignPublicResolver(unittest.TestCase):
         data = yaml.safe_load((chart / "values.yaml").read_text())
         self.assertEqual(data["dns"]["nameservers"], AIRVPN)
 
-    def test_pi_hole_forwards_to_dns4eu(self):
+    def test_pi_hole_forwards_to_its_recursor(self):
         settings = (
             ROOT / "ansible/playbooks/templates/runners/pihole.settings"
         ).read_text()
-        self.assertIn(f"FTLCONF_dns_upstreams={';'.join(DNS4EU)}\n", settings)
+        self.assertIn("FTLCONF_dns_upstreams=127.0.0.1#5335\n", settings)
+        self.assertNotIn("86.54.11.", settings, (
+            "a public resolver beside the Pi-hole answers around the blocklist, "
+            "and the recursor replaced it"
+        ))
+        compose = yaml.safe_load(
+            (ROOT / "ansible/playbooks/templates/runners/docker-compose.yml").read_text()
+        )
+        self.assertIn("unbound", compose["services"], (
+            "the recursor is the service the upstream name points at"
+        ))
+
+    def test_the_recursor_is_not_published_to_the_lan(self):
+        compose = yaml.safe_load(
+            (ROOT / "ansible/playbooks/templates/runners/docker-compose.yml").read_text()
+        )
+        for port in compose["services"]["unbound"]["ports"]:
+            self.assertTrue(port.startswith("127.0.0.1:"), port)
 
 
 if __name__ == "__main__":
