@@ -187,16 +187,26 @@ A host that has never installed a copy — a freshly restored one, with no stamp
 way. The reflash procedure puts `restore` → `setup` → `vpn-sync --force` → `verify` in that order for
 exactly this reason.
 
-A run killed between the swap and its stamp — the unit's 30 s `TimeoutStartSec`, a Ctrl-C, a reboot —
+A run killed between the swap and its stamp — the unit's 90 s `TimeoutStartSec`, a Ctrl-C, a reboot —
 leaves the same refusal with nothing edited here: the database is the authority's, the stamp is the
 old one. `--force` is the answer for that case too, once you have checked that the database on this
 host is the copy and not an edit.
 
 One run at a time. The script takes `/var/lib/wg-easy-sync/sync.lock` before it fetches, and a second
-run exits quietly without touching anything. Without it a by-hand `--force` and the minute's tick
-write the same `incoming.db`, and the tick's refusal deletes the file the manual run is still reading
-— which is how the first forced run on `rbp1` (2026-12-02) ended with "the database … sent could not
-be read" while the timer's own run reported the missing stamp.
+run waits for the first rather than working beside it: a `vpn-sync --force` typed while the tick is
+running does its copy a few seconds later, where exiting quietly would have read as a copy installed.
+Without the lock a by-hand `--force` and the minute's tick write the same `incoming.db`, and the tick's
+refusal deletes the file the manual run is still reading — which is how the first forced run on `rbp1`
+(2026-12-02) ended with "the database … sent could not be read" while the timer's own run reported the
+missing stamp. A run that cannot take the lock within 20 s exits 1 and publishes nothing.
+
+A copy that did not move still leaves the Panel to check. The install writes
+`/var/lib/wg-easy-sync/last-installed` before it starts the Panel, so a start that failed leaves every
+later run with nothing to install, and it would report `wg_vpn_sync_ok 1` over a standby that answers
+no tunnel until a failover found it. Such a run now starts `wg-easy` itself, and a start that fails is
+published as a failure: the timestamp stays where the last good run left it, and
+`EdgeVpnStandbyStale` fires once it is 15 minutes old (the rule then holds ten minutes) instead of the
+host reading healthy.
 
 ## Before the first `setup` on a Pi
 

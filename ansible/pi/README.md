@@ -341,7 +341,9 @@ this host's own certificate, and no ACME.
 - **The standby pulls every minute.** `wg-vpn-sync.timer` runs `/usr/local/lib/wg-vpn/wg-sync.sh` as
   root, over SSH as the `wg-sync` account. It stops without touching anything while this host holds
   the address, and it refuses to overwrite a copy edited here: the differing tables are named and
-  `vpn-sync --force` is the operator accepting the loss.
+  `vpn-sync --force` is the operator accepting the loss. One run at a time, so a by-hand `--force`
+  waits for the tick instead of racing it; and a run with nothing to install still starts a Panel it
+  finds stopped, publishing `wg_vpn_sync_ok 0` when that start fails.
 - **The key is two files, both operator-supplied.** `/etc/wg-sync/id_ed25519` (`0600 root:root`) on
   `rbp1`; one line in `/var/lib/wg-sync/.ssh/authorized_keys` on `rbp0`, restricted with `from=` and a
   forced `cat` of the snapshot. `backup` and `restore` carry both halves; `setup` fixes their modes,
