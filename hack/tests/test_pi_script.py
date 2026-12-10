@@ -3318,3 +3318,97 @@ def test_setup_places_the_shipper_config_and_verify_names_a_different_one(tmp_pa
 
     assert out.returncode == 1
     assert f"DIFFERS {placed}" in out.stdout
+
+
+AUTOMATION_SUDOERS = "etc/sudoers.d/00-homelab-automation"
+AUTOMATION_GRANT = "ansible ALL=(ALL) NOPASSWD: ALL"
+AUTOMATION_HEADER = "--- /etc/sudoers.d/00-homelab-automation\n"
+
+
+def test_setup_writes_the_automation_grant_when_it_is_absent(tmp_path):
+    """Both Pis carry the ansible account, and the one passwordless grant lives in
+    a file the Pi script did not write, check or carry. `setup` now writes it when
+    the grant is missing, so a reflashed Pi that has not had the Ansible runs is
+    still one `verify` away from saying so instead of looking converged."""
+    root = tmp_path / "pi"
+    _pi_fixture(root)
+    path = root / AUTOMATION_SUDOERS
+    assert not path.exists()
+    out = run("setup", "rbp1", root=root)
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert AUTOMATION_GRANT in path.read_text().splitlines()
+    assert path.stat().st_mode & 0o777 == 0o440
+    assert f"sudo: wrote /{AUTOMATION_SUDOERS}" in out.stdout
+
+
+def test_setup_leaves_the_roles_own_automation_grant_alone(tmp_path):
+    """roles/automation writes the same line with its own header. A setup that
+    rewrote it would make the two writers flip the file on every run, and a host
+    that is correct would print `changed`."""
+    root = tmp_path / "pi"
+    _pi_fixture(root)
+    path = root / AUTOMATION_SUDOERS
+    path.write_text(
+        "# Written by ansible/roles/automation; an edit here is reverted on the next run.\n"
+        "# One account, not a group.\n"
+        f"{AUTOMATION_GRANT}\n"
+    )
+    path.chmod(0o440)
+    out = run("setup", "rbp1", root=root)
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert f"sudo: wrote /{AUTOMATION_SUDOERS}" not in out.stdout
+    assert path.read_text().startswith("# Written by ansible/roles/automation")
+
+
+def test_verify_names_the_missing_automation_grant(tmp_path):
+    root = tmp_path / "pi"
+    _pi_fixture(root)
+    assert run("setup", "rbp1", root=root).returncode == 0
+    (root / AUTOMATION_SUDOERS).unlink()
+    out = run("verify", "rbp1", root=root)
+    assert out.returncode == 1
+    assert f"MISSING {root}/{AUTOMATION_SUDOERS}" in out.stdout
+
+
+def test_verify_names_a_changed_automation_grant(tmp_path):
+    root = tmp_path / "pi"
+    _pi_fixture(root)
+    assert run("setup", "rbp1", root=root).returncode == 0
+    path = root / AUTOMATION_SUDOERS
+    path.chmod(0o640)
+    path.write_text(path.read_text().replace("NOPASSWD: ALL", "NOPASSWD: /bin/true"))
+    out = run("verify", "rbp1", root=root)
+    assert out.returncode == 1
+    assert f"DIFFERS {root}/{AUTOMATION_SUDOERS}" in out.stdout
+
+
+def test_verify_names_a_world_readable_automation_grant(tmp_path):
+    root = tmp_path / "pi"
+    _pi_fixture(root)
+    assert run("setup", "rbp1", root=root).returncode == 0
+    (root / AUTOMATION_SUDOERS).chmod(0o644)
+    out = run("verify", "rbp1", root=root)
+    assert out.returncode == 1
+    assert f"DIFFERS {root}/{AUTOMATION_SUDOERS}: mode 644, not 440" in out.stdout
+
+
+def test_the_automation_grant_write_is_validated_with_visudo():
+    """A broken sudoers takes every account's sudo away at once, including the
+    run that is writing it."""
+    text = SCRIPT.read_text()
+    assert "visudo -cf" in text
+    edit = text.index("visudo -cf", text.index("ensure_automation_sudoers"))
+    assert text.rindex('-z "$ROOT"', 0, edit) > text.index("ensure_automation_sudoers")
+
+
+def test_the_pi_and_the_ansible_layer_write_the_same_automation_grant():
+    """The two records must not drift: the role owns the account and writes the
+    grant, the Pi script repairs it when absent. One line, one account."""
+    role = (REPO / "ansible/roles/automation/tasks/main.yml").read_text()
+    variables = yaml.safe_load(
+        (REPO / "ansible/inventory/group_vars/all.yml").read_text()
+    )
+    assert variables["automation_user"] == "ansible"
+    assert "{{ automation_user }} ALL=(ALL) NOPASSWD: ALL" in role
+    rendered = rendered_section("rbp0", AUTOMATION_HEADER)
+    assert AUTOMATION_GRANT in rendered.splitlines()
