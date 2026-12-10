@@ -973,6 +973,43 @@ def test_the_shared_settings_keep_the_default_api_session_allowance():
     assert "FTLCONF_webserver_api_max_sessions=64" not in settings
 
 
+def test_the_panel_closes_plain_http():
+    """80 served the login and the session cookie in clear text over the LAN.
+    Serving only the secure 443 is fail-closed: with `s` and no `o`, an
+    unreadable leaf stops the web server rather than falling back to plaintext,
+    which is the failure the 0600 root:root leaf caused on 2026-11-26."""
+    settings = (
+        REPO / "ansible/playbooks/templates/runners/pihole.settings"
+    ).read_text()
+    ports = [
+        line
+        for line in settings.splitlines()
+        if line.startswith("FTLCONF_webserver_port=")
+    ]
+    assert ports == ["FTLCONF_webserver_port=443s"], ports
+
+
+def test_the_panel_acl_names_the_lan_the_tunnel_and_the_panel_network():
+    """A non-empty `webserver.acl` denies by default, so every allowed source has
+    to be listed and none may drift from the subnets the firewall opens. The
+    exporter and the parity check arrive from the LAN; a VPN peer's traffic is
+    masqueraded to its container address on the panel network before it leaves,
+    so `vpn_cidrs` alone would lock the remote admin out behind an ACL that
+    reads complete."""
+    inventory = yaml.safe_load((REPO / "ansible/inventory/hosts.yml").read_text())[
+        "all"
+    ]["children"]
+    cluster = [spec["ansible_host"] for spec in inventory["cluster"]["hosts"].values()]
+    lan = re.sub(r"\.\d+$", ".0/24", cluster[0])
+    edge = yaml.safe_load((REPO / "ansible/inventory/group_vars/edge.yml").read_text())
+    wanted = [lan, *edge["vpn_cidrs"], *edge["panel_cidrs"]]
+    expected = ",".join(f"+{cidr}" for cidr in wanted)
+    settings = (
+        REPO / "ansible/playbooks/templates/runners/pihole.settings"
+    ).read_text()
+    assert f"FTLCONF_webserver_acl={expected}" in settings.splitlines()
+
+
 # ---------------------------------------------------------------------------------------------
 # SSH and sudo: the two settings the layer owns on the cluster nodes and the Pis did not have.
 # Measured on 2026-11-24 and again on 2026-11-26: `sshd -T` answered
