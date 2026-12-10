@@ -1281,6 +1281,18 @@ def test_the_edge_rule_set_opens_piholes_https_port():
     assert https == {("lan", "tcp"), ("vpn", "tcp")}
 
 
+def test_the_edge_rule_set_no_longer_opens_piholes_http_port():
+    """The panel answers on 443 only, so a rule opening 80 filters nothing and
+    reads as protection the host does not have. 443 stays: Pi-hole is
+    host-network, so unlike a published port it reaches INPUT and needs it."""
+    rules = yaml.safe_load((REPO / "ansible/roles/firewall/vars/main.yml").read_text())[
+        "firewall_rules_edge"
+    ]
+    ports = {rule.get("port") for rule in rules}
+    assert 80 not in ports
+    assert 443 in ports
+
+
 def test_the_edge_rule_set_admits_dns_from_the_panel_network():
     """wg-easy masquerades a peer's traffic to its own address on the compose
     network, so ufw sees 172.30.0.2 and the tunnel rules match nothing. Without
@@ -1420,7 +1432,7 @@ def test_ensure_firewall_applies_every_rule_and_is_idempotent(tmp_path):
     out = subprocess.run(["bash", "-c", code], capture_output=True, text=True, env=env)
 
     assert out.returncode == 0, out.stderr
-    assert "first=26" in out.stdout, out.stdout  # 24 rules, the defaults, the enable
+    assert "first=24" in out.stdout, out.stdout  # 22 rules, the defaults, the enable
     assert "second=0" in out.stdout, out.stdout
     assert sorted((state / "added").read_text().splitlines()) == sorted(
         firewall_commands()
@@ -1490,7 +1502,7 @@ def test_a_protocol_ufw_has_no_name_for_is_written_by_number_into_before_rules(t
     out = run_ensure_firewall(env, times=2)
     text = before_rules.read_text()
 
-    assert "turn0=26" in out, out  # 23 named rules, the block, the defaults, the enable
+    assert "turn0=24" in out, out  # 21 named rules, the block, the defaults, the enable
     assert "turn1=0" in out, out
     assert text.count("### BEGIN") == 1, text
     assert "-A ufw-before-input -p 112 -s 192.168.1.22 -j ACCEPT" in text, text

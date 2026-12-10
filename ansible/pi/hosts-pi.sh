@@ -1165,8 +1165,10 @@ ensure_sshd_policy() {
 #
 # 443 is here because Pi-hole is the other case: it runs with network_mode: host,
 # so its HTTPS panel reaches INPUT, and `hack/check_pihole_parity.py` dials it.
+# Port 80 is no longer opened — the panel answers on 443 alone, so an 80 rule
+# would filter nothing and read as protection the host does not have.
 # wg-easy masquerades a peer's traffic to its own address on the compose network
-# before it leaves, so ufw sees `172.30.0.2` and the four tunnel rules match
+# before it leaves, so ufw sees `172.30.0.2` and the tunnel rules match
 # nothing today; the two `panel` rules are what let a peer reach Pi-hole, and
 # without them the remote client has no resolver at all.
 # 9100, 9323 and 9902 are host-network exporters that Prometheus scrapes from a
@@ -1178,13 +1180,11 @@ ensure_sshd_policy() {
 firewall_rule_table() {
     cat <<'EOF'
 22|tcp|lan|ssh from the LAN, key-only
-80|tcp|lan|the Pi-hole web interface
 443|tcp|lan|Pi-hole HTTPS web interface
 53|tcp|lan|LAN DNS
 53|udp|lan|LAN DNS
 53|tcp|vpn|DNS for clients on the WireGuard tunnel
 53|udp|vpn|DNS for clients on the WireGuard tunnel
-80|tcp|vpn|the Pi-hole web interface from the tunnel
 443|tcp|vpn|Pi-hole HTTPS web interface from the tunnel
 53|tcp|panel|DNS for peers, from the wg-easy container after masquerade
 53|udp|panel|DNS for peers, from the wg-easy container after masquerade

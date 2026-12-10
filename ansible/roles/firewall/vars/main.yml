@@ -47,20 +47,18 @@ firewall_rules_cluster:
     source: nodes
     comment: node-exporter, scraped by a pod that egresses as its node
 
-# 443 is Pi-hole's own web interface: it serves HTTPS with a certificate it
-# mints itself, and `hack/check_pihole_parity.py` dials it. Pi-hole runs with
+# 443 is Pi-hole's own web interface: it serves HTTPS-only with a leaf from the
+# internal CA, and `hack/check_pihole_parity.py` dials it. Pi-hole runs with
 # network_mode: host, so that port reaches ufw's INPUT and a default deny takes
-# both the panel and the check off the LAN. The wg-easy panel is the opposite
-# case: caddy publishes its 8443, so Docker's DNAT keeps it out of INPUT.
+# both the panel and the check off the LAN. Port 80 is no longer opened: the
+# panel answers on 443 alone, so an 80 rule would filter nothing and read as
+# protection the host does not have. The wg-easy panel is the opposite case:
+# caddy publishes its 8443, so Docker's DNAT keeps it out of INPUT.
 firewall_rules_edge:
   - port: 22
     proto: tcp
     source: lan
     comment: ssh from the LAN, key-only
-  - port: 80
-    proto: tcp
-    source: lan
-    comment: the Pi-hole web interface
   - port: 443
     proto: tcp
     source: lan
@@ -86,10 +84,6 @@ firewall_rules_edge:
     proto: udp
     source: vpn
     comment: DNS for clients on the WireGuard tunnel
-  - port: 80
-    proto: tcp
-    source: vpn
-    comment: the Pi-hole web interface from the tunnel
   - port: 443
     proto: tcp
     source: vpn
