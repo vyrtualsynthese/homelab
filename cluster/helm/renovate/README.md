@@ -62,11 +62,15 @@ Three things about the job are deliberate:
   and `fsGroup` does not apply to a `hostPath`, so any other UID would fail to create the file. The
   container is otherwise hardened: no service-account token, read-only root filesystem, every
   capability dropped.
-- **It fails before it overwrites.** A missing header (a classic token, or an API change) or a value
-  `date` cannot read exits non-zero with the marker untouched, so a stale marker keeps naming the
-  expiry it last saw instead of becoming `0`. `JobFailed` is the alert for that, not this chart.
+- **It fails before it overwrites.** A `401` from GitHub (an expired or revoked token), a missing
+  header (a token created without an expiry, or an API change), a value `date` cannot read, and an
+  expiry more than two years out each exit non-zero with the marker untouched, so a stale marker keeps
+  naming the expiry it last saw instead of becoming `0` or a forged far-future date. `JobFailed` is
+  the alert for that, not this chart.
 - **It writes atomically.** A temp file and `rename(2)`: node-exporter rejects the whole textfile
-  directory when one file in it does not parse, and the snapraid marker lives in the same directory.
+  directory when one `.prom` file in it does not parse, and the snapraid marker lives in the same
+  directory. The temp file ends in its pid, not in `.prom`, so node-exporter does not read it even if
+  a killed run leaves one behind (v1.13.1 reads only names ending in `.prom`, measured 2026-12-10).
 
 ## Why the log level stays at the default
 

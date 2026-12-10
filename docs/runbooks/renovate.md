@@ -238,7 +238,7 @@ delete.
 | `Repository is disabled` for every repository | `renovate.json` is missing from that repository's default branch, or its `ignorePaths` no longer matches | check `.github/renovate.json` on `develop` |
 | Job failed with no renovate output | the container never started — image pull, missing Secret | `kubectl -n renovate describe pod <pod>` |
 | Alert `RenovateTokenExpiring` | the fine-grained token expires in under 30 days | rotate it, below; the next 04:00 run rewrites the marker |
-| Job `renovate-token-expiry` Failed | its log names the cause: no `github-authentication-token-expiration` (a classic token, or an API change), a value `date` cannot read, or the host directory not writable | `kubectl -n renovate logs job/<job>`; the marker is left as it was, so the expiry alert still holds the last date it saw |
+| Job `renovate-token-expiry` Failed | its log names the cause: `GET /user failed` is a `401` (the token is expired or revoked), a missing `github-authentication-token-expiration` header is a token created without an expiry, a value `date` cannot read or an expiry more than two years out is a bad answer, and a write error is the host directory | `kubectl -n renovate logs job/<job>`; the marker is left as it was, so the expiry alert still holds the last date it saw |
 | every open Renovate PR reads `dirty` with ~275 changed files, and Renovate does not rebase them | `develop` was force-pushed, so the branches still carry the history that no longer exists on the base | rebase each `renovate/*` branch onto `develop` by hand; see the 2026-11-25 note below |
 
 ## What a force-push does to the open branches, 2026-11-25
