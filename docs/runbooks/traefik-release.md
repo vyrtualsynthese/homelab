@@ -35,7 +35,7 @@ decoration.
 | The values a rollback to chart `25.0.3` needs | `cluster/infrastructure/traefik/values-25.0.3.yaml` (flat) |
 | The chart | `traefik` `43.0.0` from the upstream index, pinned in the wrapper's `Chart.yaml`; `25.0.3+up25.0.0` came from K3s's static path (see below) |
 | The certificate store | claim `pvc-traefik-nfs` mounted at `/data`; PV `pv-traefik-nfs`, NFS, `Retain` |
-| The objects it owns | `Deployment`, `Service`, `IngressClass`, `IngressRoute traefik-dashboard`, `ClusterRole`, `ClusterRoleBinding`, `ServiceAccount` |
+| The objects it owns | `Deployment`, `Service`, `IngressClass`, `IngressRoute traefik-dashboard`, `ClusterRole`, `ClusterRoleBinding`, `ServiceAccount`, and the `ConfigMap traefik-crowdsec-plugin` the wrapper renders itself |
 
 Until 2026-11-21 it was the K3s addon's release. K3s shipped two `HelmChart` objects, `traefik` and
 `traefik-crd`, plus a `HelmChartConfig` applied from a drop-in file on every server, and its
@@ -419,6 +419,92 @@ no custom router to replace it: `/metrics` answered 404 at 9100 and no `traefik_
 (task 531). Prometheus scrapes the pod through its annotations on 9100, which the chart writes on the
 pod itself, so the values carry no `podAnnotations`; the failure is one alert and an empty dashboard,
 not a visible outage.
+
+## The CrowdSec plugin
+
+The router's AppSec middleware is a Go plugin, interpreted by Traefik's Yaegi runtime out of a
+directory the router reads at start-up. It lives in this repository, in the wrapper chart:
+`files/plugins/crowdsec-bouncer-traefik-plugin`, mounted as a local plugin at
+`/plugins-local/src/github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin`.
+
+**Why it is vendored** (card #1241). `experimental.plugins` does not read a local module: Traefik
+downloads the plugin's archive from `plugins.traefik.io` on every start and unpacks it into
+`/plugins-storage`, an `emptyDir`. Two things followed. The download has no integrity check unless
+`experimental.plugins.<name>.hash` pins the archive's SHA-256, so the tag alone was the only thing
+behind the code that runs inside the router. And a start with no egress could not build the
+middleware at all: the route referencing it answered `500`, `abortOnPluginFailure` only deciding
+whether the rest of the router survived. A local plugin removes the fetch, so the code is the code
+git reviewed.
+
+**What it is.** Upstream `github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin`, tag `v1.8.2`,
+commit `b0431e2e530cadd629583288909b462c8a6e9669`, Apache-2.0 (the licence ships in the directory).
+The upstream archive for that tag is `sha256 1f541b3dc69366a975eab18ca1b0cfd0d2a2401aaf900d2e9dbac1b55530fe82`;
+the archive already carries the module's `vendor/` tree, which is what makes it loadable offline.
+
+**How it is transported.** `templates/plugin-configmap.yaml` renders one ConfigMap with one
+base64 key per file — a ConfigMap volume is flat, and a Go module needs `pkg/` and `vendor/` where
+its imports expect them — and the `items` list under `deployment.additionalVolumes` in
+`values.yaml` rebuilds the tree from those keys. A key listed in `items` but absent from the
+ConfigMap fails the mount, which is the failure anyone wants: at sync, not at the first sign-in.
+
+### Moving it to a newer plugin release
+
+Nothing updates this: Renovate does not see a vendored module. The steps, run from the repository
+root:
+
+```bash
+V=v1.9.0                                   # the release to vendor
+D="$PWD/cluster/helm/platform/traefik/files/plugins/crowdsec-bouncer-traefik-plugin"
+WORK=/tmp/crowdsec-plugin
+
+curl -sL "https://plugins.traefik.io/public/download/github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin/$V" -o "$WORK.zip"
+sha256sum "$WORK.zip"                      # record it, with the tag and its commit, above localPlugins
+rm -rf "$WORK" && mkdir "$WORK" && unzip -q "$WORK.zip" -d "$WORK"
+S=$(echo "$WORK"/*/)                       # the archive's single top-level directory
+
+rm -rf "$D" && mkdir -p "$D"
+find "$S" -name '*.go' ! -name '*_test.go' ! -path "${S}tests/*" -type f \
+  | while read -r f; do install -D "$f" "$D/${f#"$S"}"; done
+cp -r "$S/vendor" "$D/" && cp "$S/go.mod" "$S/version.go" "$S/LICENSE" "$S/ban.html" "$S/captcha.html" "$D/"
+grep -v '^iconPath:' "$S/.traefik.yml" > "$D/.traefik.yml"   # the icon is not vendored
+```
+
+Then regenerate the `items` list and paste it under the volume in `values.yaml`:
+
+```bash
+cd "$D" && find . -type f | sed 's|^\./||' | sort \
+  | awk '{k=$0; gsub("/","-",k); gsub("\\.","-",k); sub(/^-/,"",k); printf "            - key: %s\n              path: %s\n", k, $0}'
+```
+
+The tag and commit go in `docs/runbooks/crowdsec.md` § Sources and above the `localPlugins` block,
+because the next reader has to know what runs before they can decide whether to move it.
+
+### Checking it loads before the sync
+
+The render is the check, and the image can load it with no network at all:
+
+```bash
+helm dependency build cluster/helm/platform/traefik
+helm template traefik cluster/helm/platform/traefik -n kube-system | grep -A2 'localPlugins'
+```
+
+The decisive check is the module tree the ConfigMap produces. Rebuild it from the render, mount it
+at `/plugins-local`, and start the image under the pod's own security context — `--read-only`,
+`--user 65532`, `--network none` — with a static file carrying the plugin entry. `Plugins loaded.` is
+the pass; `Plugins are disabled because an error has occurred` names the file and line that would
+have stopped it.
+
+After the sync, the pod's own two lines say the same thing, and the sign-in page is the end-to-end
+proof:
+
+```bash
+kubectl -n kube-system logs deploy/traefik | grep -E 'Loading plugins|Plugins loaded'
+curl -s -o /dev/null -w '%{http_code}\n' https://authentik.kub.home.ashudev.com/   # 302
+```
+
+The router runs as uid `65532` on a read-only root filesystem. A local plugin does not need
+`/plugins-storage`: that `emptyDir` stays unmounted once `experimental.plugins` is empty, and the
+start was measured with it absent (2026-12-10) rather than assumed.
 
 ## The 3.7 configuration audit (2026-11-22, revision 12)
 

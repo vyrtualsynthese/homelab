@@ -2,10 +2,11 @@
 
 The cluster's ingress router, as a wrapper chart.
 
-It depends on the official Traefik chart at one exact version and adds no object of its own: every
-object in the release comes from the upstream chart, rendered with `values.yaml`. The wrapper exists
-so the version, the values and the image are in git and applied by ArgoCD, instead of a `helm
-upgrade` typed on a laptop.
+It depends on the official Traefik chart at one exact version and adds one object of its own: the
+ConfigMap that carries the vendored CrowdSec plugin (`files/plugins/`, rendered by
+`templates/plugin-configmap.yaml`). Everything else in the release comes from the upstream chart,
+rendered with `values.yaml`. The wrapper exists so the version, the values, the plugin's source and
+the image are in git and applied by ArgoCD, instead of a `helm upgrade` typed on a laptop.
 
 ## What is fixed, and why
 

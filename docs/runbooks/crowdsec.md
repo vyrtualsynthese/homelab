@@ -12,7 +12,8 @@
 >
 > **Sources** `cluster/helm/security/crowdsec/values.yaml`, `cluster/helm/authentik/values.yaml`
 > (the server's log level), `cluster/helm/platform/traefik/values.yaml` and
-> `cluster/helm/platform/traefik-gate/templates/appsec.yaml` (the plugin and the middleware),
+> `cluster/helm/platform/traefik/files/plugins/crowdsec-bouncer-traefik-plugin` (the vendored plugin)
+> and `cluster/helm/platform/traefik-gate/templates/appsec.yaml` (the middleware),
 > `ansible/roles/crowdsec/tasks/main.yml`, `ansible/roles/crowdsec/templates/bouncer.yaml.j2`,
 > `cluster/helm/monitoring/prometheus/values.yaml`
 
@@ -257,13 +258,24 @@ the LAPI publishes none of those families. The chart lists the LAPI and `crowdse
 listed: the one Service in front of the DaemonSet round-robins each scrape between two engines that
 read different logs, so those counts would jump from pod to pod — Prometheus keeps them per pod.
 
-The one path that is **not** fail-open is the plugin's own load. If the module cannot be downloaded,
-or the static configuration is malformed, the middleware cannot be built and the route that
-references it answers `500` — that is a Traefik plugin failure, before any AppSec call exists, so no
-knob can catch it. `abortOnPluginFailure` is `false` on purpose, so the rest of the router survives.
-The recovery is to remove `kube-system-crowdsec-appsec@kubernetescrd` from the authentik route and
-re-sync: the page comes back without the WAF, which is the right trade while the plugin is fixed.
-This is the accepted cost of using a plugin at all; vendoring the module is card #1240.
+The one path that is **not** fail-open is the plugin's own load. If the module cannot be read, or the
+static configuration is malformed, the middleware cannot be built and the route that references it
+answers `500` — that is a Traefik plugin failure, before any AppSec call exists, so no knob can catch
+it. `abortOnPluginFailure` is `false` on purpose, so the rest of the router survives. The recovery is
+to remove `kube-system-crowdsec-appsec@kubernetescrd` from the authentik route and re-sync: the page
+comes back without the WAF, which is the right trade while the plugin is fixed.
+
+The module is **vendored in the router's chart** since 2026-12-10
+(`cluster/helm/platform/traefik/files/plugins/crowdsec-bouncer-traefik-plugin`, mounted as a local
+plugin at `/plugins-local/src/github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin`), so the
+router reads it from a ConfigMap and touches no network at start-up. Before that it was
+`experimental.plugins` with `version: v1.8.2`, and Traefik downloaded the archive from
+`plugins.traefik.io` into an `emptyDir` on every pod start: an unreachable registry, or an upstream
+tag that moved, left the authentik route at `500` until somebody fetched it. What fails now is only a
+bad push — a module edited wrongly, or an `items` list in `values.yaml` that no longer matches the
+vendored files — and the same recovery above applies. The provenance of the vendored version, and the
+procedure to move it, are in
+[`docs/runbooks/traefik-release.md`](traefik-release.md#the-crowdsec-plugin).
 
 The plugin reads its bouncer key from `/etc/crowdsec/traefik-bouncer-key`, mounted from the
 `kube-system/crowdsec-bouncer-key` Secret; the LAPI holds the same value under the bouncer name
