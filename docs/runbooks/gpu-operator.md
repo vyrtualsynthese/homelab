@@ -98,7 +98,8 @@ The metrics side:
 
 ```bash
 set -a; . ~/.config/secrets/homelab.env; set +a
-curl -sG -u "ops:$PROMETHEUS_AUTH_PASSWORD" http://prometheus.kub.internal/api/v1/query \
+curl -sG --cacert ~/.config/secrets/kub-local/local-ca.pem \
+  -u "ops:$PROMETHEUS_AUTH_PASSWORD" https://prometheus.kub.internal/api/v1/query \
   --data-urlencode 'query=DCGM_FI_DEV_GPU_TEMP'
 ```
 

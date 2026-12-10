@@ -280,7 +280,8 @@ Two things this page teaches by being measured rather than assumed:
   the head can tell the difference:
 
 ```bash
-curl -sG -u "ops:$PROMETHEUS_AUTH_PASSWORD" http://prometheus.kub.internal/api/v1/query --data-urlencode \
+curl -sG --cacert ~/.config/secrets/kub-local/local-ca.pem \
+  -u "ops:$PROMETHEUS_AUTH_PASSWORD" https://prometheus.kub.internal/api/v1/query --data-urlencode \
   'query=count({job="kubernetes-nodes-cadvisor", __name__=~"container_(tasks_state|threads|file_descriptors)"})'
 # no result = the drop is working; a number = the regex matches nothing
 ```
@@ -341,12 +342,13 @@ ingestion limits are not the constraint either. What the line looked like before
 and why: the [Fluent Bit note above](#exporter-quirks). The panels that show
 these numbers are in [`dashboards.md`](dashboards.md).
 
-Verify rather than trust. The Grafana call passes
-`--cacert ~/.config/secrets/kub-local/local-ca.pem`, because `grafana.kub.internal` is served by the
-cluster's internal CA; `-k` would accept whatever answered and hand it the token:
+Verify rather than trust. Both calls pass
+`--cacert ~/.config/secrets/kub-local/local-ca.pem`, because both hosts are served by the cluster's
+internal CA; `-k` would accept whatever answered and hand it the credential:
 
 ```bash
-curl -s -u "ops:$PROMETHEUS_AUTH_PASSWORD" http://prometheus.kub.internal/api/v1/status/flags | grep retention
+curl -s --cacert ~/.config/secrets/kub-local/local-ca.pem \
+  -u "ops:$PROMETHEUS_AUTH_PASSWORD" https://prometheus.kub.internal/api/v1/status/flags | grep retention
 curl -s --cacert ~/.config/secrets/kub-local/local-ca.pem \
   -H "Authorization: Bearer $GRAFANA_TOKEN" \
   "https://grafana.kub.internal/api/datasources/proxy/uid/P8E80F9AEF21F6940/config" | sed -n '/limits_config:/,/^[a-z]/p'

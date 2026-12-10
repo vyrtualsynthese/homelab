@@ -13,8 +13,8 @@ The dashboard is the one host whose `web` router is applied by hand rather than 
 `traefik.kub.internal` on port 80 is redirected by
 `cluster/infrastructure/traefik/dashboard/redirect.yaml`, and that twin merges into the row
 the chart-rendered `websecure` router gives the host. That twin is also the whole difference
-between what the cluster holds and what these charts render: 78 `IngressRoute`
-objects live against the 77 rendered here, and `kube-system/traefik-dashboard-redirect`
+between what the cluster holds and what these charts render: 79 `IngressRoute`
+objects live against the 78 rendered here, and `kube-system/traefik-dashboard-redirect`
 is the only name on one side and not the other. `cluster/infrastructure/**` is applied by hand,
 so no Application can ever render it, and the gap is a shape of this repository rather than
 drift. The other three ways a router goes missing are empty here: every Application's `path`
@@ -25,7 +25,7 @@ than a page: `loki.kub.internal` serves Loki's query API and its query frontend,
 read in Grafana. The `IngressRouteTCP` and `IngressRouteUDP` entries Syncthing and Minecraft
 declare match on `HostSNI(*)`, carry no hostname, and are therefore not rows here. They are
 checked all the same, as layer 4 rather than by hostname: `hack/check-exposure.sh` prints
-`checked: 77 routes` for the `IngressRoute` objects and `4 L4 routes` beside
+`checked: 78 routes` for the `IngressRoute` objects and `4 L4 routes` beside
 it, and the checker passes an L4 route only when its entry point is on the forwarded list in
 `hack/check_exposure.py`.
 How a request arrives, what the gate does and which certificate answers the handshake are
@@ -48,7 +48,7 @@ On the allowlist, meant to answer the internet.
 | `www.ashudev.com` | ashudev | `ashudev` | `doc-nginx-www` | Let's Encrypt | yes |
 | `www.ashuvidz.com` | ashuvidz | `ashuvidz` | `doc-nginx-www` | Let's Encrypt | yes |
 
-## Internal over TLS (28)
+## Internal over TLS (29)
 
 | Host | Application | Namespace | Gate | TLS | Public? |
 |---|---|---|---|---|---|
@@ -69,6 +69,7 @@ On the allowlist, meant to answer the internet.
 | `loki.kub.internal` | loki | `monitoring` | `lan-only`, `authentik-forwardauth`, `redirect-to-https`, `loki-push-allow` | internal CA | no |
 | `maintainerr.kub.internal` | maintainerr | `media-stack` | `lan-only`, `authentik-forwardauth`, `redirect-to-https` | internal CA | no |
 | `n8n.kub.home.ashudev.com` | n8n | `n8n` | `lan-only`, `n8n-redirect-https` | Let's Encrypt | no |
+| `prometheus.kub.internal` | prometheus | `monitoring` | `lan-only`, `redirect-to-https` | internal CA | no |
 | `prowlarr.kub.internal` | prowlarr | `media-stack` | `lan-only`, `authentik-forwardauth`, `redirect-to-https` | internal CA | no |
 | `qbittorrent.kub.internal` | qbittorrent | `media-stack` | `lan-only`, `authentik-forwardauth`, `redirect-to-https` | internal CA | no |
 | `radarr-anime.kub.internal` | radarr-anime | `media-stack` | `lan-only`, `redirect-to-https` | internal CA | no |
@@ -81,12 +82,11 @@ On the allowlist, meant to answer the internet.
 | `traefik.kub.internal` | traefik | `kube-system` | `lan-only`, `traefik-dashboard` | internal CA | no |
 | `vikunja.kub.internal` | vikunja | `vikunja` | `lan-only`, `redirect-to-https` | internal CA | no |
 
-## Internal without TLS (2)
+## Internal without TLS (1)
 
 | Host | Application | Namespace | Gate | TLS | Public? |
 |---|---|---|---|---|---|
 | `pgadmin.kub.internal` | pgadmin | `databases` | `lan-only` | none | no |
-| `prometheus.kub.internal` | prometheus | `monitoring` | `lan-only` | none | no |
 
 ## Sources
 

@@ -719,11 +719,13 @@ would fail a healthy move. Both queries:
 ```bash
 set -a; . ~/.config/secrets/homelab.env; set +a
 # the ceiling over the last day
-curl -sG -u "ops:$PROMETHEUS_AUTH_PASSWORD" http://prometheus.kub.internal/api/v1/query --data-urlencode \
+curl -sG --cacert ~/.config/secrets/kub-local/local-ca.pem \
+  -u "ops:$PROMETHEUS_AUTH_PASSWORD" https://prometheus.kub.internal/api/v1/query --data-urlencode \
   'query=max_over_time(scrape_duration_seconds{app_kubernetes_io_instance="qbittorrent-exporter"}[24h])'
 
 # failed scrapes in the same window
-curl -sG -u "ops:$PROMETHEUS_AUTH_PASSWORD" http://prometheus.kub.internal/api/v1/query --data-urlencode \
+curl -sG --cacert ~/.config/secrets/kub-local/local-ca.pem \
+  -u "ops:$PROMETHEUS_AUTH_PASSWORD" https://prometheus.kub.internal/api/v1/query --data-urlencode \
   'query=count_over_time(up{app_kubernetes_io_instance="qbittorrent-exporter"}==0[24h])'
 ```
 
@@ -785,7 +787,8 @@ hand it the token.
 ```bash
 set -a; . ~/.config/secrets/homelab.env; set +a
 # is the API slow right now? (value > 4 means at least one call crossed 5s)
-curl -sG -u "ops:$PROMETHEUS_AUTH_PASSWORD" http://prometheus.kub.internal/api/v1/query \
+curl -sG --cacert ~/.config/secrets/kub-local/local-ca.pem \
+  -u "ops:$PROMETHEUS_AUTH_PASSWORD" https://prometheus.kub.internal/api/v1/query \
   --data-urlencode 'query=max(scrape_duration_seconds{app_kubernetes_io_instance="qbittorrent-exporter"})'
 
 # how many timeouts in the last 30 minutes (Loki is gated; ask through Grafana's datasource proxy)

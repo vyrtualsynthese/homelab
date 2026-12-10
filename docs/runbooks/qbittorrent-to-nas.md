@@ -348,9 +348,11 @@ kubectl -n media-stack exec deploy/qbittorrent -c qbittorrent -- \
   sh -c 'curl -s --max-time 10 "http://$(hostname -i):8080/api/v2/torrents/info" | grep -o "\"hash\"" | wc -l'
 
 # the exporter is scraping again: 1, and the scrape well under a second (0.086 s on the first run)
-curl -sG -u "ops:$PROMETHEUS_AUTH_PASSWORD" http://prometheus.kub.internal/api/v1/query --data-urlencode \
+curl -sG --cacert ~/.config/secrets/kub-local/local-ca.pem \
+  -u "ops:$PROMETHEUS_AUTH_PASSWORD" https://prometheus.kub.internal/api/v1/query --data-urlencode \
   'query=up{app_kubernetes_io_instance="qbittorrent-exporter"}'
-curl -sG -u "ops:$PROMETHEUS_AUTH_PASSWORD" http://prometheus.kub.internal/api/v1/query --data-urlencode \
+curl -sG --cacert ~/.config/secrets/kub-local/local-ca.pem \
+  -u "ops:$PROMETHEUS_AUTH_PASSWORD" https://prometheus.kub.internal/api/v1/query --data-urlencode \
   'query=max(scrape_duration_seconds{app_kubernetes_io_instance="qbittorrent-exporter"})'
 
 # the tunnel is up: a handshake, and bytes moving
