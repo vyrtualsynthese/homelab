@@ -263,10 +263,9 @@ ansible-playbook playbooks/site.yml --limit rbp1
 ansible-playbook playbooks/site.yml --limit rbp1 --check   # expected: changed=0
 ```
 
-The first run creates the account and writes the keys `trusted_ssh_keys` declares; both runs write
-`/etc/sudoers.d/00-homelab-automation`, which `hosts-pi.sh setup` already left in place with the same
-grant line. The `--check` run is the proof that the two records agree, and that the `verify` after
-step 8 passes.
+The first run creates the account and writes the keys `trusted_ssh_keys` declares; the two real runs
+write `/etc/sudoers.d/00-homelab-automation`, which `hosts-pi.sh setup` already left in place with the
+same grant line. The `--check` run is the proof that the account and the grant are in place.
 
 **9. Prove it.**
 
