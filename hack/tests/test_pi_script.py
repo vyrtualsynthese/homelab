@@ -715,6 +715,17 @@ def test_both_pis_get_the_same_recursor_settings():
     assert "access-control: 0.0.0.0/0 refuse" in rbp0, (
         "the lock behind the loopback-only publish"
     )
+    assert "access-control: 172.30.0.1/32 allow" in rbp0, (
+        "the published port arrives from the panel network's gateway"
+    )
+    assert "172.30.0.0/24 allow" not in rbp0, (
+        "wg-easy masquerades a peer to its own panel address, so the whole "
+        "subnet allowed would let a VPN peer skip Pi-hole"
+    )
+    for block in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"):
+        assert f"access-control: {block} refuse" in rbp0, (
+            "the image's own allow for this block would outrank a bare 0.0.0.0/0"
+        )
 
 
 def test_the_recursor_is_published_on_loopback_only():
@@ -735,6 +746,19 @@ def test_the_recursor_is_published_on_loopback_only():
     assert compose["services"]["pihole"]["depends_on"] == ["unbound"]
 
 
+def test_the_recursor_runs_without_privilege():
+    """It binds 5335, so it needs no capability at all, and it starts as the
+    image's unbound account so it never calls setuid either. Pi-hole and
+    wg-easy keep NET_ADMIN because they need it; this one does not."""
+    compose = yaml.safe_load(
+        (REPO / "ansible/playbooks/templates/runners/docker-compose.yml").read_text()
+    )
+    unbound = compose["services"]["unbound"]
+    assert unbound["user"] == "101:102"
+    assert unbound["cap_drop"] == ["ALL"]
+    assert "no-new-privileges:true" in unbound["security_opt"]
+
+
 def test_setup_places_the_recursor_settings(tmp_path):
     root = tmp_path / "pi"
     stack = _pi_fixture(root)
@@ -743,8 +767,25 @@ def test_setup_places_the_recursor_settings(tmp_path):
     assert (stack / "unbound.conf").read_text() == (
         REPO / "ansible/playbooks/templates/runners/unbound.conf"
     ).read_text()
+    assert (stack / "unbound.conf").stat().st_mode & 0o777 == 0o644, (
+        "the recursor reads it as uid 101, so the mode is set rather than "
+        "inherited from the run's umask"
+    )
     (stack / "unbound.conf").write_text("server:\n    port: 53\n")
     assert run("verify", "rbp1", root=root).returncode == 1
+
+
+def test_setup_refuses_to_repoint_pihole_at_a_dead_recursor():
+    """The recursor is the only resolver in Pi-hole's path. `up -d` returns when
+    the container exists, not when unbound has accepted its config, so setup
+    waits for the start line and stops before the pihole recreate."""
+    text = SCRIPT.read_text()
+    assert "start of service" in text
+    guard = "if ! wait_for_unbound; then"
+    assert guard in text
+    assert text.index(guard) < text.index(
+        "docker compose up -d --force-recreate pihole >/dev/null"
+    ), "the guard has to run before pihole is repointed"
 
 
 def test_setup_restarts_the_recursor_before_pihole():

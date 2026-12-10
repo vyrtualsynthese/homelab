@@ -186,8 +186,18 @@ prints `changed=0` on a host that already matches.
   servers and validates DNSSEC itself, so the only hosts that see a name are the authoritative ones
   and the DNS4EU pair is no longer in the path; `FTLCONF_dns_dnssec=false` tells Pi-hole not to
   validate a second time. The image (`klutchell/unbound`) ships the root hints, the RFC 5011 trust
-  anchor and a cache; `unbound.conf` adds the port, the two clients allowed — loopback and the
-  panel network's gateway the published port arrives from — and the refusal of everything else.
+  anchor and a cache; `unbound.conf` adds the port, the two clients allowed — loopback and the panel
+  network's gateway, `172.30.0.1/32`, that the published port arrives from — and the refusal of
+  everything else. The `/32` and not the subnet is the point: wg-easy masquerades a peer's traffic to
+  its own address on that network, so a `/24` would let a VPN peer ask the recursor and skip the
+  blocklist. It runs as the image's own `unbound` account (`101:102`, never root) with every Linux
+  capability dropped, because 5335 needs none. The trust anchor and the cache live inside the
+  container and restart with it; the image bump is what refreshes the anchor.
+- **A recursor that did not start is caught before Pi-hole is moved onto it.** `docker compose up -d`
+  returns when the container is created, not when unbound has read its config, and a directive it
+  rejects leaves a restart loop. `setup` waits up to 20 s for the start line in `docker compose logs
+  unbound` and exits without recreating Pi-hole if it never comes, so the running Pi-hole keeps the
+  upstream it has until the recursor is fixed.
 - **A resolver change is live.** `setup` runs `netplan apply` and restarts `systemd-resolved` when the
   bytes moved, and recreates the bridge services (`wg-easy`, `caddy`, `fluent-bit`), because a
   container's `/etc/resolv.conf` is a copy taken when it is created. If both Pi-holes are down, a host
