@@ -1,0 +1,114 @@
+{{- $v := .Values.tokenExpiry }}
+{{/*
+The token's expiry as a metric. Every authenticated GitHub call answers the
+expiry of a fine-grained token in a response header, and nothing else exposes
+it. The write is a temp file plus rename(2) inside one directory: node-exporter
+drops the WHOLE textfile directory when one file in it does not parse, and that
+directory also carries the snapraid marker, so a half-written body would take
+that alert down with this one.
+*/}}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "app.fullname" . }}
+  labels:
+    {{- include "app.labels" . | nindent 4 }}
+spec:
+  schedule: {{ $v.schedule | quote }}
+  timeZone: {{ $v.timeZone | quote }}
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 600
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 120
+      ttlSecondsAfterFinished: 259200
+      template:
+        metadata:
+          labels:
+            {{- include "app.selectorLabels" . | nindent 8 }}
+        spec:
+          restartPolicy: OnFailure
+          automountServiceAccountToken: false
+          nodeSelector:
+            {{- toYaml $v.nodeSelector | nindent 12 }}
+          # The marker's directory is root-owned 0755, and `fsGroup` does not
+          # apply to a hostPath, so the writer is root. It needs no capability
+          # for that: UID 0 owns the directory. Everything else stays dropped.
+          securityContext:
+            runAsUser: 0
+            runAsGroup: 0
+            runAsNonRoot: false
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: token-expiry
+              image: "{{ $v.image.repository }}:{{ $v.image.tag }}"
+              imagePullPolicy: {{ $v.image.pullPolicy }}
+              command: ["/bin/sh", "-c"]
+              args:
+                - |
+                  set -eu
+                  # The GET is its own step: an expired or revoked token, DNS or a
+                  # GitHub outage all fail here, and none of them is "no header".
+                  headers=$(curl -fsS -D - -o /dev/null \
+                    -H "Authorization: Bearer $RENOVATE_TOKEN" \
+                    https://api.github.com/user) || {
+                    echo "GET /user failed: the token is expired or revoked, or GitHub is unreachable" >&2
+                    exit 1
+                  }
+                  header=$(printf '%s\n' "$headers" \
+                    | tr -d '\r' \
+                    | awk -F': ' 'tolower($1) == "github-authentication-token-expiration" { print $2 }')
+                  if [ -z "$header" ]; then
+                    echo "no github-authentication-token-expiration header: the token has no expiry, or GitHub changed the API" >&2
+                    exit 1
+                  fi
+                  epoch=$(date -u -d "${header% UTC}" +%s)
+                  case "$epoch" in
+                    ''|*[!0-9]*) echo "cannot read the expiry '$header' as a time" >&2; exit 1 ;;
+                  esac
+                  # A fine-grained token lives at most a year; two is the room for
+                  # a renewal to be read before the old value is replaced. Anything
+                  # further out is a bad answer, and writing it would silence the
+                  # alert for as long as it claims.
+                  now=$(date -u +%s)
+                  if [ "$epoch" -lt $((now - 86400)) ] || [ "$epoch" -gt $((now + 63072000)) ]; then
+                    echo "expiry '$header' is not within two years; refusing to write it" >&2
+                    exit 1
+                  fi
+                  # A run killed mid-write can leave this behind; nothing else reads it.
+                  rm -f /textfile/.renovate_token.prom.*
+                  tmp="/textfile/.renovate_token.prom.$$"
+                  {
+                    printf '# HELP renovate_token_expiry_timestamp_seconds Unix time the Renovate GitHub token expires, read from GitHub by renovate-token-expiry.\n'
+                    printf '# TYPE renovate_token_expiry_timestamp_seconds gauge\n'
+                    printf 'renovate_token_expiry_timestamp_seconds %s\n' "$epoch"
+                  } > "$tmp"
+                  chmod 0644 "$tmp"
+                  mv "$tmp" /textfile/renovate_token.prom
+                  echo "renovate token expires $header"
+              env:
+                - name: RENOVATE_TOKEN
+                  valueFrom:
+                    secretKeyRef:
+                      name: renovate
+                      key: RENOVATE_TOKEN
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - ALL
+              resources:
+                {{- toYaml $v.resources | nindent 16 }}
+              volumeMounts:
+                - name: textfile
+                  mountPath: /textfile
+          volumes:
+            - name: textfile
+              hostPath:
+                path: {{ $v.textfileDirectory }}
+                type: Directory

@@ -9,7 +9,8 @@
 >
 > **Sources** the live rules and the two contact points, read from Grafana's API on 2026-11-26,
 > 2026-11-27, 2026-11-28, 2026-11-29, 2026-12-05, 2026-12-08, 2026-12-09 and 2026-12-10 ·
-> `cluster/helm/monitoring/grafana/values.yaml`, `docs/observability-conventions.md`, and the two
+> `cluster/helm/monitoring/grafana/values.yaml`, `cluster/helm/renovate/`,
+> `docs/observability-conventions.md`, and the two
 > exports under `cluster/helm/monitoring/grafana/export/{traefik,security}/rules.json`
 
 The overview — what runs where, its sizing, and how to query the stack:
@@ -19,7 +20,7 @@ The overview — what runs where, its sizing, and how to query the stack:
 
 Grafana unified alerting, folder `Homelab`, **two rule groups split by cadence
 on 2026-11-18**: `homelab-core-fast` at **60 s** (35 rules) and `homelab-core` at
-**300 s** (42 rules). **77 rules**, **two contact points**, and four child routes: two by severity and
+**300 s** (43 rules). **78 rules**, **two contact points**, and four child routes: two by severity and
 two on `board=card` — one to each contact point.
 
 The split rule is the `for` duration: a rule sits in the fast group when its `for`
@@ -28,15 +29,19 @@ longer — `CoreDeploymentDown`, `CoreStatefulSetDown`, `CoreDaemonSetDown`,
 `MediaDeploymentDown`, `CloudDnsCheckFailing` at ten minutes (since 2026-11-20),
 `MergerfsBranchMissing` at ten (since 2026-12-10),
 and `ScrapeTargetDown` at fifteen because its whole job is noticing that data
-stopped arriving. Everything else is
+stopped arriving. Two rules with `for: 0s` stay in the slow group on purpose, because
+their input is an event rather than a state: `DocsSiteRemovalBurst` counts a line
+the docs builder prints at most once a run, and `GrafanaRelayDeliveryFailing` reads
+a counter that only moves when a delivery fails, so five times the checks buys
+nothing. Everything else is
 checked every five minutes: `CertificateExpiring`, `CloudTlsCertificateExpiring`,
 `RestoreDrillOverdue` and `ArgoAppAutoSyncOff` (all `for: 1h`), the three disk-fill predictions (`for: 30m`), the temperature and
 SLO-ish checks (`for: 10m` and above). The slowest ratio is the `for: 10m` rules in
 `homelab-core`: half their own `for` between checks, so an alert is delayed by up to five
-minutes and never by more than that. At 77 rules (measured 2026-12-10, the two `Pihole` liveness
+minutes and never by more than that. At 78 rules (measured 2026-12-10, the two `Pihole` liveness
 rules of that day, `ArgoAppAutoSyncOff`, `MergerfsBranchMissing`, `DocsSiteRemovalBurst`,
-`GrafanaRelayDeliveryFailing` and the five edge-VPN rules included) the load is
-**43.4 evaluations a minute** — 35 rules every 60 s plus 42 every 300 s — just above 35.0 when the
+`GrafanaRelayDeliveryFailing`, `RenovateTokenExpiring` and the five edge-VPN rules included) the load
+is **43.6 evaluations a minute** — 35 rules every 60 s plus 43 every 300 s — just above 35.0 when the
 split was made, with all 35 rules of that day on the fast cadence.
 
 **Delivery**: contact point `discord-homelab` (type `discord`).
@@ -79,10 +84,11 @@ uid means "keep the stored one", so it writes nothing when nothing was stored. T
 only way to see the Discord template render, since the message itself cannot be read back.
 
 **A failure that leaves no work item is a ticket, not a message** (2026-11-27; the Traefik rule
-joined on 2026-11-28; `ArgoAppAutoSyncOff` on 2026-12-10). Twelve rules carry `board: card`: `JobFailed`,
+joined on 2026-11-28; `ArgoAppAutoSyncOff` on 2026-12-10; `RenovateTokenExpiring` on 2026-12-10).
+Thirteen rules carry `board: card`: `JobFailed`,
 `BackupStreamStale`, `BackupJobAbsent`, `BackupCopyStale`, `PostgresDumpStale`, `PostgresDumpAbsent`,
 `DriveWorn`, `EdgeBackupBroken`, `TraefikConfigReloadFailing`, `TraefikPluginDisabled`,
-`ArgoAppAutoSyncOff` and `DocsSiteRemovalBurst`. The reasoning is the one class of failure whose silence is invisible:
+`ArgoAppAutoSyncOff`, `DocsSiteRemovalBurst` and `RenovateTokenExpiring`. The reasoning is the one class of failure whose silence is invisible:
 nothing on a dashboard looks wrong when the nightly dump stops producing files, and a warning that
 repeats every 12 h scrolls out of Discord by morning. The `postgres-dump` failure of 2026-11-27 is
 the specimen — three refused pods at 02:30Z, one Discord message, and no work item anywhere, so
@@ -92,7 +98,7 @@ somebody has to look at; `DriveWorn` keeps it from before, being the drive rule 
 pages; and a refused Traefik configuration keeps serving the last good one, so the card is where the
 refusal waits for a person even though the router logs it. An Application with its sync switched off
 belongs to the same class from the other side: it stays `Synced`, so every dashboard shows it healthy
-while each merge to `develop` that changes it waits for someone to press Sync. The cost is the same for all nine: one
+while each merge to `develop` that changes it waits for someone to press Sync. The cost is the same for all thirteen: one
 notice, `1y` between repeats, and one card per incident that the relay never closes — a warning that
 recovers on its own still leaves its card for a person to move. For `JobFailed` that is one card for
 *all* failing Jobs, not one each: the routes group on `[alertname, instance]` and `instance` is
@@ -125,8 +131,9 @@ added on 2026-11-22, the `DriveWorn`/`DriveFailing` split and the `DiskTooHot` /
 threshold corrections on 2026-11-25, the two Traefik rules retuned to a request
 count and `CloudDnsCheckFailing` to a sustained failure on 2026-12-05,
 `SnapraidParityStale`, which is created through Grafana's provisioning API after
-its metric reached `develop`, `BackupCopyStale` and `ArgoAppAutoSyncOff` on 2026-12-10, and
-`MergerfsBranchMissing` on 2026-12-10 — the state below is the state it was
+its metric reached `develop`, `BackupCopyStale` and `ArgoAppAutoSyncOff` on 2026-12-10,
+`MergerfsBranchMissing` on 2026-12-10, and `RenovateTokenExpiring` on 2026-12-10, also created after
+its metric reached `develop` — the state below is the state it was
 written with, confirmed by the first read-back):**
 
 | Rule | Condition | for | Severity | State |
@@ -170,7 +177,6 @@ written with, confirmed by the first read-back):**
 | `EdgeBackupBroken` | an edge Pi's nightly restic run exited non-zero, or its last success is more than 26 h old, read from the host's own `pi_backup_*` metrics | 15m | warning | inactive |
 | `RestoreDrillOverdue` | newest restore-drill timestamp older than 90 days | 1h | warning | inactive |
 | `SnapraidParityStale` | no completed snapraid sync on `nas` for 7 days, or no marker at all | 10m | warning | inactive |
-| `MergerfsBranchMissing` | one of the six `/mnt/hdd0`–`/mnt/hdd5` branches with no filesystem mounted, or the union smaller than those six mounts' sum | 10m | critical | inactive |
 | `FluentBitDroppingLogs` | output batches abandoned after retries, or records dropped from the logger queue | 10m | warning | inactive |
 | `CertificateExpiring` | newest Traefik cert per SAN <21 days | 1h | warning | inactive |
 | `TraefikRouterErrorRate` | 5xx share above 10 % per router, on a router handling at least 50 requests in 5 minutes (2026-12-05) | 10m | warning | inactive |
@@ -188,6 +194,7 @@ written with, confirmed by the first read-back):**
 | `LokiWriteFailing` | sustained 5xx on the Loki push route | 10m | warning | inactive |
 | `GrafanaAlertEvaluationFailing` | sustained rule-evaluation errors | 10m | warning | inactive |
 | `GrafanaRelayDeliveryFailing` | Grafana's `webhook` delivery counter increased in 10 min, or the failure counter appeared within 10 min — a notification did not reach the relay | 0s | warning | inactive |
+| `RenovateTokenExpiring` | `renovate_token_expiry_timestamp_seconds - time()` below 30 days — the fine-grained GitHub token behind Renovate is about to expire (`noDataState: Alerting`) | 1h | warning, `board: card` | inactive |
 | `CloudEndpointDown` | `1 - probe_success{job="blackbox-http"}` — a public name answered something other than 200 | 5m | critical | inactive |
 | `EdgeVpnAddressUnheld` | neither edge host reports `wg_vpn_vrrp_master 1`, so nothing holds `192.168.1.9` and clients have nowhere to dial (`noDataState: Alerting`) | 10m | critical | inactive |
 | `EdgeVpnSnapshotStale` | `time() - wg_vpn_snapshot_timestamp_seconds > 600` on the authority, or the series absent — the copy stops advancing and a failover would serve an old peer set | 10m | warning | inactive |
@@ -460,6 +467,24 @@ on the array's own files), which is exactly when someone would want it. A **`[no
 means the marker or the exporter is missing — this rule reports no data as Alerting — not that a sync
 is slow: the runner's failure is a number that keeps growing, the exporter's is a number that is gone.
 
+**`RenovateTokenExpiring`** (2026-12-10) reads a date GitHub publishes about a credential, the way
+the certificate rules read a date from a certificate. Every authenticated GitHub call answers the
+expiry of a fine-grained token in the `github-authentication-token-expiration` response header, and
+nothing else exposes it — not the token's own page, which is the only source for its permissions. The
+chart's second CronJob, `renovate-token-expiry`, calls `GET /user` daily with the Secret Renovate
+already uses and writes the header into `/var/lib/node-exporter/textfile/renovate_token.prom` on
+`nas` as `renovate_token_expiry_timestamp_seconds`; `snapraid-exporter` serves that directory, so the
+series arrives without another exporter. The expression is
+`renovate_token_expiry_timestamp_seconds - time()` and the **30-day** comparison sits in the
+threshold, because a false PromQL comparison returns an empty vector and this rule reports no data as
+Alerting. Thirty days is the renewal date the runbook already records: the token expires
+2027-11-25 23:00 UTC, so the condition becomes true on 2027-10-26 and the rule fires an hour later,
+the date [`runbooks/renovate.md`](../runbooks/renovate.md) names. The value is a **timestamp, not a
+countdown**, so a job that stops leaves a number that still names the right expiry instead of one
+that quietly shrinks. A **`[no value]` summary** means the marker or the exporter is missing — never
+that the token is healthy. It carries `board: card`: the action is one renewal a year, and the card
+is the record of it.
+
 **`MergerfsBranchMissing`** (2026-12-10) watches the union the library is served from. `nas` presents
 six ext4 disks, `/mnt/hdd0` to `/mnt/hdd5`, as one mergerfs mount at `/mnt/storage` — mergerfs calls
 each disk in the union a **branch** — and every one of those mounts carries `nofail`, so a dead disk
@@ -581,7 +606,7 @@ from what did arrive.
 `noDataState` is `OK` on every rule whose absence is not itself the signal, `MergerfsBranchMissing`
 among them because its healthy expression returns no series at all. `Alerting` on no data is for the
 rules that must report a missing value: `LokiSilent`, `RestoreDrillOverdue`, `SnapraidParityStale`,
-`BackupCopyStale`, `SecurityStackBlind` and the five edge-VPN rules. `LokiSilent`'s expression returns
+`RenovateTokenExpiring`, `BackupCopyStale`, `SecurityStackBlind` and the five edge-VPN rules. `LokiSilent`'s expression returns
 an empty vector when no lines arrive, `RestoreDrillOverdue`'s metric disappears with its ConfigMap,
 and `SnapraidParityStale`'s disappears with the host marker — each exactly the condition it must
 report — and the others are explained at their own entries.
@@ -1069,6 +1094,16 @@ reports `firing` on the Health dashboard.
   rule would have to report its own channel. Covering it with the same expression
   (`integration=~".+"`) is possible and was declined, because the message would only ever arrive when
   Discord worked.
+- **The textfile directory's writers are not watched.** `RenovateTokenExpiring` and
+  `SnapraidParityStale` both trust a file under `/var/lib/node-exporter/textfile` on `nas`, and one
+  pod that can mount that host directory can rewrite either. There is no read-only writer and no
+  signature, by design: the alternative is an exporter with its own credential path. The directory is
+  root-owned, so the reachable set is pods that already run as root on `nas`.
+- **The Renovate token's permissions are not watched.** `RenovateTokenExpiring` reads the expiry
+  from a response header; GitHub publishes nothing about the granted permissions, so a token quietly
+  narrowed to read-only would keep the alert quiet and make Renovate fail on the first write. The
+  token's page at the provider is still the only source for its scopes, and
+  [`runbooks/renovate.md`](../runbooks/renovate.md) records them by hand.
 - **No metrics for the NFS provisioners**, and the Pi-holes' own counters are only what the
   exporter last read. Their liveness is covered since 2026-12-10: `PiholeDnsDown` probes each Pi's
   own `:53` and `PiholeExporterFailing` reads the exporter's warnings from Loki, while a rate-limit
