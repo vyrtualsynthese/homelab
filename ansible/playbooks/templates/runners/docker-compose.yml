@@ -6,6 +6,15 @@ services:
     # plus ./unbound.conf, which sets the port and the two clients allowed.
     image: klutchell/unbound:1.26.3
     container_name: unbound
+    # The image's own unbound account, uid 101 gid 102, from the first process:
+    # started as root it would have to hold SETUID/SETGID just to drop to itself,
+    # and the config runs unbound as `username: ""` because of it. 5335 is above
+    # 1024, so no capability is needed at all, unlike pihole and wg-easy (NET_ADMIN).
+    user: "101:102"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     volumes:
       # A file, not a directory: Docker creates a missing bind-mount source as a
       # directory, which would hide the shipped config and start a recursor on

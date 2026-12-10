@@ -91,6 +91,10 @@ WG_DB_MODE="600"
 # creates its database during its own start. A file that has not appeared yet is
 # waited for this long before the stack is called broken.
 WG_DB_WAIT=30
+# A recursor whose config it refused restarts in a loop, and the LAN is then
+# left with a Pi-hole that answers SERVFAIL. `setup` waits this long for the
+# fresh container to say it started before it repoints Pi-hole at it.
+UNBOUND_WAIT=20
 # Pi-hole's leaf. Its web server drops to the image's `pihole` account, which
 # is uid 1000 — the same number as HUMAN_USER on a fresh image — and it reads
 # the certificate as that account. A leaf installed 0600 root:root in a 0700
@@ -1891,6 +1895,28 @@ sync_key_drift() {
 # the mode of the copy the panel made and nothing else. Root owns it on a real
 # host because the container runs as root, so 0600 keeps every local account out
 # and the panel itself in.
+# The recursor is the only resolver in Pi-hole's path, so `setup` refuses to
+# move Pi-hole onto a new one that never started. `docker compose up -d` returns
+# when the container is created, not when unbound has read its config: a rejected
+# directive leaves a restart loop, and the log says why.
+wait_for_unbound() {
+    local waited=0
+
+    while [ "$waited" -lt "$UNBOUND_WAIT" ]; do
+        if docker logs unbound 2>&1 | grep -q "start of service"; then
+            return 0
+        fi
+        if [ "$(docker inspect -f '{{.State.Running}}' unbound 2>/dev/null || echo false)" != "true" ]; then
+            break
+        fi
+        sleep 1
+        waited=$((waited + 1))
+    done
+    echo "unbound: no 'start of service' after ${UNBOUND_WAIT}s; Pi-hole is left on its current upstream" >&2
+    echo "read 'docker compose logs unbound' before running setup again" >&2
+    return 1
+}
+
 ensure_wg_db_mode() {
     local file="$ROOT$WG_DB" mode waited=0
 
@@ -2313,6 +2339,9 @@ cmd_setup() {
     # running container until it is recreated, the same rule pihole's files
     # follow.
     write_abs "$ROOT$STACK_DIR/unbound.conf" "$(desired_unbound)"
+    # The recursor runs as uid 101 and reads this as itself, so the mode is set
+    # rather than inherited from whatever umask the run has.
+    chmod 0644 "$ROOT$STACK_DIR/unbound.conf"
     unbound_changed="$CHANGED_THIS_WRITE"
     write_abs "$ROOT/etc/netplan/50-cloud-init.yaml" "$(desired_netplan)"
     netplan_changed="$CHANGED_THIS_WRITE"
@@ -2388,6 +2417,12 @@ cmd_setup() {
         if [ "$unbound_changed" -eq 1 ]; then
             ( cd "$STACK_DIR" && docker compose up -d --force-recreate unbound >/dev/null )
             echo "stack: docker compose up -d --force-recreate unbound"
+            # Before Pi-hole is repointed below: a recursor that did not start
+            # would take the house's DNS with it, and the old upstream is still
+            # in the running container until it is recreated.
+            if ! wait_for_unbound; then
+                exit 1
+            fi
         fi
         if [ "$pihole_changed" -eq 1 ]; then
             ( cd "$STACK_DIR" && docker compose up -d --force-recreate pihole >/dev/null )
