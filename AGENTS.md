@@ -435,6 +435,7 @@ the operator wastes their turn and leaves no record of what changed.
 | n8n | `https://n8n.kub.home.ashudev.com/api/v1` — workflows, executions, credentials, tags; the key goes in the `X-N8N-API-KEY` header, not a bearer token | `N8N_API_KEY` |
 | Traefik, Grafana, anything the MCP exposes | the Kubernetes API or the app's API, read-only | the MCP ServiceAccount |
 | Vikunja | `https://vikunja.kub.local/api/v2` | `$VIKUNJA_MCP_TOKEN` (the bot `bot-opencode`), never `VIKUNJA_API_TOKEN`; the calls are in the `vikunja-board` skill |
+| Argo CD | `https://argocd.kub.internal` — Applications, sync state, operation | `$ARGOCD_AGENT_TOKEN` (read the Applications only, never sync) exported as `ARGOCD_AUTH_TOKEN`; the recipe and the rotation are in [`docs/agent-access.md`](docs/agent-access.md#argo-cd-the-agents-token-and-the-operators-sign-in) |
 | Livebox (router) | `http://192.168.1.1/ws`, the `sah` JSON API — port forwards, device list | `LIVEBOX_ADMIN_PASSWORD`; the login and the calls are in [`docs/agent-access.md`](docs/agent-access.md#the-router-and-the-login-it-takes) |
 
 - **State the call in the report**, with the endpoint and the result code, so the next agent can
@@ -444,8 +445,9 @@ the operator wastes their turn and leaves no record of what changed.
 - **A browser sign-in is the other exception.** An OIDC flow needs the human once; verify everything
   up to the redirect and ask for the click.
 - **If no token exists, say which endpoint would have done it** and file that gap as a card. Argo CD
-  is the worked example: no API token has been issued, so its API calls go through the `argocd` CLI
-  and its SSO session rather than the UI — the login and its traps are on the page linked below.
+  was the worked example until 2026-12-10: no API token had been issued, so its calls went through the
+  `argocd` CLI and the operator's 24-hour SSO session. Card #524 gave the agents a scoped account and
+  a token that does not expire; the recipe is on the page linked below.
 
 Long form, and the Argo CD sign-in: [`docs/agent-access.md`](docs/agent-access.md). The convention those
 recipes serve — that a setting has an endpoint, the worked examples that prove it, and what stays
