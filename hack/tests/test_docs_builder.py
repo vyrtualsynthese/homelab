@@ -790,6 +790,39 @@ class DocsBuilderTest(unittest.TestCase):
         config.write_text("site_name: x\nhooks: []\n", encoding="utf-8")
         self.build.config_for_build(config, src)
 
+    def test_the_render_environment_is_an_allowlist_not_a_denylist(self) -> None:
+        """A credential whose name matches no known pattern must not reach the render."""
+        originals = dict(os.environ)
+        try:
+            os.environ.update(
+                GITHUB_PAT="secret",
+                GH_APP="secret",
+                DOCS_TOKEN="secret",
+                UNRELATED_SETTING="x",
+                REPO_OWNER="example",
+            )
+            env = self.build.build_env()
+            expected = {name for name in self.build.BUILD_ENV_KEYS if name in os.environ}
+        finally:
+            os.environ.clear()
+            os.environ.update(originals)
+        # The whole contract, so a name dropped from the tuple cannot pass.
+        self.assertEqual(set(env), expected)
+        for name in (
+            "GITHUB_TOKEN",
+            "GITHUB_PAT",
+            "GH_APP",
+            "DOCS_TOKEN",
+            "UNRELATED_SETTING",
+            "HOME",
+        ):
+            self.assertNotIn(name, env)
+        self.assertEqual(env["REPO_OWNER"], "example")
+        # `zensical` is `/usr/local/bin/zensical` in the image, and an exec with
+        # no PATH searches `/bin:/usr/bin` only, so this one has to survive.
+        if "PATH" in originals:
+            self.assertEqual(env["PATH"], originals["PATH"])
+
     def test_a_duplicate_site_dir_collapses_and_a_flow_root_is_refused(self) -> None:
         """The rewrite is textual, so a config it cannot take has to say so."""
         src = self.tmp / "site-dir-cases"

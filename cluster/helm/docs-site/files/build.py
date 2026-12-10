@@ -47,9 +47,9 @@ A repository owns its own documentation, so a checkout that carries
 `mkdocs.yml` at its root is built with that file. It is not code any more:
 Zensical does not execute `hooks:`, so the file is data. It still decides where
 pages come from, and a `docs_dir` that resolves outside the checkout fails the
-pair before the build starts. The build runs as an unprivileged uid anyway, with
-every credential-shaped variable removed from its environment, so a future
-parser or an image that runs code gains nothing from the checkout.
+pair before the build starts. The build runs as an unprivileged uid anyway, and
+its environment is an allowlist (`BUILD_ENV_KEYS`), so a future parser or an
+image that runs code gains nothing from the checkout.
 
 The identity — mark, favicon, palette, no Google Fonts — is declared once in
 `mkdocs.yml.tpl`. A repository whose own `mkdocs.yml` declares no `theme:` gets
@@ -127,15 +127,6 @@ WORK_SWEEP_SECONDS = 900
 # forever costs a fetch and a build each time; the head moving is the only thing
 # that can change the answer without a human. No schedule, just a counter.
 FAILURE_LIMIT = 5
-
-# Variables a build has no use for and must never inherit. `hooks:` is Python
-# running with this process's environment, so `GITHUB_TOKEN` in reach means a
-# repository can push with the builder's identity. The names are matched, not
-# an allowlist, because an allowlist breaks the image on its next update.
-CREDENTIAL_ENV = re.compile(
-    r"(?:TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|APIKEY|API_KEY|PRIVATE_KEY|ACCESS_KEY|AUTH|_KEY$)",
-    re.IGNORECASE,
-)
 
 ENV_DEFAULTS = {
     "REPO_OWNER": "vyrtualsynthese",
@@ -723,16 +714,44 @@ def render_config(destination: Path, site_name: str, docs_dir: Path, site_dir: P
     return destination
 
 
+# Variables the render may see. This is an allowlist, not a filter of names that
+# look like secrets: a credential called `GITHUB_PAT` or `GH_APP` matches no
+# such pattern, and the render is the one thing a repository's `mkdocs.yml` is
+# parsed by. Since card 845 the whole pod runs as one uid, so a sibling process
+# can read the token out of `/proc/1/environ` whatever environment the child is
+# given; this list is the barrier that remains, and it has to be a list of what
+# the render needs rather than a guess at what it must not have.
+BUILD_ENV_KEYS = (
+    "REPO_OWNER",
+    "REFS",
+    "FULL_REBUILD_AGE",
+    "SCHEDULE",
+    "BUILDER_REVISION",
+    "SITE_ROOT",
+    "STATE",
+    # `zensical` is `/usr/local/bin/zensical` in the image, and `exec` without a
+    # PATH searches only `/bin:/usr/bin`, so dropping this breaks every build.
+    "PATH",
+    # The image sets `C.UTF-8`; the locale decides how filenames and page text
+    # are encoded, so it is part of how the site renders.
+    "LANG",
+)
+
+
 def build_env() -> dict[str, str]:
-    """This process's environment with every credential-shaped variable gone.
+    """The environment the render gets: the variables above, and nothing else.
 
     Zensical does not execute anything from the checkout, so there is no
-    repository code to hand an environment to. The strip stays anyway: the build
-    is a parser fed a repository's files, and the cost of the rule is one dict
-    comprehension. The build needs none of these: no network identity, no
-    registry login, no cloud key.
+    repository code to hand an environment to. The allowlist stays anyway: the
+    render is fed untrusted files, and a name nobody thought to deny — a PAT, an
+    app key, a cloud key — would otherwise pass through untouched. Everything
+    absent from `BUILD_ENV_KEYS` is dropped, known credential or not.
+
+    `HOME` and `XDG_CACHE_HOME` are set by `_run_zensical` into the disposable
+    checkout, because the image's `HOME` is `/root` and no unprivileged uid can
+    write there.
     """
-    return {name: value for name, value in os.environ.items() if not CREDENTIAL_ENV.search(name)}
+    return {name: os.environ[name] for name in BUILD_ENV_KEYS if name in os.environ}
 
 
 # The uid and gid the render drops to, when the builder is running as root
