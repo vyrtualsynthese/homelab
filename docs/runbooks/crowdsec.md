@@ -8,7 +8,8 @@
 > **Use it when** a chatty address is being refused, a legitimate visitor was banned, the sign-in
 > page is being hammered, a WAF alert needs reading, or the `SecurityStackBlind` alert says the stack
 > has stopped seeing anything · **Verified** partly: proof 5 ran on 2026-11-27 and was re-checked on
-> 2026-12-08, the reboot recovery on 2026-12-05, proofs 1–4 and 6–8 have not · **Kind:** how-to
+> 2026-12-08, proof 8 on 2026-12-10, the reboot recovery on 2026-12-05, proofs 1–4, 6 and 7 have
+> not · **Kind:** how-to
 >
 > **Sources** `cluster/helm/security/crowdsec/values.yaml`, `cluster/helm/authentik/values.yaml`
 > (the server's log level), `cluster/helm/platform/traefik/values.yaml` and
@@ -17,8 +18,8 @@
 > `ansible/roles/crowdsec/tasks/main.yml`, `ansible/roles/crowdsec/templates/bouncer.yaml.j2`,
 > `cluster/helm/monitoring/prometheus/values.yaml`
 
-**Status: pending — proof 5 was run on 2026-11-27 and re-checked on 2026-12-08; proofs 1–4 and 6–8
-have not been run.**
+**Status: pending — proof 5 was run on 2026-11-27 and re-checked on 2026-12-08, and proof 8 on
+2026-12-10; proofs 1–4, 6 and 7 have not been run.**
 
 Four pieces do the work. The **agent** reads logs and turns a pattern it recognises into a
 **decision** (CrowdSec's instruction to refuse one address for a while). The **LAPI** (CrowdSec's
@@ -175,16 +176,26 @@ the burst in proof 3 come from a LAN machine.
    pick two in-band rules, and send a payload for each from the same phone inside a minute. CRS
    remains out-of-band throughout: its config is in the list, and no CRS rule can block on its own.
 
+   **2026-12-10 — proved.** After ArgoCD synced `develop` `992a5909`, `appsec-acquis-config` carried
+   `appsec_configs: [crowdsecurity/appsec-default, crowdsecurity/crs]`, and the new pod's log printed
+   both configs loading and `Loaded 218 inband rules`. `https://authentik.kub.home.ashudev.com/.env`
+   answered `403` while `/` kept its `302`, and
+   `cs_appsec_rule_hits{type="inband",rule_name="crowdsecurity/vpatch-env-access"}` read `1` — four
+   CRS rules matched the same request out-of-band and blocked nothing. In a browser, the operator
+   signed in normally and a wrong password re-rendered the form. `cscli collections list` was not
+   read (the session's shell is read-only); the pod log names the same fact.
+
 ## When these were last run
 
-Proof 5 was run on 2026-11-27 and re-checked a week later, on 2026-12-08, with its command and its
-output under it. Proofs 1–4 and 6–8 have not been run, so apart from proof 5 nothing above has been
-observed on this cluster: it is what the code is meant to do, not a record of a ban. When the others
-are run, the operator writes one dated line per proof under the list above with the command and the
-output it gave, and the shelf row's status becomes `proved <date>`; in the same commit this opening
-sentence becomes the dated result, and the banner's **Verified** and this page's **Status:** line are
-replaced by that date, so a `proved` shelf row never sits above a body that still says the proofs were
-never run. One proof that fails is a fix to the chart or the role, not a note here.
+Proof 5 was run on 2026-11-27 and re-checked a week later, on 2026-12-08, and proof 8 on 2026-12-10,
+each with its command and its output under it. Proofs 1–4, 6 and 7 have not been run, so apart from
+those two nothing above has been observed on this cluster: it is what the code is meant to do, not a
+record of a ban. When the others are run, the operator writes one dated line per proof under the list
+above with the command and the output it gave, and the shelf row's status becomes `proved <date>`; in
+the same commit this opening sentence becomes the dated result, and the banner's **Verified** and
+this page's **Status:** line are replaced by that date, so a `proved` shelf row never sits above a
+body that still says the proofs were never run. One proof that fails is a fix to the chart or the
+role, not a note here.
 
 ## Undo a ban
 
