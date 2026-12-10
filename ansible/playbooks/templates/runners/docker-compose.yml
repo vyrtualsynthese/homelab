@@ -135,9 +135,26 @@ services:
   smartctl-exporter:
     image: matusnovak/prometheus-smartctl:v2.5.0
     container_name: smartctl-exporter
-    privileged: true
-    ports:
-      - "9902:9902"
+    # On the host network since 2026-12-10, not behind a published port: Docker
+    # DNATs a published port before INPUT is consulted, so ufw could not filter
+    # the one endpoint that answers with the disk's model and serial. Here the
+    # request reaches ufw like any other, and the edge rule set admits 9902 from
+    # the four cluster nodes only. The file stays byte-identical on both Pis.
+    network_mode: host
+    # smartctl reads /dev/sda through SG_IO, which needs CAP_SYS_RAWIO and
+    # nothing more. The image runs as root, and the container's root is in the
+    # `disk` group, so the mapped node is readable without DAC_OVERRIDE.
+    # `privileged` would also hand over every other device, the host's modules
+    # and /etc, which is why it is gone; measured against the v2.5.0 image on
+    # 2026-12-10, `smartctl --scan-open` opens the mapped device with this set.
+    cap_drop:
+      - ALL
+    cap_add:
+      - SYS_RAWIO
+    devices:
+      - '/dev/sda:/dev/sda'
+    security_opt:
+      - no-new-privileges:true
     restart: unless-stopped
 
 networks:

@@ -80,6 +80,11 @@ publishing it from the host firewall's blind spot. Neither needs a new component
 *Not established:* whether the house router also forwards `5000` from outside. The router's rules are
 not in git; `docs/how-it-works/network.md` lists only 80, 443, 25565, 22000 and 21027.
 
+*Corrected 2026-12-10:* both halves are closed. `5000` stopped being published on 2026-11-26 and
+Caddy's `8443` is the only socket the LAN can open there. `9902` left the published set on
+2026-12-10: the exporter now runs on the host network and the edge rule set admits it from the four
+cluster nodes alone (`ansible/roles/firewall/vars/main.yml`).
+
 ## 3. The LAN to the control plane
 
 **A finding, informational.** No host on any of the six runs a packet filter of its own. `ufw` is
@@ -148,6 +153,11 @@ an API over TCP — Pi-hole's HTTP API and the RouterOS API — and mount no dev
 needed the host; the paragraph above took the flag at face value and was wrong about `mktxp`.
 `qbittorrent` (the WireGuard interface) and `prometheus-smartctl` (the disk devices) genuinely need
 it. The exempt list is two, and the check that fails on a third is still unbuilt.
+
+*Corrected 2026-12-10:* the two edge Pis' exporter left `privileged` as well. It reads one mapped
+device (`/dev/sda`) and needs `CAP_SYS_RAWIO` for the SG_IO passthrough, nothing else, so
+`ansible/playbooks/templates/runners/docker-compose.yml` drops every capability and adds that one
+back. The list above is about the cluster's charts, where the DaemonSet still holds the flag.
 
 *Holds today:* the Docker socket is `root:docker 0660` on every host that has one and the `docker`
 group has no human member, so shell access to Docker is not an unprivileged action anywhere.

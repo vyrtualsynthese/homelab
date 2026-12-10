@@ -111,9 +111,10 @@ one record alone fails a test rather than leaving half the fleet on the other.
   the tunnel pair is what a packet carrying the tunnel's own address would need.
 - **`allow routed`, not deny.** Docker's containers egress through `FORWARD`; a deny there takes
   every one of them, Pi-hole included, off the network.
-- **What ufw never sees:** the published container ports — `51821/udp` (wg-easy), `8443/tcp`
-  (Caddy) and `9902/tcp` (smartctl-exporter). Docker's DNAT rewrites in `NAT` and `FORWARD` before
-  `INPUT` is consulted, so a ufw rule for them would filter nothing.
+- **What ufw never sees:** the published container ports — `51821/udp` (wg-easy) and `8443/tcp`
+  (Caddy). Docker's DNAT rewrites in `NAT` and `FORWARD` before `INPUT` is consulted, so a ufw rule
+  for them would filter nothing. The SMART exporter's `9902/tcp` was the third until 2026-12-10: it
+  runs on the host network now, so its rule is one of the ones ufw does filter.
 - **VRRP is a protocol, not a port.** keepalived's advertisements are IP protocol `112`, so the rule
   reads `proto vrrp` with no port, one rule per peer address and one in each direction. A `112/udp`
   rule would match nothing; `setup` applies the rule and `verify` reads it back. `ufw 0.36.1`
@@ -176,7 +177,7 @@ prints `changed=0` on a host that already matches.
   DNS4EU's unfiltered pair and to nothing else, per
   `https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-27-public-dns-is-dns4eu-unfiltered.md`.
 - **A resolver change is live.** `setup` runs `netplan apply` and restarts `systemd-resolved` when the
-  bytes moved, and recreates the bridge services (`wg-easy`, `caddy`, `smartctl-exporter`), because a
+  bytes moved, and recreates the bridge services (`wg-easy`, `caddy`, `fluent-bit`), because a
   container's `/etc/resolv.conf` is a copy taken when it is created. If both Pi-holes are down, a host
   cannot resolve, so the second address in the list is the fallback rather than a comment.
 - **The drop-in, not the packaged file.** `90-pihole-resolvers.conf` keeps resolved's stub listener

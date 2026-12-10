@@ -4,12 +4,13 @@
 # is one rule per address, not one rule per subnet of four.
 #
 # What is deliberately absent: every port a container publishes. Docker and the
-# CNI put those in NAT and FORWARD, where ufw's INPUT rules never look — 9902
-# (the exporter) on both Pis is reachable today and stays reachable after ufw is
-# on. Filtering it is a DOCKER-USER rule; a ufw rule would filter nothing and
-# read as if it filtered. The wg-easy panel's 5000 used to be the other one: it
-# is no longer published at all, and the only port the LAN can open there is
-# caddy's 8443 (2026-11-26).
+# CNI put those in NAT and FORWARD, where ufw's INPUT rules never look — caddy's
+# 8443 is reachable today and stays reachable after ufw is on. Filtering it is a
+# DOCKER-USER rule; a ufw rule would filter nothing and read as if it filtered.
+# The wg-easy panel's 5000 used to be the other one: it is no longer published at
+# all, and the only port the LAN can open there is caddy's 8443 (2026-11-26).
+# The SMART exporter's 9902 was the third until 2026-12-10, when it moved to the
+# host network and its rule below took effect.
 #
 # The other half of that split is easy to get wrong in the opposite direction: an
 # exporter with `network_mode: host` is not DNAT'd, so it *does* hit INPUT and a
@@ -108,9 +109,9 @@ firewall_rules_edge:
     source: panel
     comment: DNS for peers, from the wg-easy container after masquerade
   # Host-network exporters: not DNAT'd, so they reach INPUT. Prometheus on `nas`
-  # scrapes both of these on both Pis (the third target there, 9902, is a
-  # published container port and needs nothing), and a missing rule shows up only
-  # as a target that stops answering.
+  # scrapes all three on both Pis — 9902 joined them on 2026-12-10, when a
+  # published port kept it outside ufw entirely — and a missing rule shows up
+  # only as a target that stops answering.
   - port: 9100
     proto: tcp
     source: nodes
@@ -119,6 +120,10 @@ firewall_rules_edge:
     proto: tcp
     source: nodes
     comment: the Docker metrics endpoint daemon.json opens on 0.0.0.0
+  - port: 9902
+    proto: tcp
+    source: nodes
+    comment: the SMART exporter, scraped by a pod that egresses as its node
   # VRRP is IP protocol 112, not a port: `port 112 proto udp` matches nothing,
   # because a port only exists inside TCP or UDP. keepalived on the two Pis
   # advertises the one address they share, so the rule names the protocol and

@@ -264,7 +264,7 @@ ansible-playbook playbooks/site.yml --limit rbp1 --check   # expected: changed=0
 **9. Prove it.**
 
 ```bash
-docker compose -f /home/vronteix/dockers/docker-compose.yml ps   # four services running
+docker compose -f /home/vronteix/dockers/docker-compose.yml ps   # six services running
 dig @192.168.1.38 <a LAN name> +short                            # Pi-hole answers
 dig @192.168.1.38 example.com +short                             # and resolution works
 resolvectl query example.com                                     # the host asks Pi-hole, not a public resolver
