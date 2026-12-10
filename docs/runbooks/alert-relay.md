@@ -5,10 +5,10 @@
 > with the fix work it spawned; neither moves a card on its own, and neither closes one.
 >
 > **Use it when** a Grafana alert should reach the board, a card never appeared, or you are changing
-> what the relay does · **Verified** 2026-11-25 · **Kind:** how-to
+> what the relay does · **Verified** 2026-12-10 · **Kind:** how-to
 >
-> **Sources** the live contact point and routing tree read from Grafana's API, and
-> `cluster/helm/monitoring/alert-relay/`
+> **Sources** the live contact point and routing tree read from Grafana's API on 2026-11-25 and
+> 2026-12-10, and `cluster/helm/monitoring/alert-relay/`
 
 Date: 2026-11-16
 
@@ -450,8 +450,8 @@ Then trash the probe cards, the probe fix and the probe jobs.
 | Logs `failed: 401` | The bot's token is wrong or expired | Re-mint it, restart the Deployment |
 | Grafana reports 401, and the relay logs `refused: no valid bearer token from …` | The delivery carried no credential, or a different one from the relay's. Nothing was written | Compare the two sides: read `RELAY_TOKEN` from the vault, re-patch the Secret from it, and rewrite the contact point (Step 4). Never edit just one of them |
 | Logs `failed: 404` | `vikunja.project` does not match the `alerts` project id | Check the project, update `values.yaml` |
-| Grafana reports a failed delivery | The relay is down or the Service name is wrong | `kubectl -n monitoring logs deploy/alert-relay` |
-| Cards stop appearing, everything else looks fine | The relay is the single point of failure, and this is what that looks like | Accepted in the design; check the pod |
+| Grafana reports a failed delivery | The relay is down, the Service name is wrong, or the delivery carried a credential the relay refuses. `GrafanaRelayDeliveryFailing` raises this on Discord within one group interval (≤5 min) and deliberately sends nothing to the relay, which is the path that is broken | `kubectl -n monitoring logs deploy/alert-relay`: `refused: no valid bearer token` is the two credentials disagreeing (the row above), an empty log is the URL, the Service or the pod |
+| Cards stop appearing, everything else looks fine | The relay is the single point of failure, and this is what that looks like. `GrafanaRelayDeliveryFailing` is the notice, on Discord only | Check the pod and the contact point (the row above) |
 | **The relay log is empty, not even an `opened`** | Grafana never dispatched: the fault is in the routing tree, not the relay | Read `GET /api/alertmanager/grafana/api/v2/status` and check the rule's route |
 | Job `alert-relay-lifecycle` Failed | A card could not be read or moved. `failed #N: HTTP Error 403` is a missing share on that card's board; `failed #N: fix #M carries no bucket` means the fix read returned no column at all. The `JobFailed` rule raises a warning on Discord after five minutes — a retry that succeeds raises nothing, because the rule requires no successful pod in the same Job | `kubectl -n monitoring logs job/<job>`; the line `failed #<id>: …` names the card. Fix the share (or the read), then run a pass by hand |
 | Job Failed with a traceback and no `failed #` line | The board itself could not be read: `GET …/buckets/tasks` answered non-2xx, so no card was even inspected | `kubectl -n monitoring logs job/<job>`; check the `alerts` share and the Service name |
