@@ -531,13 +531,14 @@ def test_the_page_names_every_role():
 
 
 def test_the_edge_firewall_keeps_the_host_exporters_reachable():
-    """9100 and 9323 are `network_mode: host`, so unlike a published container
-    port they reach INPUT. Prometheus scrapes both on both Pis; default deny
-    without a rule takes them off the monitoring silently."""
+    """9100, 9323 and 9902 are `network_mode: host`, so unlike a published
+    container port they reach INPUT. Prometheus scrapes all three on both Pis;
+    default deny without a rule takes them off the monitoring silently."""
     rules = yaml.safe_load((ANSIBLE / "roles/firewall/vars/main.yml").read_text())
     edge = {(r.get("port"), r["proto"]): r["source"] for r in rules["firewall_rules_edge"]}
     assert edge[(9100, "tcp")] == "nodes"
     assert edge[(9323, "tcp")] == "nodes"
+    assert edge[(9902, "tcp")] == "nodes"
 
 
 def test_no_firewall_comment_carries_a_quote_ufw_would_read():

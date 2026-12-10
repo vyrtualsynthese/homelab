@@ -1164,9 +1164,10 @@ ensure_sshd_policy() {
 #
 # What is deliberately absent: every port a container publishes. Docker's DNAT
 # and the CNI rewrite in NAT and FORWARD before INPUT is consulted, so 51821/udp
-# (wg-easy) and 8443/tcp (caddy) are governed by Docker, not by this file, and
-# 9902/tcp (smartctl-exporter) stays reachable whether ufw is on or off. A rule
-# here would filter nothing and read as protection.
+# (wg-easy) and 8443/tcp (caddy) are governed by Docker, not by this file. A rule
+# here would filter nothing and read as protection. The SMART exporter's
+# 9902/tcp was the third until 2026-12-10: it runs on the host network now, so
+# its request reaches INPUT and the rule below is what admits Prometheus.
 #
 # 443 is here because Pi-hole is the other case: it runs with network_mode: host,
 # so its HTTPS panel reaches INPUT, and `hack/check_pihole_parity.py` dials it.
@@ -1174,8 +1175,8 @@ ensure_sshd_policy() {
 # before it leaves, so ufw sees `172.30.0.2` and the four tunnel rules match
 # nothing today; the two `panel` rules are what let a peer reach Pi-hole, and
 # without them the remote client has no resolver at all.
-# 9100 and 9323 are host-network exporters that Prometheus scrapes from a pod
-# egressing as `nas`; the failure without a rule is silent.
+# 9100, 9323 and 9902 are host-network exporters that Prometheus scrapes from a
+# pod egressing as `nas`; the failure without a rule is silent.
 #
 # VRRP is a protocol, not a port: the port field is empty for that row, and
 # `ufw_rule_line` drops `to any port` when it is. The source is the other edge
@@ -1195,6 +1196,7 @@ firewall_rule_table() {
 53|udp|panel|DNS for peers, from the wg-easy container after masquerade
 9100|tcp|nodes|node-exporter, scraped by a pod that egresses as its node
 9323|tcp|nodes|the Docker metrics endpoint daemon.json opens on 0.0.0.0
+9902|tcp|nodes|the SMART exporter, scraped by a pod that egresses as its node
 |vrrp|peer|VRRP advertisements from the other edge host
 EOF
 }
@@ -2095,9 +2097,10 @@ cmd_render() {
     else
         echo "nothing: ufw names every protocol in this set, so setup applies the rules above"
     fi
-    echo "never reaches ufw: $WG_UDP_PORT/udp (wg-easy), 8443/tcp (caddy) and"
-    echo "9902/tcp (smartctl-exporter) are published by Docker, which DNATs in NAT"
-    echo "and FORWARD before INPUT; a ufw rule for them would filter nothing"
+    echo "never reaches ufw: $WG_UDP_PORT/udp (wg-easy) and 8443/tcp (caddy) are published"
+    echo "by Docker, which DNATs in NAT and FORWARD before INPUT; a ufw rule for them"
+    echo "would filter nothing. 9902/tcp (smartctl-exporter) is on the host network since"
+    echo "2026-12-10, so it is one of the rules above."
     echo "--- $KEEPALIVED_CONF"
     desired_keepalived "$host"
     echo "--- $WG_LIB/wg-vrrp-notify.sh"
@@ -2383,14 +2386,14 @@ cmd_setup() {
             ( cd "$STACK_DIR" && docker compose up -d --force-recreate fluent-bit >/dev/null )
             echo "stack: docker compose up -d --force-recreate fluent-bit"
         fi
-        # The four bridge services are the ones that resolve names through the
-        # host's file rather than Pi-hole answering for them; pihole and
-        # node_exporter share the host's namespace and need no recreate. The
-        # shipper is the most resolution-dependent of the four: it must reach
-        # loki.kub.internal.
+        # The three bridge services are the ones that resolve names through the
+        # host's file rather than Pi-hole answering for them; pihole,
+        # node_exporter and smartctl-exporter share the host's namespace and
+        # need no recreate. The shipper is the most resolution-dependent of the
+        # three: it must reach loki.kub.internal.
         if [ "$netplan_changed" -eq 1 ] || [ "$resolved_changed" -eq 1 ]; then
-            ( cd "$STACK_DIR" && docker compose up -d --force-recreate wg-easy caddy smartctl-exporter fluent-bit >/dev/null )
-            echo "stack: docker compose up -d --force-recreate wg-easy caddy smartctl-exporter fluent-bit"
+            ( cd "$STACK_DIR" && docker compose up -d --force-recreate wg-easy caddy fluent-bit >/dev/null )
+            echo "stack: docker compose up -d --force-recreate wg-easy caddy fluent-bit"
         fi
     else
         echo "stack: not started (PI_ROOT is set)"

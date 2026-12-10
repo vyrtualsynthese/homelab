@@ -109,6 +109,26 @@ def test_the_panel_is_not_published_and_caddy_is_the_only_way_in():
     ), "the series the edge scripts publish are read by no one otherwise"
 
 
+def test_the_smart_exporter_runs_unprivileged_with_one_device():
+    """The security finding behind #578: the exporter was `privileged: true` and
+    published 9902 on every interface. smartctl needs CAP_SYS_RAWIO for the
+    SG_IO passthrough and the one device node; a published port is DNAT'd before
+    ufw, so the endpoint answered the whole LAN with the disk's serial."""
+    compose = yaml.safe_load(
+        (REPO / "ansible/playbooks/templates/runners/docker-compose.yml").read_text()
+    )
+    exporter = compose["services"]["smartctl-exporter"]
+    assert "privileged" not in exporter
+    assert "ports" not in exporter
+    assert exporter["network_mode"] == "host", (
+        "a published port would keep it outside ufw's INPUT chain"
+    )
+    assert exporter["cap_drop"] == ["ALL"]
+    assert exporter["cap_add"] == ["SYS_RAWIO"]
+    assert exporter["devices"] == ["/dev/sda:/dev/sda"]
+    assert exporter["security_opt"] == ["no-new-privileges:true"]
+
+
 def test_the_pihole_panel_serves_a_leaf_from_the_internal_ca():
     """Pi-hole minted its own CN=pi.hole leaf, and both hosts presented the same
     one, so no client could verify it against the address it dialled. Each host
@@ -928,7 +948,7 @@ def test_every_setup_flag_is_initialised():
     }
     for flag in sorted(used):
         assert f"{flag}=0" in local, flag
-    assert "--force-recreate wg-easy caddy smartctl-exporter fluent-bit" in text
+    assert "--force-recreate wg-easy caddy fluent-bit" in text
 
 
 def test_the_shared_settings_turn_on_the_dnsmasq_include():
@@ -1241,10 +1261,15 @@ def test_the_edge_rule_set_admits_dns_from_the_panel_network():
 
 def test_render_names_the_published_ports_ufw_never_sees():
     """A rule that filters nothing reads as protection, so the ports Docker
-    DNATs are named next to the ones ufw does filter."""
+    DNATs are named next to the ones ufw does filter. The SMART exporter left
+    that list on 2026-12-10: it runs on the host network, so 9902 is a real ufw
+    rule now, not a published port."""
     block = rendered_section("rbp0", FIREWALL_HEADER)
-    for port in ("51821/udp", "8443/tcp", "9902/tcp"):
+    for port in ("51821/udp", "8443/tcp"):
         assert port in block, port
+    assert "9902/tcp (smartctl-exporter) are published" not in block
+    assert "9902/tcp (smartctl-exporter) is on the host network" in block
+    assert "to any port 9902 proto tcp comment 'the SMART exporter, scraped by a pod that egresses as its node'" in block
 
 
 def test_setup_leaves_the_firewall_alone_under_a_fixture(tmp_path):
@@ -1354,7 +1379,7 @@ def test_ensure_firewall_applies_every_rule_and_is_idempotent(tmp_path):
     out = subprocess.run(["bash", "-c", code], capture_output=True, text=True, env=env)
 
     assert out.returncode == 0, out.stderr
-    assert "first=22" in out.stdout, out.stdout  # 20 rules, the defaults, the enable
+    assert "first=26" in out.stdout, out.stdout  # 24 rules, the defaults, the enable
     assert "second=0" in out.stdout, out.stdout
     assert sorted((state / "added").read_text().splitlines()) == sorted(
         firewall_commands()
@@ -1424,7 +1449,7 @@ def test_a_protocol_ufw_has_no_name_for_is_written_by_number_into_before_rules(t
     out = run_ensure_firewall(env, times=2)
     text = before_rules.read_text()
 
-    assert "turn0=22" in out, out  # 19 named rules, the block, the defaults, the enable
+    assert "turn0=26" in out, out  # 23 named rules, the block, the defaults, the enable
     assert "turn1=0" in out, out
     assert text.count("### BEGIN") == 1, text
     assert "-A ufw-before-input -p 112 -s 192.168.1.22 -j ACCEPT" in text, text

@@ -4,9 +4,11 @@
 #
 # 1. **Published container ports.** Docker's DNAT and the CNI's portmap rewrite
 #    in NAT and FORWARD before INPUT is consulted. On the Pis that is 8443
-#    (caddy, the wg-easy panel's only door) and 9902; on the nodes, every
-#    NodePort. What governs them is DOCKER-USER and the cluster's own policy,
-#    not this file.
+#    (caddy, the wg-easy panel's only door); on the nodes, every NodePort. What
+#    governs them is DOCKER-USER and the cluster's own policy, not this file.
+#    The SMART exporter was the Pis' other one until 2026-12-10: it runs on the
+#    host network now, so its 9902 reaches INPUT and the rule set below filters
+#    it like any other port.
 # 2. **Traffic between pods, and pod egress.** `routed` stays ALLOW below for
 #    exactly that reason: a deny there takes every pod off the network.
 - name: Install ufw where it is absent
