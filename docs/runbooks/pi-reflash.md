@@ -223,9 +223,10 @@ A reflashed image is already close to that state, and the script is what settles
 `user-data` sets `ssh_pwauth: false` and `sudo: ALL=(ALL) PASSWD:ALL`, so it has no password login and no
 grant. An image written before this record still carries cloud-init's `50-cloud-init.conf` with
 `PasswordAuthentication yes` and the hand-added `%admins` line, and `setup` is what removes them — `verify`
-names any of it that comes back. **After `setup`, `sudo` on a Pi asks for `vronteix`'s password**: the
-grant is gone, and there is no automation account there until the Pis are reflashed (card #481), so the
-operator is the only one who runs root commands on these hosts.
+names any of it that comes back. `setup` also writes `/etc/sudoers.d/00-homelab-automation` when the
+grant is absent, and `verify` names that file and the missing `ansible` account. **After `setup`,
+`sudo` on a Pi asks for `vronteix`'s password**: the `%admins` grant is gone and the `ansible` account
+does not exist until step 8 creates it — the `verify` after step 8 is the one whose exit code counts.
 
 A fresh image also has no container runtime, and `setup` installs that too: `docker-ce`, `docker-ce-cli`,
 `containerd.io` and `docker-compose-plugin` from Docker's own repository, then `vronteix` into the `docker`
@@ -261,6 +262,11 @@ ansible-playbook playbooks/site.yml --limit rbp1 -e ansible_user=vronteix --tags
 ansible-playbook playbooks/site.yml --limit rbp1
 ansible-playbook playbooks/site.yml --limit rbp1 --check   # expected: changed=0
 ```
+
+The first run creates the account and writes the keys `trusted_ssh_keys` declares; both runs write
+`/etc/sudoers.d/00-homelab-automation`, which `hosts-pi.sh setup` already left in place with the same
+grant line. The `--check` run is the proof that the two records agree, and that the `verify` after
+step 8 passes.
 
 **9. Prove it.**
 
