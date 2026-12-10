@@ -5,7 +5,7 @@
 > how to change the schedule.
 >
 > **Use it when** Renovate has not opened its usual pull requests, its token has to be rotated, or
-> the nightly slot has to move · **Verified** 2026-11-26 ·
+> the nightly slot has to move · **Verified** 2026-12-10 ·
 > **Kind:** how-to · **Sources** `.github/renovate.json`, `cluster/helm/renovate/`,
 > `cluster/argocd/projects/`.
 
@@ -20,10 +20,10 @@ Status: **proved 2026-11-19** — the hand-triggered run described below is its 
 Renovate reads `.github/renovate.json` and looks for pins with a set of managers. Each one owns a
 different place where a version is written:
 
-| Manager | What it reads | Scope, 2026-11-19 |
+| Manager | What it reads | Scope |
 |---|---|---|
 | `helm-values` | every `cluster/helm/**/values.yaml`: an `image:` block, and a single-string `image: repo:tag` | 79 images |
-| custom regex, values | a `# renovate: datasource=… depName=…` line above a `version`, `appVersion`, `initTag`, `dockerTag` or `tag` key | qBittorrent's VueTorrent release, the Alpine base of its installer, and n8n's tag |
+| custom regex, values | a `# renovate: datasource=… depName=…` line above a `version`, `appVersion`, `initTag`, `dockerTag` or `tag` key | qBittorrent's VueTorrent release, the Alpine base of its installer, n8n's tag, and the five GPU Operator images |
 | custom regex, templates | a literal `image: repo:tag` under `cluster/helm/**/templates/**` | five init containers and Authentik's kubectl hook |
 | `helmv3` | `dependencies:` in every `Chart.yaml` | 11 chart versions |
 | `argocd` | `targetRevision:` on a `chart:` in the Applications | the NFS provisioner chart, in two Applications |
@@ -36,7 +36,7 @@ sees it, and moving it to a newer release is the procedure in
 [`traefik-release.md`](traefik-release.md#the-crowdsec-plugin) — a person's step, with the tag and
 the commit recorded beside it.
 
-Three of the rules in that file exist because of a failure, and they read as arbitrary without it:
+Four of the rules in that file exist because of a failure, and they read as arbitrary without it:
 
 - **LinuxServer tags.** The publisher writes the image build after the app version (`1.30.4-ls332`),
   and Docker's default versioning reads `-ls332` as a compatibility suffix. Renovate never crosses
@@ -64,6 +64,17 @@ Three of the rules in that file exist because of a failure, and they read as arb
   the default versioning reads the letters in `n8n@2.48.6` as the number 8, then judges every release
   a major jump and hides all of them. The lookup on 2026-11-19 offered `2.48.6`, the newest stable,
   and nothing from the `2.49.x` or `3.x` prerelease lines.
+- **The GPU Operator's images are read by annotation, not by the helm-values manager.** The NVIDIA
+  chart pins each image as three keys, `repository`, `image` and `version`. The helm-values manager
+  joins `image:` with the sibling `version:` and drops the `repository:` beside it, so it looked up
+  the bare names — `gpu-operator`, `container-toolkit`, `k8s-device-plugin`, `dcgm-exporter`,
+  `k8s-mig-manager` — on Docker Hub, where none of them exists. The nightly run logged six lookup
+  failures and offered no update for any of them (issue #135). Each `version:` in
+  `cluster/helm/platform/gpu-operator/values.yaml` now carries an annotation naming the full
+  `nvcr.io/…` path, the bare names are switched off in `packageRules`, and an image used by two
+  components carries the annotation twice so one branch moves both. FileBrowser's annotation names
+  `ghcr.io/gtsteffaniak/filebrowser` for the same reason: a depName without its registry is looked up
+  on Docker Hub.
 
 **`appVersion` does not move with the tag.** The docker manager owns `image.tag` in `values.yaml` and
 reads nothing in `Chart.yaml` but `dependencies:`, so a version bump merges with `appVersion` behind
