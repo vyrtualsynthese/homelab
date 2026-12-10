@@ -44,6 +44,14 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.vikunja.secretName }}
                   key: {{ .Values.vikunja.secretKey }}
+            # Required, not optional: a missing key must stop the pod loudly. A
+            # relay without its credential would answer 401 to every genuine
+            # delivery, which looks like a broken Grafana rather than a bad seat.
+            - name: RELAY_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.auth.secretName }}
+                  key: {{ .Values.auth.secretKey }}
           ports:
             - name: http
               containerPort: {{ .Values.service.port }}

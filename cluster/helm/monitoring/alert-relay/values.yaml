@@ -23,6 +23,13 @@ vikunja:
   secretName: alert-relay
   secretKey: TOKEN
 
+# The bearer token Grafana presents on POST /alert. A second key in the same
+# Secret as the board token: they have different owners and different lifetimes,
+# and neither rotation should force the other.
+auth:
+  secretName: alert-relay
+  secretKey: RELAY_TOKEN
+
 service:
   port: 8080
 
