@@ -106,17 +106,17 @@ def parse_rendered_routes(documents: str, app: str, namespace: str) -> list[Rout
 
 
 def _ingress_kind_counts(documents: str) -> tuple[int, int]:
-    """Objects a chart renders: those that are `IngressRoute`, and those of any `Ingress` kind.
+    """Objects a chart renders: the HTTP routes, and the layer-4 ones.
 
-    The second is what `hack/check-exposure.sh` counts, which is why it is larger: its grep is
-    `^kind: Ingress`, so an `IngressClass` or an `IngressRouteTCP` lands in the same total.
+    These are the two counts `hack/check-exposure.sh` prints, because they are the two sets the
+    checker reads. `IngressClass` is neither, which is why it is no longer counted.
     """
     kinds = [
         doc.get("kind") for doc in yaml.safe_load_all(documents) if isinstance(doc, dict)
     ]
     return (
         sum(1 for kind in kinds if kind == "IngressRoute"),
-        sum(1 for kind in kinds if isinstance(kind, str) and kind.startswith("Ingress")),
+        sum(1 for kind in kinds if kind in ("IngressRouteTCP", "IngressRouteUDP")),
     )
 
 
@@ -301,7 +301,7 @@ def render_routes(root: pathlib.Path, live_ingress_routes: int = LIVE_INGRESS_RO
     """
     routes: list[Route] = []
     objects = 0
-    ingress_objects = 0
+    l4_objects = 0
     apps: set[str] = set()
     for name, (namespace, chart_rel) in sorted(applications(root).items()):
         chart_dir = root / chart_rel
@@ -316,9 +316,9 @@ def render_routes(root: pathlib.Path, live_ingress_routes: int = LIVE_INGRESS_RO
         if not _declares_a_route(chart_dir):
             continue
         manifest = render_chart(chart_dir)
-        chart_objects, chart_ingress = _ingress_kind_counts(manifest)
+        chart_objects, chart_l4 = _ingress_kind_counts(manifest)
         objects += chart_objects
-        ingress_objects += chart_ingress
+        l4_objects += chart_l4
         rendered = parse_rendered_routes(manifest, name, namespace)
         if rendered:
             apps.add(name)
@@ -369,9 +369,11 @@ def render_routes(root: pathlib.Path, live_ingress_routes: int = LIVE_INGRESS_RO
         "`cluster/helm/security/security-exporter/values.yaml`. One internal route is an API rather",
         "than a page: `loki.kub.internal` serves Loki's query API and its query frontend, and the logs are",
         "read in Grafana. The `IngressRouteTCP` and `IngressRouteUDP` entries Syncthing and Minecraft",
-        "declare match on `HostSNI(*)`, carry no hostname, and are therefore not rows here — which is",
-        f"why `hack/check-exposure.sh` prints `checked: {ingress_objects} routes`: its grep takes",
-        "`IngressClass` and the TCP/UDP objects as well, and none of them is an `IngressRoute`.",
+        "declare match on `HostSNI(*)`, carry no hostname, and are therefore not rows here. They are",
+        "checked all the same, as layer 4 rather than by hostname: `hack/check-exposure.sh` prints",
+        f"`checked: {objects} routes` for the `IngressRoute` objects and `{l4_objects} L4 routes` beside",
+        "it, and the checker passes an L4 route only when its entry point is on the forwarded list in",
+        "`hack/check_exposure.py`.",
         "How a request arrives, what the gate does and which certificate answers the handshake are",
         "[how it works](../how-it-works/network.md); who signs in where is",
         "[the SSO matrix](sso-applications.md). `Public?` is what `hack/check_exposure.py` allows.",
