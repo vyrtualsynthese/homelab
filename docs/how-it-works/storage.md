@@ -8,7 +8,8 @@
 > a backup would save · **Verified** 2026-11-25 · **Kind:** explanation
 >
 > **Sources** `cluster/helm/media-stack/qbittorrent/values.yaml`,
-> `cluster/helm/backup/values.yaml`, `ansible/roles/nfs/templates/exports.j2`, the live
+> `cluster/helm/backup/values.yaml`, `ansible/roles/nfs/templates/exports.j2`,
+> `ansible/roles/disks/defaults/main.yml`, `ansible/roles/union/defaults/main.yml`, the live
 > `StorageClass` and `PersistentVolume` objects
 
 ## Two storage worlds
@@ -19,6 +20,16 @@
 
 **Shared media** goes on an NFS class: a directory that already exists on a `nas` export, mounted by
 whichever pod reads it, so one library serves them all.
+
+On `nas` those exports are one folder that is really six disks: `/mnt/hdd0` to `/mnt/hdd5`, each an
+ext4 filesystem, presented as a single mergerfs **union** at `/mnt/storage` — each disk in the union
+is a **branch** in mergerfs's words — with a SnapRAID copy — the **parity** — above them. Every one
+of the six mounts carries `nofail`, so a disk that dies no
+longer keeps `nas` from booting. The price is that the union comes up with one branch fewer: the media
+on the missing disk is invisible through `/mnt/storage`, and nothing about the union looks broken,
+it just has less room. `MergerfsBranchMissing` is the rule that says so
+([alerts](../reference/alerts.md#alerting)); it reads the six mounts and the union's own size, so a
+branch that is not mounted and a mounted disk the union left out both reach a person.
 
 A `local-path` directory is a path on one node's filesystem, so a pod elsewhere cannot mount it —
 hence the pinning rule in [nodes.md](nodes.md). NFS serves one copy to many readers; replicated
