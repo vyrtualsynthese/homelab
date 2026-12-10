@@ -7,7 +7,8 @@
 > **Use it when** you are about to ask the operator to click something in an app's UI, a call answered
 > `401` or `403` and the next move looks like theirs, or you need to know what the agent may read from
 > the cluster · **Verified** 2026-11-26 for the cluster identity, 2026-12-10 for the Argo CD
-> credential and sign-in, 2026-12-10 for the router · **Kind:** how-to
+> credential and sign-in, 2026-12-10 for the router, 2026-12-10 for the token rotation's facts (its
+> procedure untried) · **Kind:** how-to
 >
 > **Sources** `~/.config/secrets/homelab.env`, `kubectl/mcp-readonly-rbac.yaml`,
 > `~/.kube/mcp-readonly.yaml`, `~/.config/argocd/config`, `cluster/helm/argocd/values.yaml`,
@@ -55,6 +56,51 @@ KUBECONFIG=~/.kube/mcp-readonly.yaml kubectl auth can-i list secrets -n kube-sys
 The same read is what lets a session audit the rest: `kubectl get clusterrolebinding -o wide` names
 every cluster-admin on the cluster, and on 2026-11-26 the only two left were the built-in
 `system:masters` one and the upgrade controller's.
+
+## The token, and its rotation
+
+The token in `~/.kube/mcp-readonly.yaml` never expires, by design: the identity reads no Secret on
+any namespace, and outside the cluster the value is written down only in the operator's kubeconfig,
+mode `0600` — the cluster's own copy is `kube-system/opencode-mcp-token`. A token that expired on its
+own would stop every agent shell at an unpredictable moment and report it as an authentication error.
+**Rotate it on 2027-12-10, then yearly on the same day.** Never print the kubeconfig into a session: a
+shell command can read the file even though the agent's file tools refuse `~/.kube`, and a token
+echoed into a transcript is a copy until the next rotation.
+
+Rotate by recreating the ServiceAccount, not just the Secret. The token is signed and names the
+account's unique id (UID), so deleting the Secret and minting another leaves the old token valid: the
+cluster asks only whether an account with that UID still exists. Deleting the account is what revokes
+it, and the bindings name the account, so `kubectl apply` restores them unchanged.
+
+With the operator's admin kubeconfig:
+
+```bash
+kubectl -n kube-system delete serviceaccount opencode-mcp     # revokes every token minted for it
+kubectl -n kube-system delete secret opencode-mcp-token --ignore-not-found
+kubectl apply -f kubectl/mcp-readonly-rbac.yaml               # recreates the account and an empty Secret
+TOKEN=$(kubectl -n kube-system get secret opencode-mcp-token -o jsonpath='{.data.token}' | base64 -d)
+kubectl config set-credentials opencode-mcp --token="$TOKEN" --kubeconfig="$HOME/.kube/mcp-readonly.yaml"
+unset TOKEN
+```
+
+The apply creates an empty Secret, which the token controller fills for the new account a moment
+later; if the `get` prints nothing, wait a second and run the last three lines again. The token never
+reaches the terminal: the variable is expanded inside the `set-credentials` call and unset after.
+Deleting the account leaves every agent shell unauthenticated until the kubeconfig is updated, so
+finish the block in one sitting.
+
+There is no way back once the account is gone: the token the previous kubeconfig holds names an
+account that no longer exists and answers `Unauthorized` for ever. If the last step fails, read the
+Secret again with the admin kubeconfig and repeat it.
+
+Prove both halves:
+
+```bash
+KUBECONFIG=~/.kube/mcp-readonly.yaml kubectl auth whoami                              # the account, again
+kubectl -n kube-system get serviceaccount opencode-mcp -o jsonpath='{.metadata.uid}'   # a new UID
+```
+
+A token from before the rotation now answers `Unauthorized`, which is the success.
 
 ## Argo CD: the agent's token, and the operator's sign-in
 
