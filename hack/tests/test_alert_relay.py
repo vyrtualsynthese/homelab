@@ -85,6 +85,70 @@ class RenderTests(unittest.TestCase):
         self.assertTrue(body.startswith("repo: vyrtualsynthese/homelab\n"))
         self.assertIn("Alert key: g1", body)
 
+
+def one_alert(address, status, starts_at, summary):
+    return {
+        "status": status,
+        "fingerprint": address,
+        "startsAt": starts_at,
+        "generatorURL": "https://grafana.kub.local/alerting/rule/1",
+        "labels": {"alertname": "SecurityAttackSustained", "severity": "critical",
+                   "instance": address},
+        "annotations": {"summary": summary},
+    }
+
+
+def repeat_group(alerts):
+    return {"status": "firing", "groupKey": "g-repeat", "title": "[FIRING:2] Security",
+            "alerts": alerts}
+
+
+class RepeatGroupTests(unittest.TestCase):
+    """A repeat groups alerts that started at different times, and the first one is
+    often the shortest — card #768 was named after an address refused twice."""
+
+    def group(self):
+        return repeat_group([
+            one_alert("45.138.12.215", "resolved", "2026-11-25T16:32:30Z",
+                      "45.138.12.215 was refused 2 times in 10 minutes"),
+            one_alert("43.130.174.156", "firing", "2026-11-25T17:20:30Z",
+                      "43.130.174.156 was refused 126 times in 10 minutes"),
+            one_alert("72.146.28.43", "firing", "2026-11-25T17:21:30Z",
+                      "72.146.28.43 was refused 122 times in 10 minutes"),
+        ])
+
+    def test_the_title_names_the_latest_firing_alert(self):
+        self.assertEqual(relay.render_title(self.group()),
+                         "SecurityAttackSustained on 72.146.28.43")
+
+    def test_the_body_shows_the_alert_the_title_names(self):
+        body = relay.render_body(self.group(), "g1")
+        self.assertIn("Started: 2026-11-25T17:21:30Z", body)
+        self.assertIn("72.146.28.43 was refused 122 times", body)
+        self.assertNotIn("45.138.12.215 was refused", body)
+
+    def test_the_body_says_more_alerts_carry_the_incident(self):
+        body = relay.render_body(self.group(), "g1")
+        self.assertIn("3 alerts", body)
+        self.assertNotIn("the first is shown", body)
+
+    def test_a_group_with_no_firing_alert_falls_back_to_the_first(self):
+        p = repeat_group([
+            one_alert("45.138.12.215", "resolved", "2026-11-25T16:32:30Z", "first"),
+            one_alert("72.146.28.43", "resolved", "2026-11-25T17:21:30Z", "second"),
+        ])
+        self.assertEqual(relay.render_title(p),
+                         "SecurityAttackSustained on 45.138.12.215")
+
+    def test_a_firing_alert_without_starts_at_does_not_beat_one_with_it(self):
+        p = repeat_group([
+            {"status": "firing", "labels": {"alertname": "SecurityAttackSustained"},
+             "annotations": {"summary": "undated"}},
+            one_alert("72.146.28.43", "firing", "2026-11-25T17:21:30Z", "dated"),
+        ])
+        self.assertEqual(relay.render_title(p),
+                         "SecurityAttackSustained on 72.146.28.43")
+
     def test_body_carries_the_slug_and_the_raw_group(self):
         p = payload(group='{}/{alertname="DiskFull"}:{alertname="DiskFull", instance="nas"}')
         body = relay.render_body(p, relay.key_slug(p))

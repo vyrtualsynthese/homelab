@@ -26,6 +26,7 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 BOARD_NOTE = "Opened by the alert relay from Grafana. `bot-alertmanager` wrote it."
@@ -68,10 +69,37 @@ def key_slug(payload: dict) -> str:
     return hashlib.sha256(incident_key(payload).encode()).hexdigest()[:16]
 
 
-def render_title(payload: dict) -> str:
-    """What the card is called: the rule, and where it fired."""
+def _starts_at(alert: dict) -> datetime:
+    """When an alert started, in UTC; a body with no parseable time sorts first.
+
+    Grafana writes startsAt as RFC 3339. An undated alert is a hand-made payload,
+    and it must not outrank a dated firing one.
+    """
+    raw = str(alert.get("startsAt") or "")
+    try:
+        moment = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return datetime.min.replace(tzinfo=timezone.utc)
+    return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
+
+
+def primary_alert(payload: dict) -> dict:
+    """The alert the card is named after: the newest one still firing.
+
+    An incident's repeat groups alerts that started at different times, and the
+    first is often the briefest — one address refused twice before a sustained
+    attack. Naming the card after it points the reader at the wrong row, so the
+    title, the body and the annotations all read this alert. A group with nothing
+    firing falls back to its first alert, which is all there is.
+    """
     alerts = payload.get("alerts") or [{}]
-    labels = alerts[0].get("labels") or {}
+    firing = [a for a in alerts if str(a.get("status") or "").lower() == "firing"]
+    return max(firing, key=_starts_at) if firing else alerts[0]
+
+
+def render_title(payload: dict) -> str:
+    """What the card is called: the rule, and where the newest firing alert fired."""
+    labels = primary_alert(payload).get("labels") or {}
     rule = labels.get("alertname") or payload.get("title") or "Grafana alert"
     # host first: a real alert carries instance=10.42.1.198:9902 (the scrape target)
     # and host=nas. The pod IP tells a reader nothing and changes when the pod does.
@@ -90,11 +118,11 @@ def render_title(payload: dict) -> str:
 def render_body(payload: dict, key: str, grafana_url: str = "") -> str:
     """The description every alert card opens with, protocol block first."""
     alerts = payload.get("alerts") or [{}]
-    first = alerts[0]
-    labels = first.get("labels") or {}
-    annotations = first.get("annotations") or {}
+    alert = primary_alert(payload)
+    labels = alert.get("labels") or {}
+    annotations = alert.get("annotations") or {}
     rule = labels.get("alertname") or "unknown rule"
-    link = first.get("generatorURL") or grafana_url or ""
+    link = alert.get("generatorURL") or grafana_url or ""
 
     lines = [
         "repo: vyrtualsynthese/homelab",
@@ -104,10 +132,10 @@ def render_body(payload: dict, key: str, grafana_url: str = "") -> str:
         "",
         f"Alert key: {key}",
         f"Group: {incident_key(payload)}",
-        f"State: {payload.get('status') or first.get('status') or 'firing'}",
+        f"State: {payload.get('status') or alert.get('status') or 'firing'}",
         f"Rule: {rule}",
         f"Severity: {labels.get('severity', 'unknown')}",
-        f"Started: {first.get('startsAt', 'unknown')}",
+        f"Started: {alert.get('startsAt', 'unknown')}",
         f"Grafana: [open the alert]({link})" if link else "Grafana: none",
         "",
         "Labels",
@@ -119,7 +147,9 @@ def render_body(payload: dict, key: str, grafana_url: str = "") -> str:
         for name in sorted(annotations):
             lines.append(f"- {name}: {annotations[name]}")
     if len(alerts) > 1:
-        lines += ["", f"This incident carries {len(alerts)} alerts; the first is shown above."]
+        shown = ("the newest firing one"
+                 if str(alert.get("status") or "").lower() == "firing" else "the first")
+        lines += ["", f"This incident carries {len(alerts)} alerts; {shown} is shown above."]
     lines += [
         "",
         "## Next step",
