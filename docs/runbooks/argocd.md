@@ -15,7 +15,7 @@
 |---|---|
 | root Application | `cluster/argocd/argocd-root.yaml`, applied by hand once; syncs `cluster/argocd/` recursively |
 | Argo CD's Application | `cluster/argocd/projects/platform/argocd.yaml` |
-| the chart | `cluster/helm/argocd/`, a wrapper on `argo-cd` `10.18.1` |
+| the chart | `cluster/helm/argocd/`, a wrapper on `argo-cd` `10.20.6` |
 | namespace | `argocd` |
 
 Helm is **not** an owner. What the hand install left behind, and how it is cleared, is below.
@@ -31,7 +31,7 @@ One thing survived the adoption: `helm -n argocd list` reports `argocd`, chart `
 **revision 5, status `superseded`**, and `helm history argocd` ends at revision 5. There is no
 revision 6 and no `deployed` revision at all, and nothing has been rendered from it since the
 adoption: `argocd-server` runs `quay.io/argoproj/argocd:v3.6.1` and carries
-`helm.sh/chart: argo-cd-10.18.1`, the dependency pinned in `cluster/helm/argocd/Chart.yaml`, so the
+`helm.sh/chart: argo-cd-10.20.6`, the dependency pinned in `cluster/helm/argocd/Chart.yaml`, so the
 live objects come from the wrapper and not from that record.
 
 That record is deleted rather than kept. A `superseded` revision with no `deployed` successor reads
@@ -87,7 +87,7 @@ silently keeps every default, which is seven log levels at `info` and no `server
 the two before trusting a rebuild:
 
 ```bash
-helm template argocd argo/argo-cd --version 10.18.1 -f cluster/helm/argocd/values.yaml | grep 'log.level'
+helm template argocd argo/argo-cd --version 10.20.6 -f cluster/helm/argocd/values.yaml | grep 'log.level'
 helm template argocd cluster/helm/argocd -n argocd | grep 'log.level'
 ```
 
@@ -165,6 +165,20 @@ kubectl -n argocd rollout restart deploy/argocd-dex-server
 The failure when they differ: the browser completes the authentik login, then Dex fails the token
 exchange with `invalid_client`. A wrong `url` in `configs.cm` fails earlier, with
 `Invalid redirect URL` — see [`authentik-apps.md`](authentik-apps.md) §5.
+
+## Dex's own state, and who owns it
+
+Dex keeps its signing key, refresh tokens and auth codes in `dex.coreos.com` custom resources in the
+`argocd` namespace, on `storage: kubernetes` in `dex.config`. Nothing in this repository creates them:
+Dex registers the twelve CRDs at its first start — the chart's ClusterRole grants `list` and `create`
+on `customresourcedefinitions` for exactly that — and writes the objects afterwards. They are not
+Argo CD-managed objects, so a prune never touches them.
+
+Two consequences. A rebuild from nothing re-registers them and starts with an empty key set, which
+logs every session out once; that is the one logout left, and the reason
+[`../agent-access.md`](../agent-access.md) says a restart no longer ends a session. And removing Argo
+CD leaves them behind, signing key included: no Application prunes them, so the CRDs
+(`<kind>.dex.coreos.com`) and their objects in `argocd` are deleted by hand when the release goes.
 
 ## What deleting the Application file does
 

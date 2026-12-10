@@ -114,6 +114,20 @@ argo-cd:
       # secret. `insecureEnableGroups` is required because Dex only forwards the
       # groups claim for a non-TLS issuer otherwise.
       dex.config: |
+        # Dex keeps its state — the signing key, auth codes, refresh tokens — in
+        # `dex.coreos.com` custom resources instead of in memory. In memory, every
+        # restart of the pod minted a new signing key and every stored SSO session
+        # stopped verifying (`failed to verify id token signature`), so every
+        # argocd pod restart logged the operator out. Measured 2026-12-10: the log
+        # read `config storage storage_type=memory` and then `rotating signing
+        # keys reason="missing signing key"`.
+        # The chart reacts to this block: it adds the `dex.coreos.com` rules to
+        # the dex Role and a ClusterRole letting Dex `list`/`create` the twelve
+        # CRDs at first start. Nothing else in the cluster manages them.
+        storage:
+          type: kubernetes
+          config:
+            inCluster: true
         connectors:
           - config:
               issuer: https://authentik.kub.home.ashudev.com/application/o/argocd/

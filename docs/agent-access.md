@@ -134,6 +134,12 @@ decide whether that works; all were measured on 2026-11-20 against Argo CD v3.6.
   token answers a permission error that reads like broken SSO. Run `unset ARGOCD_AUTH_TOKEN` before
   admin work, or keep that export in its own shell.
 
+**A restart used to end the session, and no longer does.** Until 2026-12-10 Dex kept its signing key
+in memory, so every `argocd-dex-server` restart minted a new one and every stored session stopped
+verifying — a sync of the `argocd` chart logged the operator out. Dex now stores the key in
+`dex.coreos.com` custom resources (`storage: kubernetes` in `dex.config`), and a restart reuses it.
+Expect exactly one more logout from the change that landed it, and none after.
+
 Then the caveat that makes a finished sync look broken:
 
 - **A Replace sync of a chart with a bound claim ends `Failed`, and the Deployment is still
