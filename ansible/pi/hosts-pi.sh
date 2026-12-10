@@ -2838,6 +2838,13 @@ copy_state() {
             cp -a "$ROOT/etc/$file" "$dest/etc/$file"
         fi
     done
+    # The automation grant belongs to the copy for the same reason the sync key
+    # does: a reflash that loses it leaves a restored Pi without the record of
+    # what the Ansible runs owe it.
+    if [ -f "$ROOT$AUTOMATION_SUDOERS" ]; then
+        mkdir -p "$dest$(dirname "$AUTOMATION_SUDOERS")"
+        cp -a "$ROOT$AUTOMATION_SUDOERS" "$dest$AUTOMATION_SUDOERS"
+    fi
 
     mkdir -p "$dest/boot"
     for file in config.txt cmdline.txt; do
@@ -3069,6 +3076,14 @@ cmd_restore() {
             cp -a "$dir/etc/$file" "$ROOT/etc/$file"
         fi
     done
+
+    if [ -f "$dir$AUTOMATION_SUDOERS" ]; then
+        mkdir -p "$ROOT$(dirname "$AUTOMATION_SUDOERS")"
+        rm -f "$ROOT$AUTOMATION_SUDOERS"
+        cp -a "$dir$AUTOMATION_SUDOERS" "$ROOT$AUTOMATION_SUDOERS"
+        chmod 0440 "$ROOT$AUTOMATION_SUDOERS"
+        [ -n "$ROOT" ] || chown root:root "$ROOT$AUTOMATION_SUDOERS"
+    fi
 
     # The sync key pair, back where it belongs: the private half is the standby's
     # and 0600, the authorized_keys line is the authority's. A restore that put
