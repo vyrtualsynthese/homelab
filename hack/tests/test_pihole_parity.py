@@ -169,14 +169,19 @@ def test_a_rendered_key_with_no_config_key_sets_nothing_and_is_named():
     assert "no key" in differences[0]
 
 
-def test_a_rendered_key_the_environment_cannot_set_is_named():
-    """`flags.env_var=false` means the panel ignores the variable: the file says
-    one thing and the panel keeps another, silently."""
+def test_a_rendered_key_the_container_has_not_picked_up_is_named():
+    """`flags.env_var` is the state "an environment variable provides this now",
+    not the capability "the environment cannot set it": FTL reads the whole tree
+    at start and sets the flag from `readEnvValue()`. So a line that is in the
+    file but not in the panel means the container has not restarted since — as
+    today's port and ACL lines, added after the last start on 24 November — and
+    the message has to say that instead of claiming the panel ignores it."""
     differences = parity.diff_rendered(detailed_panel(), {"dns_bogusPriv": "true"})
 
     assert len(differences) == 1
     assert "dns.bogusPriv" in differences[0]
-    assert "env_var" in differences[0]
+    assert "next container start" in differences[0]
+    assert "does not read it from the environment" not in differences[0]
 
 
 def test_a_rendered_secret_key_is_never_printed():
