@@ -229,11 +229,14 @@ prints `changed=0` on a host that already matches.
   blocklist. It runs as the image's own `unbound` account (`101:102`, never root) with every Linux
   capability dropped, because 5335 needs none. The trust anchor and the cache live inside the
   container and restart with it; the image bump is what refreshes the anchor.
-- **A recursor that did not start is caught before Pi-hole is moved onto it.** `docker compose up -d`
+- **A recursor that did not start is caught before anything is moved onto it.** `docker compose up -d`
   returns when the container is created, not when unbound has read its config, and a directive it
-  rejects leaves a restart loop. `setup` waits up to 20 s for the start line in `docker compose logs
-  unbound` and exits without recreating Pi-hole if it never comes, so the running Pi-hole keeps the
-  upstream it has until the recursor is fixed.
+  rejects leaves a restart loop. So `setup` converges the recursor on its own first and then waits up
+  to 20 s for three things: the container running, the start line in its log, and a restart count
+  that does not move while it watches — the count is what catches a crash loop that is briefly
+  "running" each round. It exits before the full stack run, which is the run that recreates Pi-hole
+  when its definition changed, so the house's DNS is never left pointing at a recursor that is not
+  answering.
 - **A resolver change is live.** `setup` runs `netplan apply` and restarts `systemd-resolved` when the
   bytes moved, and recreates the bridge services (`wg-easy`, `caddy`, `fluent-bit`), because a
   container's `/etc/resolv.conf` is a copy taken when it is created. If both Pi-holes are down, a host
