@@ -5,16 +5,20 @@ the same day, chart `27.0.2` (Traefik `2.11.63`), revision 10 · **Moved to v3**
 `42.4.1` (Traefik `3.7.19`), revision 11 · **Configuration audited** 2026-11-22, revision 12 ·
 **Adopted by ArgoCD** 2026-11-23: Application `traefik`, manual sync, one sync, no diff left, Helm
 record deleted · **Moved to chart `43.0.0`** (Traefik `3.8.0`) 2026-11-25 through that Application,
-with the certificate store's owner repaired the same day
+with the certificate store's owner repaired the same day · **Auto-sync found on** 2026-12-10: the live
+Application carries `automated` with `prune` and `selfHeal`, set from the interface by 2026-12-02, and
+this page was corrected to say so
 
 > **In one line.** The Traefik release is this repository's, applied by an ArgoCD Application from a
-> wrapper chart in git, and synced by hand. `helm` is the fallback when ArgoCD is the broken thing.
+> wrapper chart in git, and synced by ArgoCD itself — a merge to `develop` is the apply. `helm` is the
+> fallback when ArgoCD is the broken thing.
 >
 > **Use it when** Traefik has to move to a newer chart, its values change, the release has to be
 > inspected or rolled back, or the Application has to be synced by hand or taken back out of ArgoCD ·
 > **Verified** 2026-11-25 on chart `43.0.0`, Traefik `3.8.0`: the render against `42.4.1` was empty,
 > the sync left `Synced`/`Healthy` at revision `3640e9fb`, the pod was replaced once with zero
-> restarts, and both public domains answer with a Let's Encrypt certificate ·
+> restarts, and both public domains answer with a Let's Encrypt certificate; the sync policy was
+> measured again 2026-12-10, when these pages were corrected to match it ·
 > **Kind:** how-to · **Sources** `cluster/helm/platform/traefik/`,
 > `cluster/argocd/projects/platform/traefik.yaml`, `cluster/infrastructure/traefik/`,
 > `docs/how-it-works/network.md`.
@@ -29,11 +33,11 @@ decoration.
 
 | What | Where |
 |---|---|
-| The values the release runs with | `cluster/helm/platform/traefik/values.yaml` (chart `43.0.0`), nested under `traefik:` |
-| The Application that applies them | `cluster/argocd/projects/platform/traefik.yaml`, manual sync, `helm.skipCrds` |
+| The values the release runs with | `cluster/helm/platform/traefik/values.yaml` (chart `43.1.0`), nested under `traefik:` |
+| The Application that applies them | `cluster/argocd/projects/platform/traefik.yaml`, automated sync (`prune`, `selfHeal`), `helm.skipCrds` |
 | The values a rollback to chart `27.0.2` needs | `cluster/infrastructure/traefik/values-2.11.yaml` (flat) |
 | The values a rollback to chart `25.0.3` needs | `cluster/infrastructure/traefik/values-25.0.3.yaml` (flat) |
-| The chart | `traefik` `43.0.0` from the upstream index, pinned in the wrapper's `Chart.yaml`; `25.0.3+up25.0.0` came from K3s's static path (see below) |
+| The chart | `traefik` `43.1.0` from the upstream index, pinned in the wrapper's `Chart.yaml`; `25.0.3+up25.0.0` came from K3s's static path (see below) |
 | The certificate store | claim `pvc-traefik-nfs` mounted at `/data`; PV `pv-traefik-nfs`, NFS, `Retain` |
 | The objects it owns | `Deployment`, `Service`, `IngressClass`, `IngressRoute traefik-dashboard`, `ClusterRole`, `ClusterRoleBinding`, `ServiceAccount`, and the `ConfigMap traefik-crowdsec-plugin` the wrapper renders itself |
 
@@ -90,9 +94,10 @@ unknown keys (`additionalProperties: false`).
 
 1. Bump `dependencies[0].version` in `cluster/helm/platform/traefik/Chart.yaml`, and `appVersion` to
    the application version inside the new chart's image tag.
-2. Apply the new chart's `traefik.io` CRDs from a pulled tarball. The Application renders with
-   `helm.skipCrds`, so a sync never touches a CRD, and a chart whose CRDs are missing fails its first
-   render (the `ServersTransportTCP` lesson, item 9 of `AGENTS.md` §7).
+2. Apply the new chart's `traefik.io` CRDs from a pulled tarball, **before** the pull request
+   merges. The Application renders with `helm.skipCrds`, so a sync never touches a CRD, and a chart
+   whose CRDs are missing fails its first render (the `ServersTransportTCP` lesson, item 9 of
+   `AGENTS.md` §7). The merge is what triggers that render now, so the CRDs cannot wait for it.
 3. Merge the values against the new schema, then render and diff against the live objects:
 
 ```bash
@@ -105,8 +110,9 @@ Diff the two before anything is applied. The only difference a values change sho
 change you meant to make; the fields the API server defaults, the Service's port order and the
 `load-balancer-cleanup` finalizer are expected and nothing else is.
 
-4. Merge the pull request, then sync by hand — see the section below. Nothing reaches the cluster
-   before that sync.
+4. Merge the pull request. That is the apply: the Application is automated, so Argo CD renders the
+   new chart on its next poll and the pod is replaced. Watch it finish with the check in *Running it
+   from ArgoCD* below, then run the *After* checks. Nothing waits for a person — a merge is a sync.
 
 The hand-run command still exists, for the case where ArgoCD is the broken thing:
 
@@ -139,16 +145,36 @@ EOF
 
 ## Running it from ArgoCD
 
-The Application `traefik` applies this chart to `kube-system`. **It never syncs itself:** the
-operator's decision, because a bad sync here takes down every route, the ArgoCD UI included. The
-file records no `automated` block, and adding one is a regression — a root-app sync rewrites the
-Application to match git and the automation silently disappears.
+The Application `traefik` applies this chart to `kube-system`, and it syncs itself: the live object
+carries `syncPolicy.automated` with `prune` and `selfHeal` on. The operator switched that on in the
+Argo CD interface; it is not in the file, because sync policy lives outside git in this repository
+(§7.1 of `AGENTS.md`), so `cluster/argocd/projects/platform/traefik.yaml` records no `automated` block
+and does not gain one.
+
+What that means when you change this chart: **the merge is the apply.** Argo CD polls `develop` and
+the one-replica `Recreate` deployment replaces the router a few minutes later, with nobody in the loop,
+so a merge that carries a broken values file takes down every route, the ArgoCD UI included, until the
+next good merge lands. The render diff in step 3 and the CRD step before the merge are the only checks
+there are. `prune` deletes an object the chart stops rendering too — that removes a retired route by
+itself, and it is also how a bad edit deletes one.
+
+To hold one back, switch auto-sync off for this Application in the interface **before** merging and
+back on when you are ready. The file stays unchanged either way.
+
+The sync is also writable by hand — after an experiment, or when the interface is the thing that is
+broken. The operation is a field on the object, so the CLI is optional; its stored sign-in failed on
+2026-11-25 with `oauth2: "invalid_grant"`, so the patch below is the route known to work:
 
 ```bash
-argocd login argocd.kub.internal --sso          # authentik; there is no local admin
-argocd app diff traefik                      # read this before anything else
-argocd app sync traefik
+REV=$(git rev-parse origin/develop)
+kubectl -n argocd patch application traefik --type=merge \
+  -p "{\"operation\":{\"sync\":{\"revision\":\"$REV\"}}}"
+kubectl -n argocd get application traefik \
+  -o jsonpath='{.status.operationState.phase} {.status.sync.status} {.status.health.status}'
 ```
+
+With a signed-in CLI (`argocd login argocd.kub.internal --sso`; authentik, there is no local admin),
+`argocd app diff traefik` reads the change before it and `argocd app sync traefik` applies it.
 
 The first sync ran with `--server-side --force`, because the objects were created by Helm and its
 field manager owns the fields ArgoCD was about to claim. That is a one-time need: later syncs are
@@ -662,7 +688,7 @@ line to look for in the pod log is `The ACME resolve is skipped`.
 | every `@kubernetescrd` reference stops resolving after a naming change | `safeNaming: true` renames generated objects and the reference form becomes `namespace_name@kubernetescrd`; rewrite all 85 template references first, or leave it `false` |
 | a `HelmChart` deletion hangs, or runs an uninstall | `wrangler.cattle.io/on-helm-chart-remove`; strip it before anything else deletes the object |
 | the release moves but the dashboard route appears twice | chart 25 renders it on `traefik.io`; the 2023 `traefik.containo.us` copy has to be deleted by hand, once |
-| an object renamed to `traefik.io` leaves its twin behind | an Argo CD sync without `prune` creates the new object and keeps the old one. Delete the `containo.us` copy by hand, after the routes and gates answer on the new one |
+| an object renamed to `traefik.io` leaves its twin behind | an Argo CD sync without `prune` creates the new object and keeps the old one. `prune` is on since the automation was switched on, so a retired object goes by itself now; before that, the `containo.us` copy was deleted by hand after the routes and gates answered on the new one |
 | Syncthing stops between devices after an upgrade | the `sttcp`, `studp` and `stdiscovery` entry points are missing from the values |
 | every gate stops resolving, or routes are rejected | `providers.kubernetesCRD.allowCrossNamespace` is off; every gate is referenced as `kube-system-<name>@kubernetescrd` |
 | a K3s node does not come back after the config edit | a second top-level `disable:` key; K3s refuses the file. Restore `/root/config.yaml.bak-*` |

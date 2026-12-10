@@ -35,8 +35,8 @@ Consequences:
 - Never `kubectl edit/apply` a GitOps-managed resource; automated `selfHeal` reverts it.
 - `cluster/infrastructure/**` is **not referenced by any Application** → applied by hand. That includes
   the Traefik middlewares and TLSStore, and the Traefik dashboard's `web` redirect. The router's
-  release is not in that path: it is the Application `traefik`, manual sync, over the wrapper chart
-  `cluster/helm/platform/traefik`, whose `values.yaml` is the live file (see
+  release is not in that path: it is the Application `traefik`, auto-synced (`prune`, `selfHeal`), over
+  the wrapper chart `cluster/helm/platform/traefik`, whose `values.yaml` is the live file (see
   [`docs/runbooks/traefik-release.md`](docs/runbooks/traefik-release.md)). K3s's Traefik addon is
   disabled in the node config.
 
