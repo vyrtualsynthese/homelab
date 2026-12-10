@@ -61,7 +61,10 @@ accept:
       # `nas`, and no SYN left `streaming`. Without this peer the bouncer
       # crash-loops and the ban layer is fail-open while the WAF keeps working.
       # 192.168.1.46 is `streaming` in `ansible/inventory/hosts.yml`, the one
-      # host the bouncer runs on; a second bouncer host is a second entry, and
+      # node the bouncer runs on. The peer is that node's address, not the
+      # process: a NetworkPolicy cannot name a service, so every process on
+      # `streaming` gains this one port, and the bouncer key stays the thing
+      # that authenticates. A second bouncer host is a second entry, and
       # `hack/tests/test_network_policy_chart.py` fails when the two disagree.
       - cidr: 192.168.1.46/32
         ports: [8080]
