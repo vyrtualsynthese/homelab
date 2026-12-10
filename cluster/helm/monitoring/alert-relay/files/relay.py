@@ -7,6 +7,8 @@ the card's column decides what a delivery does.
 
 The rules it enforces, in order:
 
+  * a delivery without the bearer token both sides hold is refused before its
+    body is read, and leaves no card;
   * a firing with no card, or with the newest card in Done, opens one;
   * a firing whose newest card is in Backlog or Doing writes nothing;
   * a firing whose newest card is in Validation, or any other open column,
@@ -20,6 +22,7 @@ Deployed from the chart's ConfigMap; see docs/runbooks/alert-relay.md.
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import os
 import sys
@@ -174,6 +177,25 @@ def find_query(key: str) -> str:
     return f"description like '{key.replace(chr(39), '')}'"
 
 
+def authorized(header: str | None, token: str) -> bool:
+    """True only for `Bearer <token>`, compared without leaking where they differ.
+
+    Fails closed on an unset token: a relay started without its credential
+    refuses every delivery rather than accepting anything. The header is
+    untrusted bytes, so the comparison is on encoded values — `compare_digest`
+    raises on a non-ASCII str.
+    """
+    if not token or not header:
+        return False
+    scheme, _, presented = header.partition(" ")
+    if scheme.lower() != "bearer":
+        return False
+    presented = presented.strip()
+    if not presented:
+        return False
+    return hmac.compare_digest(presented.encode(), token.encode())
+
+
 def parse_payload(raw: bytes) -> dict:
     """Grafana's body, or a clean refusal — never a silent drop."""
     try:
@@ -275,6 +297,7 @@ def handle(payload: dict, board: Board) -> str:
 
 class Handler(BaseHTTPRequestHandler):
     board: Board
+    token: str
 
     def do_GET(self):  # noqa: N802 — the name is the HTTP method
         if self.path == "/healthz":
@@ -293,6 +316,17 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):  # noqa: N802
         if self.path != "/alert":
             self.send_response(404)
+            self.end_headers()
+            return
+        # Before the body is read: an unauthenticated caller never reaches the
+        # JSON parser, the board, or a card. The line names the peer and never
+        # the header it sent, so a wrong token is not copied into the log.
+        if not authorized(self.headers.get("Authorization"), self.token):
+            print(f"refused: no valid bearer token from {self.client_address[0]}",
+                  file=sys.stderr, flush=True)
+            self.send_response(401)
+            self.send_header("WWW-Authenticate", "Bearer")
+            self.send_header("Content-Length", "0")
             self.end_headers()
             return
         raw = self.rfile.read(int(self.headers.get("Content-Length", "0")))
@@ -327,6 +361,7 @@ def main() -> int:
         backlog_bucket=int(os.environ.get("ALERTS_BACKLOG_BUCKET", "115")),
     )
     Handler.board = board
+    Handler.token = os.environ["RELAY_TOKEN"]
     port = int(os.environ.get("PORT", "8080"))
     # Threaded on purpose: one slow board call must not stall the probes. A wrong
     # port once made every request hang for fifteen seconds and the health checks

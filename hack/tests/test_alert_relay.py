@@ -1,7 +1,11 @@
+import http.client
 import importlib.util
+import json
 import pathlib
 import sys
+import threading
 import unittest
+from http.server import ThreadingHTTPServer
 
 RELAY = pathlib.Path(__file__).resolve().parents[1] / ".." / "cluster" / "helm" / "monitoring" / "alert-relay" / "files" / "relay.py"
 spec = importlib.util.spec_from_file_location("relay", RELAY.resolve())
@@ -355,6 +359,117 @@ class HandleTests(unittest.TestCase):
         board = FakeBoard()
         relay.handle(p, board)
         self.assertIn("carries 2 alerts", board.calls[0][2])
+
+
+class CredentialTests(unittest.TestCase):
+    """The endpoint answers 202 only to the bearer token both sides hold."""
+
+    def test_the_configured_bearer_is_accepted(self):
+        self.assertTrue(relay.authorized("Bearer s3cret", "s3cret"))
+
+    def test_the_scheme_is_case_insensitive(self):
+        self.assertTrue(relay.authorized("bearer s3cret", "s3cret"))
+
+    def test_no_header_is_refused(self):
+        self.assertFalse(relay.authorized(None, "s3cret"))
+
+    def test_another_scheme_is_refused(self):
+        self.assertFalse(relay.authorized("Basic s3cret", "s3cret"))
+
+    def test_a_wrong_token_is_refused(self):
+        self.assertFalse(relay.authorized("Bearer other", "s3cret"))
+
+    def test_an_empty_presented_value_is_refused(self):
+        self.assertFalse(relay.authorized("Bearer ", "s3cret"))
+
+    def test_a_non_ascii_value_cannot_raise(self):
+        """compare_digest raises on a non-ASCII str, and the header is untrusted."""
+        self.assertFalse(relay.authorized("Bearer café", "s3cret"))
+
+    def test_an_unset_token_refuses_everything(self):
+        """Fail closed: a relay started without its credential accepts nothing."""
+        self.assertFalse(relay.authorized("Bearer ", ""))
+        self.assertFalse(relay.authorized("Bearer anything", ""))
+
+
+class StubBoard:
+    """Enough of Board to count cards, and to fail on a board call that must not happen."""
+
+    def __init__(self):
+        self.opened = []
+
+    def find_card(self, key):
+        return None
+
+    def open_card(self, title, description):
+        self.opened.append(title)
+        return {"id": 42}
+
+    def label(self, task, name):
+        return True
+
+
+class EndpointTests(unittest.TestCase):
+    """The handler, not only the comparison: a refusal never reaches the board."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.server = ThreadingHTTPServer(("127.0.0.1", 0), relay.Handler)
+        relay.Handler.board = StubBoard()
+        relay.Handler.token = "s3cret"
+        cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
+        cls.thread.start()
+        cls.port = cls.server.server_address[1]
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+        cls.thread.join(timeout=5)
+
+    def setUp(self):
+        relay.Handler.board.opened.clear()
+
+    def deliver(self, credential=None, body=None):
+        headers = {"Content-Type": "application/json"}
+        if credential is not None:
+            headers["Authorization"] = credential
+        payload_bytes = body if isinstance(body, bytes) else json.dumps(body or payload()).encode()
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        try:
+            connection.request("POST", "/alert", body=payload_bytes, headers=headers)
+            answer = connection.getresponse()
+            answer.read()
+            return answer.status
+        finally:
+            connection.close()
+
+    def test_no_credential_writes_no_card(self):
+        self.assertEqual(self.deliver(), 401)
+        self.assertEqual(relay.Handler.board.opened, [])
+
+    def test_a_bogus_credential_writes_no_card(self):
+        self.assertEqual(self.deliver(credential="Bearer nope"), 401)
+        self.assertEqual(relay.Handler.board.opened, [])
+
+    def test_a_non_json_body_from_an_unauthenticated_caller_is_still_401(self):
+        """The credential is checked first, so the parser never sees the body."""
+        self.assertEqual(self.deliver(body=b"not json"), 401)
+        self.assertEqual(relay.Handler.board.opened, [])
+
+    def test_the_configured_credential_opens_one_card(self):
+        self.assertEqual(self.deliver(credential="Bearer s3cret"), 202)
+        self.assertEqual(len(relay.Handler.board.opened), 1)
+
+    def test_the_probe_needs_no_credential(self):
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        try:
+            connection.request("GET", "/healthz")
+            answer = connection.getresponse()
+            answer.read()
+            self.assertEqual(answer.status, 200)
+        finally:
+            connection.close()
 
 
 if __name__ == "__main__":
