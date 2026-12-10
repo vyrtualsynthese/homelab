@@ -82,8 +82,9 @@ Grafana evaluates every rule itself, once a minute. Prometheus holds no rules an
 Alertmanager, so if Grafana cannot evaluate, nothing fires.
 
 Discord is where a person notices: warnings repeat every 12 hours, criticals hourly. Criticals also
-reach a relay that opens a card in the board's `alerts` project and comments as it repeats or resolves;
-it never closes one; that is an investigation's job. Setup is
+reach a relay that opens a card in the board's `alerts` project once the delivery's bearer token
+checks out; a repeat or a resolve writes nothing, and it never closes a card — that is an
+investigation's job. Setup is
 [runbooks/alert-relay.md](../runbooks/alert-relay.md), rules and silences are
 [reference/alerts.md](../reference/alerts.md).
 

@@ -62,11 +62,16 @@ carries `/alerting/grafana/<rule uid>/view`, which is the page a reader wants.
 Grafana 13 removed the receivers config API that used to edit this (`410`, pointing at the app
 platform), so the contact point is read and written through
 `/apis/notifications.alerting.grafana.app/v1beta1/namespaces/default/receivers`: the resource is
-named by its base64 title (`ZGlzY29yZC1ob21lbGFi` for `discord-homelab`), and its `secureFields`
-map — `{"url": true}` — is what preserves the webhook across a write. The write is therefore no
-longer forbidden to automation, but a test send is what proves it did not drop the URL:
+named by an opaque id in its `metadata.name` (`5r3rf4ehww54ynn9f2iidip63` for `vikunja-alerts`,
+measured 2026-12-10; the base64 title the first write used resolved on `v0alpha1` only and now answers
+404), and its `secureFields` map — `{"url": true}` for Discord, `{"authorization_credentials": true}`
+for the webhook's bearer token — is what preserves a masked field across a write, with the value
+itself sent in `settings` and returned redacted on read. The write is therefore no longer forbidden to
+automation, but a test send is what proves it did not drop a field:
 `POST …/receivers/<name>/test` with `{"integration": {…}}` answers `{"status":"success"}` only when
-Discord accepted the post. That test is also the only way to see the template render, since the
+the target accepted the post. Passing the integration's `uid` makes the server patch in the stored
+secure fields, so the test exercises the real credential; a new integration with no `uid` is sent as
+written and carries none. That test is also the only way to see the Discord template render, since the
 message itself cannot be read back.
 
 **A failure that leaves no work item is a ticket, not a message** (2026-11-27; the Traefik rule
@@ -91,11 +96,14 @@ kube-state-metrics' own address, so the card is titled after the first Job and i
 others.
 
 **The second contact point is what writes the card.** `vikunja-alerts` posts to `alert-relay` in
-`monitoring`, which opens one card per incident on the `alerts` board, writes nothing while that card
-sits in Backlog or Doing, opens a fresh card when the newest one is in Validation or Done, and never
-moves or closes one ([`runbooks/alert-relay.md`](../runbooks/alert-relay.md)). Two child
+`monitoring`, presenting a bearer token held as a secure field; the relay refuses a delivery without
+it, before the body is read. An authenticated delivery opens one card per incident on the `alerts`
+board, writes nothing while that card sits in Backlog or Doing, opens a fresh card when the newest
+one is in Validation or Done, and never moves or closes one
+([`runbooks/alert-relay.md`](../runbooks/alert-relay.md)). Two child
 routes reach it: `severity="critical"` every **6 h**, and `board=card` every **1 y**. The relay itself
-has no severity filter — the routing tree decides, and the relay writes a card for whatever arrives.
+has no severity filter — the routing tree decides, and the relay writes a card for whatever arrives
+once the credential checks out.
 
 **The lifecycle is enforced by a job, not remembered.** `alert-relay-lifecycle` runs every five
 minutes in the same chart. It reads the `alerts` board and follows each alert card's `blocked` fix
