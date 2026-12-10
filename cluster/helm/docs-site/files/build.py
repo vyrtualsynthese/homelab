@@ -75,6 +75,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -91,6 +92,11 @@ API_VERSION = "2022-11-28"
 # checked before any path is built out of one. `.` and `..` match the pattern
 # but are not names anybody can fetch, and they are the ones that escape.
 NAME_PATTERN = re.compile(r"^[A-Za-z0-9._-]+$")
+
+# The ref the startup guard tries to delete. It cannot exist — the runbook's
+# manual check uses a fixed name, and this one is followed by a fresh suffix so
+# that no branch a person made can ever be the target.
+READ_ONLY_PROBE_PREFIX = "docs-site-read-only-probe-"
 
 JSON_TIMEOUT = 30  # seconds, one small API answer
 DOWNLOAD_TIMEOUT = 300  # seconds, a whole tarball
@@ -304,16 +310,19 @@ def _remember_rate_limit(headers: Any) -> None:
             pass
 
 
-def http_get(
-    url: str, headers: dict[str, str], timeout: int = JSON_TIMEOUT
+def http_request(
+    method: str,
+    url: str,
+    headers: dict[str, str],
+    timeout: int = JSON_TIMEOUT,
 ) -> tuple[int, Any, bytes]:
-    """GET a URL and return (status, headers, body) instead of raising on 4xx.
+    """Send one request and return (status, headers, body) instead of raising on 4xx.
 
     A transport failure (DNS, timeout, connection reset — all `OSError`) is
     raised as `GithubError(None, …)` rather than escaping: one unreachable
     moment must cost one (repo, ref) pair, not the whole run.
     """
-    request = urllib.request.Request(url, headers=headers, method="GET")
+    request = urllib.request.Request(url, headers=headers, method=method)
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
             _remember_rate_limit(response.headers)
@@ -324,6 +333,13 @@ def http_get(
         return exc.code, exc.headers, exc.read()
     except OSError as exc:
         raise GithubError(None, f"{url}: {type(exc).__name__}: {exc}") from None
+
+
+def http_get(
+    url: str, headers: dict[str, str], timeout: int = JSON_TIMEOUT
+) -> tuple[int, Any, bytes]:
+    """GET a URL; the read path every caller used before the token probe existed."""
+    return http_request("GET", url, headers, timeout)
 
 
 def is_github_outage(exc: GithubError) -> bool:
@@ -426,6 +442,38 @@ def list_repos(owner: str) -> list[str]:
         raise GithubError(None, f"repository listing did not end within {MAX_LIST_PAGES} pages")
 
     return sorted(names)
+
+
+def assert_read_only_token(settings: Settings, repo: str) -> None:
+    """Refuse to build when the token can write to the repository it reads.
+
+    GitHub publishes no permission list for a fine-grained token — there is no
+    `X-OAuth-Scopes` header, and `GET /repos/{owner}/{repo}` reports the
+    caller's role, not the token's grant — so the only proof is a request that
+    succeeds only with `Contents: write`. Deleting a git ref that does not exist
+    is such a request and changes nothing: a read-only token is refused by the
+    authorisation check (403), and a write-capable one reaches the ref and finds
+    it absent (422). The suffix is fresh on every call, so the name cannot be a
+    branch somebody made.
+    """
+    ref = f"refs/heads/{READ_ONLY_PROBE_PREFIX}{uuid.uuid4().hex[:12]}"
+    url = f"{API_ROOT}/repos/{settings.owner}/{repo}/git/{ref}"
+    status, _, body = http_request("DELETE", url, api_headers(settings.token))
+
+    if status == 403:
+        return
+    if status == 422:
+        raise ConfigError(
+            f"the GitHub token can write to {settings.owner}/{repo} "
+            f"(DELETE {ref} answered 422, not 403); install a fine-grained token "
+            "with Contents: read and Metadata: read only"
+        )
+    if status in (401, 404):
+        raise ConfigError(
+            f"the GitHub token cannot read {settings.owner}/{repo}: "
+            f"HTTP {status} {api_message(body, status)}"
+        )
+    raise GithubError(status, f"token check on {settings.owner}/{repo}: HTTP {status}")
 
 
 def probe_repo(repo: str) -> str:
@@ -3176,6 +3224,20 @@ def main(argv: list[str] | None = None) -> int:
             # all of them a network that came back on its own.
             return 0 if is_github_outage(exc) else 1
         whole_catalogue = True
+
+    # The token is the site's whole reach: it reads every repository the account
+    # holds. GitHub cannot say what a fine-grained token may do, so the guard is
+    # a request that only a write-capable one can answer the other way. It sits
+    # before the first build, so a wrong token publishes nothing.
+    if repos:
+        try:
+            assert_read_only_token(settings, repos[0])
+        except ConfigError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        except GithubError as exc:
+            print(f"error: token check failed: {scrub(exc.message)}", file=sys.stderr)
+            return 0 if is_github_outage(exc) else 1
 
     if not args.dry_run:
         # A dry run writes nothing, so it does not sweep either. A real run
