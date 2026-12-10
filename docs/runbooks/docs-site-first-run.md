@@ -45,8 +45,9 @@ come before any sync.
 - `curl` and `openssl` on the workstation; `kubectl` against the cluster.
 - `~/.config/secrets/kub-local/local-ca.pem` present (the cluster's internal CA, minted by
   [`internal-ca.md`](internal-ca.md)).
-- `~/.config/secrets/keys.env` holds `GITHUB_PERSONAL_ACCESS_TOKEN` on this workstation; Step 1 reads
-  it from there.
+- `~/.config/secrets/keys.env` holds `GITHUB_DOCS_READ_TOKEN` on this workstation; Step 1 reads it from
+  there. It is the docs site's own token, not the machine's: the builder refuses a token that can
+  write, and the machine token can.
 - `nuc0` has room for a 1Gi builder pod and a 64Mi nginx pod: `kubectl top node nuc0`.
 
 ## Step 1 — the token
@@ -63,14 +64,34 @@ rotates it with `--dry-run=client -o yaml | kubectl apply -f -` in place of the 
 It does land in the shell history — start the line with a space if `HISTCONTROL=ignorespace`, or drop
 it afterwards.
 
-**The token itself.** A fine-grained token (Settings → Developer settings → Fine-grained tokens) with
-resource owner `vyrtualsynthese`, repository access **All repositories**, and exactly two permissions:
-`Contents: Read-only` and `Metadata: Read-only`. The repository selection is the real scope of the
-site: a *selected* rather than all-repositories token hides every repository that is not in the list,
-private ones included, and a new repository stays invisible until it is added (measured 2026-11-17).
+**The token itself.** A dedicated fine-grained token (Settings → Developer settings → Fine-grained
+tokens) with resource owner `vyrtualsynthese`, repository access **All repositories**, and exactly two
+permissions: `Contents: Read-only` and `Metadata: Read-only`. The repository selection is the real
+scope of the site: a *selected* rather than all-repositories token hides every repository that is not
+in the list, private ones included, and a new repository stays invisible until it is added (measured
+2026-11-17). Store it as `GITHUB_DOCS_READ_TOKEN` in `~/.config/secrets/keys.env`.
+
+**Prove it is read-only before it goes anywhere.** GitHub reports no permission list for a fine-grained
+token — there is no scopes header, and the `permissions` field on `GET /repos/{owner}/{repo}` is your
+own role on the repository, not the token's grant — so the check is a request only a write-capable
+token completes: delete a git ref that cannot exist. `403` means the token is refused, which is the
+pass; `422 Reference does not exist` means the permission is there and the ref was simply absent.
+
+```bash
+set -a; . ~/.config/secrets/keys.env; set +a
+curl -s -o /dev/null -w '%{http_code}\n' -X DELETE \
+  -H "Authorization: Bearer $GITHUB_DOCS_READ_TOKEN" \
+  https://api.github.com/repos/vyrtualsynthese/homelab/git/refs/heads/docs-site-read-only-probe-manual
+# expect: 403   (422 means the token can write — do not install it)
+```
+
+Nothing is created or deleted by that request: the name is fixed here only so the line can be copied,
+and the builder appends a random suffix when it runs the same check on every build.
 
 **What bounds the risk** rather than the token's rights:
 
+- the builder refuses to build with a token that can write, so a mistake in the steps above stops the
+  job instead of publishing with it;
 - the build runs as uid 65534, so a repository's `hooks:` code cannot read the token out of the
   builder's `/proc/1/environ`;
 - the pod mounts no service-account token, so that code cannot reach the API server either;
@@ -84,11 +105,18 @@ The Secret must exist before the CronJob's first pod starts, so the namespace co
 kubectl create namespace docs
 ```
 
-Then the command from Step 1, and a check that the key holds what was read:
+Then the command from Step 1, and two checks on the key: the prefix says it is a fine-grained token,
+the `403` says it cannot write.
 
 ```bash
 kubectl -n docs get secret github-docs-ro -o jsonpath='{.data.token}' | base64 -d | head -c 11
-# expect: github_pat_ and no error
+# expect: github_pat_
+
+kubectl -n docs get secret github-docs-ro -o jsonpath='{.data.token}' | base64 -d \
+  | xargs -I{} curl -s -o /dev/null -w '%{http_code}\n' -X DELETE \
+      -H "Authorization: Bearer {}" \
+      https://api.github.com/repos/vyrtualsynthese/homelab/git/refs/heads/docs-site-read-only-probe-manual
+# expect: 403   (422 means the Secret holds a write token)
 ```
 
 The builder reads `GITHUB_TOKEN` from that key and never writes it anywhere: not to the state file,
@@ -226,11 +254,17 @@ kube-system TLSOption every internal app uses.
 
 ## Step 8 — rotation
 
-The token is the machine's, so rotation is the same command as Step 1, replacing the Secret in place:
+The token is the site's own, so rotation is the same command as Step 1, replacing the Secret in place.
+Prove the new value before it replaces the old one — a token that can write stops the next build:
 
 ```bash
 set -a; . ~/.config/secrets/keys.env; set +a
-printf '%s' "$GITHUB_PERSONAL_ACCESS_TOKEN" \
+curl -s -o /dev/null -w '%{http_code}\n' -X DELETE \
+  -H "Authorization: Bearer $GITHUB_DOCS_READ_TOKEN" \
+  https://api.github.com/repos/vyrtualsynthese/homelab/git/refs/heads/docs-site-read-only-probe-manual
+# expect: 403   (422 means the token can write — do not install it)
+
+printf '%s' "$GITHUB_DOCS_READ_TOKEN" \
   | kubectl -n docs create secret generic github-docs-ro \
       --from-file=token=/dev/stdin --dry-run=client -o yaml | kubectl apply -f -
 ```
@@ -242,8 +276,9 @@ job is in flight, either wait for it or delete it:
 kubectl -n docs delete job -l batch.kubernetes.io/cronjob-name=docs-site-build
 ```
 
-If the machine token is ever replaced by a dedicated read-only one, this is the only place that
-changes.
+The builder runs the same check at the start of every run, so a token installed by a route this
+procedure does not cover — a hand edit of the Secret, a stale value — fails the job within the minute
+with `the GitHub token can write to vyrtualsynthese/<repo>`, and the site it last built keeps serving.
 
 ## Success, in one place
 
@@ -255,6 +290,8 @@ changes.
   under the header switches to `main` without leaving the page being read.
 - The certificate validates against `local-ca.pem`, `subject CN=kub.local`, `issuer CN=ashulab internal CA`.
 - The first job's log has one line per pair, a closing summary, and no traceback and no token.
+- A run with a write-capable token does not build: the job fails with
+  `the GitHub token can write to vyrtualsynthese/<repo>` and the served site is left alone.
 - After a repository gains its second branch, both `https://docs.kub.internal/<repo>/<branch>/`
   paths answer and `<repo>/` answers `404`. A page or a `403` at the repository root is the stale
   root site `/tasks/1040` prunes; a `403` at a branch path is `/tasks/1047`, where the plan was
