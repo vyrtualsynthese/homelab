@@ -13,8 +13,8 @@
 Date: 2026-11-16
 
 **Changes the cluster:** yes. Adds a Deployment, a Service, a ConfigMap and a CronJob in `monitoring`,
-and an ArgoCD Application for them. One Secret is created by hand. No route to the internet, no
-ingress.
+and an ArgoCD Application for them. One Secret is created by hand, and it holds two tokens: the
+board's, and the one Grafana must present. No route to the internet, no ingress.
 
 The relay listens on one endpoint and turns a Grafana alert into a card on the `alerts` board. It is
 the only thing that translates between Grafana's JSON and the board's task shape; neither product can
@@ -31,10 +31,10 @@ closes it. The job only moves a card along the path the session's own work defin
 ## Who decides what reaches the board
 
 **Grafana's routing tree, not the relay.** A rule that should produce a card is routed to
-`vikunja-alerts`; the relay writes a card for whatever arrives. It used to drop anything below
-`critical` in Python, three hops from the screen where a person looks for the wiring — and that
-filter hid a path that carried no request at all between 16 and 25 November. The filter is gone, and
-the tree is the one place to read.
+`vikunja-alerts`; the relay checks the delivery's credential and writes a card for what arrives. It
+used to drop anything below `critical` in Python, three hops from the screen where a person looks for
+the wiring — and that filter hid a path that carried no request at all between 16 and 25 November.
+The filter is gone, and the tree is the one place to read.
 
 Two routes point at the relay today: `severity = critical`, and `board = card` — the label a rule
 carries when it wants one card and no page, which is how a worn drive asks to be replaced once.
@@ -48,6 +48,17 @@ carries when it wants one card and no page, which is how a worn drive asks to be
 | `firing`, the newest card is in Validation, Idea, Shaping or Done | opens a new card in Backlog |
 | `resolved` | writes nothing, whatever card exists, and **never moves or closes one** |
 | a body that is not JSON, or has no alerts | answers 400 and logs why — it is never dropped in silence |
+
+**The credential comes first, before the body.** `POST /alert` requires
+`Authorization: Bearer <RELAY_TOKEN>`; anything else — no header, another scheme, a wrong or empty
+value — gets `401` and one stderr line `refused: no valid bearer token from <peer>`, and the body is
+never read, so no card can be written by an unauthenticated caller. The token is the same value on
+both sides: the relay reads it from the Secret, Grafana from its contact point's authorization field
+(a secure field, masked when read back). `/healthz` needs no credential, because the probes use it.
+
+The endpoint is cluster-internal only — a `ClusterIP` Service with no IngressRoute — but the
+`monitoring` namespace has no ingress policy, so before the credential any pod in the cluster could
+post to it. That is what the token closes; a network policy for the namespace is a separate change.
 
 The newest card for the key decides. One key recurs over months, so the latest card is the current
 incident, not the oldest — and a card closed in Done does not stop the next one from opening a card.
@@ -181,15 +192,36 @@ A `400` or `409` means the share already exists: run the same call against
 
 ## Step 2 — the Secret
 
-The chart reads `TOKEN` from the Secret `alert-relay` in `monitoring`.
+The chart reads two keys from the Secret `alert-relay` in `monitoring`: `TOKEN`, which is
+`bot-alertmanager`'s board token, and `RELAY_TOKEN`, the bearer token Grafana must present. They are
+separate keys because they have different owners and lifetimes. The second value is generated, not
+chosen, and its copy that outlives the cluster is the vault note
+`homelab-k8s-monitoring-alert-relay`:
 
 ```bash
+TOKEN=$(openssl rand -hex 32)   # only when the key does not exist yet
 kubectl -n monitoring create secret generic alert-relay \
-  --from-literal=TOKEN='<bot-alertmanager token>'
+  --from-literal=TOKEN='<bot-alertmanager token>' \
+  --from-literal=RELAY_TOKEN="$TOKEN"
 ```
 
-A missing Secret shows up as `CreateContainerConfigError` on the pod — that is the intended loud
-failure, not a silent one.
+Adding the key to an existing Secret is one patch — file the value in the vault first, then:
+
+```bash
+RELAY_TOKEN=$(bw get item homelab-k8s-monitoring-alert-relay \
+  --session "$(cat ~/.config/secrets/bw-session)" \
+  | jq -r '.fields[] | select(.name=="RELAY_TOKEN").value')
+kubectl -n monitoring patch secret alert-relay --type merge \
+  -p "{\"stringData\":{\"RELAY_TOKEN\":\"$RELAY_TOKEN\"}}"
+```
+
+A missing Secret, or a missing key, shows up as `CreateContainerConfigError` on the pod — that is the
+intended loud failure, not a silent one. The chart's `secretKeyRef` is deliberately not `optional`.
+
+**Order matters on a rebuild and on a rotation.** Add the key to the Secret *before* syncing the
+chart, then write it into Grafana (Step 4), then let the new pod start. Grafana sending the header to
+the old relay is harmless — it ignores it — while a relay expecting a header Grafana does not send
+answers `401` to every alert.
 
 ## Step 3 — deploy
 
@@ -214,13 +246,38 @@ kubectl -n monitoring delete job lifecycle-probe
 
 ## Step 4 — point Grafana at it
 
-In Grafana: **Alerting → Contact points → New contact point**.
+The contact point is `vikunja-alerts`, written through Grafana's app-platform API rather than the
+screen. Its integration carries the credential from Step 2, and that field is stored securely: a read
+back returns it redacted. Nothing in git holds it.
 
 | Field | Value |
 |---|---|
 | Name | `vikunja-alerts` |
 | Integration | Webhook |
 | URL | `http://alert-relay.monitoring.svc.cluster.local:8080/alert` |
+| Authentication Header Scheme | `Bearer` |
+| Authentication Header Credentials | the vault's `RELAY_TOKEN` |
+
+```bash
+set -a; . ~/.config/secrets/homelab.env; set +a
+CA=--cacert; C=~/.config/secrets/kub-local/local-ca.pem
+B=https://grafana.kub.internal/apis/notifications.alerting.grafana.app
+RELAY_TOKEN=$(bw get item homelab-k8s-monitoring-alert-relay \
+  --session "$(cat ~/.config/secrets/bw-session)" \
+  | jq -r '.fields[] | select(.name=="RELAY_TOKEN").value')
+# Read it first: a merge patch replaces the integration list, so write the URL back with it.
+curl -s $CA "$C" -H "Authorization: Bearer $GRAFANA_TOKEN" \
+  "$B/v1beta1/namespaces/default/receivers/5r3rf4ehww54ynn9f2iidip63"
+# Then write it. secureFields marks the credential, so it is masked on read and kept on the next write.
+curl -s -X PATCH $CA "$C" -H "Authorization: Bearer $GRAFANA_TOKEN" \
+  -H 'Content-Type: application/merge-patch+json' \
+  -d "{\"spec\":{\"title\":\"vikunja-alerts\",\"integrations\":[{\"uid\":\"cg4ic1z3waqdcf\",\"type\":\"webhook\",\"version\":\"v1\",\"settings\":{\"url\":\"http://alert-relay.monitoring.svc.cluster.local:8080/alert\",\"httpMethod\":\"POST\",\"authorization_scheme\":\"Bearer\",\"authorization_credentials\":\"$RELAY_TOKEN\"},\"secureFields\":{\"authorization_credentials\":true}}]}}" \
+  "$B/v1beta1/namespaces/default/receivers/5r3rf4ehww54ynn9f2iidip63"
+```
+
+The receiver is named by an opaque id at `v1beta1` (`5r3rf4ehww54ynn9f2iidip63` for
+`vikunja-alerts`); the base64 title the older page used resolved on `v0alpha1` only and no longer
+does (measured 2026-12-10). Find the id in the list call's `metadata.name`.
 
 Then **Alerting → Notification policies**, a child route with `severity = critical` → `vikunja-alerts`, and
 a second child with `board = card` → `vikunja-alerts`. Leave the existing `discord-homelab` route
@@ -239,13 +296,30 @@ board — without waiting for a rule. It is the check that had never passed:
 set -a; . ~/.config/secrets/homelab.env; set +a
 curl -s --cacert ~/.config/secrets/kub-local/local-ca.pem \
   -X POST -H "Authorization: Bearer $GRAFANA_TOKEN" -H "Content-Type: application/json" \
-  -d '{"integration":{"type":"webhook","settings":{"url":"http://alert-relay.monitoring.svc.cluster.local:8080/alert"}}}' \
-  "https://grafana.kub.internal/apis/notifications.alerting.grafana.app/v0alpha1/namespaces/default/receivers/dmlrdW5qYS1hbGVydHM/test"
+  -d '{"integration":{"uid":"cg4ic1z3waqdcf","type":"webhook","settings":{"url":"http://alert-relay.monitoring.svc.cluster.local:8080/alert"}}}' \
+  "https://grafana.kub.internal/apis/notifications.alerting.grafana.app/v1beta1/namespaces/default/receivers/5r3rf4ehww54ynn9f2iidip63/test"
 ```
 
 Expected: `{"status":"success",…}`, a `…: opened #N` line in `kubectl -n monitoring logs deploy/alert-relay`,
 and one test card on the `alerts` board. Delete the card afterwards: it is named after the test alert,
 not a real incident.
+
+**The `uid` is what makes this a test of the stored contact point.** With it, Grafana patches the
+integration's stored secure fields into the request, so a success proves the credential Grafana holds
+is the one the relay accepts. Without it the body is sent as written and the credential is never
+exercised. Measured 2026-12-10: two sends, two cards (#1478, #1479), both from the same uid.
+
+**The negative case, once the relay enforces.** Send the same test through a *new* integration with
+no `uid` and no credential: the relay answers `401`, the endpoint reports the failure, and no card
+appears. That is the proof that a caller without the token gets nowhere:
+
+```bash
+curl -s --cacert ~/.config/secrets/kub-local/local-ca.pem \
+  -X POST -H "Authorization: Bearer $GRAFANA_TOKEN" -H "Content-Type: application/json" \
+  -d '{"integration":{"type":"webhook","settings":{"url":"http://alert-relay.monitoring.svc.cluster.local:8080/alert"}}}' \
+  "https://grafana.kub.internal/apis/notifications.alerting.grafana.app/v1beta1/namespaces/default/receivers/5r3rf4ehww54ynn9f2iidip63/test"
+# → a failure naming the 401, and `refused: no valid bearer token from …` in the relay log
+```
 
 **The receiver test cannot prove that a repeat finds its card.** Every send through that endpoint
 carries its own group key, so two sends open two cards — correct behaviour for two incidents that
@@ -264,11 +338,18 @@ Expected, measured 2026-11-25: `firing: RelayProbe: opened #727` at once, then e
 `firing: RelayProbe: ignored, #727 in Backlog` — one card, and the repeat wrote nothing. Delete the
 rule, remove the route and delete the card afterwards.
 
-To prove the relay alone, from inside the cluster, send a body straight at it:
+To prove the relay alone, from inside the cluster, send a body straight at it — first without the
+credential, which must be refused, then with it:
 
 ```bash
+RELAY_TOKEN=$(bw get item homelab-k8s-monitoring-alert-relay \
+  --session "$(cat ~/.config/secrets/bw-session)" \
+  | jq -r '.fields[] | select(.name=="RELAY_TOKEN").value')
 kubectl -n monitoring port-forward svc/alert-relay 8080:8080 &
-curl -s -X POST localhost:8080/alert -H 'Content-Type: application/json' -d '{
+curl -s -o /dev/null -w 'no credential: %{http_code}\n' -X POST localhost:8080/alert \
+  -H 'Content-Type: application/json' -d '{"status":"firing","alerts":[]}'
+# → no credential: 401, and `refused: no valid bearer token from 127.0.0.1` in the log
+curl -s -X POST localhost:8080/alert -H "Authorization: Bearer $RELAY_TOKEN" -H 'Content-Type: application/json' -d '{
   "status":"firing","groupKey":"test/diskfull/nas",
   "alerts":[{"status":"firing","fingerprint":"test1","startsAt":"2026-11-16T20:00:00Z",
     "generatorURL":"https://grafana.kub.internal/alerting/rule/1",
@@ -349,8 +430,9 @@ Then trash the probe cards, the probe fix and the probe jobs.
 
 | Symptom | Means | Do |
 |---|---|---|
-| Pod `CreateContainerConfigError` | The Secret is missing or the key is not `TOKEN` | Step 2 |
+| Pod `CreateContainerConfigError` | The Secret is missing, or one of its two keys (`TOKEN`, `RELAY_TOKEN`) is | Step 2 |
 | Logs `failed: 401` | The bot's token is wrong or expired | Re-mint it, restart the Deployment |
+| Grafana reports 401, and the relay logs `refused: no valid bearer token from …` | The delivery carried no credential, or a different one from the relay's. Nothing was written | Compare the two sides: read `RELAY_TOKEN` from the vault, re-patch the Secret from it, and rewrite the contact point (Step 4). Never edit just one of them |
 | Logs `failed: 404` | `vikunja.project` does not match the `alerts` project id | Check the project, update `values.yaml` |
 | Grafana reports a failed delivery | The relay is down or the Service name is wrong | `kubectl -n monitoring logs deploy/alert-relay` |
 | Cards stop appearing, everything else looks fine | The relay is the single point of failure, and this is what that looks like | Accepted in the design; check the pod |

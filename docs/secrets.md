@@ -95,6 +95,7 @@ keys at all.
 | `mktxp-conf` | `monitoring` | mounted as a file |
 | `grafana` | `monitoring` | `admin-user`, `admin-password` — required; the chart reads it via `admin.existingSecret` |
 | `prometheus-basicauth` | `monitoring` | `web-config.yml` → `--web.config.file` (bcrypt users `ops`, `grafana`, `reload`); `grafana-password` → `PROMETHEUS_GRAFANA_PASSWORD` in Grafana's pod; `reload-password` → `PROMETHEUS_RELOAD_PASSWORD` in the config-reloader's |
+| `alert-relay` | `monitoring` | `TOKEN` → `VIKUNJA_TOKEN`, `bot-alertmanager`'s board token; `RELAY_TOKEN` → `RELAY_TOKEN`, the bearer token Grafana presents on `POST /alert` (the same value sits in the `vikunja-alerts` contact point's secure field); both hand-made, and a missing one is `CreateContainerConfigError` |
 | `local-cert` | `kube-system` | Traefik default TLS cert (`TLSStore`) |
 | `traefik-dashboard` | `kube-system` | `users` — the htpasswd line(s) for the dashboard's basic auth |
 | `traefik-ovh` | `kube-system` | `OVH_ENDPOINT`, `OVH_APPLICATION_KEY`, `OVH_APPLICATION_SECRET`, `OVH_CONSUMER_KEY` → `envFrom` on the Traefik pod; the consumer key is scoped to `/domain/zone/{ashudev.com,ashuvidz.com}/{record,record/*,refresh}` |
