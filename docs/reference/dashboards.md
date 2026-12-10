@@ -4,7 +4,7 @@
 > calls that change one.
 >
 > **Use it when** you need to know where to look, are adding or editing a panel, or are explaining why
-> a dashboard is not in git · **Verified** 2026-11-25 · **Kind:** reference
+> a dashboard is not in git · **Verified** 2026-12-10 · **Kind:** reference
 >
 > **Sources** `cluster/helm/monitoring/grafana/export/traefik/` and `cluster/helm/monitoring/grafana/export/security/`,
 > the two snapshots in git and nothing that applies them; the live Grafana instance and its Prometheus
@@ -26,7 +26,7 @@ Showcase, which still sit in the default `General` folder:
 | Homelab · Showcase | `homelab-showcase` | 13 | Presentation screen: drawn topology, four big numbers, network, storage, GPU |
 | Homelab · Media | `homelab-media` | 9 + rows | Media stack: app health issues, queues, missing items, indexers, release intake, qBittorrent transfer, Plex sessions and library |
 | Cloud | `cloud-services` | 6 | Internet-facing side: endpoints answering, DNS checks passing, days to the earliest certificate, per-probe success and latency, every check in one table |
-| Homelab · Backups | `homelab-backups` | 6 | Backup health: stream age, repository size, snapshot count, each server's etcd upload age, estimated monthly cost, failed jobs |
+| Homelab · Backups | `homelab-backups` | 7 | Backup health: stream age, repository size, snapshot count, each server's etcd upload age, the second copy's age, estimated monthly cost, failed jobs |
 | Homelab · Traefik | `homelab-traefik` | 13 + rows | The router in front of everything: traffic by router and by entry point, status classes, p95/p99, 5xx share, bytes and open connections by entry point, failed and slow requests from the access log, the certificate store, config reloads, scrape health |
 | Homelab · Security | `homelab-security` | 9 | Danger state, bans, volume, rejected share, top addresses, sign-in outcomes, host blocks, posture |
 
@@ -113,15 +113,24 @@ Task 14's seven rules, so until then only the dashboard is there. Nothing applie
 sidecar or configmap reads them, and editing them changes nothing in Grafana — the database stays
 authoritative for every dashboard and every rule, including these.
 
-**Homelab · Backups** was added on 2026-11-20 with the backup work. Two of its panels read
+**Homelab · Backups** was added on 2026-11-20 with the backup work. Three of its panels read
 Prometheus (`kube_cronjob_status_last_successful_time`, `kube_job_status_failed`) and four read the
 verifier's log lines in Loki: `{namespace="backup"} | logfmt`, unwrapping `bytes`, `snapshots` and
 `age_h`. The stream name cannot come from a CronJob label: kube-state-metrics
 does not expose custom labels on `kube_cronjob_status_last_successful_time`, so it is derived from the
 job name with two `label_replace` calls (`backup-node-nas` → `nodes-nas`, `backup-nfs` → `nfs`). The
-cost panel is arithmetic on the measured size — 34.1 GB at €7.10 per TB-month — not a bill, and it is
-the number to watch: a stream that grows by an order of magnitude is a media directory added to a row
-by mistake, which is what `budgetGiB` and the verifier already fail on.
+cost panel is arithmetic on the measured size — the 10.2 GB the verifier reports at €7.10 per
+TB-month — not a bill, and it is the number to watch: a stream that grows by an order of magnitude is
+a media directory added to a row by mistake, which is what `budgetGiB` and the verifier already fail
+on. Since 2026-12-10 it also carries the second provider: the same four cluster streams' bytes at
+Scaleway's €0.01606/GB-month, which is €0 today and stays inside the 75 GB free tier even at every
+stream's budget.
+
+**Second copy · age since last success** was added on 2026-12-10 with `BackupCopyStale`. It is a
+one-row table reading the `backup-copy` CronJob's own last-success timestamp, because that job copies
+all four cluster streams or fails: one number names the whole second copy. A per-stream age would need
+a reader of the Scaleway repositories — restic through rclone, with the mirror's own password — and
+nothing has one; the job's log names the stream that failed when the rule fires.
 
 ## Homelab · Security
 

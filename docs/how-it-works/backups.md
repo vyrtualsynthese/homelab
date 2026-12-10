@@ -7,9 +7,9 @@
 > by K3s itself.
 >
 > **Use it when** you are adding a stateful application, a job went red, a stream looks stale, or you
-> are weighing what a loss would cost · **Verified** 2026-11-22: a claim was rebuilt from its snapshot
-> and the application ran from it, and a production etcd snapshot restored into a throwaway cluster ·
-> **Kind:** explanation
+> are weighing what a loss would cost · **Verified** 2026-12-10: the second copy and its alert read
+> back from the live cluster; on 2026-11-22 a claim was rebuilt from its snapshot and the application
+> ran from it, and a production etcd snapshot restored into a throwaway cluster · **Kind:** explanation
 >
 > **Sources** `cluster/helm/backup/values.yaml` — the matrix, one row per claim —
 > `cluster/helm/backup/files/verify.py`, `cluster/helm/backup/files/prepare.py`,
@@ -86,7 +86,16 @@ What it costs: 75 GB of storage and 75 GB of egress free per month; the filled m
 €0.00803/GB-month for One Zone or €0.01606/GB-month Multi-AZ, and the bucket is Multi-AZ, which
 removes one availability zone from the failure list. What it would cost at the ceiling: the four
 repositories' budgets in `values.yaml` add up to 55 GiB, so even an estate at every ceiling stays
-under €0.90/month.
+under €0.90/month. The dashboard's cost panel carries that share beside the OVH bill, computed from
+the same repository bytes the verifier reports.
+
+The copy is watched as a copy, not as four streams. `BackupCopyStale` fires when `backup-copy` has not
+succeeded in 26 hours, and the `Second copy · age since last success` panel on
+[`Homelab · Backups`](../reference/dashboards.md) shows the number the rule reads. Both take the
+CronJob's own last-success timestamp: the job copies all four cluster streams or fails, and nothing in
+the cluster holds the mirror's credentials to list its snapshots. That is the deliberate difference
+from every other backup rule — a missing series here is the failure the rule exists for, so its
+`noDataState` is `Alerting`, where the primary's rules treat silence as healthy.
 
 The undo window: the bucket keeps **versioning**, and a replaced or pruned object's older version
 stays for 30 days. Object lock is off — it cannot be enabled after the bucket exists, and a locked
@@ -267,8 +276,10 @@ gigabytes over it is a directory that should not be in a row.
 2. **A stream stops advancing.** Every job can be green while a repository receives nothing. The
    verifier compares the newest snapshot *the nightly job wrote* against 26 hours and the
    repository's size against `budgetGiB`; `BackupStreamStale` alerts when a job's last success is
-   older than 26 hours, and `BackupJobAbsent` when the job itself is gone or has never succeeded —
-   the case with no timestamp left to compare. Only snapshots tagged `stream=<name>` count: a copy
+   older than 26 hours, `BackupJobAbsent` when the job itself is gone or has never succeeded — the
+   case with no timestamp left to compare — and `BackupCopyStale` when the mirror job stops; the copy
+   is excluded from `BackupStreamStale` so the two cannot report one fault twice. Only snapshots
+   tagged `stream=<name>` count: a copy
    taken by hand in between, like the etcd copy from the 1.31 upgrade, lands in the same repository
    with a later timestamp, and reading it would make a stopped stream look fresh. A stream that grows
    past its budget means a row is carrying something it should not. The etcd uploads are checked on

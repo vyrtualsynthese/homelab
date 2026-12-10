@@ -5,10 +5,10 @@
 > nobody watches.
 >
 > **Use it when** an alert fired and you want to know what it means, you are writing or editing a
-> rule, or you are asking whether something is monitored at all · **Verified** 2026-12-09 · **Kind:** reference
+> rule, or you are asking whether something is monitored at all · **Verified** 2026-12-10 · **Kind:** reference
 >
 > **Sources** the live rules and the two contact points, read from Grafana's API on 2026-11-26,
-> 2026-11-27, 2026-11-28, 2026-11-29, 2026-12-05, 2026-12-08 and 2026-12-09 ·
+> 2026-11-27, 2026-11-28, 2026-11-29, 2026-12-05, 2026-12-08, 2026-12-09 and 2026-12-10 ·
 > `cluster/helm/monitoring/grafana/values.yaml`, `docs/observability-conventions.md`, and the two
 > exports under `cluster/helm/monitoring/grafana/export/{traefik,security}/rules.json`
 
@@ -19,7 +19,7 @@ The overview — what runs where, its sizing, and how to query the stack:
 
 Grafana unified alerting, folder `Homelab`, **two rule groups split by cadence
 on 2026-11-18**: `homelab-core-fast` at **60 s** (32 rules) and `homelab-core` at
-**300 s** (32 rules). **64 rules**, **two contact points**, and four child routes: two by severity and
+**300 s** (33 rules). **65 rules**, **two contact points**, and four child routes: two by severity and
 two on `board=card` — one to each contact point.
 
 The split rule is the `for` duration: a rule sits in the fast group when its `for`
@@ -32,8 +32,8 @@ checked every five minutes: `CertificateExpiring`, `CloudTlsCertificateExpiring`
 `RestoreDrillOverdue` (`for: 1h`), the three disk-fill predictions (`for: 30m`), the temperature and
 SLO-ish checks (`for: 10m` and above). The slowest ratio is the `for: 10m` rules in
 `homelab-core`: half their own `for` between checks, so an alert is delayed by up to five
-minutes and never by more than that. At 64 rules the load is **38.4 evaluations a minute** —
-32 rules every 60 s plus 32 every 300 s — just above 35.0 when the split was made, with all 35 rules
+minutes and never by more than that. At 65 rules the load is **38.6 evaluations a minute** —
+32 rules every 60 s plus 33 every 300 s — just above 35.0 when the split was made, with all 35 rules
 of that day on the fast cadence.
 
 **Delivery**: contact point `discord-homelab` (type `discord`).
@@ -68,8 +68,8 @@ Discord accepted the post. That test is also the only way to see the template re
 message itself cannot be read back.
 
 **A failure that leaves no work item is a ticket, not a message** (2026-11-27; the Traefik rule
-joined on 2026-11-28). Seven rules carry `board: card`: `JobFailed`, `BackupStreamStale`,
-`BackupJobAbsent`, `PostgresDumpStale`, `PostgresDumpAbsent`, `DriveWorn` and
+joined on 2026-11-28). Eight rules carry `board: card`: `JobFailed`, `BackupStreamStale`,
+`BackupJobAbsent`, `BackupCopyStale`, `PostgresDumpStale`, `PostgresDumpAbsent`, `DriveWorn` and
 `TraefikConfigReloadFailing`. The reasoning is the one class of failure whose silence is invisible:
 nothing on a dashboard looks wrong when the nightly dump stops producing files, and a warning that
 repeats every 12 h scrolls out of Discord by morning. The `postgres-dump` failure of 2026-11-27 is
@@ -78,7 +78,7 @@ deciding to fix it was a conversation rather than a card waiting in `Backlog`. `
 it for every Job, not only the dump, because a batch workload that exhausts its retries is a failure
 somebody has to look at; `DriveWorn` keeps it from before, being the drive rule that asks rather than
 pages; and a refused Traefik configuration keeps serving the last good one, so the card is where the
-refusal waits for a person even though the router logs it. The cost is the same for all seven: one
+refusal waits for a person even though the router logs it. The cost is the same for all eight: one
 notice, `1y` between repeats, and one card per incident that the relay never closes — a warning that
 recovers on its own still leaves its card for a person to move. For `JobFailed` that is one card for
 *all* failing Jobs, not one each: the routes group on `[alertname, instance]` and `instance` is
@@ -108,8 +108,8 @@ added on 2026-11-22, the `DriveWorn`/`DriveFailing` split and the `DiskTooHot` /
 threshold corrections on 2026-11-25, the two Traefik rules retuned to a request
 count and `CloudDnsCheckFailing` to a sustained failure on 2026-12-05, and
 `SnapraidParityStale`, which is created through Grafana's provisioning API after
-its metric reached `develop` — the state below is the state it was written with,
-confirmed by the first read-back):**
+its metric reached `develop`, and `BackupCopyStale` on 2026-12-10 — the state below is the state it was
+written with, confirmed by the first read-back):**
 
 | Rule | Condition | for | Severity | State |
 |---|---|---|---|---|
@@ -141,8 +141,9 @@ confirmed by the first read-back):**
 | `JobFailed` | any Job with a failed pod, no success, and younger than 2 h | 5m | warning | inactive |
 | `ArgoAppRenderFailing` | an Application carrying a `ComparisonError` — Argo CD could not render it, so it no longer reports sync state | 10m | warning | inactive |
 | `RecyclarrNotSucceeding` | no successful recyclarr sync in 26 h, read from the server's own `recyclarr_sync_job_duration_seconds_count` (since 2026-12-04) | 5m | warning | inactive |
-| `BackupStreamStale` | a CronJob in namespace `backup` whose last success is older than its window — 26 h nightly, 8 days for the weekly `backup-prune` | 10m | warning | **firing** on `backup-nfs` |
+| `BackupStreamStale` | a backup CronJob other than the copy whose last success is older than its window — 26 h nightly, 8 days for the weekly `backup-prune` | 10m | warning | **firing** on `backup-nfs` |
 | `BackupJobAbsent` | a backup CronJob with no `kube_cronjob_status_last_successful_time` series, so it is gone or has never succeeded | 5m | warning | inactive |
+| `BackupCopyStale` (`cg6sto9nycwzke`) | the second copy's `backup-copy` CronJob has not succeeded in 26 h, or its series is gone — the Scaleway bucket then holds no new snapshots (`noDataState: Alerting`) | 10m | warning, `board: card` | inactive |
 | `PostgresDumpStale` | the `databases/postgres-dump` CronJob's last success is more than 26 h old | 10m | warning | inactive |
 | `PostgresDumpAbsent` | no `kube_cronjob_status_last_successful_time` series for `databases/postgres-dump`, so it is gone or has never succeeded | 5m | warning | inactive |
 | `EdgeBackupBroken` | an edge Pi's nightly restic run exited non-zero, or its last success is more than 26 h old, read from the host's own `pi_backup_*` metrics | 15m | warning | inactive |
@@ -262,9 +263,11 @@ each CronJob should succeed.
 
 **`BackupStreamStale`** (2026-11-20) is the same condition for the backup jobs, and it can be
 generic because everything it watches lives in one namespace:
-`(time() - kube_cronjob_status_last_successful_time{namespace="backup", cronjob!="backup-prune"}) > 93600`.
+`(time() - kube_cronjob_status_last_successful_time{namespace="backup", cronjob!="backup-prune", cronjob!="backup-copy"}) > 93600`.
 93600 s is 26 h, one daily slot plus two hours, and it covers the four nightlies — `backup-node-nas`,
-`backup-node-nuc0`, `backup-node-streaming` and `backup-nfs` — plus `backup-verify`. The weekly
+`backup-node-nuc0`, `backup-node-streaming` and `backup-nfs` — plus `backup-verify`. The second copy
+is excluded (`cronjob!="backup-copy"`) since 2026-12-10: `BackupCopyStale` owns it, and a fault
+watched twice would arrive as two messages and two cards. The weekly
 `backup-prune` cannot share that window: it runs on Sunday at noon, so for six days of every seven a
 26-hour threshold is already true and the rule paged through the week on a job that was working. The
 2026-11-25 correction gives it a second branch and its own window: 691200 s is 8 days, one weekly slot
@@ -302,6 +305,19 @@ left a lock behind, so the job had never recorded a success. An `absent()` term 
 first success would have fired on day one, which is the false page the delay existed to avoid. The
 lock was cleared by hand, a manual run exited 0 on all four repositories, and the sixth term went in
 the same evening.
+
+**`BackupCopyStale`** (2026-12-10) watches the second copy, the four cluster repositories' mirror in
+the Scaleway bucket, and it is deliberately shaped unlike the two rules above. Its one query is the
+age of `backup-copy`'s last success — not a filtered comparison — so a healthy job answers a number
+and an absent series is the failure itself: `noDataState: Alerting`, and a deleted CronJob, a renamed
+one or one that has never succeeded all arrive the moment the series leaves. That is the gap the
+`BackupStreamStale` row names (`noDataState: OK`, no `absent()`), and it costs this rule the quiet
+state every other backup rule enjoys. `backup-copy` copies all four streams or fails, and a stream
+without a mirror fails the job on purpose, so one series covers the whole copy; a per-stream age
+would need a reader of the Scaleway repositories, and none exists. `KubeStateMetricsDown` is still
+what explains a night this rule fires with nothing else wrong. Proved on the day it was written:
+threshold lowered and `for` shortened under a silence, `Pending` then `Alerting` with
+`cronjob="backup-copy"`, then reverted and resolved.
 
 **`PostgresDumpStale` and `PostgresDumpAbsent`** (2026-11-22) close the same hole one namespace over,
 around the job that produces the only backup of every database on the instance. Until that day the
