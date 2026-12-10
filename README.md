@@ -17,7 +17,7 @@ portfolio.
 | Storage | `local-path` for configuration, the NFS classes for media and data. **No replicated storage:** Longhorn was abandoned after the disk failure and its volumes are gone |
 | Applications | 67 ArgoCD Applications; no pod is `Pending` |
 | GitOps coverage | Auto-sync is enabled per Application from the ArgoCD UI; no manifest in git records it |
-| Backups | Four restic repositories in one OVH bucket, six nightly jobs. Every run completes, and `backup-verify` proves each stream is still advancing |
+| Backups | Four restic repositories in one OVH bucket, copied nightly to a Scaleway bucket, seven jobs. Every run completes, and `backup-verify` proves each stream is still advancing |
 | Observability | Prometheus, Grafana and Loki on `nas`, Fluent Bit on all four nodes; Grafana evaluates the alert rules, and a relay writes a card on the `alerts` board |
 
 The pages under [`docs/`](docs/README.md) are the authority on every row;

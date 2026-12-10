@@ -1,14 +1,15 @@
 # Backups
 
 > **In one line.** The configuration and the databases leave the house every night for one OVH bucket
-> in Gravelines, the bulk media stays on one disk by decision, and the bytes have been read back with
-> the cluster and without it.
+> in Gravelines and its copy at Scaleway, the bulk media stays on one disk by decision, and the bytes
+> have been read back with the cluster and without it.
 >
 > **Use it when** you are weighing a risk, a disk has died, a claim will not start, or you are
-> planning the morning after a total loss · **Verified** 2026-11-22 · **Kind:** explanation
+> planning the morning after a total loss · **Verified** 2026-12-10 for the second copy, read back
+> from the cluster and Scaleway · **Kind:** explanation
 >
 > **Sources** `cluster/helm/backup/values.yaml`, `docs/how-it-works/backups.md`,
-> `docs/runbooks/restore.md`, `docs/runbooks/last-resort.md`
+> `docs/runbooks/restore.md`, `docs/runbooks/last-resort.md`, `docs/runbooks/backup-mirror.md`
 
 Two honest facts first, because they decide everything else on this page.
 
@@ -25,9 +26,11 @@ it is the only evidence that counts.
 
 ## What is protected
 
-One bucket, four restic repositories, six CronJobs, every night, in this order: the `nas` configuration
-and the PostgreSQL dumps at 04:30, `nuc0` at 05:00, `streaming` at 05:30, the NFS exports at 06:00, then
-a verifier and a prune. `BackupStreamStale` tells you when one stream stops advancing; a job that fails
+Two buckets hold it: the OVH one in `GRA` and the copy of the four cluster repositories at Scaleway.
+Seven CronJobs run every night, in this order: the `nas` configuration and the PostgreSQL dumps at
+04:30, `nuc0` at 05:00, `streaming` at 05:30, the NFS exports at 06:00, the copy at 07:00, then a
+verifier, and a prune on Sunday at noon.
+`BackupStreamStale` tells you when one stream stops advancing; a job that fails
 says so the same night, and the dump producer has its own pair of rules because it feeds the streams
 rather than being one: `PostgresDumpStale` and `PostgresDumpAbsent`. `BackupCopyStale` covers the
 second copy: the four cluster repositories are mirrored to a Scaleway bucket at 07:00, and that job
