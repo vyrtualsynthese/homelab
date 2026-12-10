@@ -105,10 +105,10 @@ one record alone fails a test rather than leaving half the fleet on the other.
   from the LAN only, and `sudo` drops `SSH_CLIENT`, so no guard inside the script can see where you
   came from.
 - **What is open:** 22, 443 and 53 from the LAN; 53 and 443 from the WireGuard tunnel
-  `10.8.0.0/24`; 53 from the compose network `172.30.0.0/24`; 9100 and 9323 from the four cluster
-  nodes. 443 is Pi-hole's own HTTPS panel: it runs with `network_mode: host`, so it reaches `INPUT`,
-  and `hack/check_pihole_parity.py` reads it. Port 80 is no longer opened: the panel serves 443
-  alone (see the panel section below), so a rule for 80 would filter nothing.
+  `10.8.0.0/24`; 53 and 443 from the compose network `172.30.0.0/24`; 9100 and 9323 from the four
+  cluster nodes. 443 is Pi-hole's own HTTPS panel: it runs with `network_mode: host`, so it reaches
+  `INPUT`, and `hack/check_pihole_parity.py` reads it. Port 80 is no longer opened: the panel serves
+  443 alone (see the panel section below), so a rule for 80 would filter nothing.
 - **The tunnel's own address never reaches ufw.** wg-easy masquerades a peer's traffic to its own
   address on that compose network before it leaves, so the four `10.8.0.0/24` rules match nothing and
   the `172.30.0.0/24` pair is what gives a connected peer a resolver. Measured on `rbp0` on
@@ -231,7 +231,8 @@ peer.
   the parity check), the tunnel, and `172.30.0.0/24` — the address wg-easy masquerades a peer's
   traffic to, since a peer never arrives as `10.8.0.x`. There is no `o` flag on the port, so the
   secure port is mandatory: an unreadable leaf stops the web server rather than falling back to
-  plaintext.
+  plaintext. The edge firewall's `443` rule names that same `panel` source, so the ACL and ufw agree;
+  before that rule the ACL named a source ufw still dropped, and a remote admin was refused twice.
 - **The leaf belongs to the panel's own account.** Pi-hole's web server drops to the image's `pihole`
   user, uid 1000 — the same number as `vronteix` on a fresh image — and reads the certificate as that
   account. `setup` therefore hands `certs/` and `certs/pihole.pem` to it, and leaves the Caddy pair

@@ -130,6 +130,7 @@ to one alone fails.
 | 53 | TCP and UDP | `vpn` | DNS for a client on the tunnel |
 | 443 | TCP | `vpn` | the Pi-hole panel from the tunnel, HTTPS only |
 | 53 | TCP and UDP | `panel` | DNS for a peer, after wg-easy masquerades it |
+| 443 | TCP | `panel` | the Pi-hole panel for a peer, after wg-easy masquerades it |
 | 9100 | TCP | `nodes` | node-exporter, scraped from a pod |
 | 9323 | TCP | `nodes` | the Docker metrics endpoint `daemon.json` opens on `0.0.0.0` |
 | none (`vrrp`) | VRRP | `peer` | keepalived, the protocol both Pis use to share one address |
