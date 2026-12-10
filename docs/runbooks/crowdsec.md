@@ -277,6 +277,13 @@ vendored files — and the same recovery above applies. The provenance of the ve
 procedure to move it, are in
 [`docs/runbooks/traefik-release.md`](traefik-release.md#the-crowdsec-plugin).
 
+The failure is watched since 2026-12-10, from the router's own log line. `TraefikPluginDisabled` counts
+`Plugins are disabled because an error has occurred.` in `kube-system/traefik` in the last hour and
+carries `board: card`, because the router keeps serving and nothing else looks wrong; the Traefik
+dashboard's *CrowdSec plugin failures, 24 h* tile reads the same line over a day. Both are on the
+router's start-up only: a plugin that loads and then fails a request is the AppSec call above, which
+stays silent by design.
+
 The plugin reads its bouncer key from `/etc/crowdsec/traefik-bouncer-key`, mounted from the
 `kube-system/crowdsec-bouncer-key` Secret; the LAPI holds the same value under the bouncer name
 `traefik`. Both are made by hand, and the key is in `docs/secrets.md`.

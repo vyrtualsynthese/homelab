@@ -943,6 +943,75 @@
         ],
         "title": "Scrape target",
         "type": "stat"
+      },
+      {
+        "datasource": {
+          "type": "loki",
+          "uid": "P8E80F9AEF21F6940"
+        },
+        "description": "The router logs 'Plugins are disabled because an error has occurred.' when it cannot build the CrowdSec plugin at start-up. abortOnPluginFailure is false, so the router keeps serving while the WAF (the web application firewall, CrowdSec's AppSec component) is gone, and the authentik route that names the crowdsec-appsec middleware answers 500. Anything above 0 means a start-up in the last day failed; TraefikPluginDisabled alerts on it. The fix is in docs/runbooks/crowdsec.md § The WAF.",
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "mode": "thresholds"
+            },
+            "decimals": 0,
+            "noValue": "0",
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "color": "green",
+                  "value": null
+                },
+                {
+                  "color": "red",
+                  "value": 1
+                }
+              ]
+            },
+            "unit": "short"
+          },
+          "overrides": []
+        },
+        "gridPos": {
+          "h": 4,
+          "w": 4,
+          "x": 12,
+          "y": 40
+        },
+        "id": 19,
+        "options": {
+          "colorMode": "value",
+          "graphMode": "none",
+          "justifyMode": "auto",
+          "orientation": "auto",
+          "reduceOptions": {
+            "calcs": [
+              "lastNotNull"
+            ],
+            "fields": "",
+            "values": false
+          },
+          "textMode": "auto",
+          "wideLayout": true
+        },
+        "targets": [
+          {
+            "datasource": {
+              "type": "loki",
+              "uid": "P8E80F9AEF21F6940"
+            },
+            "editorMode": "code",
+            "expr": "sum(count_over_time({job=\"fluent-bit\", container=\"traefik\"} |= \"Plugins are disabled because an error has occurred\" [24h])) or vector(0)",
+            "instant": true,
+            "queryType": "instant",
+            "range": false,
+            "refId": "A"
+          }
+        ],
+        "title": "CrowdSec plugin failures, 24 h",
+        "type": "stat"
       }
     ],
     "refresh": "30s",
@@ -958,7 +1027,7 @@
     "timezone": "browser",
     "title": "Homelab · Traefik",
     "uid": "homelab-traefik",
-    "version": 12
+    "version": 14
   },
   "folderUid": "homelab",
   "overwrite": true
