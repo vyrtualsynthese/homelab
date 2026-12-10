@@ -80,11 +80,16 @@ certificates or GPG keys, which the built-in `role:readonly` would also grant. P
 after any change to the policy:
 
 ```bash
-argocd admin settings rbac can agent get applications --namespace argocd    # Yes
-argocd admin settings rbac can agent get projects --namespace argocd        # Yes
-argocd admin settings rbac can agent sync applications --namespace argocd   # No
-argocd admin settings rbac can agent get logs --namespace argocd            # No
+argocd admin settings rbac can agent get applications default/plex --namespace argocd   # Yes
+argocd admin settings rbac can agent get projects default --namespace argocd            # Yes
+argocd admin settings rbac can agent sync applications default/plex --namespace argocd  # No
+argocd admin settings rbac can agent get logs default/plex --namespace argocd           # No
 ```
+
+The object is part of the answer, so name one: without it the check evaluates `*`, which the agent's
+`default/*` rules do not match, and every line reads `No`. Compare the same check against the
+`role:readonly` group (`homelab-users get logs default/plex` → `Yes`) to see what the narrower role
+takes away.
 
 **Rotation.** Mint a replacement under an id, write it into the env file, then delete the old id; the
 id is what makes the previous token revocable, so never mint without one. Both calls need an admin
