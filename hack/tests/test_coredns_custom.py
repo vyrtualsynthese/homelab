@@ -1,7 +1,7 @@
 """`cluster/infrastructure/coredns/custom.yaml` is applied by hand, so nothing
 else in the repository reads it. These checks pin what it must keep true: both
-internal zones go to the two edge Pi-holes, and the catch-all stays the node's
-own list."""
+internal zones go to the two edge Pi-holes, the search-domain suffix is answered
+as NXDOMAIN inside the cluster, and the catch-all stays the node's own list."""
 import pathlib
 
 import yaml
@@ -44,6 +44,18 @@ def test_the_override_does_not_replace_the_catch_all():
     override = custom_data()["kub-local.override"]
     assert "forward . " not in override
     assert "forward .\n" not in override
+
+
+def test_the_search_domain_suffix_is_answered_inside_the_cluster():
+    """The kubelet copies the node's `search home` into every pod beside
+    `options ndots:5`. A pod asking for a cluster service therefore tries
+    `<service>.home` first, and the packaged `forward .` used to send that to the
+    edge Pi-holes: 32,899 NXDOMAIN queries in the 24 h to 2026-12-10, 15,175 of
+    them naming a cluster service. The resolver role now refuses the domain;
+    this block keeps the suffix inside the cluster if it ever comes back."""
+    override = custom_data()["home.override"]
+    assert "template IN ANY home {" in override
+    assert "rcode NXDOMAIN" in override
 
 
 def test_the_globs_keep_their_comment_only_files():
