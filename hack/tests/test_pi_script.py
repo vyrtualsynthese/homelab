@@ -3394,11 +3394,26 @@ def test_verify_names_a_world_readable_automation_grant(tmp_path):
 
 def test_the_automation_grant_write_is_validated_with_visudo():
     """A broken sudoers takes every account's sudo away at once, including the
-    run that is writing it."""
+    run that is writing it. The validation has to sit inside the grant's own
+    write, behind the PI_ROOT guard — the script already carries a second
+    `visudo` for the `%admins` edit, so a bare search finds the wrong one."""
     text = SCRIPT.read_text()
-    assert "visudo -cf" in text
-    edit = text.index("visudo -cf", text.index("ensure_automation_sudoers"))
-    assert text.rindex('-z "$ROOT"', 0, edit) > text.index("ensure_automation_sudoers")
+    start = text.index("ensure_automation_sudoers() {")
+    body = text[start:text.index("\n}", start)]
+    assert "visudo -cf" in body
+    assert body.index('-z "$ROOT"') < body.index("visudo -cf")
+
+
+def test_setup_repairs_the_mode_of_the_automation_grant(tmp_path):
+    root = tmp_path / "pi"
+    _pi_fixture(root)
+    path = root / AUTOMATION_SUDOERS
+    path.write_text(f"{AUTOMATION_GRANT}\n")
+    path.chmod(0o644)
+    out = run("setup", "rbp1", root=root)
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert path.stat().st_mode & 0o777 == 0o440
+    assert f"sudo: set /{AUTOMATION_SUDOERS} to 0440" in out.stdout
 
 
 def test_the_pi_and_the_ansible_layer_write_the_same_automation_grant():
@@ -3410,6 +3425,8 @@ def test_the_pi_and_the_ansible_layer_write_the_same_automation_grant():
     )
     assert variables["automation_user"] == "ansible"
     assert "{{ automation_user }} ALL=(ALL) NOPASSWD: ALL" in role
+    assert "dest: /etc/sudoers.d/00-homelab-automation" in role
+    assert 'mode: "0440"' in role
     rendered = rendered_section("rbp0", AUTOMATION_HEADER)
     assert AUTOMATION_GRANT in rendered.splitlines()
 
@@ -3432,3 +3449,20 @@ def test_backup_and_restore_carry_the_automation_grant(tmp_path):
     restored = root / AUTOMATION_SUDOERS
     assert AUTOMATION_GRANT in restored.read_text().splitlines()
     assert restored.stat().st_mode & 0o777 == 0o440
+
+
+def test_restore_refuses_a_symlinked_automation_grant(tmp_path):
+    """restore runs as root against a tree that travelled on a stick. A symlink
+    where the grant should be is not the grant, and following it would install
+    whatever it points at."""
+    root = tmp_path / "pi"
+    _pi_fixture(root)
+    assert run("setup", "rbp1", root=root).returncode == 0
+    backup = tmp_path / "backup"
+    assert run("backup", str(backup), "rbp1", root=root).returncode == 0
+    copied = backup / AUTOMATION_SUDOERS
+    copied.unlink()
+    os.symlink("/etc/passwd", copied)
+    out = run("restore", str(backup), "rbp1", root=root)
+    assert out.returncode == 1
+    assert "symlink" in out.stderr

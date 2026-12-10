@@ -2670,6 +2670,11 @@ cmd_verify() {
         echo "MISSING the $AUTOMATION_USER account (pi-reflash.md step 8 creates it)"
         problems=1
     fi
+    if [ -z "$ROOT" ] && [ -f "$ROOT$AUTOMATION_SUDOERS" ] &&
+       ! visudo -cf "$ROOT$AUTOMATION_SUDOERS" >/dev/null; then
+        echo "DIFFERS $ROOT$AUTOMATION_SUDOERS does not pass visudo"
+        problems=1
+    fi
     if [ -z "$ROOT" ]; then
         if getent group "$ADMINS_GROUP" >/dev/null 2>&1; then
             echo "DIFFERS the $ADMINS_GROUP group still exists"
@@ -3067,7 +3072,7 @@ cmd_stream() {
 }
 
 cmd_restore() {
-    local dir="$1" host="$2"
+    local dir="$1" host="$2" tmp
 
     mkdir -p "$ROOT$STACK_DIR" "$ROOT/boot/firmware" "$ROOT/etc"
     cp -a "$dir/dockers/." "$ROOT$STACK_DIR/"
@@ -3077,12 +3082,28 @@ cmd_restore() {
         fi
     done
 
+    if [ -L "$dir$AUTOMATION_SUDOERS" ]; then
+        echo "restore: refusing $AUTOMATION_SUDOERS: the copy is a symlink, not the file" >&2
+        exit 1
+    fi
     if [ -f "$dir$AUTOMATION_SUDOERS" ]; then
-        mkdir -p "$ROOT$(dirname "$AUTOMATION_SUDOERS")"
-        rm -f "$ROOT$AUTOMATION_SUDOERS"
-        cp -a "$dir$AUTOMATION_SUDOERS" "$ROOT$AUTOMATION_SUDOERS"
-        chmod 0440 "$ROOT$AUTOMATION_SUDOERS"
-        [ -n "$ROOT" ] || chown root:root "$ROOT$AUTOMATION_SUDOERS"
+        tmp="$(mktemp)"
+        cp "$dir$AUTOMATION_SUDOERS" "$tmp"
+        if [ -z "$ROOT" ]; then
+            if ! visudo -cf "$tmp" >/dev/null; then
+                rm -f "$tmp"
+                echo "restore: refusing the copied $AUTOMATION_SUDOERS: it does not pass visudo" >&2
+                exit 1
+            fi
+            mkdir -p "$ROOT$(dirname "$AUTOMATION_SUDOERS")"
+            install -m 0440 -o root -g root "$tmp" "$ROOT$AUTOMATION_SUDOERS"
+        else
+            mkdir -p "$ROOT$(dirname "$AUTOMATION_SUDOERS")"
+            rm -f "$ROOT$AUTOMATION_SUDOERS"
+            cat "$tmp" > "$ROOT$AUTOMATION_SUDOERS"
+            chmod 0440 "$ROOT$AUTOMATION_SUDOERS"
+        fi
+        rm -f "$tmp"
     fi
 
     # The sync key pair, back where it belongs: the private half is the standby's

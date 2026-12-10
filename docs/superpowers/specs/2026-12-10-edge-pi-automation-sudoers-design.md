@@ -26,13 +26,14 @@ and sudo policy, but neither `setup` nor `verify` named that file, and `backup` 
   - when the file is absent, or present without the grant line, it writes the file (validated by
     `visudo` on a real host, `0440 root:root`);
   - when the file already carries the grant — which is what `roles/automation` writes — it leaves the
-    content alone, so the two writers do not flip the file on every run and `make check` stays quiet;
+    content alone, so the two writers do not flip the file on every run; after a repair, the first
+    Ansible run rewrites its header once and the two agree from then on;
   - it fixes the mode and owner whenever they are wrong.
 - `render` prints the file's intended content; `verify` names a missing file, a missing grant line, a
-  wrong mode or owner, and (on a real host) a missing `ansible` account.
-- `copy_state` puts the file into the backup, and `restore` puts it back `0440 root:root`. The copy is
-  inert until the account exists, and `setup` writes it anyway; carrying it keeps a pre-reflash copy
-  faithful and closes the gap the card names.
+  wrong mode or owner, a file `visudo` refuses, and (on a real host) a missing `ansible` account.
+- `copy_state` puts the file into the backup, and `restore` puts it back `0440 root:root`, refusing a
+  symlink or a copy `visudo` rejects. The copy is inert until the account exists, and `setup` writes
+  it anyway; carrying it keeps a pre-reflash copy faithful and closes the gap the card names.
 - A test compares the grant line with the role's `{{ automation_user }}` line, so the two records
   cannot drift — the guard the sshd policy already has.
 - The prose that still says a Pi has no automation account is corrected:

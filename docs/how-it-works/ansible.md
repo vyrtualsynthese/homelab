@@ -119,9 +119,9 @@ yet, not the normal state. Until that run, use `--limit cluster` for the drift r
 The two halves still divide the work. `roles/automation` creates the account, writes the keys
 `trusted_ssh_keys` declares and writes the grant. `pi/hosts-pi.sh` writes that grant when it is absent
 — so a restored Pi is not left silently without it — names the file and the missing account in
-`verify`, and carries the file in the reflash copy. The SSH policy is the two records it always was:
-`roles/accounts` on the nodes, `pi/hosts-pi.sh` on the Pis, compared by `hack/tests/test_pi_script.py`
-(card #731).
+`verify`, and carries the file in the reflash copy. The SSH and sudo settings are written twice per
+Pi, once by `roles/accounts` and once by `pi/hosts-pi.sh`; the test compares the directives, not the
+header comment (card #731).
 
 ## What the layer deliberately does not do
 
