@@ -19,15 +19,45 @@ spec:
       nodeSelector:
         kubernetes.io/hostname: {{ .Values.node }}
       initContainers:
+        # The claim is a host directory (`local-path`), so no `fsGroup` reaches
+        # it and nothing chowns it: a volume written by the root builder of an
+        # earlier chart revision is root-owned. Hand it to the build uid here as
+        # well, so a rollout of this Deployment alone is enough — and only when
+        # the top of `/data` is not already the build user's.
+        - name: claim-ownership
+          image: {{ .Values.server.image }}
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - |
+              set -eu
+              if [ "$(stat -c %u /data)" != "{{ .Values.builder.uid }}" ]; then
+                chown -R {{ .Values.builder.uid }}:{{ .Values.builder.gid }} /data
+              fi
+          volumeMounts:
+            - name: site
+              mountPath: /data
+          securityContext:
+            runAsUser: 0
+            runAsNonRoot: false
+            allowPrivilegeEscalation: false
+            seccompProfile:
+              type: RuntimeDefault
+            capabilities:
+              drop:
+                - ALL
+              add:
+                - CHOWN
         # The CronJob may not have run yet, and the readiness probe would then
         # fail on a document root that does not exist. Create it, and leave a
         # placeholder only when the catalogue is not there yet. The placeholder
         # is the catalogue's, not the site root's: `/` is a redirect the server
         # answers, so a page at the root would replace it.
         #
-        # It runs as root because the claim is created by the root builder (a
-        # `local-path` volume is root-owned and nothing chowns it); the nginx
-        # container below is the one that must never be root.
+        # It runs as the build uid, so the placeholder belongs to the same user
+        # the builder writes with; the nginx container below is the reader, and
+        # world-readable files are all it needs.
         - name: prepare-site
           image: {{ .Values.server.image }}
           imagePullPolicy: IfNotPresent
@@ -43,8 +73,12 @@ spec:
             - name: site
               mountPath: /data
           securityContext:
-            runAsUser: 0
+            runAsUser: {{ .Values.builder.uid }}
+            runAsGroup: {{ .Values.builder.gid }}
+            runAsNonRoot: true
             allowPrivilegeEscalation: false
+            seccompProfile:
+              type: RuntimeDefault
             capabilities:
               drop:
                 - ALL

@@ -120,7 +120,10 @@ class FrontDoorTests(unittest.TestCase):
 class CataloguePlacementTests(unittest.TestCase):
     def test_the_placeholder_is_the_catalogues_not_the_roots(self):
         deployment = by_kind("Deployment")[0]
-        init = deployment["spec"]["template"]["spec"]["initContainers"][0]
+        init = next(
+            c for c in deployment["spec"]["template"]["spec"]["initContainers"]
+            if c["name"] == "prepare-site"
+        )
         script = init["command"][2]
         self.assertIn("/data/site/sites/index.html", script)
         self.assertNotIn("/data/site/index.html\"", script, "a page at the root")
@@ -133,7 +136,11 @@ class CataloguePlacementTests(unittest.TestCase):
         rather than against a second copy of the name written here.
         """
         sites = builder().SITES_DIR_NAME
-        init = by_kind("Deployment")[0]["spec"]["template"]["spec"]["initContainers"][0]
+        deployment = by_kind("Deployment")[0]
+        init = next(
+            c for c in deployment["spec"]["template"]["spec"]["initContainers"]
+            if c["name"] == "prepare-site"
+        )
         self.assertIn(f"/data/site/{sites}/index.html", init["command"][2])
         self.assertIn(f"return 302 /{sites}/;", nginx_conf())
 

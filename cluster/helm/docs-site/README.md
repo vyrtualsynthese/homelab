@@ -102,12 +102,23 @@ Zensical is not MkDocs: it runs no `hooks:` and imports no Python from the check
 `hooks:` rather than accept a site that silently lost what the hook did.
 
 The builder still keeps the blast radius small, because the checked-out files are untrusted input:
-the build runs as an unprivileged uid with every credential-shaped variable stripped from its
-environment, so nothing in the build can read the GitHub token out of the builder's
-`/proc/1/environ`, and the pod mounts no service-account token, so nothing can reach the API server
-either. `docs_dir` is also checked against the checkout before the build, by reading the config as
-YAML and refusing a value that resolves outside it; that check is a guardrail, not the boundary,
-which remains which repositories are in scope.
+the whole pod runs as one unprivileged uid (65534) with every capability dropped and no root in it,
+so the process parsing a repository's `mkdocs.yml` owns nothing outside the volume it writes. The
+claim is a host directory, which no `fsGroup` reaches, so a one-shot init container takes it from
+whatever root-owned revision wrote it and hands it over with `CHOWN` as its only capability.
+
+The token is in that uid's environment, so a bug in the renderer could read it — accepted, because
+it is a read-only fine-grained PAT over exactly the repositories the builder already downloads, and
+no repository code runs: Zensical executes nothing from a checkout and a non-empty `hooks:` is
+refused. The same uid also means a renderer bug could write another repository's published site,
+which is the second half of the same trade: no root anywhere in the path, at the price of one user
+that may touch everything it publishes. The pod mounts no service-account token, so nothing in the
+build can reach the API server. `docs_dir` is also checked against the checkout before the build, by
+reading the config as YAML and refusing a value that resolves outside it; that check is a guardrail,
+not the boundary, which remains which repositories are in scope.
+
+Running `build.py` by hand as root still drops the render to `nobody` (`build_identity()`), so the
+same rule holds outside the cluster.
 
 ## Change detection
 

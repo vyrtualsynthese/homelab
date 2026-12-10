@@ -611,10 +611,11 @@ def fetch_tarball(repo: str, ref: str, workdir: Path) -> Path:
     workdir.mkdir(parents=True, exist_ok=True)
     unpack = Path(tempfile.mkdtemp(prefix=f".{repo}__{ref}.", dir=workdir))
     # `mkdtemp` makes the directory 0700 — private to the uid that created it,
-    # which is this process. The build does not run as this process: it drops to
-    # `nobody`, and a directory it cannot enter makes the build report the docs
-    # folder as non-existent. The archive's own modes are left alone; only this
-    # outer directory is opened up, to the same 0755 every other work path has.
+    # which is this process. When a person runs the script as root the render
+    # drops to `nobody`, and a directory it cannot enter makes the build report
+    # the docs folder as non-existent. The archive's own modes are left alone;
+    # only this outer directory is opened up, to the same 0755 every other work
+    # path has.
     os.chmod(unpack, 0o755)
     handle, archive_name = tempfile.mkstemp(prefix=f".{repo}__{ref}.", suffix=".tar.gz", dir=workdir)
     os.close(handle)
@@ -734,21 +735,24 @@ def build_env() -> dict[str, str]:
     return {name: value for name, value in os.environ.items() if not CREDENTIAL_ENV.search(name)}
 
 
-# The uid and gid the build runs as when the builder is root (`nobody`, 65534 in
-# every image that matters). A sibling process of the same uid can read
-# `/proc/1/environ` — the builder's own environment, token included — no matter
-# what environment the child was given. A different uid cannot open that file,
-# so the token is out of reach of anything the build turns out to run.
+# The uid and gid the render drops to, when the builder is running as root
+# (`nobody`, 65534 in every image that matters). The deployed builder is not
+# root — the chart gives the whole pod this uid — so this only applies to a
+# person running the script by hand as root. A sibling process of the same uid
+# can read `/proc/1/environ` — the builder's own environment, token included —
+# no matter what environment the child was given; a different uid cannot open
+# that file.
 BUILD_UID = 65534
 BUILD_GID = 65534
 
 
 def build_identity() -> tuple[int, int] | None:
-    """The uid/gid to drop to for the build child, or None when already unprivileged.
+    """The uid/gid to drop to for the render child, or None when the parent is not root.
 
-    Only root can change uid, and only root needs to: a builder that is already
-    running unprivileged has no token worth protecting from a sibling of the
-    same uid.
+    Only root can change uid. The chart runs this script as one unprivileged uid
+    and renders as that same uid, which is the whole point of the pod's
+    security context; a root run keeps the drop so a checkout cannot read the
+    token out of the parent's `/proc/1/environ`.
     """
     if os.geteuid() != 0:
         return None
@@ -1002,20 +1006,22 @@ def _run_zensical(config: Path, src: Path) -> None:
     command = ["zensical", "build", "-f", str(config)]
     identity = build_identity()
     if identity is not None:
-        # The checkout is disposable and nginx never serves it. Handing it to
-        # the build user needs a mode change, not `chown`: the container drops
-        # every capability, `CAP_CHOWN` included. The child owns everything it
-        # creates, and the parent's DAC_OVERRIDE lets it move the site out.
+        # Only a person running this script as root gets here: the deployed
+        # builder is not root (the chart sets one unprivileged uid for the whole
+        # pod), so its render is already a child of that uid. Handing the
+        # checkout to a different one needs a mode change, not `chown` — the
+        # script's directory may be read-only — and the child owns everything it
+        # creates inside it.
         try:
             os.chmod(src, 0o777)
         except OSError as exc:
             raise BuildError(f"cannot open {src} to the build user: {exc}") from None
     env = build_env()
-    if identity is not None:
-        # `nobody` has no home of its own, and Zensical's cache must land
-        # somewhere it can write: the checkout.
-        env["HOME"] = str(src)
-        env["XDG_CACHE_HOME"] = str(src / ".cache")
+    # Zensical writes a cache under `$XDG_CACHE_HOME`, and `HOME` in this image
+    # is `/root`, which no unprivileged uid can write. Both point into the
+    # disposable checkout, whatever uid the build runs as.
+    env["HOME"] = str(src)
+    env["XDG_CACHE_HOME"] = str(src / ".cache")
     switch: dict[str, object] = {}
     if identity is not None:
         switch = {"user": identity[0], "group": identity[1], "extra_groups": []}

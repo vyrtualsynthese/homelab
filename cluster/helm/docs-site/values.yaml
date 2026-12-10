@@ -23,6 +23,15 @@ builder:
   # exception recorded in the design document. Pinned by tag, never `latest`.
   # Zensical is the Material for MkDocs team's MIT successor.
   image: zensical/zensical:0.1.6
+  # The uid and gid every process of the build runs as. Nothing in the pod is
+  # root except the one-shot init container that hands the claim over with
+  # `chown`: the builder parses every repository's `mkdocs.yml`, so the process
+  # that reads untrusted files must not own anything but what it writes.
+  #
+  # 65534 is `nobody`, which no image here has to know, and it is the uid the
+  # script itself dropped the render to before this became the pod's identity.
+  uid: 65534
+  gid: 65534
   # Bump when anything about the build *environment* changes — the pod's
   # capabilities, the mount layout, the image — not only the script. The
   # builder records this in its state so a deploy retries the pairs the

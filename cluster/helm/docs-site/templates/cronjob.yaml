@@ -28,8 +28,54 @@ spec:
           # repository files (`mkdocs.yml`, Markdown, images). No service-account
           # token, so nothing in the build path can reach the API server.
           automountServiceAccountToken: false
+          # One uid for the whole pod, and no root in it: the build parses every
+          # repository's `mkdocs.yml` as YAML, so the process that reads untrusted
+          # input has to run as a user that owns nothing else. The image declares
+          # no `USER`, so without this it starts as root.
+          securityContext:
+            runAsUser: {{ .Values.builder.uid }}
+            runAsGroup: {{ .Values.builder.gid }}
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
           nodeSelector:
             kubernetes.io/hostname: {{ .Values.node }}
+          initContainers:
+            # The claim is a `local-path` volume, which is a host directory: the
+            # kubelet applies no `fsGroup` to it and nothing chowns it, so a
+            # volume written by an earlier root builder stays root-owned. This is
+            # the one place root still runs, it runs only when `/data` is not
+            # already the build user's, and it holds no capability but `CHOWN`.
+            #
+            # A claim created since the provisioner started writing `0777`
+            # volumes (docs/charts/README.md) is already writable by uid 65534,
+            # and the `chown` still runs once to make the owner agree with the
+            # writer. After that the guard is a `stat` and nothing else.
+            - name: claim-ownership
+              image: {{ .Values.server.image }}
+              imagePullPolicy: IfNotPresent
+              command:
+                - sh
+                - -c
+                - |
+                  set -eu
+                  if [ "$(stat -c %u /data)" != "{{ .Values.builder.uid }}" ]; then
+                    chown -R {{ .Values.builder.uid }}:{{ .Values.builder.gid }} /data
+                  fi
+              volumeMounts:
+                - name: site
+                  mountPath: /data
+              securityContext:
+                runAsUser: 0
+                runAsNonRoot: false
+                allowPrivilegeEscalation: false
+                seccompProfile:
+                  type: RuntimeDefault
+                capabilities:
+                  drop:
+                    - ALL
+                  add:
+                    - CHOWN
           containers:
             - name: builder
               image: {{ .Values.builder.image }}
@@ -81,27 +127,11 @@ spec:
                 capabilities:
                   drop:
                     - ALL
-                  # The build runs as `nobody` so a same-uid sibling cannot read
-                  # the token out of this process's /proc/1/environ. Zensical
-                  # executes nothing from the checkout, but the checked-out files
-                  # are still untrusted input, and the door stays shut.
-                  # Three capabilities come back, and only these:
-                  #
-                  # - SETUID, SETGID: without them a root process cannot call
-                  #   setuid at all, so the drop would fail with EPERM.
-                  # - DAC_OVERRIDE: the parent has to finish what the child
-                  #   produced — write the landing page into the built tree,
-                  #   park a failed build, delete the work tree. Those files
-                  #   belong to `nobody` and are 0755, and root without this
-                  #   capability is a normal user as far as the kernel is
-                  #   concerned (2026-11-17: every pair failed on
-                  #   "cannot write the landing page … Permission denied").
-                  #
-                  # `nobody` inherits none of them, so a hook gains nothing.
-                  add:
-                    - SETUID
-                    - SETGID
-                    - DAC_OVERRIDE
+                # No capability comes back: the build is one unprivileged uid, so
+                # it needs no `SETUID`/`SETGID` to become another one, and what it
+                # creates in `/data` is its own, so it needs no `DAC_OVERRIDE` to
+                # finish the job. See `build_identity()` in build.py for the drop
+                # that still applies when a person runs the script as root.
           volumes:
             - name: site
               persistentVolumeClaim:
