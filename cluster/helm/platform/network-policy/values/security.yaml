@@ -53,20 +53,19 @@ accept:
           app.kubernetes.io/name: prometheus
           app.kubernetes.io/component: server
         ports: [6060]
-      # The firewall bouncer on `streaming` is a systemd service, not a pod, so
-      # it reaches `crowdsec-lapi-host` from the node's own address and no
-      # selector can name it. The floor does apply to node-originated traffic
-      # here: kube-router rejects it in the source node's OUTPUT chain, measured
-      # 2026-12-10 — refused from `streaming` and from `nuc0`, 200 from a pod on
-      # `nas`, and no SYN left `streaming`. Without this peer the bouncer
-      # crash-loops and the ban layer is fail-open while the WAF keeps working.
-      # 192.168.1.46 is `streaming` in `ansible/inventory/hosts.yml`, the one
-      # node the bouncer runs on. The peer is that node's address, not the
-      # process: a NetworkPolicy cannot name a service, so every process on
-      # `streaming` gains this one port, and the bouncer key stays the thing
-      # that authenticates. A second bouncer host is a second entry, and
-      # `hack/tests/test_network_policy_chart.py` fails when the two disagree.
-      - cidr: 192.168.1.46/32
+      # The firewall bouncer on `streaming` is a systemd service, not a pod, and
+      # its traffic reaches the LAPI as the node's **pod-network** address, not
+      # its LAN one: kube-proxy marks every Service packet whose source is
+      # outside the cluster CIDR for masquerade, so 192.168.1.46 is rewritten to
+      # `flannel.1`'s address on the way out. Measured 2026-12-10 — a tcpdump on
+      # `nas` shows the SYN arriving from 10.42.3.0, and a peer on the LAN
+      # address changed nothing.
+      # 10.42.3.0/32 is `streaming`'s flannel address: `kubectl get node
+      # streaming -o jsonpath='{.spec.podCIDR}'` prints 10.42.3.0/24, and the
+      # tunnel takes the subnet's first address. Read it again if the node ever
+      # gets a new pod subnet; a stale value shows as the same crash-loop, which
+      # `SecurityStackBlind` reports.
+      - cidr: 10.42.3.0/32
         ports: [8080]
 
   # The WAF. Its 7422 listener is the caller that must not be forgotten: no
