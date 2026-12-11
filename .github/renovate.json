@@ -20,7 +20,7 @@
   },
 
   "kubernetes": {
-    "description": "Plain manifests that no chart renders. Renovate disables this manager by default, so it is switched on for the two hand-applied directories: the only pin it finds today is the `latest` scratch pod under `kubectl/test-pod`, but a real pin added there tomorrow is seen without another config edit.",
+    "description": "Plain manifests that no chart renders. Renovate disables this manager by default, so it is switched on for the two hand-applied directories: it finds no image there today, but a real pin added tomorrow is seen without another config edit.",
     "managerFilePatterns": [
       "/^kubectl\\/.+\\.ya?ml$/",
       "/^cluster\\/infrastructure\\/.+\\.ya?ml$/"

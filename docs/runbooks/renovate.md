@@ -28,7 +28,7 @@ different place where a version is written:
 | `helmv3` | `dependencies:` in every `Chart.yaml` | 11 chart versions |
 | `argocd` | `targetRevision:` on a `chart:` in the Applications | the NFS provisioner chart, in two Applications |
 | `docker-compose` | the edge Pis' `docker-compose.yml` under `ansible/` | 9 images |
-| `kubernetes` | `image:` in the hand-applied manifests under `kubectl/` and `cluster/infrastructure/` | one `latest` scratch pod, nothing to update; the Traefik snapshot is excluded |
+| `kubernetes` | `image:` in the hand-applied manifests under `kubectl/` and `cluster/infrastructure/` | no image, nothing to update; the Traefik snapshot is excluded |
 
 One version in the chart sits deliberately outside every manager: the CrowdSec plugin vendored under
 `cluster/helm/platform/traefik/files/plugins/`. It is module source rather than a pin, so no manager
