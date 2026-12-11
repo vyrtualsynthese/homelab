@@ -222,7 +222,8 @@ keys at startup belongs in that manifest; the check names the key and its line i
 `hack/check-docs.sh` runs the documentation checks: the generated pages still match their sources,
 every relative link between pages resolves, every cited `docs/` path exists and every page is in the
 nav, the pages this branch touched carry their banner, the application catalogue names exactly the
-Applications that exist, and no page holds a secret-shaped value. It takes `--base <ref>` (default
+Applications that exist, no page holds a secret-shaped value, and no recipe calls a host the routes
+page serves over TLS as `http://`. It takes `--base <ref>` (default
 `origin/develop`) and ends with the staleness report, which prints and never fails.
 
 Check that ArgoCD references resolve (CRLF-safe):
