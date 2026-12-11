@@ -12,6 +12,13 @@
 # PI_ROOT points every verb at another directory, which is how the tests drive
 # it without a Pi. It defaults to "/" — a real host.
 #
+# One apply at a time: `setup`, `restore` and a by-hand `vpn-sync` hold an
+# exclusive lock on the host (/run/hosts-pi/apply.lock) for the whole run, so a
+# second session is refused and told which run holds it instead of applying over
+# it. `setup` records the tree it applied, script and templates hashed, in
+# /var/lib/hosts-pi/applied-tree; `verify` fails while the tree on the host is
+# not the one it is run from.
+#
 # What this script never writes: pihole.env and certs/. The first holds the
 # Pi-hole password, the second the panel's TLS leaf and key. Both are
 # gitignored, and a script that wrote them would either commit a secret or
@@ -199,6 +206,14 @@ BACKUP_STATE_SCRIPT="/usr/local/lib/hosts-pi/pi-backup-state"
 BACKUP_STATE_FILE="/var/lib/hosts-pi/pi-backup.state"
 BACKUP_STATE_SERVICE="/etc/systemd/system/pi-backup-state.service"
 BACKUP_STATE_TIMER="/etc/systemd/system/pi-backup-state.timer"
+# The host's apply lock and the record of the tree the last apply came from.
+# `setup`, `restore` and a by-hand `vpn-sync` hold the lock for the whole run, so
+# a second session is refused before it writes a file or recreates a container —
+# the overwrite that rbp0 and rbp1 took on 2026-12-10. The stamp is the other
+# half: a run that arrives after the first has finished still says which tree it
+# replaced, and `verify` fails until the tree on the host is the caller's.
+APPLY_LOCK="/run/hosts-pi/apply.lock"
+APPLIED_TREE="/var/lib/hosts-pi/applied-tree"
 LOKI_PUSH_URL="https://loki.kub.internal/loki/api/v1/push"
 INTERNAL_CA="/usr/local/share/ca-certificates/ashulab-internal-ca.crt"
 # The database the edge sync reads while this Pi is down, and the script and
@@ -241,6 +256,10 @@ for candidate in "$HERE/../playbooks/templates/runners" "$ROOT/usr/local/lib/hos
 done
 CHANGED=0
 CHANGED_THIS_WRITE=0
+# The tree the running process is holding, set by hold_apply_lock: the content
+# fingerprint of the script and its templates, and the commit when there is one.
+TREE_FINGERPRINT=""
+TREE_REVISION=""
 
 usage() {
     cat >&2 <<'USAGE'
@@ -2429,6 +2448,168 @@ wait_for_resolver() {
     return 1
 }
 
+# The tree a run applies, as one fingerprint: this script's bytes and every
+# template it renders, hashed by content. Two copies of one commit hash the same
+# wherever they sit; a copy that predates a merged template change does not, and
+# that is what the stamp on the host is compared against.
+tree_fingerprint() {
+    local script_hash
+    script_hash="$(sha256sum "$HERE/hosts-pi.sh" | cut -d' ' -f1)"
+    {
+        printf 'script %s\n' "$script_hash"
+        ( cd "$TEMPLATES" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum )
+    } | sha256sum | cut -d' ' -f1
+}
+
+# The commit a checkout is on, when the tree has a .git to ask. `scp -r ansible`
+# carries none, so this is a label on the stamp and never a condition: the
+# fingerprint decides, and this is what makes it readable to the next session.
+tree_revision() {
+    local dir="$HERE" branch
+    command -v git >/dev/null 2>&1 || return 0
+    while :; do
+        if [ -e "$dir/.git" ]; then
+            branch="$(git -C "$dir" rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
+            case "$branch" in HEAD) branch="" ;; esac
+            printf '%s %s\n' \
+                "$(git -C "$dir" rev-parse --short HEAD 2>/dev/null || true)" "$branch" |
+                sed 's/ $//'
+            return 0
+        fi
+        [ "$dir" = "/" ] && return 0
+        dir="$(dirname "$dir")"
+    done
+}
+
+tree_label() {
+    case "${2:-}" in
+        ''|' ') printf '%s\n' "$1" ;;
+        *) printf '%s (%s)\n' "$2" "$1" ;;
+    esac
+}
+
+applying_user() {
+    printf '%s\n' "${SUDO_USER:-${USER:-root}}"
+}
+
+# One field of a record file (`key=value` lines), empty when absent. The lock's
+# holder note and the applied-tree stamp share the shape, and so the reader.
+record_field() {
+    [ -f "$1" ] || return 0
+    sed -n "s/^$2=//p" "$1" | head -1
+}
+
+# One apply at a time, per host. The lock is held from before the first file is
+# written until this process exits, and a second run is refused rather than
+# queued: a queued run would apply the tree its caller read minutes ago, which is
+# exactly the overwrite of 2026-12-10. The holder's details go in a file beside
+# the lock so the refusal can name the run; `flock` releases the lock itself
+# however the holder exits, so a record left behind is history and never a lock
+# somebody has to clear. A refusal that lands in the microseconds between the
+# holder taking the lock and writing it names the previous run or "unknown" —
+# both are said as they are rather than guessed at.
+hold_apply_lock() {
+    local host="$1" lock="$ROOT$APPLY_LOCK" holder="$ROOT$APPLY_LOCK.holder"
+    local holder_pid="" holder_user="" holder_revision="" holder_since=""
+
+    if ! command -v flock >/dev/null 2>&1; then
+        echo "flock is missing (util-linux): refusing to apply without the host lock" >&2
+        exit 1
+    fi
+    mkdir -p "$(dirname "$lock")"
+    # fd 9 stays open for the life of the process, which is what holds the lock.
+    exec 9>>"$lock"
+    if ! flock -n 9; then
+        holder_pid="$(record_field "$holder" pid)"
+        holder_user="$(record_field "$holder" user)"
+        holder_revision="$(record_field "$holder" revision)"
+        holder_since="$(record_field "$holder" since)"
+        echo "another apply is inside $host: pid ${holder_pid:-unknown} as ${holder_user:-unknown}," \
+            "tree ${holder_revision:-unknown}, since ${holder_since:-unknown}" >&2
+        echo "wait for it to finish, then run this again; the lock is released when that" \
+            "process exits, so nothing has to be cleared (docs/runbooks/pi-reflash.md)" >&2
+        exit 1
+    fi
+
+    # The pid and the account first: the fingerprint below reads every template,
+    # and a run refused in that window must still name who holds the host.
+    {
+        printf 'pid=%s\n' "$$"
+        printf 'host=%s\n' "$host"
+        printf 'user=%s\n' "$(applying_user)"
+        printf 'since=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    } > "$holder"
+
+    TREE_FINGERPRINT="$(tree_fingerprint)"
+    TREE_REVISION="$(tree_revision)"
+    {
+        printf 'tree=%s\n' "$TREE_FINGERPRINT"
+        printf 'revision=%s\n' "$TREE_REVISION"
+    } >> "$holder"
+}
+
+# What the run applied, for the next reader: `verify` compares it with the tree
+# it is holding, and the next `setup` names the tree it replaced. It is a record
+# and not desired state, so it is written directly and never counts as a change.
+stamp_applied_tree() {
+    local host="$1" file="$ROOT$APPLIED_TREE"
+    local previous="" previous_revision="" previous_user="" previous_since=""
+
+    if [ -f "$file" ]; then
+        previous="$(record_field "$file" tree)"
+        previous_revision="$(record_field "$file" revision)"
+        previous_user="$(record_field "$file" user)"
+        previous_since="$(record_field "$file" since)"
+    fi
+    mkdir -p "$(dirname "$file")"
+    {
+        printf 'tree=%s\n' "$TREE_FINGERPRINT"
+        printf 'revision=%s\n' "$TREE_REVISION"
+        printf 'host=%s\n' "$host"
+        printf 'user=%s\n' "$(applying_user)"
+        printf 'since=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    } > "$file"
+
+    if [ -n "$previous" ] && [ "$previous" != "$TREE_FINGERPRINT" ]; then
+        echo "tree: replaced $(tree_label "$previous" "$previous_revision")" \
+            "applied by ${previous_user:-unknown} at ${previous_since:-unknown}"
+    fi
+    echo "tree: applied $(tree_label "$TREE_FINGERPRINT" "$TREE_REVISION")"
+}
+
+# The stamp's other reader. A second session that arrives after the first one
+# finished does not collide with it; it overwrites it, and the only lasting
+# evidence is that the host now holds a tree nobody meant. `verify` fails while
+# the tree on the host is not the caller's, so the revert is named instead of
+# passing as a clean host.
+applied_tree_drift() {
+    local file="$ROOT$APPLIED_TREE" applied revision host user since want
+
+    want="$(tree_fingerprint)"
+    if [ ! -f "$file" ]; then
+        echo "tree: no apply recorded on this host yet"
+        return 0
+    fi
+    applied="$(record_field "$file" tree)"
+    revision="$(record_field "$file" revision)"
+    host="$(record_field "$file" host)"
+    user="$(record_field "$file" user)"
+    since="$(record_field "$file" since)"
+    if [ -z "$applied" ]; then
+        echo "MISSING $ROOT$APPLIED_TREE has no tree line"
+        return 1
+    fi
+    if [ "$applied" = "$want" ]; then
+        echo "tree: $(tree_label "$applied" "$revision"), this tree"
+        return 0
+    fi
+    echo "DIFFERS the tree this host applied is $(tree_label "$applied" "$revision")," \
+        "not this one ($(tree_label "$want" "$(tree_revision)"))"
+    echo "  ${host:-this host} was last applied by ${user:-unknown} at ${since:-unknown};" \
+        "run setup from the tree that should be on it"
+    return 1
+}
+
 cmd_setup() {
     local host="$1" current_name pihole_changed=0 unbound_changed=0 caddy_changed=0 fluent_bit_changed=0 netplan_changed=0 resolved_changed=0
 
@@ -2443,6 +2624,11 @@ cmd_setup() {
         echo "this host calls itself '$current_name'; refusing to configure it as '$host'" >&2
         exit 1
     fi
+
+    # Before the first check that reads a secret or the first file: a second
+    # session must see that a run is inside before it writes anything, and the
+    # refusal has to land before a container is recreated.
+    hold_apply_lock "$host"
 
     require_env
 
@@ -2635,6 +2821,7 @@ cmd_setup() {
     # After the stack is up, because the panel writes the file on its own start.
     ensure_wg_db_mode
 
+    stamp_applied_tree "$host"
     echo "changed=$CHANGED"
 }
 
@@ -2690,6 +2877,8 @@ cmd_verify() {
         echo "verify reads $SUDOERS, $SSHD_CONFIG, the firewall and the VPN database; run it with sudo" >&2
         exit 1
     fi
+
+    applied_tree_drift || problems=1
 
     for file in pihole.env certs/tls.pem certs/tls-key.pem certs/pihole.pem; do
         if [ ! -f "$ROOT$STACK_DIR/$file" ]; then
@@ -3024,6 +3213,11 @@ cmd_vpn_sync() {
         echo "no $ROOT$WG_SYNC_SCRIPT; run 'hosts-pi.sh setup $host' first" >&2
         exit 1
     fi
+    # A pull stops the panel and swaps its database, so it is a writer to the
+    # same host a `setup` is: hold the apply lock, or a session recreating
+    # wg-easy lands in the middle of the swap.
+    require_templates
+    hold_apply_lock "$host"
     WG_ROOT="$ROOT" WG_SYNC_FORCE="$force" bash "$ROOT$WG_SYNC_SCRIPT"
 }
 
@@ -3208,6 +3402,12 @@ cmd_stream() {
 cmd_restore() {
     local dir="$1" host="$2" tmp
 
+    # A restore writes the stack before its verify, so it takes the same host
+    # lock `setup` does: a session restoring onto a host another is applying to
+    # is the same collision as two setups.
+    require_templates
+    hold_apply_lock "$host"
+
     mkdir -p "$ROOT$STACK_DIR" "$ROOT/boot/firmware" "$ROOT/etc"
     cp -a "$dir/dockers/." "$ROOT$STACK_DIR/"
     for file in hostname; do
@@ -3268,6 +3468,10 @@ cmd_restore() {
     done
 
     cmd_verify "$host"
+    # The tree this host now matches, recorded only once the verify above has
+    # agreed: a restore from an older copy is the same overwrite as a stale
+    # apply, so it names the tree it left behind like `setup` does.
+    stamp_applied_tree "$host"
 }
 
 # A cmdline.txt carries the PARTUUID of the disk the image was written to. That

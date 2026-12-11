@@ -419,6 +419,42 @@ fails until the pair is re-exported with the commands in the script's header and
 failure is by design, an unknown certificate being the one thing this check must not accept
 silently.
 
+## One apply at a time
+
+`setup`, `restore` and a by-hand `vpn-sync` take an exclusive lock on the host —
+`/run/hosts-pi/apply.lock` — before they write the first file, and hold it until the run exits. Two
+sessions cannot both be inside: the second is refused at once and told who holds the host. The refusal
+reads:
+
+```text
+another apply is inside rbp0: pid 4211 as root, tree abc1234, since 2026-12-10T12:10:04Z
+wait for it to finish, then run this again; the lock is released when that process exits, …
+```
+
+- **What to do.** Wait for that run. It prints `changed=N` when it finishes, and the lock is released
+  as its process exits — a killed run releases it too, and nothing has to be deleted or cleared.
+  `ps -p <pid>` says whether the holder is still alive.
+- **Never delete `/run/hosts-pi/apply.lock`.** The file is not a flag. `flock` (the kernel's lock on
+  an open file) holds it, so deleting the file frees nothing and lets a second run start beside the
+  first.
+- **The run names the tree it applied.** `setup` hashes the script and every template it renders,
+  prints `tree: applied <commit> (<fingerprint>)`, and writes the same line to
+  `/var/lib/hosts-pi/applied-tree` with the account and the time. A run that replaces a different tree
+  prints `tree: replaced …` first, naming the tree and the session it replaced. `restore` records the
+  same line once its own `verify` agrees.
+- **`verify` refuses a tree it did not apply.** When the tree doing the verification is not the one on
+  the host, `verify` exits 1 with `DIFFERS the tree this host applied is …, not this one …`. That is
+  the evidence that another checkout applied the host last: fetch the integration branch, copy that
+  tree, and run `setup` and `verify` from it. A host that has never had an apply prints
+  `tree: no apply recorded on this host yet` and does not fail on it.
+
+The lock covers two runs that overlap. The stamp covers the other shape of the same collision: a
+second session that starts after the first has finished, from a tree that predates a merged change.
+It cannot be refused in advance — the host has no way to know which of two checkouts is newer — but
+it is recorded, and the next `verify` from the right tree names what the host now holds. That is the
+2026-12-10 incident on `rbp0` and `rbp1`: two applies ten minutes apart, the second reverting the
+first, with nothing on the host saying so.
+
 ## The wg-easy panel
 
 Since wg-easy 15 the VPN is configured in a web panel, not in files. The panel keeps everything in
