@@ -7,7 +7,8 @@
 > guarantee rests on · **Verified** 2026-12-11 · **Kind:** reference
 >
 > **Sources** `hack/check_exposure.py`, `hack/check-exposure.sh`, `hack/check-app-version.sh`,
-> `hack/check_docs.py`, `kubectl/mcp-readonly-rbac.yaml`, `docs/how-it-works/network.md`,
+> `hack/check_docs.py`, `hack/check_private_keys.py`, `kubectl/mcp-readonly-rbac.yaml`,
+> `docs/how-it-works/network.md`,
 > `docs/reference/sso-applications.md`, `https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-21-sovereign-eu-providers-only.md`
 
 Run the commands from the repository root on the operator's machine, with the normal kubeconfig.
@@ -23,6 +24,7 @@ Each one prints nothing, or a short list, when the guarantee holds.
 | Internal names carry the internal CA | the default `kube-system/local-cert` and the `internal-tls` TLSOption | `kubectl get tlsstore,tlsoption -n kube-system` |
 | Public names carry Let's Encrypt | the two resolvers of the certificate store, `acme.json` on `kube-system/pvc-traefik-nfs` — there is no cert-manager, so no `Certificate` object to list | the `acme-inspect` recipe in [the certificate store](../runbooks/acme-store.md), then `jq -r '.ovhresolver.Certificates[].domain.main' acme.json` |
 | No secret value is written in a page | `secret_problems` in `hack/check_docs.py` | `python3 hack/check_docs.py --only secrets` |
+| No private key enters the tree | `PEM_RE` over every file git tracks, with the secret scan's exemptions | `hack/check-private-keys.sh` |
 | Every image is pinned to a version | the `image.tag` in each chart, and the `appVersion` beside it | `hack/check-app-version.sh` |
 | Agents read the cluster and cannot write it | the `view` role plus read-only objects, bound to `kube-system/opencode-mcp`, **and** the `opencode` wrapper's `KUBECONFIG` default that makes a tool shell use that account — the RBAC alone cannot make a shell use it | `kubectl auth whoami` in a session shell, then `kubectl auth can-i --list --as=system:serviceaccount:kube-system:opencode-mcp -n kube-system` |
 | The docs cannot drift from their sources | `hack/check-docs.sh` | `hack/check-docs.sh --base origin/develop` |
