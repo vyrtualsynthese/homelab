@@ -1,12 +1,10 @@
-# Default values for dashy.
-# This is a YAML-formatted file.
-# Declare variables to be passed into your templates.
+# Default values for prometheus-smartctl.
 
 replicaCount: 1
 
 image:
   repository: matusnovak/prometheus-smartctl
-  pullPolicy: Always
+  pullPolicy: IfNotPresent
   # Overrides the image tag whose default is the chart appVersion.
   tag: v2.5.0
 
@@ -30,21 +28,11 @@ podAnnotations:
 
 podSecurityContext: {}
 
-  # fsGroup: 2000
-
+# smartctl reads the disks' own SMART records through the host's device nodes,
+# which a container cannot reach without CAP_SYS_RAWIO. That is why this one
+# exporter keeps `privileged: true` while mktxp and pihole-exporter dropped it.
 securityContext:
   privileged: true
-  # capabilities:
-  #   drop:
-  #   - ALL
-  # readOnlyRootFilesystem: true
-  # runAsNonRoot: true
-  # runAsUser: 1000
-
-ingress:
-  enabled: true
-  className: ""
-  annotations: {}
 
 resources:
   requests:
@@ -52,22 +40,10 @@ resources:
     memory: 28Mi
   limits:
     memory: 56Mi
-  # We usually recommend not to specify default resources and to leave this as a conscious
-  # choice for the user. This also increases chances charts run on environments with little
-  # resources, such as Minikube. If you do want to specify resources, uncomment the following
-  # lines, adjust them as necessary, and remove the curly braces after 'resources:'.
-  # limits:
-  #   cpu: 100m
-  #   memory: 128Mi
-  # requests:
-  #   cpu: 100m
-  #   memory: 128Mi
 
 nodeSelector: {}
 
 tolerations:
-  # these tolerations are to have the daemonset runnable on control plane nodes
-  # remove them if your control plane nodes should not run pods
   - key: node-role.kubernetes.io/control-plane
     operator: Exists
     effect: NoSchedule
