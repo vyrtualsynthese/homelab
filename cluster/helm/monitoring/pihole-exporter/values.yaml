@@ -1,10 +1,8 @@
 # Default values for pihole-exporter.
-# This is a YAML-formatted file.
-# Declare variables to be passed into your templates.
 
 image:
   repository: ekofr/pihole-exporter
-  pullPolicy: Always
+  pullPolicy: IfNotPresent
   # v1.4.0 is the first release that speaks Pi-hole v6's own API: it posts the
   # password to /api/auth for a session id and reads /api/stats/summary. The
   # chart runs the same tag as the image it was already on; the defect was in
