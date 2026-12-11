@@ -18,7 +18,7 @@ image:
   # -- Image repository. GHCR is the only source the image is published to.
   repository: ghcr.io/cross-seed/cross-seed
   # -- Pin the tag. Renovate manages this. Keep appVersion equal to it.
-  tag: "6.13.9"
+  tag: "6.13.10"
   # -- Pull policy. The tag is pinned, so pulling every time buys nothing.
   pullPolicy: IfNotPresent
 
