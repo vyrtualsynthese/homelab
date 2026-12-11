@@ -47,6 +47,42 @@ class SecurityValuesTests(unittest.TestCase):
         self.assertIn(BOUNCER_SOURCE, by_cidr)
         self.assertEqual(by_cidr[BOUNCER_SOURCE], [{"protocol": "TCP", "port": 8080}])
 
+    def test_the_exporter_may_reach_the_lapi_for_the_capi_guard(self):
+        # The floor denies egress too, so the ingress allow on the LAPI is half
+        # the path. Without this entry the login times out and the whole poll
+        # raises, which freezes the timestamp SecurityStackBlind reads.
+        docs = render(CHART / "values/security.yaml", "security")
+        exporter = policy(docs, "allow-egress-security-exporter")
+        lapi = [
+            rule
+            for rule in exporter["spec"]["egress"]
+            if any(
+                ((peer.get("podSelector") or {}).get("matchLabels") or {}).get("type") == "lapi"
+                for peer in rule["to"]
+            )
+        ]
+        self.assertEqual(len(lapi), 1)
+        self.assertEqual(
+            lapi[0]["to"],
+            [{"podSelector": {"matchLabels": {"k8s-app": "crowdsec", "type": "lapi"}}}],
+        )
+        self.assertEqual(lapi[0]["ports"], [{"protocol": "TCP", "port": 8080}])
+
+    def test_the_lapi_admits_the_security_exporter(self):
+        # The CAPI guard reads `/v1/alerts` and `/v1/allowlists` from the LAPI
+        # (card #1558). Without this allow the pod is running and the guard is
+        # silently blind: the scrape still answers, so nothing else notices.
+        docs = render(CHART / "values/security.yaml", "security")
+        lapi = policy(docs, "allow-lapi")
+        peers = {
+            ((peer.get("podSelector") or {}).get("matchLabels") or {}).get(
+                "app.kubernetes.io/name"
+            ): rule["ports"]
+            for rule in lapi["spec"]["ingress"]
+            for peer in rule["from"]
+        }
+        self.assertEqual(peers.get("security-exporter"), [{"protocol": "TCP", "port": 8080}])
+
     def test_the_peer_is_the_node_pod_network_address_not_the_lan_one(self):
         # The trap this test exists for: kube-proxy SNATs node-originated
         # Service traffic to the node's flannel address, so a peer on the LAN

@@ -67,6 +67,21 @@ spec:
                   name: {{ .Values.securityExporter.authentik.secretName }}
                   key: {{ .Values.securityExporter.authentik.saltKey }}
                   optional: true
+            # The CAPI guard reads the LAPI over the cluster network. The machine
+            # password is optional for the same reason as the token: a missing
+            # Secret costs the CAPI family, never the pod.
+            - name: CROWDSEC_URL
+              value: {{ .Values.securityExporter.crowdsec.url | quote }}
+            - name: CROWDSEC_ALLOWLIST
+              value: {{ .Values.securityExporter.crowdsec.allowlist | quote }}
+            - name: CROWDSEC_MACHINE_ID
+              value: {{ .Values.securityExporter.crowdsec.machineId | quote }}
+            - name: CROWDSEC_MACHINE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.securityExporter.crowdsec.secretName }}
+                  key: {{ .Values.securityExporter.crowdsec.secretKey }}
+                  optional: true
           ports:
             - name: http
               containerPort: {{ .Values.securityExporter.service.port }}

@@ -17,9 +17,10 @@ The poll loop and the HTTP server are separate threads on purpose: a poll that
 hangs on the API server must not stop `/metrics` answering, and a failed poll
 leaves both the last snapshot and the success timestamp exactly where they were,
 so `SecurityStackBlind` reads a number that only moves on success. The timestamp
-covers every configured source: the cluster read always, and the authentik sign-in
-read when a token is present, so an authentik outage stops it rather than leaving
-stale counts looking live. One asymmetry, in `measure()`: the fifteen-minute window
+covers every configured source: the cluster read always, the authentik sign-in
+read when a token is present, and the LAPI guard read when a machine password is,
+so an authentik or CrowdSec outage stops it rather than leaving stale counts
+looking live. One asymmetry, in `measure()`: the fifteen-minute window
 is the one the rule reads, so a wide window too large to walk keeps its last value
 and freezes the timestamp instead of taking the narrow count down with it. With no
 token the exporter is posture-only and publishes no sign-in family at all — a zero
@@ -30,6 +31,7 @@ else, see `templates/rbac.yaml`.
 """
 
 import hashlib
+import ipaddress
 import json
 import os
 import re
@@ -55,6 +57,12 @@ REQUEST_TIMEOUT = 10
 POD_TEMPLATE_HASH = re.compile(r"-[a-z0-9]{5,10}$")
 # From values.yaml, so the endpoint is a chart decision and not a constant in code.
 AUTHENTIK_URL = os.environ.get("AUTHENTIK_URL", "https://authentik.kub.home.ashudev.com")
+# The CrowdSec Local API, over the cluster network. The machine credential is a
+# secret made by hand; without it the CAPI guard publishes nothing, like the
+# sign-in families without their authentik token.
+CROWDSEC_URL = os.environ.get("CROWDSEC_URL", "http://crowdsec-service:8080").rstrip("/")
+CROWDSEC_ALLOWLIST = os.environ.get("CROWDSEC_ALLOWLIST", "homelab-lan")
+CROWDSEC_MACHINE_ID = os.environ.get("CROWDSEC_MACHINE_ID", "security-exporter")
 # The server caps `page_size` at 100 however large a value is asked for. Twenty
 # pages is 2,000 events, roughly 130 a minute across the fifteen-minute walk, and
 # far past the measured baseline (a handful a day). It is a cap rather than a
@@ -114,6 +122,19 @@ class SignIns(NamedTuple):
     sources: Sources | None = None
 
 
+class Crowdsec(NamedTuple):
+    """The CAPI guard: how many active CAPI decisions touch the allowlist, and its size.
+
+    Present only after a successful LAPI read. `allowlist` is the name the gauge
+    carries as a label, so an operator can tell which list was measured. Zero entries
+    is a measurement ("the list is gone"), never an absence.
+    """
+
+    guarded: int
+    allowlist_items: int
+    allowlist: str
+
+
 class Snapshot(NamedTuple):
     routes: int
     ungated: int
@@ -123,6 +144,8 @@ class Snapshot(NamedTuple):
     # None means "not read": no token configured, or no successful authentik read
     # yet. `render()` publishes no sign-in family in that case, never a zero.
     signins: SignIns | None = None
+    # None for the same reason: no machine credential, or no successful LAPI read.
+    crowdsec: Crowdsec | None = None
 
 
 def _middleware_names(route):
@@ -350,23 +373,25 @@ def events_url(now, minutes, page=None):
     return url
 
 
-def _created(event):
-    """The event's own timestamp, or None when the payload has none.
+def _timestamp(stamp):
+    """One RFC 3339 string as an aware datetime, or None when it cannot be read.
 
-    authentik writes RFC 3339 with a `Z`; `fromisoformat` reads it on 3.11+.
+    authentik's events and CrowdSec's decisions both write `Z`; `fromisoformat`
+    reads it on 3.11+. A naive value gets UTC, because the alternative is a
+    `TypeError` in a comparison that escapes the per-event loop.
     """
-    stamp = event.get("created")
     if not stamp:
         return None
     try:
         parsed = datetime.fromisoformat(str(stamp).replace("Z", "+00:00"))
     except ValueError:
         return None
-    # authentik always writes an offset. A serialiser that ever writes a naive
-    # one would otherwise raise `TypeError` on the comparison below, and that
-    # exception escapes the per-event loop: one bad event would freeze every
-    # family for as long as the event stays in the retention period.
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
+def _created(event):
+    """The event's own timestamp, or None when the payload has none."""
+    return _timestamp(event.get("created"))
 
 
 def fetch_authentik(token, now, minutes, cap=AUTHENTIK_PAGE_CAP, opener=urllib.request.urlopen):
@@ -434,14 +459,101 @@ def fetch(path: str):
         return json.loads(answer.read())
 
 
+def allowlist_entries(allowlists, name):
+    """The values of the named allowlist, or [] when the list is gone.
+
+    The LAPI answers one object per allowlist, each with its `items`. A missing
+    name is not an error here: it is the failure the rule exists to report, so it
+    becomes a measurement of zero rather than an exception.
+    """
+    for allowlist in allowlists or []:
+        if str(allowlist.get("name") or "") == name:
+            return [str(item.get("value") or "") for item in allowlist.get("items") or []]
+    return []
+
+
+def _network(value):
+    """One value as a network, or None when it is not an address (a country, a user)."""
+    try:
+        return ipaddress.ip_network(str(value).strip(), strict=False)
+    except ValueError:
+        return None
+
+
+def guarded_decisions(alerts, allowlist_values, now):
+    """Active CAPI decisions that overlap one of the allowlist's own entries.
+
+    The ranges are the allowlist's entries, not a second copy in this file: the
+    exporter counts, it never decides, and a copy here would be the place the
+    policy drifts from the database. Overlap rather than containment, so a CAPI
+    ban on `10.0.0.0/8` counts: it refuses the pods and the tunnel exactly as a
+    ban on `10.8.0.0/24` would.
+    """
+    allowed = [net for net in (_network(value) for value in allowlist_values) if net is not None]
+    if not allowed:
+        return 0
+    guarded = 0
+    for alert in alerts or []:
+        for decision in alert.get("decisions") or []:
+            if str(decision.get("origin") or "") != "CAPI":
+                continue
+            until = _timestamp(decision.get("until"))
+            # CrowdSec serialises a permanent decision's zero time as year 1, not
+            # as an absent field. Reading it as an expiry would skip the ban this
+            # guard exists to find.
+            if until is not None and until.year > 1 and until <= now:
+                continue
+            value = _network(decision.get("value") or "")
+            if value is not None and any(value.overlaps(net) for net in allowed):
+                guarded += 1
+    return guarded
+
+
+def crowdsec_login(url, machine_id, password, opener=urllib.request.urlopen):
+    """A machine JWT from `/v1/watchers/login`.
+
+    A watcher, not a bouncer: a bouncer key reads `/v1/decisions` but not
+    `/v1/allowlists`, so the allowlist size would need a second credential. One
+    machine reads both, with the same call `cscli decisions list` makes.
+    """
+    body = json.dumps({"machine_id": machine_id, "password": password}).encode()
+    request = urllib.request.Request(
+        f"{url}/v1/watchers/login",
+        data=body,
+        headers={"Content-Type": "application/json", "Accept": "application/json"},
+        method="POST",
+    )
+    with opener(request, timeout=REQUEST_TIMEOUT) as answer:
+        if answer.status != 200:
+            raise RuntimeError(f"crowdsec login: HTTP {answer.status}")
+        payload = json.loads(answer.read())
+    token = str(payload.get("token") or "")
+    if not token:
+        raise RuntimeError("crowdsec login: no token in the answer")
+    return token
+
+
+def crowdsec_get(url, path, token, opener=urllib.request.urlopen):
+    """One authenticated LAPI read. A non-200 raises, never an empty answer."""
+    request = urllib.request.Request(
+        f"{url}{path}",
+        headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
+    )
+    with opener(request, timeout=REQUEST_TIMEOUT) as answer:
+        if answer.status != 200:
+            raise RuntimeError(f"{path}: HTTP {answer.status}")
+        return json.loads(answer.read())
+
+
 def measure(public: set[str], now: datetime | None = None, previous: Snapshot | None = None,
             opener=urllib.request.urlopen) -> Snapshot:
     """One full poll. Raising here is how a failure keeps the old timestamp.
 
-    The cluster is always read; authentik only when `AUTHENTIK_TOKEN` is set. A
-    token that is present but cannot be read raises, so both the previous counts
-    and the success timestamp stay where they were — a failed read must never
-    look like a quiet day.
+    The cluster is always read; authentik only when `AUTHENTIK_TOKEN` is set, and
+    the CrowdSec LAPI only when `CROWDSEC_MACHINE_PASSWORD` is set. A token that
+    is present but cannot be read raises, so both the previous counts and the
+    success timestamp stay where they were — a failed read must never look like a
+    quiet day.
 
     The two authentik windows are not symmetrical. The narrow one is what
     `AuthentikSignInFailures` reads, so it is read first and a failure there is
@@ -479,8 +591,31 @@ def measure(public: set[str], now: datetime | None = None, previous: Snapshot | 
             wide = previous.signins.last_24h
             stamp = previous.last_success
         signins = SignIns(narrow, wide, sources)
+    crowdsec = None
+    password = os.environ.get("CROWDSEC_MACHINE_PASSWORD", "").strip()
+    if password:
+        token = crowdsec_login(CROWDSEC_URL, CROWDSEC_MACHINE_ID, password, opener=opener)
+        # `limit=0` is the LAPI's count-all: QueryAlertWithFilter counts the rows
+        # and paginates internally (pkg/database/alerts.go), and `origin=CAPI`
+        # sets `include_capi` itself. This is the same query `cscli decisions
+        # list --origin CAPI` makes; only active decisions are wanted, so a
+        # finished ban leaves this read on its next poll.
+        alerts = crowdsec_get(
+            CROWDSEC_URL,
+            "/v1/alerts?origin=CAPI&has_active_decision=true&limit=0",
+            token,
+            opener=opener,
+        )
+        entries = allowlist_entries(
+            crowdsec_get(CROWDSEC_URL, "/v1/allowlists", token, opener=opener),
+            CROWDSEC_ALLOWLIST,
+        )
+        crowdsec = Crowdsec(
+            guarded_decisions(alerts, entries, now), len(entries), CROWDSEC_ALLOWLIST
+        )
     return Snapshot(
-        counted.routes, counted.ungated, counted.public, privileged(pods), stamp, signins
+        counted.routes, counted.ungated, counted.public, privileged(pods), stamp, signins,
+        crowdsec,
     )
 
 
@@ -491,7 +626,7 @@ FRESHNESS = [
 
 
 def render(state: Snapshot) -> str:
-    """The page, ten families at most, and one label that names nobody.
+    """The page, twelve families at most, and one label that names nobody.
 
     Prometheus is open on the LAN, so nothing here names a visitor except
     `homelab_authentik_signins_15m_by_source`, whose `source` is a salted
@@ -560,6 +695,25 @@ def render(state: Snapshot) -> str:
                 "# TYPE homelab_authentik_signins_by_source_omitted gauge",
                 f"homelab_authentik_signins_by_source_omitted {state.signins.sources.omitted}",
             ]
+    if state.crowdsec is not None:
+        # Two numbers, and zero is a measurement in both: a successful read that
+        # found no guarded ban, or no allowlist by that name. The list's absence
+        # is the failure the rule exists for, so it must publish rather than
+        # disappear.
+        allowlist = (
+            state.crowdsec.allowlist.replace("\\", "\\\\").replace('"', '\\"')
+        )
+        lines += [
+            "# HELP homelab_crowdsec_capi_guarded_decisions Active CAPI decisions whose"
+            " value overlaps an entry of the centralized allowlist.",
+            "# TYPE homelab_crowdsec_capi_guarded_decisions gauge",
+            f"homelab_crowdsec_capi_guarded_decisions {state.crowdsec.guarded}",
+            "# HELP homelab_crowdsec_allowlist_items Entries in the centralized allowlist"
+            " the CAPI guard reads; zero means the list is gone.",
+            "# TYPE homelab_crowdsec_allowlist_items gauge",
+            f'homelab_crowdsec_allowlist_items{{allowlist="{allowlist}"}}'
+            f" {state.crowdsec.allowlist_items}",
+        ]
     lines += [
         *FRESHNESS,
         f"homelab_security_exporter_last_success_timestamp_seconds {int(state.last_success)}",
@@ -637,6 +791,12 @@ def main() -> int:
         # stays absent until the key exists.
         print("AUTHENTIK_ADDRESS_SALT is empty: the per-source sign-in family is off until "
               "its Secret key exists", file=sys.stderr, flush=True)
+    if not os.environ.get("CROWDSEC_MACHINE_PASSWORD", "").strip():
+        # The CAPI guard's switch, and one line like the token's: no machine
+        # credential means no CAPI family, never two zeros that would read as
+        # "CAPI is not banning my LAN".
+        print("CROWDSEC_MACHINE_PASSWORD is empty: the CAPI guard is off until its "
+              "machine Secret exists", file=sys.stderr, flush=True)
     threading.Thread(target=poll_forever, args=(PUBLIC_HOSTS, INTERVAL), daemon=True).start()
     # Threaded so a slow scrape cannot hold the next one; the state is a single
     # immutable tuple behind a lock, so there is nothing else to coordinate.

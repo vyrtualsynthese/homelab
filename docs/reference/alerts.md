@@ -217,6 +217,7 @@ it was written with, confirmed by the first read-back):**
 | `SecurityExposureDrift` | an ungated route, or the public-host or privileged-controller count off its expected value | 10m | critical | inactive |
 | `SecurityStackBlind` | the exporter stale or a family gone, the AppSec scrape gone, an agent pod not ready, or no access-log line in 10 minutes (`noDataState: Alerting`) | 5m | critical | inactive |
 | `SecurityBouncerStalled` | the bouncer's decision-stream requests flat for 10 minutes | 5m | critical | inactive |
+| `SecurityCapiLanBan` | a CAPI decision overlaps an entry in the `homelab-lan` allowlist, or the list is not 8 entries | 5m | critical | inactive |
 | `SecurityHeartbeatStalled` | a machine's heartbeat older than 5 minutes (live pods only), or no CAPI pull for 2.5 h | 5m | critical | inactive |
 | `PiholeRateLimitSustained` | a client rate-limited by an edge Pi for at least 10 s in the last 5 min (Loki, `{job="pihole-ftl"}`) | 1m | warning | inactive |
 | `PiholeRateLimitRepeated` | the same stream, at least three rate-limit lines for one client in 5 min | 1m | warning | inactive |
@@ -845,10 +846,10 @@ None of the five carries a `TraefikDown` twin, and none needs one: the `Deployme
 `kube-system`, so `CoreDeploymentDown` covers a router that stops running, and `ScrapeTargetDown`
 covers the pod's `:9100` scrape going quiet while the pod still answers.
 
-**The nine security rules** (six on 2026-11-25, `SecurityBouncerStalled` and
-`AuthentikSignInSuccessAfterBurst` on 2026-11-26, `SecurityHeartbeatStalled` on 2026-12-11) are the
-ones whose job is a person rather than an
-application; only the first five read a log rather than a metric. Eight sit in
+**The ten security rules** (six on 2026-11-25, `SecurityBouncerStalled` and
+`AuthentikSignInSuccessAfterBurst` on 2026-11-26, `SecurityHeartbeatStalled` on 2026-12-11 and
+`SecurityCapiLanBan` on 2026-12-12) are the ones whose job is a person rather than an
+application; only the first five read a log rather than a metric. Nine sit in
 `homelab-core-fast`; `SecurityExposureDrift` sits in `homelab-core` because its `for` is 10 minutes,
 which is the split above, and a posture change is a slow fault that gains nothing from a 60-second
 check.
@@ -861,9 +862,10 @@ check.
 | `HostSshBruteForce` | `{source="journal", unit="ssh"}` filtered to failed passwords | 4 in 24 hours across the whole cluster on the day it was written |
 | `HostFirewallBlockBurst` | `{source="journal", unit="kernel"}` filtered to `UFW BLOCK` | about eight per five minutes per node is the background; 200 is a scan |
 | `SecurityExposureDrift` | the exporter's three posture gauges | expected 0 ungated, 9 public hosts, 7 privileged controllers. Those two numbers are literals in the rule, in Grafana's database, and the readable copy is `cluster/helm/monitoring/grafana/export/security/rules.json`; the route count is published but not compared |
-| `SecurityStackBlind` | the exporter's age, three families, the AppSec component's scrape, the `crowdsec-agent` DaemonSet's ready count, and the access-log count | ten minutes — no ten-minute window has ever held zero lines |
+| `SecurityStackBlind` | the exporter's age, four families, the AppSec component's scrape, the `crowdsec-agent` DaemonSet's ready count, and the access-log count | ten minutes — no ten-minute window has ever held zero lines |
 | `SecurityBouncerStalled` | `rate(cs_lapi_bouncer_requests_total[10m])`, Prometheus | 0.1 req/s is the normal poll, one every 10 s; zero across ten minutes is a dead stream, not a quiet one |
 | `SecurityHeartbeatStalled` | `time() - cs_machines_last_heartbeat_timestamp` for machines whose pod is running, or `time() - cs_capi_last_pull_timestamp{type="lapi"}` | agents heartbeat every few seconds, so five minutes is a stopped process, not a slow one; the CAPI pull runs every 2 h, so 2.5 h is a missed one |
+| `SecurityCapiLanBan` | `homelab_crowdsec_capi_guarded_decisions`, or `homelab_crowdsec_allowlist_items{allowlist="homelab-lan"}`, both from the security exporter's LAPI read | the count is compared with 0 and the size with 8 — the list's measured size on 2026-12-11; both comparisons are `bool` so a missing list (0) fires instead of returning 0 |
 
 **`SecurityBouncerStalled`** (2026-11-26) is the half `SecurityStackBlind` cannot see. The bouncer's
 listener answers, the exporter is fresh and all three families are present — every green signal —
@@ -892,6 +894,25 @@ seconds, so 2.5 h is a missed pull rather than a slow one. Both halves keep a `m
 CAPI term is relabelled `CAPI pull` — so the message names which one stopped. `for: 5m` and
 `noDataState: OK`: a family that disappears is `SecurityStackBlind`'s case, and the runbook is
 [`runbooks/crowdsec.md`](../runbooks/crowdsec.md).
+
+**`SecurityCapiLanBan`** (2026-12-12) watches the one control that keeps the community blocklist off
+the operator's own network. `homelab-lan`, the centralized allowlist in the LAPI database, filters a
+CAPI pull before it inserts, and nothing in git or in a test can see that database. The exporter reads
+the list and the active CAPI decisions through the LAPI with one machine credential, and compares each
+decision's value with the list's own entries — overlap, not containment, so a ban on `10.0.0.0/8`
+counts too. It publishes `homelab_crowdsec_capi_guarded_decisions` and
+`homelab_crowdsec_allowlist_items{allowlist="homelab-lan"}`, and the rule is
+`((sum(homelab_crowdsec_capi_guarded_decisions) > bool 0) + (sum(homelab_crowdsec_allowlist_items) != bool 8)) > bool 0`.
+The halves are **added**, not `or`-ed: both are `sum()`s, so both sides carry an empty label set, and
+`A or B` returns A's sample whenever A exists — a guarded count of 0 would suppress a size of 7, and
+the one case the rule exists for would stay silent. Both comparisons are `bool`: a plain `!= 8`
+returns the sample it matched, and a missing list reads 0. A failed LAPI
+read raises in the exporter, so `homelab_security_exporter_last_success_timestamp_seconds` freezes and
+`SecurityStackBlind` reports it rather than a zero. The eight values are recorded in
+[`runbooks/crowdsec.md`](../runbooks/crowdsec.md), and the credential is a machine created by hand: a
+bouncer key reads decisions but not the allowlist. No credential means no CAPI family, and the pod
+says so once at start-up — `SecurityStackBlind` reads the missing family, so the guard is never
+silently off: creating the Secret is a deploy step, not a preference.
 
 **The two Pi-hole rate-limit rules** (2026-12-09) watch the edge Pis, which sit outside the cluster.
 `pihole-exporter` cannot see the event: its `/api/stats/summary` and `/api/info/metrics` carry no
