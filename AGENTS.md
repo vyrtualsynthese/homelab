@@ -374,9 +374,8 @@ are in `docs/superpowers/plans/`.
 17. `.github/renovate.json` is read from `main`, the default branch, so an edit merged to `develop`
     only takes effect after the next release lands on `main`. Its pull requests target `develop`.
     `ansible/` is covered (the edge Pis' compose stacks); `kubectl/**` and
-    `cluster/infrastructure/**` are scanned by the Kubernetes manager but hold no version pin worth
-    updating, the only image being a `latest` scratch pod. `docs/runbooks/renovate.md` has the
-    manager-by-manager coverage.
+    `cluster/infrastructure/**` are scanned by the Kubernetes manager but hold no image to update.
+    `docs/runbooks/renovate.md` has the manager-by-manager coverage.
 
 18. **K3s is on `v1.36.6+k3s1` on all four nodes (2026-11-24), containerd `2.3.7-k3s1.36`.** Moved
     one node at a time with `system-upgrade-controller`, against plans pinned to a version *and* a
