@@ -135,43 +135,15 @@ class ChartTests(unittest.TestCase):
         self.assertNotIn("DISABLE_ONLINE_API", env)
         self.assertTrue(self.crowdsec["lapi"]["persistentVolume"]["config"]["enabled"])
 
-    def test_the_blocklist_cannot_insert_a_lan_address(self):
-        # A blocklist decision never passes the postoverflow whitelist: that runs
-        # before a decision exists from a local alert, and CAPI inserts into the
-        # database directly. This file is read at pull time instead, so the
-        # address never enters the table — the only control that keeps the
-        # operator's rule true for a decision nobody here made.
-        raw = self.crowdsec["config"]["capi_whitelists.yaml"]
-        # `%+v` on a string renders the string; on a map it renders Go syntax.
-        self.assertIsInstance(raw, str)
-        capi = yaml.safe_load(raw)
-        self.assertEqual(set(capi["cidrs"]), set(WHITELIST_RANGES))
-        self.assertEqual(
-            set(capi["ips"]),
-            {"192.168.1.41", "192.168.1.27", "192.168.1.46", "192.168.1.48"},
-        )
+    def test_the_capi_whitelist_file_is_gone(self):
+        # The blocklist filter is the centralized allowlist now. The deprecated
+        # file and its key are removed rather than left inert: a file the engine
+        # still reads is a second, silent control that can disagree.
+        self.assertNotIn("capi_whitelists.yaml", self.crowdsec["config"])
 
-    def test_the_blocklist_filter_is_set_where_the_engine_reads_it(self):
-        # The chart's switch is the `CAPI_WHITELISTS_PATH` environment variable,
-        # and chart 0.24.3's LAPI start script never turns it into the config key:
-        # the file was mounted, the first pull was inserted unfiltered, and the
-        # LAPI logged no `loaded capi whitelist` line. `config.yaml.local` is
-        # merged next to `config.yaml` at startup and is covered by the pod
-        # template's `checksum/lapi-configmap`, so the key is set here and a sync
-        # rolls the LAPI when it changes.
+    def test_the_deprecated_blocklist_key_is_gone(self):
         config = yaml.safe_load(self.crowdsec["config"]["config.yaml.local"])
-        self.assertEqual(
-            config["api"]["server"]["capi_whitelists_path"],
-            "/etc/crowdsec_data/capi_whitelists.yaml",
-        )
-
-    def test_the_two_whitelists_name_the_same_addresses(self):
-        post = yaml.safe_load(
-            self.crowdsec["config"]["postoverflows"]["s01-whitelist"]["whitelist-lan.yaml"]
-        )["whitelist"]
-        capi = yaml.safe_load(self.crowdsec["config"]["capi_whitelists.yaml"])
-        self.assertEqual(set(capi["cidrs"]), set(post["cidr"]))
-        self.assertEqual(set(capi["ips"]), set(post["ip"]))
+        self.assertNotIn("capi_whitelists_path", config["api"]["server"])
 
     def test_the_engine_does_not_share_custom_or_tainted_alerts(self):
         # The official hub scenarios still leave — that is how the full list is
