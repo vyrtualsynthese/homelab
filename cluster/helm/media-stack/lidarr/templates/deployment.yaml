@@ -129,8 +129,11 @@ spec:
           env:
             - name: PORT
               value: {{ .Values.exportarr.port | quote }}
+            # The sidecar shares this pod's network namespace, so it talks to
+            # the app on localhost. The Service name would cross the egress
+            # fence the network-policy chart applies and break every scrape.
             - name: URL
-              value: "http://{{ include "app.fullname" . }}:{{ .Values.service.port }}"
+              value: "http://localhost:{{ .Values.service.port }}"
             - name: APIKEY
               valueFrom:
                 secretKeyRef:
