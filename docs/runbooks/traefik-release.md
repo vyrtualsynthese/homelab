@@ -201,17 +201,21 @@ broke; the cost was a second, stale copy of each object and two field managers (
 **Decided 2026-12-11: every sync is server-side.** `syncOptions: [ServerSideApply=true]` is Argo CD's
 supported answer to exactly this case — patching objects not fully managed by Argo CD. It tracks field
 ownership in `managedFields`, writes no `last-applied-configuration`, and applies with
-`--force-conflicts`, so the fields the Helm release still owns transfer in the same sync. Client-side
-apply migration is on by default in Argo CD `v3.6.6`, so the first sync after the change moves the
-`argocd-controller` Update manager's fields to its Apply manager.
+`--force-conflicts`, so the fields the Helm release still owns transfer in the same sync.
 
-**What a sync must show afterwards.** All ten managed objects carry no
-`kubectl.kubernetes.io/last-applied-configuration`; their other annotations and their specs are
-unchanged; the pod keeps its name and its restart count; and `argocd app diff traefik` stays empty.
-A loop that reads the annotation across every resource the Application reports. It needs `kubectl`
-and `jq` only, and it says `unreadable` for anything the caller's credentials cannot get:
+**What a sync must show afterwards.** Server-side apply stops *writing* the annotation; it does not
+promise to delete a value left by the client-side era. Argo CD's client-side apply migration targets
+`kubectl-client-side-apply` by default, and this cluster's annotation is owned by `argocd-controller`,
+so it stays where it is and simply stops changing (upstream: argo-cd #19015). What matters is that a
+second sync leaves it identical. The other annotations and the specs stay unchanged, the pod keeps its
+name and its restart count, and `argocd app diff traefik` stays empty.
+
+A loop that prints a short hash of the annotation for every resource the Application reports, so two
+runs can be compared with `diff`. It needs `kubectl` and `jq` only, and it says `unreadable` for
+anything the caller's credentials cannot get:
 
 ```bash
+# run once, then again after a sync, and diff the two outputs
 kubectl -n argocd get application traefik -o json |
   jq -r '.status.resources[] | [.kind, (.namespace // "-"), .name] | @tsv' |
   while IFS=$'\t' read -r kind ns name; do
@@ -220,7 +224,7 @@ kubectl -n argocd get application traefik -o json |
     else
       ann=$(kubectl -n "$ns" get "$kind" "$name" -o jsonpath='{.metadata.annotations.kubectl\.kubernetes\.io/last-applied-configuration}' 2>/dev/null) || { echo "unreadable: $kind/$name"; continue; }
     fi
-    [ -n "$ann" ] && echo "still client-side: $kind/$name" || echo "server-side: $kind/$name"
+    printf '%s/%s %s\n' "$kind" "$name" "$(printf '%s' "$ann" | sha256sum | cut -c1-12)"
   done
 ```
 
