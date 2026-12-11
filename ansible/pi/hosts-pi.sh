@@ -95,6 +95,11 @@ CONTAINERD_PIN="2.4.*"
 COMPOSE_PIN="5.8.*"
 DOCKER_KEYRING="/etc/apt/keyrings/docker.asc"
 DOCKER_SOURCES="/etc/apt/sources.list.d/docker.sources"
+# The Docker metrics endpoint Prometheus scrapes on :9323. Docker reads only its
+# own daemon.json, not the compose file, so the file `setup` places here is the
+# only thing that opens the port; a reflash that skipped it left both targets
+# down, quiet because the scrape failed while the host was otherwise healthy.
+DOCKER_DAEMON="/etc/docker/daemon.json"
 # The VPN panel's database. It holds every peer's private key and the panel
 # account's password hash, and a fresh container writes it 0644 root:root, so
 # any local account that reads it owns the tunnels. `setup` narrows the copy the
@@ -2180,6 +2185,8 @@ cmd_render() {
     cat "$TEMPLATES/pihole-updatelists.conf"
     echo "--- $STACK_DIR/etc-dnsmasq.d/02-my-wildcard-dns.conf"
     cat "$TEMPLATES/02-my-wildcard-dns.conf"
+    echo "--- $DOCKER_DAEMON"
+    cat "$TEMPLATES/daemon.json"
     echo "--- engine, installed by setup on a real host (not under PI_ROOT)"
     echo "repository: https://download.docker.com/linux/ubuntu, suite read from /etc/os-release"
     echo "signed by: $DOCKER_KEYRING"
@@ -2407,6 +2414,15 @@ cmd_setup() {
     sync_key_drift "$host" || exit 1
 
     ensure_engine
+    # Docker reads this only at daemon start, so a changed file needs a restart —
+    # and a restart is the only thing that opens :9323 on a host whose engine is
+    # already running. It sits before the stack writes because a restart here
+    # brings the existing containers back on their `unless-stopped` policy.
+    write_abs "$ROOT$DOCKER_DAEMON" "$(cat "$TEMPLATES/daemon.json")"
+    if [ "$CHANGED_THIS_WRITE" -eq 1 ] && [ -z "$ROOT" ]; then
+        systemctl restart docker
+        echo "engine: restarted Docker to apply $DOCKER_DAEMON (:9323)"
+    fi
     ensure_sudo_policy
     ensure_sshd_policy
     ensure_firewall
@@ -2641,6 +2657,9 @@ cmd_verify() {
             echo "DIFFERS $ROOT$STACK_DIR/unbound.conf mode $mode, expected 644"
             problems=1
         fi
+    fi
+    if ! check_text "$ROOT$DOCKER_DAEMON" "$(cat "$TEMPLATES/daemon.json")"; then
+        problems=1
     fi
     if ! check_text "$ROOT/etc/netplan/50-cloud-init.yaml" "$(desired_netplan)"; then
         problems=1

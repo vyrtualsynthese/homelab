@@ -619,6 +619,35 @@ def test_verify_names_each_config_file_that_differs(tmp_path):
         placed.write_bytes(kept)
 
 
+DAEMON_JSON = REPO / "ansible/playbooks/templates/runners/daemon.json"
+
+
+def test_setup_places_the_docker_metrics_config(tmp_path):
+    """Docker reads only its own daemon.json, so this file is the sole opener of
+    :9323. A reflash that skipped it left both edge targets down while the hosts
+    were otherwise healthy (2026-12-11)."""
+    root = tmp_path / "pi"
+    _pi_fixture(root)
+    assert run("setup", "rbp1", root=root).returncode == 0
+    placed = root / "etc/docker/daemon.json"
+    assert placed.is_file()
+    assert placed.read_text() == DAEMON_JSON.read_text()
+    assert "9323" in placed.read_text()
+
+
+def test_verify_names_a_different_docker_metrics_config(tmp_path):
+    root = tmp_path / "pi"
+    _pi_fixture(root)
+    assert run("setup", "rbp1", root=root).returncode == 0
+    placed = root / "etc/docker/daemon.json"
+    placed.write_text('{ "metrics-addr" : "127.0.0.1:9323" }\n')
+
+    out = run("verify", "rbp1", root=root)
+
+    assert out.returncode == 1
+    assert f"DIFFERS {placed}" in out.stdout
+
+
 UPDATELISTS_CONF = (
     REPO / "ansible/playbooks/templates/runners/pihole-updatelists.conf"
 )

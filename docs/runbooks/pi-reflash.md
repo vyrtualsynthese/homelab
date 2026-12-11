@@ -281,7 +281,9 @@ file the copy predates or the image does not have yet, and an engine that is not
 files the stack mounts (`docker-compose.yml`, `pihole.settings`, `unbound.conf`,
 `etc-dnsmasq.d/02-my-wildcard-dns.conf`),
 the resolver list in `/etc/netplan/50-cloud-init.yaml`, the resolved drop-in
-(`/etc/systemd/resolved.conf.d/90-pihole-resolvers.conf`), `/etc/hostname`, and the SSH and sudo policy:
+(`/etc/systemd/resolved.conf.d/90-pihole-resolvers.conf`), `/etc/docker/daemon.json` (restarting
+Docker when it changed, which is what opens the `:9323` metrics endpoint Prometheus scrapes),
+`/etc/hostname`, and the SSH and sudo policy:
 the `00-homelab.conf` drop-in that closes password logins, the two directives in the main sshd config,
 and the `%admins` grant and its group gone. It also turns on `ufw`: the edge rule set, default deny
 incoming and allow routed, applied in that order so a run never closes the session that is adding the
