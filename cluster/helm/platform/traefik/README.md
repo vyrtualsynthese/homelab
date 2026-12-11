@@ -48,6 +48,13 @@ runs as 65532 with a read-only root filesystem, no capabilities and a `RuntimeDe
 profile, writes its discovery cache to a `/tmp` `emptyDir`, and is pinned to `nuc0`. Its image is
 pinned in `values.yaml` under `providerCanary:`, so Renovate can move it.
 
+The Application excludes that one header from its diff. Without it, self-heal reverts the canary's
+write within seconds — before Traefik's two-second debounce — and the router only ever sees the
+configuration it already had. Measured on 2026-12-11: each run produced two writes and
+`traefik_config_last_reload_success` did not move, so `TraefikProviderNotDelivering` fired on a
+provider that was healthy. The rule writes `0` back on a legitimate sync, and the next run writes a
+new pod name, so the field still changes once per run.
+
 ## CRDs are not synced
 
 The Application sets `helm.skipCrds`, so ArgoCD never renders the chart's `crds/` directory. That

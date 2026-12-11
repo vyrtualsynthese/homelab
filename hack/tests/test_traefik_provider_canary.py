@@ -12,6 +12,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 CHART = ROOT / "cluster/helm/platform/traefik"
 NAME = "traefik-provider-canary"
 HEADER = "X-Provider-Canary"
+APP = ROOT / "cluster/argocd/projects/platform/traefik.yaml"
 
 _RENDER = None
 
@@ -76,6 +77,24 @@ class ProviderCanaryTests(unittest.TestCase):
             env["POD_NAME"]["valueFrom"]["fieldRef"]["fieldPath"], "metadata.name"
         )
         self.assertEqual(env["HOME"]["value"], "/tmp")
+
+    def test_the_application_excludes_the_canary_field_from_its_diff(self):
+        # Self-heal reverts the write within seconds — before Traefik's
+        # debounce — so the router only ever builds the configuration it
+        # already had. Measured 2026-12-11: two writes per run and no reload.
+        app = yaml.safe_load(APP.read_text())
+        rules = [
+            rule for rule in app["spec"]["ignoreDifferences"]
+            if rule.get("group") == "traefik.io"
+            and rule.get("kind") == "Middleware"
+            and rule.get("name") == NAME
+        ]
+        self.assertEqual(len(rules), 1)
+        self.assertEqual(rules[0]["namespace"], "kube-system")
+        self.assertEqual(
+            rules[0]["jsonPointers"],
+            [f"/spec/headers/customResponseHeaders/{HEADER}"],
+        )
 
     def test_the_image_is_the_one_values_yaml_pins(self):
         # Pattern D: the wrapper pins every image it renders, so Renovate can

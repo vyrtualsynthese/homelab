@@ -12,6 +12,20 @@ spec:
     syncOptions:
       - CreateNamespace=true
       - ServerSideApply=true
+  # The provider canary rewrites this one field every ten minutes so Traefik has
+  # a configuration to apply. Self-heal would revert it within seconds, before
+  # Traefik's debounce fires, and the built configuration would equal the last
+  # one again — measured 2026-12-11, when every canary run produced two writes and
+  # no reload. Excluding the field from the diff keeps self-heal out of it. The
+  # chart still owns the rest of the object, and a legitimate sync writes "0"
+  # back; the next canary run then writes a new pod name.
+  ignoreDifferences:
+    - group: traefik.io
+      kind: Middleware
+      name: traefik-provider-canary
+      namespace: kube-system
+      jsonPointers:
+        - /spec/headers/customResponseHeaders/X-Provider-Canary
   source:
     repoURL: "https://github.com/vyrtualsynthese/homelab.git"
     targetRevision: develop
