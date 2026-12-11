@@ -2,9 +2,10 @@
 
 The cluster's ingress router, as a wrapper chart.
 
-It depends on the official Traefik chart at one exact version and adds one object of its own: the
+It depends on the official Traefik chart at one exact version and adds two things of its own: the
 ConfigMap that carries the vendored CrowdSec plugin (`files/plugins/`, rendered by
-`templates/plugin-configmap.yaml`). Everything else in the release comes from the upstream chart,
+`templates/plugin-configmap.yaml`), and the provider canary below
+(`templates/provider-canary.yaml`). Everything else in the release comes from the upstream chart,
 rendered with `values.yaml`. The wrapper exists so the version, the values, the plugin's source and
 the image are in git and applied by ArgoCD, instead of a `helm upgrade` typed on a laptop.
 
@@ -24,6 +25,25 @@ the image are in git and applied by ArgoCD, instead of a `helm upgrade` typed on
   included, and the one-replica `Recreate` deployment replaces the pod with nobody in the loop. To hold
   a change back, switch auto-sync off in the interface before merging.
   `docs/runbooks/traefik-release.md` has the consequence written out and the way to sync by hand.
+
+## The provider canary
+
+A Kubernetes provider that stops delivering leaves the router on its last good configuration, and
+nothing says so: `/ping` answers, every existing route works, and the next route change simply never
+appears. Traefik v3 publishes no failure counter, and an idle router legitimately reloads nothing, so
+a freshness alert alone reports quiet clusters as dead watches.
+
+The chart therefore carries a canary: a `Middleware` named `traefik-provider-canary` whose
+`X-Provider-Canary` header a `CronJob` rewrites every ten minutes with the current epoch. The CRD
+provider builds every `Middleware` into the dynamic configuration, so each write is a configuration
+change the router applies, and each application advances `traefik_config_last_reload_success`. The
+rule `TraefikProviderNotDelivering` reads that age, guarded by the canary's own last successful run,
+so neither an idle router nor a broken probe pages; the rule, its expression and the reasoning are
+in [`docs/reference/alerts.md`](../../../../docs/reference/alerts.md).
+
+The `ServiceAccount`, `Role` and `RoleBinding` are the canary's only grant: `get` and `patch` on that
+one `middlewares.traefik.io` object, named by `resourceNames`. The pod runs as 65532 with a read-only
+root filesystem, writes its discovery cache to a `/tmp` `emptyDir`, and is pinned to `nuc0`.
 
 ## CRDs are not synced
 
