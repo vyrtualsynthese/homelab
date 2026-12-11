@@ -111,7 +111,12 @@ the burst in proof 3 come from a LAN machine.
    The allowlist is the git record's subject, not its storage: the eight values are written here,
    and a test fails when they disagree with the postoverflow whitelist in `values.yaml`. A restore of
    `crowdsec-db-pvc` keeps them, because the nightly backup copies `crowdsec.db`; re-create them after
-   a rebuild from an empty claim.
+   a rebuild from an empty claim. To change the list, edit the block here and the postoverflow
+   whitelist in `values.yaml` together, then `cscli allowlists remove homelab-lan <old value>` and
+   `cscli allowlists add homelab-lan <new value>` — an entry cannot be added twice — and re-run
+   `inspect`. If the allowlist was absent during a pull, re-creating it does not clear addresses
+   already inserted; delete them with `cscli decisions delete -r <range>` for each of the four
+   ranges, which is safe because no decision should name them.
 
    ```yaml
    allowlist: homelab-lan
@@ -140,7 +145,9 @@ the burst in proof 3 come from a LAN machine.
    entirely, not only the blocklist insert. This is the accepted trade of
    [the 2026-12-11 decision](../superpowers/specs/2026-12-11-crowdsec-centralized-allowlists-design.md):
    the LAN is already whitelisted from bans, and the WAF's threat model is the public sign-in route
-   from outside. The postoverflow whitelist stays as the source-side control and the address test.
+   from outside. The WireGuard tunnel (`10.8.0.0/24`) is inside that bypass too, so a roaming laptop
+   is treated as inside the LAN — the wide half of the trade. The postoverflow whitelist stays as the
+   source-side control and the address test.
 
    **2026-11-27 — proved (before the migration).** `kubectl -n security logs deploy/crowdsec-lapi |
    grep 'loaded capi whitelist'` printed `loaded capi whitelist from
