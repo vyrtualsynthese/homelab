@@ -65,6 +65,22 @@ class SecurityValuesTests(unittest.TestCase):
                 docs = render(values_file, values_file.stem)
                 self.assertTrue(any(d["kind"] == "NetworkPolicy" for d in docs))
 
+    def test_every_values_file_renders_both_floors(self):
+        # Two NetworkPolicies in one template file without a `---` between them
+        # parse as one document, so the first is silently pruned on sync. The
+        # base values.yaml renders neither floor, which is why `check-charts.sh`
+        # cannot see it; this reads each Values file an Application actually
+        # pins and names the floors by their objects.
+        for values_file in sorted((CHART / "values").glob("*.yaml")):
+            with self.subTest(values_file=values_file.name):
+                values = yaml.safe_load(values_file.read_text()) or {}
+                names = {d["metadata"]["name"] for d in render(values_file, values_file.stem)
+                         if d["kind"] == "NetworkPolicy"}
+                if values.get("defaultDeny"):
+                    self.assertIn("default-deny-ingress", names)
+                if (values.get("egress") or {}).get("defaultDeny"):
+                    self.assertIn("default-deny-egress", names)
+
 
 class PeerShapeTests(unittest.TestCase):
     def render_values(self, values):

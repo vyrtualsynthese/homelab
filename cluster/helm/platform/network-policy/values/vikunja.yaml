@@ -5,9 +5,9 @@
 # sends vikunja.kub.internal there. The same port carries the scrape the pod
 # advertises through prometheus.io/port.
 #
-# The reverse direction is not policed here: the pod opens PostgreSQL in
-# `databases` and the OIDC provider in `authentik` on its own, and an ingress
-# floor does not touch it.
+# The reverse direction is the `egress:` block at the end of this file: the pod
+# opens PostgreSQL in `databases` and the OIDC provider on Traefik's LAN
+# address, and nothing else.
 defaultDeny: true
 accept:
   - name: vikunja
@@ -44,3 +44,20 @@ accept:
         podSelector:
           app.kubernetes.io/name: alert-relay-lifecycle
         ports: [3456]
+
+# The egress floor (card #700): the pod opens its database, the OIDC provider,
+# and nothing else. `authentik.kub.home.ashudev.com` resolves to Traefik's LAN
+# address, so the provider is the LAN host, not the in-cluster Service.
+egress:
+  defaultDeny: true
+  allow:
+    - name: vikunja
+      podSelector:
+        app.kubernetes.io/name: vikunja
+      to:
+        - namespace: databases
+          podSelector:
+            app: postgres
+          ports: [5432]
+        - cidr: 192.168.1.46/32
+          ports: [443]

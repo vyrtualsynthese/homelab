@@ -96,6 +96,11 @@ spec:
         metadata:
           labels:
             app.kubernetes.io/name: {{ .Chart.Name }}
+            # The network-policy chart selects this pod by component. Without a
+            # label of our own the only handle was `app.kubernetes.io/name:
+            # crowdsec`, which the upstream chart may also render on the LAPI and
+            # the agents — and the rule it selects opens the API server.
+            app.kubernetes.io/component: guard
         spec:
           serviceAccountName: {{ .Release.Name }}-agent-guard
           restartPolicy: Never

@@ -6,3 +6,6 @@
 # emits no object at all.
 defaultDeny: false
 accept: []
+egress:
+  defaultDeny: false
+  allow: []

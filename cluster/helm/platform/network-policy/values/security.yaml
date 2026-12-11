@@ -20,6 +20,12 @@
 # its pods un-selects these allows. After such a bump, re-read
 # `kubectl -n security get pods --show-labels` before trusting a green scrape:
 # the quiet miss is Traefik's 7422 allow, which no check below notices.
+#
+# The egress side carries the same hazard for the CrowdSec pods, and one
+# exception that removes it: the guard CronJob is selected by
+# `app.kubernetes.io/component: guard`, a label this repository adds to the pod
+# template, not one the upstream chart renders. Re-read the labels after a bump,
+# and keep a selector of our own rather than widening a grant.
 defaultDeny: true
 accept:
   # The LAPI: the API the agent registers against and every bouncer reads.
@@ -93,7 +99,8 @@ accept:
         ports: [6060]
 
   # The agents parse logs and publish counters; Prometheus is their only
-  # caller. They open the LAPI themselves, and egress is not policed here.
+  # caller. Their outbound side is one hop, the LAPI, named in the `egress:`
+  # block at the end of this file.
   - name: agent
     podSelector:
       k8s-app: crowdsec
@@ -125,3 +132,126 @@ accept:
           app.kubernetes.io/name: prometheus
           app.kubernetes.io/component: server
         ports: [9105]
+
+# The egress floor (card #700), and the namespace the card is written about: a
+# compromised pod here holds the bouncer key and the LAPI's machine identity, so
+# the outbound side is fenced as tightly as the inbound one.
+#
+#   agents, AppSec          → the LAPI, and the CrowdSec hub the image's
+#                             entrypoint fetches on every start, on 443
+#   web UI                  → the LAPI, AppSec's metrics, the OIDC provider
+#   LAPI                    → the CAPI and the hub, over HTTPS, and nothing on
+#                             the cluster or the LAN
+#   exporter                → the API server (it reads routes and privileged
+#                             workloads) and authentik's LAN address
+#   guard CronJob           → the API server, for the `kubectl` it runs
+egress:
+  defaultDeny: true
+  allow:
+    - name: crowdsec-agent-to-lapi
+      podSelector:
+        k8s-app: crowdsec
+        type: agent
+      to:
+        - podSelector:
+            k8s-app: crowdsec
+            type: lapi
+          ports: [8080]
+    - name: crowdsec-appsec-to-lapi
+      podSelector:
+        k8s-app: crowdsec
+        type: appsec
+      to:
+        - podSelector:
+            k8s-app: crowdsec
+            type: lapi
+          ports: [8080]
+    - name: crowdsec-web-ui
+      podSelector:
+        app.kubernetes.io/name: crowdsec-web-ui
+      to:
+        # The LAPI's API and its Metrics tab, and AppSec's engine metrics —
+        # the web UI reads the engine families from AppSec, not from the LAPI.
+        - podSelector:
+            k8s-app: crowdsec
+            type: lapi
+          ports: [8080, 6060]
+        - podSelector:
+            k8s-app: crowdsec
+            type: appsec
+          ports: [6060]
+        # The app signs in through its own OIDC provider, so the issuer's LAN
+        # address is as load-bearing as the LAPI.
+        - cidr: 192.168.1.46/32
+          ports: [443]
+    - name: crowdsec-lapi-to-capi
+      podSelector:
+        k8s-app: crowdsec
+        type: lapi
+      to:
+        - cidr: 0.0.0.0/0
+          except:
+            - 10.42.0.0/16
+            - 10.43.0.0/16
+            - 192.168.1.0/24
+          ports: [443]
+    # The image's entrypoint fetches the CrowdSec hub and its collections on
+    # every container start (`📥 download` in the pod's log), so the agents and
+    # AppSec need the hub's public HTTPS endpoint. The hub is a CDN whose
+    # addresses git cannot enumerate, so the peer is the internet minus the
+    # cluster and the LAN, on 443 — the same trade the LAPI's CAPI pull makes.
+    - name: crowdsec-agent-to-hub
+      podSelector:
+        k8s-app: crowdsec
+        type: agent
+      to:
+        - cidr: 0.0.0.0/0
+          except:
+            - 10.42.0.0/16
+            - 10.43.0.0/16
+            - 192.168.1.0/24
+          ports: [443]
+    - name: crowdsec-appsec-to-hub
+      podSelector:
+        k8s-app: crowdsec
+        type: appsec
+      to:
+        - cidr: 0.0.0.0/0
+          except:
+            - 10.42.0.0/16
+            - 10.43.0.0/16
+            - 192.168.1.0/24
+          ports: [443]
+    # The guard CronJob runs `kubectl` every five minutes to delete an agent
+    # stuck in the registration trap. Without the API it fails silently, and the
+    # trap it exists to clear stays stuck. `component: guard` is our own label,
+    # added to the pod template so the rule cannot over-match a future upstream
+    # chart that starts rendering `app.kubernetes.io/name: crowdsec` itself.
+    - name: crowdsec-guard
+      podSelector:
+        app.kubernetes.io/name: crowdsec
+        app.kubernetes.io/component: guard
+      to:
+        - cidr: 10.43.0.1/32
+          ports: [443]
+        - cidr: 192.168.1.46/32
+          ports: [6443]
+        - cidr: 192.168.1.27/32
+          ports: [6443]
+        - cidr: 192.168.1.48/32
+          ports: [6443]
+    - name: security-exporter
+      podSelector:
+        app.kubernetes.io/name: security-exporter
+      to:
+        # The API Service and its three control-plane endpoints on 6443, in
+        # both shapes, for the same reason as the media provisioners. The .46
+        # entry also carries authentik's 443.
+        - cidr: 10.43.0.1/32
+          ports: [443]
+        - cidr: 192.168.1.46/32
+          ports: [443, 6443]
+        - cidr: 192.168.1.27/32
+          ports: [6443]
+        - cidr: 192.168.1.48/32
+          ports: [6443]

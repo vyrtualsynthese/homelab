@@ -17,3 +17,19 @@ accept:
         podSelector:
           app.kubernetes.io/name: traefik
         ports: [8080]
+
+# The egress floor (card #700): the pod reads and writes the NFS export, and it
+# signs users in through authentik — OIDC is the only login, so the provider is
+# as load-bearing as the volume. `authentik.kub.home.ashudev.com` resolves to
+# Traefik's LAN address, the same peer `values/vikunja.yaml` grants.
+egress:
+  defaultDeny: true
+  allow:
+    - name: filebrowser
+      podSelector:
+        app: filebrowser-quantum
+      to:
+        - cidr: 192.168.1.41/32
+          ports: [2049]
+        - cidr: 192.168.1.46/32
+          ports: [443]

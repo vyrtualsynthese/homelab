@@ -64,3 +64,31 @@ accept:
         podSelector:
           app.kubernetes.io/name: traefik
         ports: [80]
+
+# The egress floor (card #700): only the three pods that speak to the instance
+# over TCP leave the namespace. PostgreSQL initiates nothing, so it has no allow
+# of its own and keeps DNS alone.
+egress:
+  defaultDeny: true
+  allow:
+    - name: pgadmin-to-postgres
+      podSelector:
+        app: pgadmin
+      to:
+        - podSelector:
+            app: postgres
+          ports: [5432]
+    - name: postgres-bootstrap-to-postgres
+      podSelector:
+        app: postgres-bootstrap
+      to:
+        - podSelector:
+            app: postgres
+          ports: [5432]
+    - name: postgres-dump-to-postgres
+      podSelector:
+        app: postgres-dump
+      to:
+        - podSelector:
+            app: postgres
+          ports: [5432]
