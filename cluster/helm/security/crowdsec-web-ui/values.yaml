@@ -237,17 +237,17 @@ tolerations: []
 
 affinity: {}
 
-# Unmeasured until the first night on the cluster: there is no history to size
-# from. A Node process with three SQLite files, so the request is the smallest
-# honest reservation and the limit leaves room for the initial alert sync
-# (chunked, 12h per request) and for SQLite's page cache. The chart-sizing page
-# gets the measured figure after that night.
+# A Node process with three SQLite files.
+# Measured 2026-12-11 over the 16 days since the app first ran on 2026-11-25:
+# p95 374Mi, peak 389Mi (working set, page cache included). The request is p95
+# rounded up; the limit is peak x 1.5 (583.5Mi) rounded up. No CPU limit, per
+# the house rule.
 resources:
   requests:
     cpu: 20m
-    memory: 128Mi
+    memory: 384Mi
   limits:
-    memory: 512Mi
+    memory: 640Mi
 
 # The app serves one unauthenticated endpoint, `/api/health`, which answers as
 # soon as the HTTP listener is up. It does not report the LAPI: a LAPI outage
