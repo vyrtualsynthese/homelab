@@ -83,10 +83,16 @@ ADMINS_GRANT="%admins ALL=(ALL) NOPASSWD: ALL"
 # band, because nothing in this repository bumps an apt pin: an exact version
 # ages silently, which is what 28.3.2 on both Pis was. Measured 2026-11-25 in
 # the current release's suite for arm64: docker-ce 5:29.10.1, containerd.io
-# 2.4.2, docker-compose-plugin 5:8.0.
+# 2.4.2, docker-compose-plugin 5.8.1.
+#
+# The compose band carries no epoch: docker-ce's version is `5:29.10.1-1~…`, but
+# `docker-compose-plugin` is `5.8.1-1~…`, so a band of `5:8.*` asks for upstream
+# 8.* under epoch 5 and matches nothing. `apt-get install` then refuses the whole
+# four-package set and a fresh host never gets an engine — measured on a 26.04.1
+# image on 2026-12-11, where the repository did carry 5.8.1 all along.
 DOCKER_PIN="5:29.*"
 CONTAINERD_PIN="2.4.*"
-COMPOSE_PIN="5:8.*"
+COMPOSE_PIN="5.8.*"
 DOCKER_KEYRING="/etc/apt/keyrings/docker.asc"
 DOCKER_SOURCES="/etc/apt/sources.list.d/docker.sources"
 # The VPN panel's database. It holds every peer's private key and the panel
@@ -349,6 +355,17 @@ desired_netplan() {
 # falling back to Docker's 8.8.8.8.
 desired_resolved() {
     cat "$TEMPLATES/90-pihole-resolvers.conf"
+}
+
+# Whether resolved's stub listener is up, whatever the drop-in says. A run that
+# died between writing the drop-in and restarting the unit leaves exactly this:
+# the file is unchanged, so a change flag reports "nothing to do", while the stub
+# still holds 127.0.0.53:53 and Pi-hole's bind of 0.0.0.0:53 fails with "Address
+# in use" and serves no DNS at all. Measured on rbp1 on 2026-12-11, where the
+# first `setup` had stopped one step earlier. Asking the live socket is what makes
+# a re-run converge instead of trusting the file comparison alone.
+resolved_stub_listening() {
+    ss -lnu 2>/dev/null | grep -q '127\.0\.0\.53:53'
 }
 
 desired_hostname() {
@@ -2302,6 +2319,19 @@ install_restic() {
         return 0
     fi
 
+    # The release is published bzip2-compressed, and a server image carries no
+    # decompressor: measured on a fresh 26.04.1 image on 2026-12-11, where this
+    # line failed and took the rest of `setup` with it — including the resolved
+    # restart further down, which is what left the stub listener on port 53 and
+    # Pi-hole unable to bind.
+    if ! command -v bunzip2 >/dev/null 2>&1; then
+        echo "restic: bzip2 is not installed; installing it"
+        if ! DEBIAN_FRONTEND=noninteractive apt-get install -y -qq bzip2 >/dev/null 2>&1; then
+            echo "restic: bzip2 is missing and could not be installed; cannot unpack $RESTIC_URL" >&2
+            exit 1
+        fi
+    fi
+
     local tmp
     tmp="$(mktemp -d)"
     # A RETURN trap would stay installed after this function and fire on every
@@ -2459,9 +2489,13 @@ cmd_setup() {
             netplan apply
             echo "netplan: applied"
         fi
-        if [ "$resolved_changed" -eq 1 ]; then
+        if [ "$resolved_changed" -eq 1 ] || resolved_stub_listening; then
             systemctl restart systemd-resolved
             echo "resolved: restarted"
+            # A stub that was still up means the running containers hold a
+            # resolv.conf copied from it, so they are recreated below even though
+            # the drop-in itself did not change.
+            resolved_changed=1
         fi
     fi
 
