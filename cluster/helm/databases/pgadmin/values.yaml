@@ -21,7 +21,7 @@ pgadmin:
   # move the image silently.
   image:
     repository: dpage/pgadmin4
-    tag: "9.19"
+    tag: "9.20"
     pullPolicy: IfNotPresent
 
   # Web login. Only the password is read from the Secret (key below); the email
