@@ -357,7 +357,7 @@ def test_the_pin_list_names_the_four_packages_once_each():
         "containerd.io",
         "2.4.*",
         "docker-compose-plugin",
-        "5:8.*",
+        "5.8.*",
     ]
 
 
@@ -374,7 +374,7 @@ def test_render_prints_the_engine_it_would_install():
         "docker-ce=5:29.*",
         "docker-ce-cli=5:29.*",
         "containerd.io=2.4.*",
-        "docker-compose-plugin=5:8.*",
+        "docker-compose-plugin=5.8.*",
     ):
         assert pin in out.stdout
     assert "/etc/apt/keyrings/docker.asc" in out.stdout

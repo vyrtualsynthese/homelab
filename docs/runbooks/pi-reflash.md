@@ -6,11 +6,13 @@
 >
 > **Use it when** `rbp0` or `rbp1` has to move to the next Ubuntu LTS, or a Pi has to come back after a
 > disk or board failure. The four cluster nodes take a different route: [moving Ubuntu to a new
-> LTS](ubuntu-upgrade.md) · **Verified** 2026-11-24: the 26.04.1 image downloaded and its partitions
-> read; no Pi has been reflashed with it · **Kind:** how-to
+> LTS](ubuntu-upgrade.md) · **Verified** 2026-12-11: `rbp1` reflashed to 26.04.1 and serving — DNS
+> answering, `verify` printing `ok`, the standby sync current — after stepping over the three traps
+> below; `rbp0` reflashed 2026-11-24 only as a read · **Kind:** how-to
 >
-> **Status:** pending — the procedure below has been written from the image and the repository, not
-> from a run. The first run makes it `proved`.
+> **Status:** proved on `rbp1`. The procedure below is the one that run followed, with what it cost
+> written into it. `rbp0` is the authority, so it has no sync key to lose and its Pi-hole database is
+> the one the standby pulls from.
 >
 > **Sources** `ansible/pi/hosts-pi.sh`, `ansible/pi/README.md`, `ansible/inventory/hosts.yml`, the `edge`
 > and `all` group variables, `ansible/playbooks/templates/runners/`, the 26.04.1 image's `system-boot`
@@ -78,9 +80,24 @@ own `user-data` on the boot partition before the first boot — step 4. The imag
   and peers — live in `config/wg-easy.db`, which `backup` copies with the rest. The file holds every
   peer's private key, so `setup` narrows it to `0600` once the panel has created it: a fresh container
   writes `0644`, and `verify` names the file when that mode is back.
-- **Record what a reflash must not change**: `rpi-eeprom-update` (26.3 on `rbp0`, 13.12 on `rbp1` on
-  2026-11-24) and the USB disk's model and serial. The boot order lives in the EEPROM and survives an
-  image write, so a version that moves afterwards is a firmware change nobody would notice for a month.
+- **Record what a reflash must not change**: `rpi-eeprom-update` and the USB disk's model and serial.
+  The boot order lives in the EEPROM and survives an image write, so a version that moves afterwards is
+  a firmware change nobody would notice for a month. Measured 2026-12-11: `rbp0` `2026-01-09`, `rbp2`
+  `2023-01-11`, `rbp1` `2020-12-11` — three boards, three bootloaders.
+- **The EEPROM must understand the image's boot layout, and a reflash does not change it.** The 26.04.1
+  image roots in `config.txt`'s `os_prefix=current/`, with the kernel, initramfs, device trees and
+  overlays under `current/`, and it selects a slot through `autoboot.txt`'s `tryboot_a_b=1`. `os_prefix`
+  arrived in 2021 and `tryboot` in 2022. A loader older than that ignores both, looks for `/vmlinuz` at
+  the root of the boot partition, finds nothing and stops before the kernel — a Pi that powers on, shows
+  no address and never reaches SSH. Measured on `rbp1` with a 2020 loader on 2026-12-11. Either the
+  EEPROM names a build from 2022 or later, or step 2b stages the files where the old loader looks; the
+  first boot then brings the EEPROM up to the image's own version.
+- **A copy of the stack off the Pi is the only copy of the sync key pair.** The nightly restic stream
+  does not carry `/etc/wg-sync/id_ed25519` or the authority's `authorized_keys` line — `copy_state`
+  leaves them out on purpose, because the stream has its own account and credentials. Only the stick
+  copy from step 1 takes them. Skip the stick and the standby is rebuilt without its private key: it
+  will pull nothing until a new pair is generated and its public half written into the authority's
+  `authorized_keys` by hand, as a single restricted line (step 6).
 - **Docker is not in the image**, and `setup` installs it (step 6): nothing on this host is installed by
   hand.
 
@@ -121,6 +138,26 @@ sync
 ```
 
 **This destroys the disk it is pointed at.** A wrong letter destroys another one.
+
+**2b. If the EEPROM predates the image's boot layout, stage the files where that loader looks.** Skip it
+when `rpi-eeprom-update` names a bootloader from 2022 or later — `rbp0` does, `rbp1` did not. With
+partition 1 of the written disk mounted at `/mnt`, on the machine that wrote it:
+
+```bash
+sudo mount /dev/sdX1 /mnt
+sudo cp -a /mnt/current/vmlinuz /mnt/current/initrd.img /mnt/
+sudo cp -a /mnt/current/*.dtb /mnt/
+sudo cp -a /mnt/current/overlays /mnt/
+sudo cp -a /mnt/current/cmdline.txt /mnt/cmdline.txt   # the image's root copy is empty
+sync; sudo umount /mnt
+```
+
+This is the loader's own contract, not a hack around it: the image's `config.txt` names `kernel=vmlinuz`,
+`cmdline=cmdline.txt` and `initramfs initrd.img followkernel`, and `os_prefix=current/` is what points
+those names elsewhere. An old loader ignores `os_prefix` and finds the files at the root. The first boot
+writes the EEPROM from the image's own `rpi-eeprom` (28.14), and from the next boot `os_prefix` is
+honoured and the staged copies are ignored — the A/B layout is native again. Confirm with
+`sudo rpi-eeprom-update`: `CURRENT` must read a 2026 build, not the 2020 one.
 
 **3. Grow nothing yet.** The image is 4.6 GiB and the first boot expands the root partition to the disk.
 Leave the partition table alone; step 5 checks the result, and `growpart` plus `resize2fs` is the manual
@@ -177,6 +214,44 @@ sudo ~/hosts/pi/hosts-pi.sh restore /mnt/dockers <host>
 sudo ~/hosts/pi/hosts-pi.sh setup <host>
 sudo ~/hosts/pi/hosts-pi.sh vpn-sync <host> --force     # rbp1 only
 sudo ~/hosts/pi/hosts-pi.sh verify <host>
+```
+
+**A copy carried over `scp` arrives owned by whoever carried it.** `restore` copies with `cp -a`, so it
+preserves the owner of the transfer, not the owner the snapshot describes: a tree pushed as `ansible`
+leaves every file owned by that account, Pi-hole cannot read its own database, and `fluent-bit`
+restart-loops on `cannot initialize root path /var/lib/fluent-bit` because the shipper's storage
+directory must stay `root`-owned. Fix both before `setup` — `vronteix` is uid 1000 on the image:
+
+```bash
+sudo chown -R 1000:1000 /home/vronteix/dockers
+sudo chown root:root /home/vronteix/dockers/logs/fluent-bit
+```
+
+**If the copy has no `wg/` directory, the standby's sync key is gone** — that is what a tree restored from
+the bucket looks like, because the stream never carries the pair (step 1). Nothing regenerates it: make
+a new pair on the standby and give the authority its public half as one restricted line.
+
+```bash
+ssh vronteix@rbp1 'sudo install -d -m 0700 -o root -g root /etc/wg-sync
+  sudo ssh-keygen -t ed25519 -N "" -C wg-sync@rbp1 -f /etc/wg-sync/id_ed25519
+  sudo chmod 0600 /etc/wg-sync/id_ed25519; sudo cat /etc/wg-sync/id_ed25519.pub'
+```
+
+On the authority that account's `authorized_keys` holds exactly one line, naming the standby's address in
+`from=` and the one file it may read in `command=`:
+
+```
+restrict,command="/bin/cat /var/lib/wg-easy-sync/wg-easy.db",from="192.168.1.38" ssh-ed25519 AAAA… wg-sync@rbp1
+```
+
+A bare key is not enough, and worse than none: it hands that account a shell, and since the pull runs
+`ssh` with no remote command, it receives a login instead of a database. Replace the file rather than
+appending to it — `sshd` applies the first line that matches the key, so an earlier bare line keeps
+winning:
+
+```bash
+ssh ansible@rbp0 'sudo install -o wg-sync -g wg-sync -m 0600 /tmp/wg-authline \
+  /var/lib/wg-sync/.ssh/authorized_keys'
 ```
 
 The order matters on `rbp1`. `restore` brings back both halves of the sync key with the rest of the
@@ -237,6 +312,17 @@ the pins live in the script's header. This step therefore needs the network, and
 starts. An engine already present outside its band is named and left alone: the script never upgrades a
 runtime in place, so a Pi already running 28.3.2 moves on its next reflash, not through `setup`.
 
+**`setup` is safe to re-run, and a run that stopped partway must be re-run.** It converges: `verify` then
+prints `ok`. That was not true before 2026-12-11 — a run that died between writing
+`/etc/systemd/resolved.conf.d/90-pihole-resolvers.conf` and restarting `systemd-resolved` left the stub
+listening on `127.0.0.53:53`, and the retry saw the file unchanged and skipped the restart, so Pi-hole
+could not bind `0.0.0.0:53` (`failed to create listening socket for port 53: Address in use`) while the
+stack reported itself healthy. Two things made that dead end likely: the image carries no `bzip2`, which
+the restic install needs, and the resolved restart sat after it. Both are fixed in the script — `bzip2`
+is installed when missing, and the restart now asks the live socket as well as the file. A run on an
+older tree that stops at `bunzip2: command not found` or leaves DNS silent is cleared by
+`apt-get install -y bzip2` and `systemctl restart systemd-resolved`, then `setup` again.
+
 **7. Give the host the internal root, so a failed backup run can be exported.** `setup` installed the
 backup units and their state timer, but the push to Loki verifies against the cluster's own CA, which a
 fresh image does not trust. One copy per host:
@@ -253,12 +339,26 @@ when a run fails later, is [the edge backup runbook](pi-backup.md).
 
 **8. Bootstrap the layer.** Two runs, in this order: the first creates the `ansible` account holding the
 keys `trusted_ssh_keys` declares — the same list `roles/accounts` writes into `vronteix`, so a reflashed
-Pi is adopted by the line that is already there — and the second connects as it. `-K` is needed on the
-first because a fresh image's sudo asks for a password.
+Pi is adopted by the line that is already there — and the second connects as it.
+
+**Check `vronteix` can sudo before relying on `-K`.** Step 4's `user-data` sets `lock_passwd: true`, so a
+fresh image has no password to type: `passwd -S vronteix` answers `L` and `sudo -n true` answers
+"interactive authentication is required", which means `-K` cannot succeed and the account must exist
+another way. Three routes, in the order to try them:
+
+1. **The copy carried it.** If step 1 took the stick copy, `restore` writes `/etc/sudoers.d/00-homelab-automation`
+   and the account it names arrives with the copy; `ssh ansible@<host> sudo -n true` answers and the two
+   playbook runs below need no `-K` at all.
+2. **Written on the offline disk**, exactly as `roles/automation` does — user `ansible`, shell `/bin/bash`,
+   `/home/ansible/.ssh/authorized_keys` holding `trusted_ssh_keys`, and the one
+   `ansible ALL=(ALL) NOPASSWD: ALL` line at `/etc/sudoers.d/00-homelab-automation` mode `0440`. The layer
+   then reports no drift for the account, because the content is the role's own.
+3. **The console**, for a host with no route at all: set `vronteix` a password there, run the first
+   playbook with `-K`, and remove the password afterwards.
 
 ```bash
 cd ansible
-ansible-playbook playbooks/site.yml --limit rbp1 -e ansible_user=vronteix --tags automation -K
+ansible-playbook playbooks/site.yml --limit rbp1 -e ansible_user=vronteix --tags automation -K   # only if `vronteix` has a password
 ansible-playbook playbooks/site.yml --limit rbp1
 ansible-playbook playbooks/site.yml --limit rbp1 --check   # expected: changed=0
 ```
