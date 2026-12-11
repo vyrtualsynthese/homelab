@@ -114,12 +114,13 @@ stuck in its registration trap.
 
 The OIDC provider needs the same care for the opposite reason. `authentik.kub.home.ashudev.com`
 resolves to the cluster address `192.168.1.46`, but that address is a K3s ServiceLB: an
-`svclb-traefik` pod runs on every node with a `443` hostPort, and the hostPort DNAT rewrites the
-destination to that pod before the egress policy sees the packet. A peer on the `192.168.1.46` `cidr`
-alone renders, reads correctly, and is refused — measured 2026-12-11 when the security exporter's
-authentik poll started failing the second the floor landed. Every OIDC allow therefore names both the
-node address (the pre-DNAT path) and the `svclb-traefik` pod, matched by
-`svccontroller.k3s.cattle.io/svcname: traefik`, on `443`.
+`svclb-traefik` pod runs on every node with a `443` hostPort, and the hostPort or Service DNAT
+rewrites the destination before the egress policy sees the packet, to the `svclb` pod or to the
+Traefik pod on its own target ports. A peer on the `192.168.1.46` `cidr` alone renders, reads
+correctly, and is refused — measured 2026-12-11 when the security exporter's authentik poll started
+failing the second the floor landed. Every OIDC allow therefore names all three shapes: the node
+address (the pre-DNAT path), the `svclb-traefik` pod (`svccontroller.k3s.cattle.io/svcname:
+traefik`) on `443`, and the Traefik pod (`app.kubernetes.io/name: traefik`) on `8000` and `8443`.
 
 ## Adding a consumer
 

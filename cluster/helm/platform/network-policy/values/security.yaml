@@ -190,6 +190,10 @@ egress:
           podSelector:
             svccontroller.k3s.cattle.io/svcname: traefik
           ports: [443]
+        - namespace: kube-system
+          podSelector:
+            app.kubernetes.io/name: traefik
+          ports: [8000, 8443]
     - name: crowdsec-lapi-to-capi
       podSelector:
         k8s-app: crowdsec
@@ -262,6 +266,10 @@ egress:
           podSelector:
             svccontroller.k3s.cattle.io/svcname: traefik
           ports: [443]
+        - namespace: kube-system
+          podSelector:
+            app.kubernetes.io/name: traefik
+          ports: [8000, 8443]
         - cidr: 192.168.1.27/32
           ports: [6443]
         - cidr: 192.168.1.48/32

@@ -40,3 +40,9 @@ egress:
           podSelector:
             svccontroller.k3s.cattle.io/svcname: traefik
           ports: [443]
+        # And the Traefik pod itself, the endpoint the Service DNATs to, on the
+        # target ports the pod listens on.
+        - namespace: kube-system
+          podSelector:
+            app.kubernetes.io/name: traefik
+          ports: [8000, 8443]
