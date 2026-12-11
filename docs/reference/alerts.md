@@ -38,11 +38,12 @@ checked every five minutes: `CertificateExpiring`, `CloudTlsCertificateExpiring`
 `RestoreDrillOverdue` and `ArgoAppAutoSyncOff` (all `for: 1h`), the three disk-fill predictions (`for: 30m`), the temperature and
 SLO-ish checks (`for: 10m` and above). The slowest ratio is the `for: 10m` rules in
 `homelab-core`: half their own `for` between checks, so an alert is delayed by up to five
-minutes and never by more than that. At 79 rules (measured 2026-12-11, the two `Pihole` liveness
-rules of that day, `ArgoAppAutoSyncOff`, `MergerfsBranchMissing`, `DocsSiteRemovalBurst`,
-`GrafanaRelayDeliveryFailing`, `RenovateTokenExpiring` and the five edge-VPN rules included) the load
-is **44.6 evaluations a minute** — 36 rules every 60 s plus 43 every 300 s — just above 35.0 when the
-split was made, with all 35 rules of that day on the fast cadence.
+minutes and never by more than that. At 80 rules (measured 2026-12-11, the two `Pihole` liveness
+rules of that day, `PiholeClientRateHigh`, `ArgoAppAutoSyncOff`, `MergerfsBranchMissing`,
+`DocsSiteRemovalBurst`, `GrafanaRelayDeliveryFailing`, `RenovateTokenExpiring` and the five
+edge-VPN rules included) the load is **45.6 evaluations a minute** — 37 rules every 60 s plus 43
+every 300 s — just above 35.0 when the split was made, with all 35 rules of that day on the fast
+cadence.
 
 **Delivery**: contact point `discord-homelab` (type `discord`).
 `group_by [alertname, instance]`, `group_wait 30s`, `group_interval 5m`.
@@ -215,6 +216,7 @@ written with, confirmed by the first read-back):**
 | `SecurityHeartbeatStalled` | a machine's heartbeat older than 5 minutes (live pods only), or no CAPI pull for 2.5 h | 5m | critical | inactive |
 | `PiholeRateLimitSustained` | a client rate-limited by an edge Pi for at least 10 s in the last 5 min (Loki, `{job="pihole-ftl"}`) | 1m | warning | inactive |
 | `PiholeRateLimitRepeated` | the same stream, at least three rate-limit lines for one client in 5 min | 1m | warning | inactive |
+| `PiholeClientRateHigh` | a client averaging more than 5000 queries/min on one edge Pi — half the 10000 limit — from the Pi's FTL database through the node-exporter textfile (`pihole_client_queries_per_minute`, 2026-12-11, card #1450) | 2m | warning | inactive |
 | `PiholeDnsDown` | `probe_success{job="blackbox-pihole"} == 0` — the edge Pi named by `host` stopped answering one of the two questions asked on its own `:53`: `example.com` A (the `public` check, which proves the recursor) or `grafana.kub.internal` A (the `lan` check, which proves its own local answers), named by `check` (2026-12-10, `lan` since card #1507) | 5m | critical | inactive |
 | `PiholeExporterFailing` | more than five exporter warnings naming one edge Pi in 10 min — a rejected password, a refused connection or a TLS failure (Loki, `{job="fluent-bit", service_name="pihole-exporter"}`, 2026-12-10) | 5m | warning | inactive |
 
@@ -881,6 +883,25 @@ The 10-second floor is what stays quiet for a burst that crosses the configured 
 name the client in the annotation and the Pi in `host`. The stream starts when the operator runs
 `sudo hosts-pi.sh setup rbp0` and `rbp1`, so until that run the rules read no data and stay quiet
 (`noDataState: OK`).
+
+**`PiholeClientRateHigh` sees the demand the refusal rules cannot** (2026-12-11, card #1450). The two
+rules above fire only after FTL has refused a client; a host between the busiest ordinary client
+(176 queries/min) and the 10000 limit loads the Pi silently. `pihole-exporter` cannot show it:
+`pihole_top_sources` is a 24-hour rolling count, so a client at a steady rate changes it by nothing
+and `rate()` reads zero. The exact record is FTL's long-term `queries` view, which a new
+`hosts-pi.sh rate` oneshot counts per client over the fully-flushed minute `[now-120, now-60)` and
+writes to the Pi's node-exporter textfile; the existing static `rbp0`/`rbp1` jobs scrape it. The rule
+is:
+
+```promql
+max by (client, job) (avg_over_time(pihole_client_queries_per_minute[5m])) > 5000
+```
+
+`for: 2m`, warning, naming the client and the Pi in `job`. 5000 is half the limit: a sustained rate
+above it will reach 10000 and turn into refusals, and the warning names the host to look at before
+that happens. The refusal rules stay the primary signal — this one is the early view, and it is
+silent for the first one or two minutes after a burst because that is FTL's flush interval, not a
+scrape delay.
 
 **The two Pi-hole liveness rules** (2026-12-10, card #867) answer a different question from the
 rate-limit pair: is the Pi still there at all? `PiholeDnsDown` is a resolver probe — a

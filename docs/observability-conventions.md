@@ -329,6 +329,14 @@ what lets the MCP service account read them.
   Pi-hole signal Prometheus does not hold: the exporter's summary has no per-client rate-limit state.
   The rules are `PiholeRateLimitSustained` and `PiholeRateLimitRepeated`
   ([`reference/alerts.md`](reference/alerts.md)).
+- **The edge Pi-hole per-client rate is a textfile metric, not a scrape.** Since 2026-12-11
+  `pihole-client-rate.timer` runs `/usr/local/sbin/hosts-pi.sh rate` every minute; it counts FTL's
+  long-term `queries` view per client over the fully-flushed minute `[now-120, now-60)` and rewrites
+  `/var/lib/node-exporter/textfile/pihole_client_rate.prom`. The Pi's own node-exporter serves it and
+  the existing static `rbp0`/`rbp1` jobs scrape it, so there is no new target. The figure is
+  `pihole_client_queries_per_minute{client}`; `pihole-exporter`'s `pihole_top_sources` is a 24-hour
+  rolling count, not a rate, which is why the database is read. The one-to-two-minute lag is FTL's
+  flush interval (`database.DBinterval`, 60 s), not a scrape delay.
 - **Argo CD's three components are annotation discovery since 2026-11-22**, on their **metrics
   Services** — controller 8082, repo-server 8084, server 8083 — not on the pods.
   `global.addPrometheusAnnotations` stamps the annotation; `controller.metrics` and

@@ -107,7 +107,9 @@ Health.
   spend history and zone-versus-git drift are not checked.
 - **No GPU XID or ECC alert**; the NVIDIA exporter publishes temperature, utilisation and framebuffer
   only.
-- **No metrics for the NFS provisioners or the Pi-hole resolver itself**, only its exporter.
+- **No metrics for the NFS provisioners**, and for the Pi-hole resolver only its exporter and the
+  per-client query rate read from its database — the recursor, cache hit rate and forwarding latency
+  are not published.
 - **Coverage outside pods and restarts is thin**: replica checks cover the core namespaces and
   `media-stack`; elsewhere only pod rules fire. Recyclarr is no longer a CronJob; its staleness rule
   reads the server's own `recyclarr_sync_job_duration_seconds_count` since 2026-12-04, summed by

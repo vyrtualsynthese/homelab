@@ -129,6 +129,8 @@ plans below treat them that way.
 | [Pi-hole per-client rate limit](superpowers/plans/2026-12-10-pihole-rate-limit-raise.md) | the 1000/60 s default raised to 10000/60 s on both Pis, so a burst is delayed rather than deadlocked | 2026-12-10 |
 | [Pi-hole liveness alert](superpowers/plans/2026-12-10-pihole-liveness-alert.md) | an alarm when either edge Pi-hole stops answering DNS, or the exporter can no longer read it, naming the Pi | 2026-12-10 |
 | [Renovate token expiry alert](superpowers/plans/2026-12-10-renovate-token-expiry-alert.md) | a warning a month before the GitHub token behind Renovate expires, so the nightly pull requests do not stop on a 401 | 2026-12-10 |
+| [Pi-hole client rate design](superpowers/specs/2026-12-11-pihole-client-rate-design.md) | the only per-client rate is in FTL's query database; a textfile metric from it, not a new exporter or Loki's query history | 2026-12-11 |
+| [Pi-hole client rate](superpowers/plans/2026-12-11-pihole-client-rate.md) | a minute oneshot counting each client into the node-exporter textfile, a Network panel and a warning at half the limit | 2026-12-11 |
 
 That table has one exception to the naming rule above: the design for the Grafana alert links is
 `specs/2026-11-12-grafana-alert-link-base-url.md` with no `-design` suffix, so design and plan share
@@ -273,5 +275,5 @@ Plans that are neither a programme nor a chart refactor.
 
 ## The count
 
-**179 documents** — 97 plans and 82 designs — each linked exactly once. Counted against
+**181 documents** — 98 plans and 83 designs — each linked exactly once. Counted against
 `docs/superpowers/` on 2026-12-11.
