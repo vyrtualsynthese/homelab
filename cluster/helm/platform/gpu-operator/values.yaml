@@ -79,7 +79,7 @@ gpu-operator:
     repository: nvcr.io/nvidia/k8s
     image: container-toolkit
     # renovate: datasource=docker depName=nvcr.io/nvidia/k8s/container-toolkit
-    version: v1.19.0
+    version: v1.20.2
     # K3s keeps containerd under /var/lib/rancher/k3s and listens on its own
     # socket. These four values are the whole reason this file exists: without
     # them the toolkit container rewrites /etc/containerd/config.toml, which K3s
