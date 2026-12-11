@@ -8,6 +8,7 @@
 #   verify  <host>        name every difference; exit 1 if one needs an apply
 #   backup  <dir> <host>  copy the state a reflash destroys, print the byte count
 #   restore <dir> <host>  copy it back, then verify
+#   rate                  count each Pi-hole client's queries into the textfile
 #
 # PI_ROOT points every verb at another directory, which is how the tests drive
 # it without a Pi. It defaults to "/" — a real host.
@@ -206,6 +207,14 @@ BACKUP_STATE_SCRIPT="/usr/local/lib/hosts-pi/pi-backup-state"
 BACKUP_STATE_FILE="/var/lib/hosts-pi/pi-backup.state"
 BACKUP_STATE_SERVICE="/etc/systemd/system/pi-backup-state.service"
 BACKUP_STATE_TIMER="/etc/systemd/system/pi-backup-state.timer"
+# The per-client query rate: FTL's long-term database counted into the textfile
+# directory node-exporter already serves. The database is the only exact record
+# of who asked what when; pihole-exporter's top_sources is a 24-hour count, not a
+# rate. The two units run the installed copy, because systemd starts from /.
+PIHOLE_FTL_DB="$STACK_DIR/etc-pihole/pihole-FTL.db"
+PIHOLE_RATE_PROM="$TEXTFILE_DIR/pihole_client_rate.prom"
+PIHOLE_RATE_SERVICE="/etc/systemd/system/pihole-client-rate.service"
+PIHOLE_RATE_TIMER="/etc/systemd/system/pihole-client-rate.timer"
 # The host's apply lock and the record of the tree the last apply came from.
 # `setup`, `restore` and a by-hand `vpn-sync` hold the lock for the whole run, so
 # a second session is refused before it writes a file or recreates a container —
@@ -268,6 +277,7 @@ usage: hosts-pi.sh render|setup|verify|stream|prune <host>
        hosts-pi.sh logs <host>
        hosts-pi.sh vpn-sync <host> [--force]
        hosts-pi.sh backup|restore <dir> <host>
+       hosts-pi.sh rate
 hosts: rbp0 rbp1
 USAGE
     exit 2
@@ -586,6 +596,17 @@ Persistent=true
 [Install]
 WantedBy=timers.target
 EOF
+}
+
+# The per-client rate's two units, carried as templates rather than heredocs
+# because nothing in them is per-host: the installed copy is the same path on
+# both Pis, so `verify` compares the same bytes on either.
+desired_rate_service() {
+    cat "$TEMPLATES/systemd/pihole-client-rate.service"
+}
+
+desired_rate_timer() {
+    cat "$TEMPLATES/systemd/pihole-client-rate.timer"
 }
 
 desired_backup_state() {
@@ -2346,6 +2367,10 @@ cmd_render() {
     desired_backup_state_service
     echo "--- $BACKUP_STATE_TIMER"
     desired_backup_state_timer
+    echo "--- $PIHOLE_RATE_SERVICE"
+    desired_rate_service
+    echo "--- $PIHOLE_RATE_TIMER"
+    desired_rate_timer
     echo "--- the panel"
     echo "https://$(panel_host "$host"):8443, the panel's own account: no provider,"
     echo "which is also why it answers when the cluster is down"
@@ -2718,11 +2743,12 @@ cmd_setup() {
     write_abs "$ROOT/etc/systemd/system/pi-backup-prune.service" "$(desired_prune_service "$host")"
     write_abs "$ROOT/etc/systemd/system/pi-backup-prune.timer" "$(desired_prune_timer)"
     ensure_backup_state
+    ensure_rate
     retire_legacy_backup
     if [ -z "$ROOT" ]; then
         systemctl daemon-reload
-        systemctl enable --now pi-backup.timer pi-backup-prune.timer pi-backup-state.timer
-        echo "systemd: pi-backup.timer, pi-backup-prune.timer and pi-backup-state.timer enabled"
+        systemctl enable --now pi-backup.timer pi-backup-prune.timer pi-backup-state.timer pihole-client-rate.timer
+        echo "systemd: pi-backup.timer, pi-backup-prune.timer, pi-backup-state.timer and pihole-client-rate.timer enabled"
     else
         echo "systemd: not touched under PI_ROOT"
     fi
@@ -3029,6 +3055,14 @@ cmd_verify() {
     if ! check_text "$ROOT$BACKUP_STATE_SCRIPT" "$(desired_backup_state)"; then
         problems=1
     fi
+    # The per-client rate's two units, byte for byte. The timer that starts them
+    # is one of the timers checked together further down.
+    if ! check_text "$ROOT$PIHOLE_RATE_SERVICE" "$(desired_rate_service)"; then
+        problems=1
+    fi
+    if ! check_text "$ROOT$PIHOLE_RATE_TIMER" "$(desired_rate_timer)"; then
+        problems=1
+    fi
     if [ -z "$ROOT" ]; then
         if [ ! -f "$ROOT$INTERNAL_CA" ]; then
             echo "MISSING $ROOT$INTERNAL_CA: the internal root; run monitor --ca"
@@ -3043,6 +3077,13 @@ cmd_verify() {
     else
         echo "ca: the internal root is not checked under PI_ROOT"
         echo "logs: FTL.log is not checked under PI_ROOT"
+    fi
+    # The rate producer reads FTL's long-term database, and its presence is a
+    # plain file check under PI_ROOT too, unlike the log mount above. A host
+    # whose database is absent publishes no series while everything else is green.
+    if [ ! -f "$ROOT$PIHOLE_FTL_DB" ]; then
+        echo "MISSING $ROOT$PIHOLE_FTL_DB: the rate producer has nothing to read"
+        problems=1
     fi
     if [ ! -f "$ROOT/usr/local/sbin/hosts-pi.sh" ]; then
         echo "MISSING $ROOT/usr/local/sbin/hosts-pi.sh"
@@ -3074,7 +3115,7 @@ cmd_verify() {
         problems=1
     fi
     if [ -z "$ROOT" ]; then
-        for timer in pi-backup.timer pi-backup-prune.timer pi-backup-state.timer; do
+        for timer in pi-backup.timer pi-backup-prune.timer pi-backup-state.timer pihole-client-rate.timer; do
             if ! systemctl is-enabled --quiet "$timer"; then
                 echo "DIFFERS $timer is not enabled"
                 problems=1
@@ -3293,6 +3334,94 @@ for root, _, names in os.walk(dst):
         except Exception as exc:
             print(f"database {rel} cannot be staged: {exc}", file=sys.stderr)
             sys.exit(1)
+PY
+}
+
+# The per-client query rate, published the way the Pi already publishes its other
+# host metrics: a file in node-exporter's textfile directory. FTL flushes the
+# long-term database every `database.DBinterval` (60 s by default), so the newest
+# minute on disk can be up to a minute old; the window counted here is the minute
+# [now-120, now-60), which is always fully flushed and exactly one minute wide, so
+# the count is the rate. It is opened read-only through `mode=ro`, the way
+# stage_sqlite opens a live database, and the file is written beside the target
+# and renamed, so a reader never sees half a file and no `*.tmp` survives a run.
+cmd_rate() {
+    python3 - "$ROOT$PIHOLE_FTL_DB" "$ROOT$PIHOLE_RATE_PROM" <<'PY'
+import os
+import sqlite3
+import sys
+import tempfile
+import time
+
+database, prom = sys.argv[1], sys.argv[2]
+
+# A fresh host has no database until Pi-hole first starts. Saying so and writing
+# nothing is what keeps the last good series rather than an empty one.
+if not os.path.isfile(database):
+    print(f"no Pi-hole database at {database}", file=sys.stderr)
+    sys.exit(1)
+
+now = int(time.time())
+try:
+    # One read transaction on a read-only connection: the file FTL is writing is
+    # never modified, and the count is of one consistent snapshot. `timeout` is
+    # FTL's own writer holding the lock, which is a wait, not a failure.
+    connection = sqlite3.connect(f"file:{database}?mode=ro", uri=True, timeout=10)
+    try:
+        connection.execute("BEGIN")
+        # Half-open [now-120, now-60): a row exactly at now-120 counts and one
+        # at now-60 does not, so the interval is exactly one minute wide.
+        rows = connection.execute(
+            "SELECT client, COUNT(*) FROM queries "
+            "WHERE timestamp >= ? AND timestamp < ? "
+            "GROUP BY client ORDER BY client",
+            (now - 120, now - 60),
+        ).fetchall()
+    finally:
+        connection.close()
+except sqlite3.Error as exc:
+    print(f"cannot read {database}: {exc}", file=sys.stderr)
+    sys.exit(1)
+
+lines = [
+    "# HELP pihole_client_queries_per_minute Queries each client made in the flushed minute ending 60 seconds before this run.",
+    "# TYPE pihole_client_queries_per_minute gauge",
+]
+for client, count in rows:
+    if not client:
+        continue
+    label = (
+        str(client)
+        .replace("\\", "\\\\")
+        .replace('"', '\\"')
+        .replace("\n", "\\n")
+        .replace("\r", "\\r")
+    )
+    lines.append(f'pihole_client_queries_per_minute{{client="{label}"}} {count}')
+lines += [
+    "# HELP pihole_client_rate_last_update_timestamp_seconds When the producer last rewrote this file.",
+    "# TYPE pihole_client_rate_last_update_timestamp_seconds gauge",
+    f"pihole_client_rate_last_update_timestamp_seconds {now}",
+]
+
+directory = os.path.dirname(prom)
+os.makedirs(directory, exist_ok=True)
+# node_exporter runs as `nobody`: a 0700 directory is a textfile error, and so is
+# a 0600 file. The rename publishes the mode, not the umask that made the temp.
+os.chmod(directory, 0o755)
+os.chmod(os.path.dirname(directory), 0o755)
+handle, tmp = tempfile.mkstemp(
+    prefix=".pihole_client_rate.", suffix=".tmp", dir=directory
+)
+try:
+    with os.fdopen(handle, "w") as stream:
+        stream.write("\n".join(lines) + "\n")
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, prom)
+except BaseException:
+    if os.path.exists(tmp):
+        os.unlink(tmp)
+    raise
 PY
 }
 
@@ -3624,6 +3753,25 @@ ensure_backup_state() {
     fi
 }
 
+# The per-client rate's units. The producer is a subcommand of the installed
+# script, so setup writes the pair and the timer is what makes a series exist;
+# `verify` reads both back byte for byte.
+ensure_rate() {
+    write_abs "$ROOT$PIHOLE_RATE_SERVICE" "$(desired_rate_service)"
+    if [ "$CHANGED_THIS_WRITE" -eq 1 ]; then
+        chmod 0644 "$ROOT$PIHOLE_RATE_SERVICE"
+        [ -n "$ROOT" ] || chown root:root "$ROOT$PIHOLE_RATE_SERVICE"
+        echo "rate: wrote $PIHOLE_RATE_SERVICE"
+    fi
+
+    write_abs "$ROOT$PIHOLE_RATE_TIMER" "$(desired_rate_timer)"
+    if [ "$CHANGED_THIS_WRITE" -eq 1 ]; then
+        chmod 0644 "$ROOT$PIHOLE_RATE_TIMER"
+        [ -n "$ROOT" ] || chown root:root "$ROOT$PIHOLE_RATE_TIMER"
+        echo "rate: wrote $PIHOLE_RATE_TIMER"
+    fi
+}
+
 # Install the backup unit's state export and nothing else: no firewall, no
 # account, no container. `setup` cannot be the installer while the wg-sync key
 # half is missing (card 888), and this verb must run on a host as it stands.
@@ -3752,6 +3900,10 @@ main() {
             [ "$#" -eq 1 ] || usage
             check_host "$1"
             "cmd_$verb" "$1"
+            ;;
+        rate)
+            [ "$#" -eq 0 ] || usage
+            cmd_rate
             ;;
         monitor)
             [ "$#" -ge 1 ] || usage

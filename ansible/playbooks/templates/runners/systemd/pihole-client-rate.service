@@ -1,0 +1,11 @@
+[Unit]
+Description=Count Pi-hole's per-client query rate into node-exporter's textfile
+# Nothing here orders this after the stack: pihole is started by `docker compose`,
+# not by a unit, so a dependency would name something that does not exist. The
+# script refuses a missing database and writes no file, so a run before the first
+# `up -d` fails one unit and leaves the last good series alone.
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/hosts-pi.sh rate
+Nice=10
