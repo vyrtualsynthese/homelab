@@ -67,6 +67,8 @@ PI_ROOT=/tmp/fake-pi ./hosts-pi.sh setup rbp0
 | `config/` (wg-easy's database) | **no** | since wg-easy 15 the panel account, host, port, DNS and peers live in `config/wg-easy.db`, not in an environment file. `backup` copies it with the rest of the stack. A fresh container writes it `0644`, so `setup` narrows it to `0600` root-owned once the panel has created it — every peer's private key and the panel's password hash are in that file — and `verify` reads the mode back |
 | `/etc/keepalived/keepalived.conf`, `/usr/local/lib/wg-vpn/` | yes | the VRRP instance, the notify script, and the snapshot and sync scripts. `setup` writes them, keeps the timers armed and restarts keepalived only when the instance changed |
 | `/etc/systemd/system/wg-vpn-{snapshot,sync}.{service,timer}` | yes | the snapshot timer on `rbp0` and the pull timer on `rbp1`. The authority carries no sync unit: `verify` names one left there as drift |
+| `/etc/systemd/system/pihole-client-rate.{service,timer}` | yes | the minute oneshot that counts each Pi-hole client's queries into the textfile collector. The unit runs the installed `/usr/local/sbin/hosts-pi.sh rate`; `setup` writes and enables it |
+| `/var/lib/node-exporter/textfile/pihole_client_rate.prom` | yes | the producer's output, rewritten whole every minute and served by the Pi's node-exporter on the existing `rbp0`/`rbp1` Prometheus jobs |
 | `/var/lib/wg-easy-sync/` | **no** | the authority's snapshot `wg-easy.db` (`0640 root:wg-sync`), the standby's `last-installed` stamp, its transient `incoming.db` and the `sync.lock` the two runs share. `setup` makes the directory and the `wg-sync` group; the scripts write inside it |
 | `/etc/wg-sync/id_ed25519` | **no** | the private half of the pair's sync key, on `rbp1` only, `0600 root:root`. The operator mints it; `setup` fixes its mode and names it when it is missing, and `verify` reads it back |
 | `/var/lib/wg-sync/.ssh/authorized_keys` | **no** | the public half, on `rbp0` only: one line restricted to `from="192.168.1.38"` and a forced `cat` of `/var/lib/wg-easy-sync/wg-easy.db`. Operator-supplied; `backup` and `restore` carry both halves |
@@ -168,6 +170,22 @@ byte-identical, and `setup` recreates the shipper when it writes a new one. Graf
 `PiholeRateLimitSustained` and `PiholeRateLimitRepeated` rules read the stream.
 
 The query log is not shipped: it is every query, and the alert needs the event.
+
+### The per-client query rate
+
+The refusal rules above fire only once FTL has already refused a client. To see the demand before it
+gets there, `hosts-pi.sh rate` reads FTL's long-term query database,
+`/home/<user>/dockers/etc-pihole/pihole-FTL.db`, read-only, and counts each client's queries in the
+minute ending 60 seconds before the run. FTL flushes the database every `database.DBinterval` (60 s by
+default), so the newest minute on disk can be a minute old; that window is always fully flushed and is
+exactly one minute wide, so the count is the queries-per-minute figure, with a one-to-two-minute lag.
+It runs from `pihole-client-rate.timer` every minute, is enabled by `setup`, and writes
+`/var/lib/node-exporter/textfile/pihole_client_rate.prom`. The Pi's node-exporter already serves that
+directory, and Prometheus already scrapes it on `:9100` under `job="rbp0"`/`"rbp1"`, so no cluster
+change is involved. `pihole_client_queries_per_minute{client}` is the figure and
+`pihole_client_rate_last_update_timestamp_seconds` is its freshness; the whole file is rewritten, so a
+client that stops disappears rather than freezing at its last value. Grafana's
+`PiholeClientRateHigh` rule warns at half the limit; the refusal rules stay the primary signal.
 
 ### The two Pi-holes are one configuration
 

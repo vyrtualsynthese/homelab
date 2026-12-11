@@ -74,6 +74,15 @@ by `pi-backup-state.timer` — the half a failed run cannot report, because a di
 `job` is the host name (`rbp0`, `rbp1`). The state is written to a `.tmp` file and renamed, so a
 scrape never reads half a file.
 
+**The same Pis publish the per-client query rate**, `pihole_client_queries_per_minute{client}` and
+`pihole_client_rate_last_update_timestamp_seconds`, from `hosts-pi.sh rate` into
+`/var/lib/node-exporter/textfile/pihole_client_rate.prom` every minute. The window is
+`[now-120, now-60)`, exactly one minute, so the count is the rate; the newest minute on disk can be a
+minute old because FTL flushes every `database.DBinterval` (60 s), which is the whole one-to-two-minute
+lag. The file is rewritten whole, so a client that stops disappears rather than freezing at its last
+value, and `job` names the Pi (`rbp0`, `rbp1`). `pihole_top_sources` is not a substitute: it is a
+24-hour rolling count, so a client at a steady rate changes it by nothing and `rate()` reads zero.
+
 **Fluent Bit** writes the message and nothing else. Since 2026-11-18 the Loki
 output carries `Remove_Keys kubernetes,stream,time,_p` and `Drop_Single_Key raw`,
 so a text log arrives as the app's own message, unquoted, and a pod that logs

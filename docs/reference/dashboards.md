@@ -23,7 +23,7 @@ screen:
 | Homelab · Health | `homelab-health` | 12 | First look, in three rows: three counts, firing alerts, crash loops and restarts; then workloads; then capacity and errors |
 | Homelab · Applications | `homelab-applications` | 9 | Debug one namespace: replicas, pods, CPU, memory, restarts, claims, dead exporters, recent errors |
 | Homelab · Platform | `homelab-platform` | 15 | Nodes, control plane and Prometheus when the problem is not an app |
-| Homelab · Network | `homelab-network` | 8 | Switches: reachability, CPU temperature, SFP faults, throughput, port errors, optics and linked ports |
+| Homelab · Network | `homelab-network` | 9 | Switches: reachability, CPU temperature, SFP faults, throughput, port errors, optics and linked ports; a closing row for each Pi-hole client's query rate |
 | Homelab · Logs | `homelab-logs` | 8 + rows | Volume, errors and warnings by container, log volume by node, ingest rate, compression and rejected writes, live stream |
 | Homelab · Disks | `homelab-disks` | 6 | SMART per drive: three counts, then the fleet table with verdict, life, temperature and sectors, then the two trends that move (temperature, reallocated and pending) |
 | Homelab · Showcase | `homelab-showcase` | 24 | Presentation screen to talk through: the rack, six headline numbers, containers per namespace, traffic, the machines, storage, the GPU, the house's own day (DNS, blocking, devices, internet), reliability, and a closing note on how it is built |
@@ -64,6 +64,14 @@ errors, the SFP inventory with its two fault bits, and the ports that have a
 link. It names the switches from `routerboard_address`, because the RouterOS
 identity strings are `CR326` and the default `MikroTik`. An empty "errors and
 drops" table is the healthy state, not a broken panel.
+
+A **DNS clients** row was added on 2026-12-11 (card #1450): one timeseries,
+`topk(10, pihole_client_queries_per_minute)` by `client` and `job`, with dashed
+thresholds at 5000 and 10000. It is on Network, not Showcase, because the series
+carry client addresses and the Showcase screen is the one shown to visitors.
+The legend is a bottom table with last and max; the figure lags one to two
+minutes because FTL flushes its database once a minute, which the panel
+description says.
 
 **Homelab · Logs** gained a "Storage and writes" row the same day: ingest bytes
 per day, the chunk compression ratio, and rejected writes in 24 h. They exist
