@@ -4,7 +4,7 @@
 > shows whether it still holds — and the three that have no command say so.
 >
 > **Use it when** you want to check a claim rather than trust it, or you are changing something a
-> guarantee rests on · **Verified** 2026-12-11 · **Kind:** reference
+> guarantee rests on · **Verified** 2026-12-12 · **Kind:** reference
 >
 > **Sources** `hack/check_exposure.py`, `hack/check-exposure.sh`, `hack/check-app-version.sh`,
 > `hack/check_docs.py`, `hack/check_private_keys.py`, `kubectl/mcp-readonly-rbac.yaml`,
@@ -25,10 +25,17 @@ Each one prints nothing, or a short list, when the guarantee holds.
 | Public names carry Let's Encrypt | the two resolvers of the certificate store, `acme.json` on `kube-system/pvc-traefik-nfs` — there is no cert-manager, so no `Certificate` object to list | the `acme-inspect` recipe in [the certificate store](../runbooks/acme-store.md), then `jq -r '.ovhresolver.Certificates[].domain.main' acme.json` |
 | No secret value is written in a page | `secret_problems` in `hack/check_docs.py` | `python3 hack/check_docs.py --only secrets` |
 | No private key enters the tree | `PEM_RE` over every file git tracks, with the secret scan's exemptions | `hack/check-private-keys.sh` |
-| Every image is pinned to a version | the `image.tag` in each chart, and the `appVersion` beside it | `hack/check-app-version.sh` |
+| Every image is pinned to a version — `mktxp` excepted | the `image.tag` in each chart, and the `appVersion` beside it; `mktxp` is the one exception, explained below | `hack/check-app-version.sh` |
 | Agents read the cluster and cannot write it | the `view` role plus read-only objects, bound to `kube-system/opencode-mcp`, **and** the `opencode` wrapper's `KUBECONFIG` default that makes a tool shell use that account — the RBAC alone cannot make a shell use it | `kubectl auth whoami` in a session shell, then `kubectl auth can-i --list --as=system:serviceaccount:kube-system:opencode-mcp -n kube-system` |
 | The docs cannot drift from their sources | `hack/check-docs.sh` | `hack/check-docs.sh --base origin/develop` |
 | A recipe never calls a TLS route over `http://` | `tls_http_problems` in `hack/check_docs.py`: the hosts come from the generated [routes table](../reference/routes.md), and a request for the status or headers alone (a redirect probe) is allowed | `python3 hack/check_docs.py --only tls-http` |
+
+The image-pinning row is narrower than it reads. `hack/check-app-version.sh` exempts a chart that
+states why on an `# appVersion-check: exempt — <reason>` line in its `Chart.yaml`, and one exempt
+chart really floats: `mktxp` runs `latest` with `pullPolicy: Always`, because upstream publishes no
+usable tag — staying there was decided on 2026-11-19 (`AGENTS.md` §7 item 12), and nothing here
+notices when the image changes under the cluster. Every other exempt chart still pins a fixed image;
+[the chart requirements](../charts/README.md#how-appversion-relates-to-imagetag) carry the list.
 
 ## The claims with no command
 
