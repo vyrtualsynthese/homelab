@@ -416,8 +416,10 @@ in Bitwarden, but its private key was nowhere, so the trusted root could not iss
 [`internal-ca.md`](../runbooks/internal-ca.md) holds the backup rules, the restore drill, the renewal command and the
 per-client trust install.
 
-Replacing the Secret is a **delete then create**, not an `apply`: the object in place is `Opaque` and a
-Secret's `type` is immutable.
+Replacing the Secret follows the type already in it, which
+`kubectl -n kube-system get secret local-cert -o jsonpath='{.type}'` prints. A `kubernetes.io/tls`
+object is patched in place by the block above; an `Opaque` one has to be deleted and recreated, because a
+Secret's `type` is immutable:
 
 ```bash
 kubectl -n kube-system delete secret local-cert --ignore-not-found

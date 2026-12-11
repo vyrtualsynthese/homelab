@@ -100,3 +100,45 @@ def test_alt_without_host_is_refused(tmp_path):
     )
     assert result.returncode == 2
     assert "--alt needs --host" in result.stderr
+
+
+def run_with_secret_type(tmp_path, secret_type):
+    """Run the script against a stub kubectl answering one Secret type (None: no Secret)."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    kubectl = bin_dir / "kubectl"
+    if secret_type is None:
+        kubectl.write_text("#!/bin/sh\nexit 1\n")
+    else:
+        kubectl.write_text(
+            '#!/bin/sh\ncase "$*" in *jsonpath*) printf "%s" "' + secret_type + '" ;; esac\n'
+        )
+    kubectl.chmod(0o755)
+    env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", HOME=str(tmp_path))
+    result = subprocess.run(
+        ["bash", str(REPO / "hack/internal-cert.sh"), "--out", str(tmp_path / "certs")],
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    assert result.returncode == 0, result.stderr
+    return result.stdout
+
+
+def test_a_tls_secret_is_patched_in_place(tmp_path):
+    """A healthy `kubernetes.io/tls` Secret must not be deleted: apply its data instead."""
+    out = run_with_secret_type(tmp_path, "kubernetes.io/tls")
+    assert "--dry-run=client -o yaml | kubectl apply -f -" in out
+    assert "delete secret local-cert" not in out, "deleting it opens a window with no certificate"
+
+
+def test_an_opaque_secret_keeps_delete_then_create(tmp_path):
+    """`Opaque` to `kubernetes.io/tls` is a type change, and a Secret's type is immutable."""
+    out = run_with_secret_type(tmp_path, "Opaque")
+    assert "delete secret local-cert --ignore-not-found" in out
+    assert "--dry-run=client" not in out
+
+
+def test_an_absent_secret_is_created(tmp_path):
+    out = run_with_secret_type(tmp_path, None)
+    assert "create secret tls local-cert" in out
