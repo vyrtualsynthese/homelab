@@ -219,7 +219,7 @@ kubectl -n security exec deploy/crowdsec-lapi -- cscli allowlists add homelab-la
 - State that the list lives in `crowdsec.db` (backed up nightly as `crowdsec-db-pvc`), so a restore keeps it and an empty rebuild needs the commands above.
 - State the posture change: an allowlisted address also skips AppSec/WAF and bot detection, which is the accepted trade.
 - Update the "What is where" row that names `capi_whitelists.yaml` to name the allowlist instead.
-- Sweep for stale references: `grep -rn "capi_whitelists" docs/ cluster/` must name only the historical design and this runbook's migration note.
+- Sweep for stale references: `grep -rn "capi_whitelists" docs/ cluster/` must name only the historical specs/plans and this runbook's dated proofs and migration note.
 
 - [ ] **Step 4: Run the tests and the docs check**
 
@@ -245,7 +245,7 @@ MSG
 
 **Interfaces:**
 - Consumes: the decision in the spec and the proof from Tasks 1–3.
-- Produces: one handbook task card, `blocked` by this card, in the handbook project's `Idea`? No — `Backlog`.
+- Produces: one handbook task card, `blocked` by this card, in the handbook project's `Backlog`.
 
 - [ ] **Step 1: File the handbook decision-record card**
 

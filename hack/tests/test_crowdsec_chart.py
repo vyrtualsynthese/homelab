@@ -137,14 +137,30 @@ class ChartTests(unittest.TestCase):
         self.assertTrue(self.crowdsec["lapi"]["persistentVolume"]["config"]["enabled"])
 
     def test_the_capi_whitelist_file_is_gone(self):
-        # The blocklist filter is the centralized allowlist now. The deprecated
-        # file and its key are removed rather than left inert: a file the engine
-        # still reads is a second, silent control that can disagree.
+        # The blocklist filter is the centralized allowlist now. Without the key
+        # below the engine never reads the file, but a stray ConfigMap entry is a
+        # second, silent control a later reader can mistake for the live one.
         self.assertNotIn("capi_whitelists.yaml", self.crowdsec["config"])
 
     def test_the_deprecated_blocklist_key_is_gone(self):
         config = yaml.safe_load(self.crowdsec["config"]["config.yaml.local"])
         self.assertNotIn("capi_whitelists_path", config["api"]["server"])
+
+    def test_the_runbook_rebuild_command_repeats_the_recorded_values(self):
+        # The runbook's `cscli allowlists add` is the disaster-recovery command:
+        # after an empty rebuild it is what re-creates the list. If it drifts from
+        # the record block, the record test stays green and the rebuilt allowlist
+        # is wrong, so the command is pinned too.
+        text = (ROOT / "docs/runbooks/crowdsec.md").read_text()
+        records = re.findall(r"^[ \t]*```yaml\n(.*?)^[ \t]*```", text, re.S | re.M)
+        record = yaml.safe_load(
+            textwrap.dedent([b for b in records if "allowlist: homelab-lan" in b][0])
+        )
+        bash_blocks = re.findall(r"^[ \t]*```bash\n(.*?)^[ \t]*```", text, re.S | re.M)
+        add = [b for b in bash_blocks if "cscli allowlists add homelab-lan" in b]
+        self.assertEqual(len(add), 1)
+        tokens = re.findall(r"\b\d{1,3}(?:\.\d{1,3}){3}(?:/\d{1,2})?\b", add[0])
+        self.assertEqual(set(tokens), set(record["values"]))
 
     def test_the_runbook_records_the_allowlist_the_postoverflow_names(self):
         # The allowlist lives in the LAPI database, so the runbook is the git
