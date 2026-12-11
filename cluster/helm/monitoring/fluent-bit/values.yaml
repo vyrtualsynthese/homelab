@@ -22,25 +22,26 @@ fluent-bit:
       memory: 32Mi
     limits:
       memory: 128Mi
-  # Both probes test the listener, not delivery. `/api/v2/health` reports
-  # delivery — it answers 500 once the output error or retry counters pass five
-  # in a 60 s window — and a liveness probe reading it restarts the one
-  # component that has to stay up and retry. The incident, its evidence and the
-  # rule names are in docs/observability-conventions.md, "Why the shipper is
-  # never killed for its output". `httpGet: null` deletes the chart's default
-  # handler: a probe may carry exactly one, and Helm merges maps rather than
-  # replacing them.
+  # Both probes GET `/`, which answers with the build information and reads no
+  # delivery state. `/api/v2/health` reports delivery — it answers 500 once the
+  # output error or retry counters pass five in a 60 s window (measured on the
+  # live pod: `error_limit` 5, `retry_failure_limit` 5, `period_limit` 60) — and
+  # a liveness probe reading it restarts the one component that has to stay up
+  # and retry. The incident, its evidence and the rule names are in
+  # docs/observability-conventions.md, "Why the shipper is never killed for its
+  # output". A TCP check was tried first; Argo CD's Helm render kept the chart's
+  # default `httpGet` handler beside it (a probe may not carry two handlers), so
+  # the override names the path instead of swapping the handler.
   livenessProbe:
-    httpGet: null
-    tcpSocket:
+    httpGet:
+      path: /
       port: http
-  # Readiness is a TCP check for the same reason, plus a second one: a NotReady
-  # pod leaves the Service's endpoints, and `fluent-bit.monitoring.svc` is what
-  # Prometheus scrapes, so the retry counters that explain the failure would
-  # stop being read.
+  # Readiness reads the same path for a second reason: a NotReady pod leaves the
+  # Service's endpoints, and `fluent-bit.monitoring.svc` is what Prometheus
+  # scrapes, so the retry counters that explain a failure would stop being read.
   readinessProbe:
-    httpGet: null
-    tcpSocket:
+    httpGet:
+      path: /
       port: http
   config:
     service: |
