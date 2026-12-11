@@ -1,7 +1,8 @@
 # Security dashboard: an export, not a source
 
 Grafana's database is the authority for `Homelab · Security`. This file is a **snapshot taken on
-2026-11-25, corrected on 2026-11-27, 2026-12-04, and twice on 2026-12-10**, committed so the panels and their
+2026-11-25, corrected on 2026-11-27, 2026-12-04, twice on 2026-12-10, and extended on 2026-12-11**,
+committed so the panels and their
 expressions can be read in a pull request and restored
 by hand if the database is lost. Nothing in this repository applies it: there is no configmap, no
 sidecar and no provisioning entry, and Grafana never reads this directory — the same rule the Traefik
@@ -9,8 +10,8 @@ export beside it states, for the same reason (two sources of truth in one folder
 
 | File | What it holds |
 |---|---|
-| `dashboard.json` | A direct `POST /api/dashboards/db` body: `{dashboard, folderUid: "homelab", overwrite: true}`. Nine panels, uid `homelab-security`, version 19. |
-| `rules.json` | The eight security rules, as `GET /api/v1/provisioning/alert-rules` returns them, in that order. Seven are in `homelab-core-fast`, `SecurityExposureDrift` in `homelab-core`. `SecurityAttackSustained` was deleted from the database on 2026-11-26 and is no longer in this copy; `AuthentikSignInSuccessAfterBurst` was added the same day. |
+| `dashboard.json` | A direct `POST /api/dashboards/db` body: `{dashboard, folderUid: "homelab", overwrite: true}`. Fifteen panels in five rows, uid `homelab-security`, version 23. |
+| `rules.json` | The nine security rules, as `GET /api/v1/provisioning/alert-rules` returns them, in creation order. Eight are in `homelab-core-fast`, `SecurityExposureDrift` in `homelab-core`. `SecurityAttackSustained` was deleted from the database on 2026-11-26 and is no longer in this copy; `AuthentikSignInSuccessAfterBurst` was added the same day, and `SecurityHeartbeatStalled` on 2026-12-11. |
 
 The 2026-12-04 correction removed one defect and one blind spot. `Bans active` now carries *local
 bans* (`cs_active_decisions{origin="crowdsec"}`) and *blocklist* (`fw_bouncer_banned_ips`) as two
@@ -29,13 +30,25 @@ Re-exported again on 2026-12-10, version 19, after the layout and render passes:
 expressions and gain four named rows, *Posture* states the exporter age's unit in seconds, and the
 firewall panel formats the journal line into node and message.
 
-## What the nine panels read
+Re-exported once more on 2026-12-11, version 23, with the CrowdSec row: six panels and their header
+between the *Now* row and *Traffic*, and the rule `SecurityHeartbeatStalled` in `rules.json`. After
+the first render the decisions table lost its scenario and origin columns to a `format: table`
+omission, the per-pod hits legend was clipped, and the two hit rates shared an axis across a 12× range;
+the three passes fixed exactly those.
+
+## What the fifteen panels read
 
 | Panel | Datasource | Reads |
 |---|---|---|
 | Danger state | Prometheus | the three `homelab_security_*` posture gauges, `homelab_security_exporter_last_success_timestamp_seconds`, `cs_active_decisions`, `cs_parser_hits_ok_total`, the `crowdsec-agent` DaemonSet's ready count, `traefik_router_requests_total`, `homelab_authentik_signins_15m` |
 | Bans active | Prometheus | `cs_active_decisions{origin="crowdsec"}` (*local bans*) and `fw_bouncer_banned_ips` (*blocklist*), the latter scraped from the host bouncer on `streaming:60601` |
 | Posture | Prometheus | `homelab_security_{ingress_routes,ungated_routes,public_hosts,privileged_workloads}`, `homelab_security_exporter_last_success_timestamp_seconds` |
+| Active decisions, by scenario and origin | Prometheus | `sum by (reason, origin) (cs_active_decisions)`, with the `crowdsecurity/` prefix stripped from the scenario — `CAPI` is the blocklist, `crowdsec` this installation's own bans |
+| Alerts and bucket overflows, per hour | Prometheus | `sum(increase(cs_alerts[1h]))`, `sum(increase(cs_bucket_overflowed_total[1h]))` |
+| Parser and node hits, per minute | Prometheus | `sum(rate(cs_parser_hits_total[5m]))` and `sum(rate(cs_node_hits_total[5m]))`, both ×60; the two rates differ about 12×, so the parser line sits on the right axis |
+| LAPI requests, by route, per minute | Prometheus | `rate(cs_lapi_route_requests_total[5m])`, by `route`; the bouncer's heartbeat is `/v1/decisions/stream` and `/v1/heartbeat` |
+| Heartbeat and pull age, seconds | Prometheus | `time() - cs_machines_last_heartbeat_timestamp`, joined to `kube_pod_info` for live pods, plus the web UI and LAPI entries; `time() - cs_capi_last_pull_timestamp{type="lapi"}` |
+| AppSec: the authentik host's WAF | Prometheus | `cs_appsec_reqs_total`, `cs_appsec_rule_hits` by `type`, `cs_features{feature="waf",type="appsec"}` |
 | Requests per host, 24 h | Loki | `{job="fluent-bit", source="accesslog"}` with `\| json`, grouped by `RequestHost` |
 | Rejected share | Prometheus | `traefik_router_requests_total`, 4xx over all, 15-minute rate |
 | Top addresses refused | Loki | the same access stream, `DownstreamStatus` 401–499, grouped by `ClientHost` |
@@ -46,6 +59,39 @@ firewall panel formats the journal line into node and message.
 Every access-log query names `source="accesslog"`. Without it the selector also matches the router's
 own stdout — 28,883 lines against 3,148 access lines in the same 24 hours on 2026-11-25 — and `| json`
 answers a parse error for the mixed set.
+
+## The CrowdSec row
+
+The six panels answer one question the first row cannot: whether the detector is still looking. Four
+things about the data are worth knowing before changing them.
+
+- **The machine list keeps its dead.** `cs_machines_last_heartbeat_timestamp` is a gauge per machine
+  the LAPI has ever registered, and removing a pod does not remove its entry. On 2026-12-11 two agent
+  pods removed the day before still sat in it, 16 hours stale; a panel of every age would show two
+  permanently red lines, and a rule on it would page once per rollout. The heartbeat panel and the
+  rule therefore join the metric to `kube_pod_info{namespace="security"}` on the pod name and keep
+  only machines whose pod is running, plus `crowdsec-web-ui` and the LAPI's own entry by name — their
+  machine names are not their pod names (`crowdsec-lapi-<hash>-<hash>` is stored in the LAPI's
+  database and survives the pod that created it).
+- **The CAPI pull is a two-hour clock.** `cs_capi_last_pull_timestamp{type="lapi"}` advances every
+  7200 s exactly — nine pulls over three days measured between 7199.8 and 7200.3 s — so the panel's
+  line rises from 0 to 7200 and resets, and the rule's threshold is 9000 s: a missed pull, not a slow
+  one. The agents' and the AppSec pod's series of the same metric read `0`; only the LAPI pulls.
+- **The bouncer has no heartbeat timestamp.** Its listener on `streaming:60601` publishes only
+  `fw_bouncer_banned_ips`, `_processed_*` and `_dropped_*`, so "how long since its last poll" cannot
+  be computed. Its heartbeat is its request rate, on the LAPI-requests panel and in
+  `SecurityBouncerStalled`.
+- **The WAF counts one host.** Phase one attaches the Traefik plugin to the authentik route only, so
+  every `cs_appsec_*` number is authentik sign-in traffic on `nuc0`'s pods. `cs_appsec_rule_hits` is
+  split by `type`: `outofband` rules (the CRS set) alert and never block, `inband` rules (virtual
+  patching and generic signatures) also block. The AppSec pod's `cs_features{feature="waf"}` reads 1
+  while it runs; the LAPI's and the agents' own series read 0, which is why the running-state query
+  names `type="appsec"`.
+
+`SecurityHeartbeatStalled` (2026-12-11) is the rule that reads the same two ages: a live machine's
+heartbeat older than 300 s, or a CAPI pull older than 9000 s, both relabelled with `machine` so the
+message says which stopped. It fires into `homelab-core-fast`, `severity: critical`, `for: 5m`, with
+`noDataState: OK` — a family that disappears is `SecurityStackBlind`'s case.
 
 ## The danger state
 

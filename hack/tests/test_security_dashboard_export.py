@@ -82,3 +82,45 @@ class SecurityDashboardExportTests(unittest.TestCase):
         self.assertIn("sum(fw_bouncer_banned_ips)", expressions)
         self.assertIn("local bans", legends)
         self.assertIn("blocklist", legends)
+
+    def test_the_crowdsec_row_reads_the_detector_itself(self):
+        # Six panels, each answering one question about the pipeline. The row
+        # was added on 2026-12-11 because the first row says whether the cluster
+        # is attacked, never whether the detector still looks.
+        row = [p for p in self.dashboard["panels"] if p.get("title") == "CrowdSec"]
+        self.assertEqual(len(row), 1)
+        self.assertEqual(row[0]["type"], "row")
+        for title in (
+            "Active decisions, by scenario and origin",
+            "Alerts and bucket overflows, per hour",
+            "Parser and node hits, per minute",
+            "LAPI requests, by route, per minute",
+            "Heartbeat and pull age, seconds",
+            "AppSec: the authentik host's WAF",
+        ):
+            self.assertIn(title, self.panels)
+
+    def test_the_heartbeat_panel_ignores_machines_whose_pod_is_gone(self):
+        # The LAPI keeps a machine entry after its pod is removed; two sat 16 h
+        # stale on 2026-12-11. A raw age would draw permanent red lines and a
+        # rule on it would page once per rollout, so the query joins the running
+        # pods. The web UI and the LAPI keep their own entry by name.
+        targets = self.panels["Heartbeat and pull age, seconds"]["targets"]
+        expressions = [target["expr"] for target in targets]
+        agent = expressions[0]
+        self.assertIn("cs_machines_last_heartbeat_timestamp", agent)
+        self.assertIn('on(machine)', agent)
+        self.assertIn('created_by_name=~"crowdsec-agent|crowdsec-appsec-.*"', agent)
+        self.assertIn("time() - cs_machines_last_heartbeat_timestamp", expressions[1])
+        # The CAPI pull runs on an exact two-hour cycle; 9000 s is a missed one.
+        self.assertIn('time() - cs_capi_last_pull_timestamp{type="lapi"}', expressions[2])
+
+    def test_the_waf_panel_names_the_host_and_splits_the_two_layers(self):
+        panel = self.panels["AppSec: the authentik host's WAF"]
+        expressions = [target["expr"] for target in panel["targets"]]
+        self.assertIn("sum(rate(cs_appsec_reqs_total[5m])) * 60", expressions)
+        self.assertIn("sum by (type) (rate(cs_appsec_rule_hits[5m])) * 60", expressions)
+        # The LAPI and the agents publish `cs_features{feature="waf"} = 0`, so
+        # the running-state query has to name the AppSec pod's own series.
+        self.assertIn('max(cs_features{feature="waf",type="appsec"})', expressions)
+        self.assertIn("authentik", panel["description"])

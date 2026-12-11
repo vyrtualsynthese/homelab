@@ -3,7 +3,7 @@
     "annotations": {
       "list": []
     },
-    "description": "The security posture and the traffic in one screen: the danger state, active bans, who is being refused, sign-in outcomes, the host firewall's blocks, and the counts that should not move. Created 2026-11-25 and exported to cluster/helm/monitoring/grafana/export/security/.",
+    "description": "The security posture and the traffic in one screen: the danger state, active bans, who is being refused, sign-in outcomes, the host firewall's blocks, and the counts that should not move. The CrowdSec row reads the detector itself: decisions, alerts and bucket overflows, parser and node hits, LAPI callers, heartbeat and CAPI pull age, and the AppSec component on the authentik host. Created 2026-11-25 and exported to cluster/helm/monitoring/grafana/export/security/.",
     "editable": true,
     "graphTooltip": 1,
     "id": 4427143415230464,
@@ -466,7 +466,7 @@
           "h": 1,
           "w": 24,
           "x": 0,
-          "y": 7
+          "y": 24
         },
         "id": 501,
         "panels": [],
@@ -505,7 +505,7 @@
           "h": 8,
           "w": 12,
           "x": 0,
-          "y": 8
+          "y": 25
         },
         "id": 4,
         "options": {
@@ -586,7 +586,7 @@
           "h": 8,
           "w": 12,
           "x": 12,
-          "y": 8
+          "y": 25
         },
         "id": 5,
         "options": {
@@ -620,7 +620,7 @@
           "h": 1,
           "w": 24,
           "x": 0,
-          "y": 16
+          "y": 33
         },
         "id": 502,
         "panels": [],
@@ -656,7 +656,7 @@
           "h": 9,
           "w": 12,
           "x": 0,
-          "y": 17
+          "y": 34
         },
         "id": 6,
         "options": {
@@ -723,7 +723,7 @@
           "h": 9,
           "w": 12,
           "x": 12,
-          "y": 17
+          "y": 34
         },
         "id": 8,
         "options": {
@@ -767,7 +767,7 @@
           "h": 1,
           "w": 24,
           "x": 0,
-          "y": 26
+          "y": 43
         },
         "id": 503,
         "panels": [],
@@ -815,7 +815,7 @@
           "h": 9,
           "w": 12,
           "x": 0,
-          "y": 27
+          "y": 44
         },
         "id": 7,
         "options": {
@@ -881,7 +881,7 @@
           "h": 9,
           "w": 12,
           "x": 12,
-          "y": 27
+          "y": 44
         },
         "id": 9,
         "options": {
@@ -904,6 +904,557 @@
         ],
         "title": "Host firewall blocks",
         "type": "logs"
+      },
+      {
+        "collapsed": false,
+        "gridPos": {
+          "h": 1,
+          "w": 24,
+          "x": 0,
+          "y": 7
+        },
+        "id": 504,
+        "panels": [],
+        "title": "CrowdSec",
+        "type": "row"
+      },
+      {
+        "datasource": {
+          "type": "prometheus",
+          "uid": "PBFA97CFB590B2093"
+        },
+        "description": "Every active decision the LAPI holds, by scenario and by where it came from: crowdsec is a ban this installation decided from its own logs, CAPI the shared blocklist the kernel also enforces. The scan entries are the blocklist, which is thousands of addresses whenever it exists; the local rows are the ones a person acts on.",
+        "fieldConfig": {
+          "defaults": {
+            "custom": {
+              "align": "auto"
+            },
+            "decimals": 0,
+            "unit": "short"
+          },
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Value"
+              },
+              "properties": [
+                {
+                  "id": "displayName",
+                  "value": "decisions"
+                }
+              ]
+            }
+          ]
+        },
+        "gridPos": {
+          "h": 8,
+          "w": 8,
+          "x": 0,
+          "y": 8
+        },
+        "id": 10,
+        "options": {
+          "cellHeight": "sm",
+          "showHeader": true,
+          "sortBy": [
+            {
+              "desc": true,
+              "displayName": "origin"
+            },
+            {
+              "desc": true,
+              "displayName": "decisions"
+            }
+          ]
+        },
+        "targets": [
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "PBFA97CFB590B2093"
+            },
+            "expr": "label_replace(sum by (reason, origin) (cs_active_decisions), \"reason\", \"$1\", \"reason\", \"crowdsecurity/(.*)\")",
+            "format": "table",
+            "instant": true,
+            "range": false,
+            "refId": "A"
+          }
+        ],
+        "title": "Active decisions, by scenario and origin",
+        "transformations": [
+          {
+            "id": "organize",
+            "options": {
+              "excludeByName": {
+                "Time": true
+              }
+            }
+          }
+        ],
+        "type": "table"
+      },
+      {
+        "datasource": {
+          "type": "prometheus",
+          "uid": "PBFA97CFB590B2093"
+        },
+        "description": "cs_alerts counts the alerts the detection engine raised; a bucket overflow is the engine's event store filling before the scenario's window closed, which is a parse-rate symptom rather than an incident by itself. A steady handful an hour is the normal rate; SecurityBanBurst is the rule that reads decision volume, not this panel.",
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "mode": "palette-classic"
+            },
+            "custom": {
+              "axisPlacement": "auto",
+              "drawStyle": "line",
+              "fillOpacity": 10,
+              "lineInterpolation": "smooth",
+              "lineWidth": 2,
+              "showPoints": "never"
+            },
+            "decimals": 0,
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "color": "green",
+                  "value": null
+                }
+              ]
+            },
+            "unit": "short"
+          },
+          "overrides": []
+        },
+        "gridPos": {
+          "h": 8,
+          "w": 8,
+          "x": 8,
+          "y": 8
+        },
+        "id": 11,
+        "options": {
+          "legend": {
+            "displayMode": "list",
+            "placement": "bottom",
+            "showLegend": true
+          },
+          "tooltip": {
+            "mode": "multi"
+          }
+        },
+        "targets": [
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "PBFA97CFB590B2093"
+            },
+            "expr": "sum(increase(cs_alerts[1h]))",
+            "instant": false,
+            "legendFormat": "alerts",
+            "range": true,
+            "refId": "A"
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "PBFA97CFB590B2093"
+            },
+            "expr": "sum(increase(cs_bucket_overflowed_total[1h]))",
+            "instant": false,
+            "legendFormat": "bucket overflows",
+            "range": true,
+            "refId": "B"
+          }
+        ],
+        "title": "Alerts and bucket overflows, per hour",
+        "type": "timeseries"
+      },
+      {
+        "datasource": {
+          "type": "prometheus",
+          "uid": "PBFA97CFB590B2093"
+        },
+        "description": "What the agents actually read, per pod: parser hits are log lines matched by an acquisition/parser pair, node hits the event buckets the engine filled. An agent whose lines go flat is not reading its source, even while its pod is Ready.",
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "mode": "palette-classic"
+            },
+            "custom": {
+              "axisPlacement": "auto",
+              "drawStyle": "line",
+              "fillOpacity": 10,
+              "lineInterpolation": "smooth",
+              "lineWidth": 2,
+              "showPoints": "never"
+            },
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "color": "green",
+                  "value": null
+                }
+              ]
+            },
+            "unit": "short"
+          },
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "parser hits/min"
+              },
+              "properties": [
+                {
+                  "id": "custom.axisPlacement",
+                  "value": "right"
+                }
+              ]
+            }
+          ]
+        },
+        "gridPos": {
+          "h": 8,
+          "w": 8,
+          "x": 16,
+          "y": 8
+        },
+        "id": 12,
+        "options": {
+          "legend": {
+            "displayMode": "list",
+            "placement": "bottom",
+            "showLegend": true
+          },
+          "tooltip": {
+            "mode": "multi"
+          }
+        },
+        "targets": [
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "PBFA97CFB590B2093"
+            },
+            "expr": "sum(rate(cs_parser_hits_total[5m])) * 60",
+            "instant": false,
+            "legendFormat": "parser hits/min",
+            "range": true,
+            "refId": "A"
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "PBFA97CFB590B2093"
+            },
+            "expr": "sum(rate(cs_node_hits_total[5m])) * 60",
+            "instant": false,
+            "legendFormat": "node hits/min",
+            "range": true,
+            "refId": "B"
+          }
+        ],
+        "title": "Parser and node hits, per minute",
+        "type": "timeseries"
+      },
+      {
+        "datasource": {
+          "type": "prometheus",
+          "uid": "PBFA97CFB590B2093"
+        },
+        "description": "The Local API's callers. The bouncer's heartbeat is here and has no timestamp of its own: it polls /v1/decisions/stream and /v1/heartbeat every 10 seconds, so either route flat for ten minutes is SecurityBouncerStalled's failure. /v1/alerts is the agents reporting what they matched.",
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "mode": "palette-classic"
+            },
+            "custom": {
+              "axisPlacement": "auto",
+              "drawStyle": "line",
+              "fillOpacity": 10,
+              "lineInterpolation": "smooth",
+              "lineWidth": 2,
+              "showPoints": "never"
+            },
+            "decimals": 0,
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "color": "green",
+                  "value": null
+                }
+              ]
+            },
+            "unit": "short"
+          },
+          "overrides": []
+        },
+        "gridPos": {
+          "h": 8,
+          "w": 8,
+          "x": 0,
+          "y": 16
+        },
+        "id": 13,
+        "options": {
+          "legend": {
+            "displayMode": "list",
+            "placement": "bottom",
+            "showLegend": true
+          },
+          "tooltip": {
+            "mode": "multi"
+          }
+        },
+        "targets": [
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "PBFA97CFB590B2093"
+            },
+            "expr": "label_replace(sum by (route) (rate(cs_lapi_route_requests_total[5m])) * 60, \"route\", \"$1\", \"route\", \"/v1/(.*)\")",
+            "instant": false,
+            "legendFormat": "{{route}}",
+            "range": true,
+            "refId": "A"
+          }
+        ],
+        "title": "LAPI requests, by route, per minute",
+        "type": "timeseries"
+      },
+      {
+        "datasource": {
+          "type": "prometheus",
+          "uid": "PBFA97CFB590B2093"
+        },
+        "description": "How long since the LAPI last heard from each machine, and since the last CAPI pull. Agents and the AppSec component heartbeat every few seconds; the panel only counts machines whose pod is running, so a removed pod's entry in the LAPI list cannot show a stale age. The web UI and the LAPI's own entry are kept by name. CAPI pulls every two hours exactly, so its line climbs to 7200 and resets; a red line means a pull was missed.",
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "mode": "palette-classic"
+            },
+            "custom": {
+              "axisPlacement": "auto",
+              "drawStyle": "line",
+              "fillOpacity": 10,
+              "lineInterpolation": "smooth",
+              "lineWidth": 2,
+              "showPoints": "never"
+            },
+            "decimals": 0,
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "color": "green",
+                  "value": null
+                },
+                {
+                  "color": "orange",
+                  "value": 180
+                },
+                {
+                  "color": "red",
+                  "value": 600
+                }
+              ]
+            },
+            "unit": "s"
+          },
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "CAPI pull"
+              },
+              "properties": [
+                {
+                  "id": "thresholds",
+                  "value": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "color": "green",
+                        "value": null
+                      },
+                      {
+                        "color": "red",
+                        "value": 9000
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "gridPos": {
+          "h": 8,
+          "w": 8,
+          "x": 8,
+          "y": 16
+        },
+        "id": 14,
+        "options": {
+          "legend": {
+            "displayMode": "list",
+            "placement": "bottom",
+            "showLegend": true
+          },
+          "tooltip": {
+            "mode": "multi"
+          }
+        },
+        "targets": [
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "PBFA97CFB590B2093"
+            },
+            "expr": "time() - (cs_machines_last_heartbeat_timestamp and on(machine) label_replace(kube_pod_info{namespace=\"security\", created_by_name=~\"crowdsec-agent|crowdsec-appsec-.*\"}, \"machine\", \"$1\", \"pod\", \"(.*)\"))",
+            "instant": false,
+            "legendFormat": "{{machine}}",
+            "range": true,
+            "refId": "A"
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "PBFA97CFB590B2093"
+            },
+            "expr": "time() - cs_machines_last_heartbeat_timestamp{machine=~\"crowdsec-web-ui|crowdsec-lapi-.*\"}",
+            "instant": false,
+            "legendFormat": "{{machine}}",
+            "range": true,
+            "refId": "B"
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "PBFA97CFB590B2093"
+            },
+            "expr": "time() - cs_capi_last_pull_timestamp{type=\"lapi\"}",
+            "instant": false,
+            "legendFormat": "CAPI pull",
+            "range": true,
+            "refId": "C"
+          }
+        ],
+        "title": "Heartbeat and pull age, seconds",
+        "type": "timeseries"
+      },
+      {
+        "datasource": {
+          "type": "prometheus",
+          "uid": "PBFA97CFB590B2093"
+        },
+        "description": "The AppSec component on nas reads every request the Traefik plugin sends it, and phase one points that plugin at the authentik route only, so every number here is authentik sign-in traffic. Out-of-band CRS rules alert and never block; in-band virtual-patching rules also block, which is why the two hit counts are split by type. The WAF-running line is 1 while the component scrapes; the component's disappearance is SecurityStackBlind's job.",
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "mode": "palette-classic"
+            },
+            "custom": {
+              "axisPlacement": "auto",
+              "drawStyle": "line",
+              "fillOpacity": 10,
+              "lineInterpolation": "smooth",
+              "lineWidth": 2,
+              "showPoints": "never"
+            },
+            "decimals": 0,
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "color": "green",
+                  "value": null
+                }
+              ]
+            },
+            "unit": "short"
+          },
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "WAF running"
+              },
+              "properties": [
+                {
+                  "id": "custom.axisPlacement",
+                  "value": "right"
+                },
+                {
+                  "id": "min",
+                  "value": 0
+                },
+                {
+                  "id": "max",
+                  "value": 1
+                }
+              ]
+            }
+          ]
+        },
+        "gridPos": {
+          "h": 8,
+          "w": 8,
+          "x": 16,
+          "y": 16
+        },
+        "id": 15,
+        "options": {
+          "legend": {
+            "displayMode": "list",
+            "placement": "bottom",
+            "showLegend": true
+          },
+          "tooltip": {
+            "mode": "multi"
+          }
+        },
+        "targets": [
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "PBFA97CFB590B2093"
+            },
+            "expr": "sum(rate(cs_appsec_reqs_total[5m])) * 60",
+            "instant": false,
+            "legendFormat": "requests/min",
+            "range": true,
+            "refId": "A"
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "PBFA97CFB590B2093"
+            },
+            "expr": "sum by (type) (rate(cs_appsec_rule_hits[5m])) * 60",
+            "instant": false,
+            "legendFormat": "rule hits/min ({{type}})",
+            "range": true,
+            "refId": "B"
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "PBFA97CFB590B2093"
+            },
+            "expr": "max(cs_features{feature=\"waf\",type=\"appsec\"})",
+            "instant": false,
+            "legendFormat": "WAF running",
+            "range": true,
+            "refId": "C"
+          }
+        ],
+        "title": "AppSec: the authentik host's WAF",
+        "type": "timeseries"
       }
     ],
     "refresh": "1m",
@@ -922,7 +1473,7 @@
     "timezone": "browser",
     "title": "Homelab \u00b7 Security",
     "uid": "homelab-security",
-    "version": 19
+    "version": 23
   },
   "folderUid": "homelab",
   "overwrite": true
