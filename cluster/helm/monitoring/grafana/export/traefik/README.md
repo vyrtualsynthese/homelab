@@ -1,12 +1,12 @@
 # Traefik dashboard and rules: an export, not a source
 
-Grafana's database is the authority for the `Homelab · Traefik` dashboard and for its four alert
+Grafana's database is the authority for the `Homelab · Traefik` dashboard and for its five alert
 rules. These two files are a **snapshot first taken on 2026-11-21 and re-exported on 2026-11-22,
-2026-11-28 and twice on 2026-12-10**, committed so the panels and expressions can be read in a pull request and
+2026-11-28, twice on 2026-12-10 and on 2026-12-11**, committed so the panels and expressions can be read in a pull request and
 recovered by hand if the database is lost. Nothing in this repository applies them: there is no configmap, no
 sidecar and no provisioning entry, and Grafana never reads this directory.
 
-Why not provision them: the other eleven dashboards and the other 70 rules live in the same database.
+Why not provision them: the other eleven dashboards and the other 76 rules live in the same database.
 Provisioning two objects from git would give that folder two sources of truth, and the next person to
 edit a panel would have to know which one wins. The exception is recorded in
 [`docs/reference/dashboards.md`](../../../../../../docs/reference/dashboards.md).
@@ -14,7 +14,7 @@ edit a panel would have to know which one wins. The exception is recorded in
 | File | What it holds |
 |---|---|
 | `dashboard.json` | A direct `POST /api/dashboards/db` body: `{dashboard, folderUid: "homelab", overwrite: true}`. Fourteen panels in five rows, uid `homelab-traefik`, version 18. |
-| `rules.json` | The four rules as `GET /api/v1/provisioning/alert-rules` returns them, in group `homelab-core` (300 s), severity `warning`; `TraefikConfigReloadFailing` and `TraefikPluginDisabled` also carry `board: card`. |
+| `rules.json` | The five rules as `GET /api/v1/provisioning/alert-rules` returns them, in group `homelab-core` (300 s), severity `warning`; `TraefikConfigReloadFailing`, `TraefikPluginDisabled` and `TraefikProviderNotDelivering` also carry `board: card`. |
 
 Both files were re-exported the same day, after the v3 move, because the v3 router stops exporting two
 names they used: `traefik_router_open_connections` is now `traefik_open_connections` (labelled by
@@ -41,6 +41,13 @@ the runbook is [`docs/runbooks/crowdsec.md` § The WAF](../../../../../../docs/r
 The same re-export rebalanced the *Health* row to three panels per row and corrected the
 `TraefikRouterLatencyHigh` summary, which now says what the rule tests — more than half the router's
 requests over 1 s, not a p95.
+
+On 2026-12-11 the fifth rule, `TraefikProviderNotDelivering`, closed the gap the 24 h branch had left:
+a provider watch that stops delivering. The router's chart now carries a canary — a dummy
+`Middleware` whose header a `CronJob` rewrites every ten minutes — so every ten minutes is a
+configuration the provider must deliver. The rule reads the reload age and requires the canary itself
+to have succeeded in the last 30 minutes, so an idle router and a broken probe both stay quiet. The
+dashboard did not change.
 
 Re-exported again on 2026-12-10, version 16, after the render pass found two panels that had stopped
 painting: the entry-point panel's `$__rate_interval` became a fixed `5m` (the UI resolved the variable
