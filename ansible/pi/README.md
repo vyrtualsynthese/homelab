@@ -18,6 +18,14 @@ sudo ./hosts-pi.sh restore /mnt/usb/pi rbp1  # copy it back, then verify
 `render` is what to read before a change. `verify` is what to run after one: a host that matches the
 repository prints one line and exits 0.
 
+`setup`, `restore` and a by-hand `vpn-sync` take one lock per host
+(`/run/hosts-pi/apply.lock`) for the whole run: a second session is refused with the holder's pid,
+account and tree instead of applying over it. `setup` also records the tree it applied — the script
+and every template it renders, hashed, plus the commit when the tree has one — in
+`/var/lib/hosts-pi/applied-tree`, and `verify` fails while the tree on the host is not the one it is
+run from. [The reflash runbook](../../docs/runbooks/pi-reflash.md#one-apply-at-a-time) says what a
+refused caller does.
+
 `setup` and `verify` both need root, and now refuse early without it: they read `/etc/sudoers`, which
 is `0440 root:root`, they write the SSH policy, and they read and apply `ufw`. `render` needs nothing.
 
@@ -42,6 +50,7 @@ PI_ROOT=/tmp/fake-pi ./hosts-pi.sh setup rbp0
 | `/etc/netplan/50-cloud-init.yaml` | yes | the resolvers: both Pi-holes, so a host resolves through its own blocklist. `setup` applies it with `netplan apply` |
 | `/etc/systemd/resolved.conf.d/90-pihole-resolvers.conf` | yes | a drop-in that keeps resolved's stub listener off, so `/etc/resolv.conf` lists the two Pi-holes and a container reads them instead of falling back to Docker's 8.8.8.8 |
 | `/etc/hostname` | yes | the name Pi-hole's DNS and the compose file depend on |
+| `/var/lib/hosts-pi/applied-tree` | yes | the tree the last `setup` came from: its fingerprint, the commit when the tree has one, the account and the time. `verify` compares the tree it is run from with it. It is a record and not desired state, so it never counts in `changed=N` |
 | `/etc/ssh/sshd_config.d/00-homelab.conf` | yes | the drop-in that closes password logins. It is numbered `00` because sshd takes the first value it reads and cloud-init's `50-cloud-init.conf` says `yes` |
 | `/etc/ssh/sshd_config` | yes | the same two directives, `PasswordAuthentication no` and `X11Forwarding no`, written as a second record. The commented examples are left alone |
 | `/etc/sudoers` | yes, the grant only | removes `%admins ALL=(ALL) NOPASSWD: ALL`; `%sudo` stays as Ubuntu ships it, so the human account keeps a password on sudo. The edit passes `visudo` before it is installed |

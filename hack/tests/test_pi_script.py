@@ -1,8 +1,10 @@
+import fcntl
 import hashlib
 import json
 import os
 import pathlib
 import re
+import shutil
 import sqlite3
 import subprocess
 import time
@@ -268,6 +270,97 @@ def test_setup_is_idempotent(tmp_path):
     second = run("setup", "rbp1", root=root)
     assert second.returncode == 0, second.stderr
     assert "changed=0" in second.stdout
+    # A run over a host that already matches restarts nothing: the only docker
+    # commands it may print are none, and the tree it reports is the same one.
+    assert "--force-recreate" not in second.stdout
+    assert "tree: applied" in second.stdout
+
+
+def _apply_lock(root):
+    return root / "run/hosts-pi/apply.lock"
+
+
+def test_setup_refuses_while_another_apply_holds_the_host(tmp_path):
+    """2026-12-10: two sessions applied one Pi ten minutes apart and the second
+    reverted the first. The lock is the half a run still in flight cannot walk
+    past; the refusal names the holder, its tree and when it started, and it
+    lands before the first file is written or a container recreated."""
+    root = tmp_path / "pi"
+    _pi_fixture(root)
+    lock = _apply_lock(root)
+    lock.parent.mkdir(parents=True)
+    (root / "run/hosts-pi/apply.lock.holder").write_text(
+        "pid=4242\nhost=rbp0\nuser=root\ntree=0123456789abcdef\nrevision=abc1234\n"
+        "since=2026-12-10T12:10:00Z\n"
+    )
+
+    with open(lock, "a") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        try:
+            out = run("setup", "rbp0", root=root)
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
+
+    assert out.returncode == 1
+    assert "another apply is inside rbp0" in out.stderr, out.stderr
+    assert "pid 4242" in out.stderr
+    assert "abc1234" in out.stderr
+    assert "2026-12-10T12:10:00Z" in out.stderr
+    assert not (root / "home/vronteix/dockers/Caddyfile").exists(), (
+        "the refusal lands before the first file is written"
+    )
+
+
+def test_setup_records_the_tree_it_applied_and_verify_wants_that_tree(tmp_path):
+    """The lock stops a collision; the stamp catches the other half, a second
+    session that arrives after the first finished. `setup` says which tree it
+    applied, and `verify` fails while the tree on the host is not the caller's."""
+    root = tmp_path / "pi"
+    _pi_fixture(root)
+    out = run("setup", "rbp1", root=root)
+    assert out.returncode == 0, out.stderr
+    assert "tree: applied" in out.stdout, out.stdout
+
+    holder = (root / "run/hosts-pi/apply.lock.holder").read_text()
+    assert "tree=" in holder, "the holder record lets the refusal name the run"
+    stamp = (root / "var/lib/hosts-pi/applied-tree").read_text()
+    assert "tree=" in stamp
+    assert "host=rbp1" in stamp
+    assert run("verify", "rbp1", root=root).returncode == 0
+
+    # A second session's checkout: one template older than the host's. It applies
+    # its own tree, which is the overwrite; the check is that the host says so.
+    other = tmp_path / "other-ansible"
+    shutil.copytree(REPO / "ansible", other)
+    settings = other / "playbooks/templates/runners/pihole.settings"
+    settings.write_text(settings.read_text() + "\n# a checkout that predates the merge\n")
+    stale = other / "pi/hosts-pi.sh"
+
+    out = run("setup", "rbp1", root=root, script=stale)
+    assert out.returncode == 0, out.stderr
+    assert "tree: replaced" in out.stdout, out.stdout
+    assert run("verify", "rbp1", root=root, script=stale).returncode == 0
+
+    out = run("verify", "rbp1", root=root)
+    assert out.returncode == 1
+    assert "DIFFERS the tree this host applied" in out.stdout, out.stdout
+    assert "last applied by" in out.stdout
+
+
+def test_verify_from_the_installed_copy_accepts_the_tree_that_applied(tmp_path):
+    """A host runs `verify` from /usr/local/sbin, not from the tree that was
+    copied over. The fingerprint is content only, so the installed copy and its
+    templates hash the same as the tree `setup` came from — an absolute path in
+    it would make every verify on a real host fail."""
+    root = tmp_path / "pi"
+    _pi_fixture(root)
+    assert run("setup", "rbp1", root=root).returncode == 0
+
+    out = run("verify", "rbp1", root=root, script=root / "usr/local/sbin/hosts-pi.sh")
+
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert "tree:" in out.stdout
+    assert "this tree" in out.stdout
 
 
 def test_setup_refuses_when_an_env_file_is_missing(tmp_path):
@@ -510,6 +603,10 @@ def test_backup_then_restore_puts_the_stack_back(tmp_path):
     assert key.read_text().startswith("-----BEGIN OPENSSH PRIVATE KEY-----")
     assert key.stat().st_mode & 0o777 == 0o600
     assert "restrict" in (root / "var/lib/wg-sync/.ssh/authorized_keys").read_text()
+    # A restore is a writer too: it takes the apply lock and, once its verify
+    # agrees, records the tree the host now matches.
+    assert "tree: applied" in out.stdout, out.stdout
+    assert "tree=" in (root / "var/lib/hosts-pi/applied-tree").read_text()
 
 
 def test_the_template_does_not_start_a_second_router():
