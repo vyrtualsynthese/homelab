@@ -3,8 +3,9 @@
 # running: name the running kernel, keep the newest others, then name every
 # package of every version that is neither — image, modules, modules-extra,
 # headers — to apt. The list is built from dpkg because a version written here is
-# wrong the day the host updates, and the removal is explicit because Ubuntu's
-# `01autoremove` forbids autoremove from dropping a kernel at all.
+# wrong the day the host updates, and the removal is explicit because nothing on
+# Ubuntu marks a kernel safe once it is neither the running one nor the one
+# `linux-image-generic` points at.
 - name: Set the time zone from group_vars
   community.general.timezone:
     name: "{{ timezone }}"
@@ -60,13 +61,15 @@
   # offers to purge the kernel the host is running — which is what it did on 2026-11-24.
   check_mode: false
 
-# Ubuntu's /etc/apt/apt.conf.d/01autoremove carries
-# `"^linux-image-[a-z0-9]*-[a-z0-9]*$"` under NeverAutoRemove, so `apt-mark auto`
-# plus `autoremove` keeps every kernel no matter how it is marked: on 2026-11-24
-# `nas` still held four and `rbp2` eighteen after two runs that reported
-# `changed=0`. The versions are therefore computed here and named to apt — never
-# written into this file, because the one that is "the newest other" changes the
-# day the host updates.
+# The static `/etc/apt/apt.conf.d/01autoremove` pattern
+# `^linux-image-[a-z0-9]*-[a-z0-9]*$` stops at the first dot of a versioned name
+# (`linux-image-5.15.0-204-generic` cannot match it), and the dynamic file the
+# kernel hook writes there, `01autoremove-kernels`, is absent on these hosts. So
+# nothing marks a kernel safe, and the role names its removals here instead of
+# relying on `apt-mark auto`: on 2026-11-24 `nas` still held four kernels and
+# `rbp2` eighteen after an `autoremove` that reported `changed=0`. The versions
+# are computed here, never written into this file, because "the newest other"
+# changes the day the host updates.
 - name: List the kernel packages that are neither running nor the newest kept
   ansible.builtin.shell: |
     set -euo pipefail
@@ -82,20 +85,24 @@
     images="$(dpkg-query -W -f='${Package}\n' 'linux-image-[0-9]*' 2>/dev/null | sed 's/^linux-image-//' | sort -V || true)"
     others="$(printf '%s\n' "$images" | grep -vx "$running" || true)"
     kept="$(printf '%s\n' "$others" | tail -n $(( keep - 1 )) || true)"
+    # A headers or buildinfo package carries the version without the flavour
+    # (`linux-headers-5.15.0-204` under `linux-image-5.15.0-204-generic`), so a
+    # version is kept when it is a kept version or the base of that version.
+    kept_bases="$(printf '%s\n' "$kept" | sed 's/-[^-]*$//' || true)"
     # `dpkg-query` exits non-zero when a pattern matches nothing, and `headers`
     # and `buildinfo` match nothing on a host that never built a module: `|| true`
     # inside the group is what keeps `set -e` from ending the task there.
     versions="$(
       { dpkg-query -W -f='${Package}\n' \
-          'linux-image-[0-9]*' 'linux-modules-[0-9]*' 'linux-modules-extra-[0-9]*' \
-          'linux-headers-[0-9]*' 'linux-buildinfo-[0-9]*' 2>/dev/null || true; } \
-        | sed -E 's/^linux-(image|modules|modules-extra|headers|buildinfo)-//' | sort -uV
+          {% for family in system_kernel_package_families %}'{{ family }}-[0-9]*' {% endfor %}2>/dev/null || true; } \
+        | sed -E 's/^linux-({{ system_kernel_package_families_regex }})-//' | sort -uV
     )"
     printf '%s\n' "$versions" | while read -r version; do
       [ -n "$version" ] || continue
       [ "$version" = "$running" ] && continue
       printf '%s\n' "$kept" | grep -qx "$version" && continue
-      for family in linux-image linux-modules linux-modules-extra linux-headers linux-buildinfo; do
+      printf '%s\n' "$kept_bases" | grep -qx "$version" && continue
+      for family in {{ system_kernel_package_families | join(' ') }}; do
         dpkg-query -W -f='${Package} ${db:Status-Abbrev}\n' "${family}-${version}" 2>/dev/null \
           | awk '$2 ~ /^ii/ { print $1 }' || true
       done
@@ -137,14 +144,14 @@
     # reads `un` on `streaming` — from being handed to `apt-mark`.
     packages="$(
       { dpkg-query -W -f='${Package} ${db:Status-Abbrev}\n' \
-          'linux-image-[0-9]*' 'linux-modules-[0-9]*' 'linux-modules-extra-[0-9]*' \
-          'linux-headers-[0-9]*' 'linux-buildinfo-[0-9]*' 2>/dev/null || true; } \
+          {% for family in system_kernel_package_families %}'{{ family }}-[0-9]*' {% endfor %}2>/dev/null || true; } \
         | awk '$2 ~ /^ii/ { print $1 }' | sort -u
     )"
+    manual="$(apt-mark showmanual)"
     printf '%s\n' "$packages" | while read -r package; do
       [ -n "$package" ] || continue
       # Already manual: nothing to write, nothing to report.
-      apt-mark showmanual | grep -qx "$package" && continue
+      printf '%s\n' "$manual" | grep -qx "$package" && continue
       apt-mark manual "$package"
       echo "$package"
     done

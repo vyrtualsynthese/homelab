@@ -270,12 +270,14 @@ def test_the_kernel_list_refuses_to_run_without_a_running_kernel():
     assert "exit 1" in script
 
 
-def test_system_removes_the_kernels_autoremove_is_forbidden_to_touch():
-    """Ubuntu's /etc/apt/apt.conf.d/01autoremove lists `^linux-image-[a-z0-9]*-[a-z0-9]*$`
-    under NeverAutoRemove, so `apt-mark auto` plus `autoremove` keeps every kernel:
-    on 2026-11-24 `nas` still held four and `rbp2` eighteen after two clean runs,
-    while the role reported `changed=0`. The removal therefore names the versions,
-    computed on the host, with the running one and the newest kept excluded."""
+def test_system_removes_the_kernels_autoremove_cannot_be_trusted_with():
+    """The static `01autoremove` pattern `^linux-image-[a-z0-9]*-[a-z0-9]*$` stops at
+    the first dot of `linux-image-5.15.0-204-generic`, and the dynamic
+    `01autoremove-kernels` is absent on these hosts, so `apt-mark auto` plus
+    `autoremove` left kernels behind: on 2026-11-24 `nas` still held four and `rbp2`
+    eighteen after two clean runs, while the role reported `changed=0`. The removal
+    therefore names the versions, computed on the host, with the running one and the
+    newest kept excluded."""
     text = (ANSIBLE / "roles/system/tasks/main.yml").read_text()
     tasks = yaml.safe_load(text)
     lister = next(t for t in tasks if t.get("register") == "system_kernel_remove")
@@ -290,11 +292,37 @@ def test_system_removes_the_kernels_autoremove_is_forbidden_to_touch():
     assert "{{ kernel_keep | int }}" in script
     assert "{{ system_running_kernel.stdout }}" in script, "the running kernel must never be listed"
     assert "tail -n" in script, "the newest kept kernel is chosen, not written down"
-    assert "linux-modules-extra" in script, "the module tree is what holds the image"
+    assert "system_kernel_package_families" in script, "one list, shared with the mark below"
+    assert "kept_bases" in script, (
+        "a headers package carries the version without the flavour; it must follow its image"
+    )
     assert remover["ansible.builtin.apt"]["purge"] is True
     assert lister["changed_when"] is False and lister["check_mode"] is False
     assert "01autoremove" in text, "the next reader has to know why autoremove is not enough"
     assert "linux-image-{{" not in text, "a version is never written into the role"
+
+
+def test_the_kernel_families_are_declared_once():
+    """The trim and the manual mark have to agree on what makes up a kernel. A family
+    in one list and not the other leaves that package autoremovable again — the bug
+    card #1523 fixed — so there is one list, in the role's defaults."""
+    families = yaml.safe_load((ANSIBLE / "roles/system/defaults/main.yml").read_text())[
+        "system_kernel_package_families"
+    ]
+    assert families == [
+        "linux-image",
+        "linux-modules-extra",
+        "linux-modules",
+        "linux-headers",
+        "linux-buildinfo",
+    ]
+    text = (ANSIBLE / "roles/system/tasks/main.yml").read_text()
+    tasks = yaml.safe_load(text)
+    for register in ("system_kernel_remove", "system_kernel_mark"):
+        task = next(t for t in tasks if t.get("register") == register)
+        assert "{% for family in system_kernel_package_families %}" in task["ansible.builtin.shell"]
+    assert text.count("'linux-modules-extra-[0-9]*'") == 0, "no second literal copy of the list"
+
 
 
 def test_system_marks_the_kernels_it_keeps_manual_before_the_autoremove():
@@ -320,8 +348,7 @@ def test_system_marks_the_kernels_it_keeps_manual_before_the_autoremove():
     assert "dpkg-query" in script, "the versions are read from the host, never written down"
     assert "db:Status-Abbrev" in script, "a package known but not installed (`un`) has no mark to set"
     assert "/^ii/" in script
-    assert "'linux-image-[0-9]*'" in script, "the image is what pulls its module tree"
-    assert "linux-modules-extra" in script
+    assert "system_kernel_package_families" in script, "the mark covers what the trim covers"
     assert task["register"] in task["changed_when"], "a run that changes nothing reports nothing"
 
 
