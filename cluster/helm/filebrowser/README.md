@@ -115,6 +115,14 @@ SQLite database, which stays up with the process, so there is no second endpoint
 dependency. Sharing an endpoint only turns a blip into a restart loop when the dependency is remote;
 this one is not.
 
+The one remote dependency is hit at **startup**, not while it serves. FileBrowser validates its OIDC
+provider before it opens the listener and calls `logger.Fatalf` on any error, so a 503 from authentik
+is fatal. On a `nuc0` reboot both pods start together and the app crash-looped until it was deleted
+(measured 2026-12-10: `[FATAL] Error validating OIDC auth … 503 Service Unavailable`). The
+`wait-for-oidc` init container polls the same discovery URL the app asks for — 60 attempts five
+seconds apart, then `exit 1` — so the pod waits in `Init:` for authentik. A failed init container is
+an `Init:Error` the kubelet retries on its own; the app never reaches the fatal path.
+
 `server.logging` sets both levels to `warning|error`, because Fluent Bit ships every line to Loki with
 no filter. The app reads its config after it has already logged four startup lines — the SQLite
 driver, the admin password and the two OIDC variables — so those four appear at `INFO` on every
