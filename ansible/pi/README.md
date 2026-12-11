@@ -301,8 +301,11 @@ peer.
   traffic to, since a peer never arrives as `10.8.0.x` — and loopback, so Pi-hole's own CLI and an
   on-host status call keep working. There is no `o` flag on the port, so the
   secure port is mandatory: an unreadable leaf stops the web server rather than falling back to
-  plaintext. The edge firewall's `443` rule names that same `panel` source, so the ACL and ufw agree;
-  before that rule the ACL named a source ufw still dropped, and a remote admin was refused twice.
+  plaintext. The edge firewall's `443` rules name those same `lan`, `vpn` and `panel` sources, so the
+  ACL and ufw agree; before the `panel` rule the ACL named a source ufw still dropped, and a remote
+  admin was refused twice. `hack/tests/test_pi_script.py` fails when either side names a source the
+  other does not — the Ansible record and the reflashed Pi's own rule table are both compared — so the
+  two gates cannot drift apart silently.
 - **The leaf belongs to the panel's own account.** Pi-hole's web server drops to the image's `pihole`
   user, uid 1000 — the same number as `vronteix` on a fresh image — and reads the certificate as that
   account. `setup` therefore hands `certs/` and `certs/pihole.pem` to it, and leaves the Caddy pair

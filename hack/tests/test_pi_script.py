@@ -1,5 +1,6 @@
 import fcntl
 import hashlib
+import ipaddress
 import json
 import os
 import pathlib
@@ -1376,6 +1377,94 @@ def test_the_panel_acl_names_the_lan_the_tunnel_and_the_panel_network():
         REPO / "ansible/playbooks/templates/runners/pihole.settings"
     ).read_text()
     assert f"FTLCONF_webserver_acl={expected}" in settings.splitlines()
+
+
+def _panel_acl_networks():
+    """The subnets `webserver.acl` allows (`+`), as networks. A `-` entry is a
+    deny; none is written today, and an empty ACL allows everything."""
+    settings = (
+        REPO / "ansible/playbooks/templates/runners/pihole.settings"
+    ).read_text()
+    line = next(
+        entry
+        for entry in settings.splitlines()
+        if entry.startswith("FTLCONF_webserver_acl=")
+    )
+    return {
+        ipaddress.ip_network(entry.lstrip("+"))
+        for entry in line.split("=", 1)[1].split(",")
+        if entry.startswith("+")
+    }
+
+
+def _edge_firewall_networks_on_443(record):
+    """The source networks a record admits on 443: the YAML record with each
+    named source set resolved (`roles/firewall/tasks/resolve.yml`), or the
+    rendered `hosts-pi.sh` rule table with the same sets already expanded."""
+    if record == "yaml":
+        rules = yaml.safe_load(
+            (REPO / "ansible/roles/firewall/vars/main.yml").read_text()
+        )["firewall_rules_edge"]
+        inventory = yaml.safe_load(
+            (REPO / "ansible/inventory/hosts.yml").read_text()
+        )["all"]["children"]
+        cluster = [
+            spec["ansible_host"] for spec in inventory["cluster"]["hosts"].values()
+        ]
+        lan = re.sub(r"\.\d+$", ".0/24", cluster[0])
+        edge = yaml.safe_load(
+            (REPO / "ansible/inventory/group_vars/edge.yml").read_text()
+        )
+        sources = {
+            "lan": [lan],
+            "vpn": edge["vpn_cidrs"],
+            "panel": edge["panel_cidrs"],
+            "nodes": cluster,
+        }
+        cidrs = {
+            cidr
+            for rule in rules
+            if rule.get("port") == 443 and rule["proto"] == "tcp"
+            for cidr in sources[rule["source"]]
+        }
+    else:  # the Pi's own rule table, read back from `render`
+        cidrs = {
+            line.split("from ", 1)[1].split(" ", 1)[0]
+            for line in firewall_commands()
+            if " to any port 443 " in line
+        }
+    return {ipaddress.ip_network(cidr) for cidr in cidrs}
+
+
+def test_the_panel_acl_and_the_edge_firewall_admit_the_same_sources_on_443():
+    """Two gates guard one door, and before this check nothing compared them:
+    #868 added `+172.30.0.0/24` to the panel's ACL while ufw still dropped it,
+    and two reviews caught the gap by hand. Every subnet the ACL allows has to
+    be opened by an edge 443 rule, every 443 source has to be inside an ACL
+    entry, and the YAML record and the reflashed Pi's rule table have to agree —
+    a change to any one of the three alone now fails the suite.
+
+    Loopback is the one entry with no ufw rule on purpose: ufw accepts `lo`
+    before its INPUT rules, so `127.0.0.1/32` is outside the firewall's remit.
+    It is dropped from the comparison by name, not by accident."""
+    loopback = ipaddress.ip_network("127.0.0.0/8")
+    acl = _panel_acl_networks()
+    record = _edge_firewall_networks_on_443("yaml")
+    rendered = _edge_firewall_networks_on_443("script")
+
+    needs_firewall = {network for network in acl if not network.subnet_of(loopback)}
+    for network in sorted(needs_firewall):
+        assert any(
+            network.subnet_of(open_net) for open_net in record
+        ), f"{network} is in the panel ACL but no 443 ufw rule admits it: ufw drops it"
+    for network in sorted(record):
+        assert any(
+            network.subnet_of(acl_net) for acl_net in acl
+        ), f"443 is open from {network}, which the panel ACL does not admit"
+    assert record == rendered, (
+        "the firewall record and the reflashed Pi's rule table disagree on 443: "
+        f"{sorted(map(str, record))} != {sorted(map(str, rendered))}"
+    )
 
 
 # ---------------------------------------------------------------------------------------------
