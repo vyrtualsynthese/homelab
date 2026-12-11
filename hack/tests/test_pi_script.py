@@ -76,6 +76,9 @@ def test_wg_easy_15_gets_its_settings_from_the_panel_not_the_environment():
     assert environment["TRUSTED_PROXIES"] == "172.30.0.0/24"
     assert "PASSWORD" not in environment
     assert "PASSWORD_HASH" not in environment
+    assert "env_file" not in service, (
+        "v15 reads its database and refuses to start on a v14 env_file"
+    )
 
 
 def test_the_panel_carries_no_oauth_block():
@@ -242,7 +245,7 @@ def test_setup_places_the_caddyfile_and_verify_names_a_different_one(tmp_path):
     assert f"DIFFERS {placed}" in out.stdout
 
 
-def test_setup_refuses_without_the_panel_secret_or_its_certificate(tmp_path):
+def test_setup_refuses_without_each_cert_file(tmp_path):
     for missing in ("certs/tls.pem", "certs/tls-key.pem", "certs/pihole.pem"):
         root = tmp_path / missing.replace("/", "-")
         stack = _pi_fixture(root)
@@ -2308,6 +2311,25 @@ def installed_copy(tmp_path):
     return installed
 
 
+def ansible_tree(tmp_path, mode):
+    """The two halves `setup` reads from the ansible tree, laid out as it finds
+    them: the script in `ansible/pi/`, the templates in `ansible/playbooks/`.
+    The files are planted at `mode` on purpose — `cp -a` preserves it and the
+    umask does not touch it, so the installed copy can only be 0644 because
+    setup chmods it. A checkout's own 0644 source would pass either way."""
+    tree = tmp_path / "ansible"
+    script = tree / "pi/hosts-pi.sh"
+    script.parent.mkdir(parents=True)
+    script.write_text(SCRIPT.read_text())
+    script.chmod(0o755)
+    templates = tree / "playbooks/templates/runners"
+    shutil.copytree(REPO / "ansible/playbooks/templates/runners", templates)
+    for path in templates.rglob("*"):
+        if path.is_file():
+            path.chmod(mode)
+    return script, templates
+
+
 def test_stream_runs_from_the_installed_copy_with_no_templates_beside_it(tmp_path):
     """The nightly timer runs /usr/local/sbin/hosts-pi.sh, not the ansible tree.
     A hard `cd` to ../playbooks at load made every verb die there before dispatch,
@@ -2335,14 +2357,17 @@ def test_a_verb_that_renders_says_which_tree_has_the_templates(tmp_path):
 
 def test_setup_installs_the_templates_so_verify_needs_no_ansible_tree(tmp_path):
     """verify renders the same files setup wrote, and a host that has no checkout
-    runs it from /usr/local/sbin. Without this copy it refused there."""
+    runs it from /usr/local/sbin. Without this copy it refused there.
+
+    The source tree is planted 0666: `cp -a` keeps that mode, so the installed
+    copy is 0644 only because setup chmods it, not because the umask says so."""
     root = tmp_path / "pi"
     _pi_fixture(root)
+    script, source = ansible_tree(tmp_path, mode=0o666)
 
-    assert run("setup", "rbp1", root=root).returncode == 0
+    assert run("setup", "rbp1", root=root, script=script).returncode == 0
     templates = root / "usr/local/lib/hosts-pi/templates"
     assert (templates / "docker-compose.yml").stat().st_mode & 0o777 == 0o644
-    source = REPO / "ansible/playbooks/templates/runners"
     assert sorted(p.name for p in templates.iterdir()) == sorted(
         p.name for p in source.iterdir()
     )
