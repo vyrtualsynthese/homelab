@@ -5,7 +5,7 @@ type: application
 # Chart version. Renovate bumps this when the image tag moves.
 version: 0.1.0
 # Must match image.tag in values.yaml.
-appVersion: "2026.12.3"
+appVersion: "2026.12.4"
 icon: https://raw.githubusercontent.com/TheDuffman85/crowdsec-web-ui/main/client/public/logo.svg
 home: https://github.com/TheDuffman85/crowdsec-web-ui
 sources:
