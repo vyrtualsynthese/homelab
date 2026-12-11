@@ -71,11 +71,26 @@ Expected: the header names `homelab-lan` and the table lists all eight values.
 - [ ] **Step 3: Prove no CAPI decision falls in the four ranges**
 
 Run:
+`cscli decisions list` defaults to `--limit 100` and its JSON is a list of alert objects each holding a
+`decisions` array, so ask for every decision and flatten:
+
 ```bash
-kubectl -n security exec deploy/crowdsec-lapi -- cscli decisions list --origin CAPI -o json \
-  | python3 -c 'import sys,json,ipaddress; d=json.load(sys.stdin); nets=[ipaddress.ip_network(n) for n in ("192.168.1.0/24","10.8.0.0/24","10.42.0.0/16","10.43.0.0/16")]; bad=[x["value"] for x in d if any(ipaddress.ip_address(x["value"]) in n for n in nets)]; print("bad:",bad); raise SystemExit(1 if bad else 0)'
+kubectl -n security exec deploy/crowdsec-lapi -- cscli decisions list --origin CAPI --limit 0 -o json \
+  | python3 -c '
+import sys, json, ipaddress
+d = json.load(sys.stdin)
+vals = [x["value"] for a in d for x in a.get("decisions", [])]
+nets = [ipaddress.ip_network(n) for n in ("192.168.1.0/24","10.8.0.0/24","10.42.0.0/16","10.43.0.0/16")]
+def hit(v):
+    try:
+        a = ipaddress.ip_address(str(v)); return any(a in n for n in nets)
+    except ValueError:
+        return any(ipaddress.ip_network(str(v), strict=False).overlaps(n) for n in nets)
+bad = [v for v in vals if hit(v)]
+print("decisions:", len(vals), "bad:", bad)
+raise SystemExit(1 if bad else 0)'
 ```
-Expected: `bad: []`, exit 0.
+Expected: `decisions: <thousands>`, `bad: []`, exit 0.
 
 ---
 
@@ -173,7 +188,7 @@ Expected: FAIL — `len(records)` is 0.
 
 In `docs/runbooks/crowdsec.md`:
 
-- Replace the `loaded capi whitelist` instructions with the allowlist check: `cscli allowlists inspect homelab-lan` names the eight values, then `cscli decisions list --origin CAPI -o json` still holds none in the four ranges. Keep the dated results (2026-11-27, 2026-12-08) with a note that they predate the migration.
+- Replace the `loaded capi whitelist` instructions with the allowlist check: `cscli allowlists inspect homelab-lan` names the eight values, then `cscli decisions list --origin CAPI --limit 0 -o json` still holds none in the four ranges (the JSON is grouped alerts; flatten `alert["decisions"]`). Keep the dated results (2026-11-27, 2026-12-08) with a note that they predate the migration.
 - Add the record block and the re-create commands:
 
 ````markdown
