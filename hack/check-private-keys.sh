@@ -4,8 +4,10 @@
 # The rule is that a key never enters the tree (docs/secrets.md), and .gitignore
 # names *.pub but not *.pem or *.key: a combined certificate-and-key PEM copied
 # into a chart or a fixture commits silently. This reads the files git tracks
-# and fails on a `-----BEGIN ... PRIVATE KEY-----` header, with the exemptions
-# the documentation secret scan already has (agent plans and the test fixtures).
+# and fails on a private key, whatever its format writes: a PEM or PGP armour
+# block (lower case included), an RFC 4716 SSH2 block, a PuTTY .ppk line, or the
+# bytes a binary DER key opens with. The exemptions are the documentation secret
+# scan's own (agent plans and the test fixtures).
 #
 #   hack/check-private-keys.sh                 # this checkout
 #   hack/check-private-keys.sh --self-test     # the checker's unit tests

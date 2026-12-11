@@ -11,8 +11,10 @@
 
 **Never a value.** Not a password, not a token, not an encoded substitute for one. Values live in
 the cluster and in the operator's password manager, nowhere else. Secrets are not in git and must
-not be added to it: `hack/check-private-keys.sh` fails when a tracked file carries a private key
-block, and the documentation scan in `hack/check-docs.sh` fails a page that carries a secret value.
+not be added to it: `hack/check-private-keys.sh` fails when a tracked file carries a private key —
+a PEM or PGP block (lower case included), an RFC 4716 SSH2 block, a PuTTY `.ppk`, or a binary DER
+key that opens the file — and the documentation scan in `hack/check-docs.sh` fails a page that
+carries a secret value.
 
 State: read from the charts on 2026-11-17; the custody of the three rebuild credentials below was
 confirmed with the operator on 2026-11-22 (card #461), and every credential the cluster holds was

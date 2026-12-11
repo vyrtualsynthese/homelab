@@ -121,6 +121,9 @@ def nav_problems(root: pathlib.Path) -> list[str]:
 
 CATALOGUE = "docs/how-it-works/applications.md"
 ROW_RE = re.compile(r"^\|\s*`([^`]+)`\s*\|")
+# The documentation secret scan's PEM match. It stays narrow on purpose: the
+# whole-tree gate in `check_private_keys.py` owns the wider set of key shapes
+# (`TEXT_PATTERNS`), and a tracked page is scanned by both.
 PEM_RE = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")
 ACCESS_KEY_RE = re.compile(r"AKIA[0-9A-Z]{16}")
 ASSIGN_RE = re.compile(r"(?i)\b([\w.-]*(?:password|passwd|token|secret|api[_-]?key)[\w.-]*)\s*[:=]\s*(\S+)")
