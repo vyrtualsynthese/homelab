@@ -116,6 +116,43 @@
     autoremove: false
   when: system_kernel_remove.stdout_lines | length > 0
 
+# Ubuntu's auto-removal hook protects two things: the running kernel, and the one
+# `linux-image-generic` points at. Once the host has rebooted into the newest kernel
+# those are the same package, so the rollback kernel is marked auto and referenced by
+# nothing, and the `autoremove` below collects it — measured on `nas` and `nuc0` on
+# 2026-12-10, each left with one image and one GRUB entry, while `streaming` and `rbp2`
+# kept two. Marking the packages manual is what the hand-restore did
+# (`apt-get install linux-image-5.15.0-204-generic`, then `apt-mark manual`).
+#
+# Everything that survived the trim above is a kernel this role keeps, so it is marked
+# manual here, before the autoremove runs. A later run still purges it by name when it
+# falls out of the window: the removal task names packages explicitly, and `apt remove`
+# does not care about the mark.
+- name: Mark the kernels that survived the trim manual, so the autoremove cannot collect them
+  ansible.builtin.shell: |
+    set -euo pipefail
+    # `dpkg-query` exits non-zero when a pattern matches nothing, and `headers` and
+    # `buildinfo` match nothing on a host that never built a module. The status field
+    # is what keeps a package that is known but not installed — `linux-headers-3.0`
+    # reads `un` on `streaming` — from being handed to `apt-mark`.
+    packages="$(
+      { dpkg-query -W -f='${Package} ${db:Status-Abbrev}\n' \
+          'linux-image-[0-9]*' 'linux-modules-[0-9]*' 'linux-modules-extra-[0-9]*' \
+          'linux-headers-[0-9]*' 'linux-buildinfo-[0-9]*' 2>/dev/null || true; } \
+        | awk '$2 ~ /^ii/ { print $1 }' | sort -u
+    )"
+    printf '%s\n' "$packages" | while read -r package; do
+      [ -n "$package" ] || continue
+      # Already manual: nothing to write, nothing to report.
+      apt-mark showmanual | grep -qx "$package" && continue
+      apt-mark manual "$package"
+      echo "$package"
+    done
+  args:
+    executable: /bin/bash
+  register: system_kernel_mark
+  changed_when: system_kernel_mark.stdout | length > 0
+
 - name: Remove what nothing references any more, configuration files included
   ansible.builtin.apt:
     autoremove: true
