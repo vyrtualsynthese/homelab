@@ -172,8 +172,10 @@ leaves the claim `Lost`; the data survives on the NAS, but nothing is mounted.
 
 Every stateful claim a row names is copied to one OVH bucket nightly, encrypted and deduplicated,
 with the PostgreSQL dumps and their roles, four host `/etc` directories and the books library:
-[Backups](backups.md) is the list and the schedule. What that page does not claim is a proved
-restore — neither has been drilled.
+[Backups](backups.md) is the list and the schedule. The bytes come back: the
+[drill log](../runbooks/restore.md#the-drill-log) records snapshots restored on 2026-11-21, Sonarr's
+claim rebuilt from one on 2026-11-22, and an etcd snapshot restored into a throwaway cluster on
+2026-11-22 and again on 2026-11-26 — the monthly drill is what keeps that true.
 
 The media library, the music and the stash library are **not** backed up: one copy on `nas`, by
 decision, and a fire ends them. The old paths — the K3s script that dumps a SQLite file this etcd
