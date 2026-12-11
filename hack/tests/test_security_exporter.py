@@ -984,3 +984,210 @@ class WiringTests(unittest.TestCase):
         self.assertIs(reference["optional"], True)
         self.assertNotIn("value", salt)
         self.assertNotIn("salt", {k.lower() for k in values if k != "authentik"})
+
+
+class CrowdsecTests(unittest.TestCase):
+    """The CAPI guard: one machine credential, an allowlist read, a count.
+
+    Two gauges answer a question no existing family can: `cs_active_decisions`
+    counts CAPI decisions but carries no value, so it cannot say whether one
+    lands on the LAN. The guarded count is measured against the allowlist's own
+    entries rather than a second copy of the four ranges: the exporter counts,
+    it never decides, and a copy here would be the place the policy drifts.
+    """
+
+    class Answer:
+        def __init__(self, body, status=200):
+            self.status = status
+            self._body = json.dumps(body).encode()
+
+        def read(self):
+            return self._body
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    def load(self):
+        import importlib.util
+
+        path = ROOT / "cluster/helm/security/security-exporter/files/exporter.py"
+        spec = importlib.util.spec_from_file_location("security_exporter", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def now(self):
+        return datetime(2026, 12, 12, 12, 0, tzinfo=timezone.utc)
+
+    ENTRIES = [
+        "192.168.1.41",
+        "192.168.1.0/24",
+        "10.8.0.0/24",
+        "10.42.0.0/16",
+        "10.43.0.0/16",
+    ]
+
+    def alerts(self):
+        # The shape `/v1/alerts` answers: alerts carrying decisions. Origin and
+        # `until` are per decision, and one alert can hold both a CAPI and a
+        # local decision.
+        return [
+            {
+                "decisions": [
+                    {"origin": "CAPI", "value": "192.168.1.50",
+                     "until": "2026-12-12T13:00:00Z"},
+                    {"origin": "crowdsec", "value": "192.168.1.60",
+                     "until": "2026-12-12T13:00:00Z"},
+                ]
+            },
+            {
+                "decisions": [
+                    {"origin": "CAPI", "value": "10.8.0.0/24",
+                     "until": "2026-12-12T13:00:00Z"}
+                ]
+            },
+            {
+                # A wider range that contains the LAN: a ban on 10/8 refuses the
+                # pods and the tunnel just as surely as one on 10.8.0.0/24.
+                "decisions": [
+                    {"origin": "CAPI", "value": "10.0.0.0/8",
+                     "until": "2026-12-12T13:00:00Z"}
+                ]
+            },
+            {
+                "decisions": [
+                    {"origin": "CAPI", "value": "203.0.113.5",
+                     "until": "2026-12-12T13:00:00Z"},
+                    {"origin": "CAPI", "value": "192.168.1.80",
+                     "until": "2026-12-12T11:00:00Z"},
+                    {"origin": "CAPI", "value": "some-country",
+                     "until": "2026-12-12T13:00:00Z"},
+                    # A permanent decision carries Go's zero time, not an absent
+                    # field. It is active, and it is on the LAN.
+                    {"origin": "CAPI", "value": "192.168.1.70",
+                     "until": "0001-01-01T00:00:00Z"},
+                ]
+            },
+            {"decisions": None},
+        ]
+
+    def test_only_active_capi_decisions_overlapping_the_allowlist_are_counted(self):
+        exporter = self.load()
+        # 192.168.1.50, 10.8.0.0/24, 10.0.0.0/8 and the permanent 192.168.1.70:
+        # four. The local decision, the expired CAPI ban on the LAN, the public
+        # address and the non-address are not.
+        self.assertEqual(exporter.guarded_decisions(self.alerts(), self.ENTRIES, self.now()), 4)
+
+    def test_an_allowlist_missing_by_name_has_no_entries(self):
+        exporter = self.load()
+        allowlists = [{"name": "other", "items": [{"value": "192.168.1.0/24"}]}]
+        self.assertEqual(exporter.allowlist_entries(allowlists, "homelab-lan"), [])
+        self.assertEqual(exporter.allowlist_entries(None, "homelab-lan"), [])
+
+    def test_the_allowlist_entries_are_read_from_the_named_list(self):
+        exporter = self.load()
+        allowlists = [
+            {"name": "other", "items": [{"value": "10.0.0.0/8"}]},
+            {"name": "homelab-lan", "items": [{"value": "192.168.1.0/24"},
+                                              {"value": "192.168.1.41"}]},
+        ]
+        self.assertEqual(
+            exporter.allowlist_entries(allowlists, "homelab-lan"),
+            ["192.168.1.0/24", "192.168.1.41"],
+        )
+
+    def test_a_missing_allowlist_publishes_a_zero_and_not_an_absence(self):
+        # The read succeeded and the list is gone: that is a measurement, and it
+        # is the failure the rule exists for. Zero entries must render.
+        exporter = self.load()
+        page = exporter.render(
+            exporter.Snapshot(73, 0, 9, 7, 1795000000.0,
+                              crowdsec=exporter.Crowdsec(0, 0, "homelab-lan"))
+        )
+        self.assertIn('homelab_crowdsec_allowlist_items{allowlist="homelab-lan"} 0', page)
+        self.assertIn("homelab_crowdsec_capi_guarded_decisions 0", page)
+
+    def test_the_capi_families_appear_only_after_a_successful_read(self):
+        exporter = self.load()
+        before = exporter.render(exporter.Snapshot(73, 0, 9, 7, 1795000000.0))
+        self.assertNotIn("homelab_crowdsec_", before)
+        after = exporter.render(
+            exporter.Snapshot(73, 0, 9, 7, 1795000000.0,
+                              crowdsec=exporter.Crowdsec(0, 8, "homelab-lan"))
+        )
+        for name in ("homelab_crowdsec_capi_guarded_decisions",
+                     "homelab_crowdsec_allowlist_items"):
+            self.assertIn(f"# HELP {name} ", after)
+            self.assertIn(f"# TYPE {name} gauge", after)
+        self.assertIn('homelab_crowdsec_allowlist_items{allowlist="homelab-lan"} 8', after)
+
+    def test_the_login_is_the_machine_flow_and_the_reads_carry_the_token(self):
+        # The calls are the whole contract with the LAPI: a machine logs in at
+        # `/v1/watchers/login`, and the two reads present its JWT. `origin=CAPI`
+        # with `has_active_decision=true` is the same query `cscli decisions
+        # list --origin CAPI` makes, and `limit=0` is "no limit".
+        exporter = self.load()
+        seen = []
+
+        def opener(request, timeout=None):
+            seen.append((request.full_url, request.get_header("Authorization"),
+                         request.data))
+            if request.full_url.endswith("/v1/watchers/login"):
+                return self.Answer({"token": "jwt", "expire": "2026-12-12T13:00:00Z"})
+            if "/v1/alerts" in request.full_url:
+                return self.Answer([
+                    {"decisions": [{"origin": "CAPI", "value": "192.168.1.50",
+                                    "until": "2026-12-12T13:00:00Z"}]}
+                ])
+            return self.Answer([{"name": "homelab-lan", "items": [{"value": "192.168.1.0/24"}]}])
+
+        token = exporter.crowdsec_login(
+            "http://crowdsec-service:8080", "security-exporter", "pw", opener=opener
+        )
+        alerts = exporter.crowdsec_get(
+            "http://crowdsec-service:8080",
+            "/v1/alerts?origin=CAPI&has_active_decision=true&limit=0", token, opener=opener,
+        )
+        allowlists = exporter.crowdsec_get(
+            "http://crowdsec-service:8080", "/v1/allowlists", token, opener=opener,
+        )
+        self.assertEqual(token, "jwt")
+        self.assertEqual(seen[0][0], "http://crowdsec-service:8080/v1/watchers/login")
+        self.assertIn(b"security-exporter", seen[0][2])
+        self.assertIn("origin=CAPI", seen[1][0])
+        self.assertIn("has_active_decision=true", seen[1][0])
+        self.assertIn("limit=0", seen[1][0])
+        self.assertEqual(seen[1][1], "Bearer jwt")
+        self.assertEqual(seen[2][1], "Bearer jwt")
+        self.assertEqual(exporter.allowlist_entries(allowlists, "homelab-lan"),
+                         ["192.168.1.0/24"])
+        self.assertEqual(exporter.guarded_decisions(alerts, ["192.168.1.0/24"], self.now()), 1)
+
+    def test_a_refused_login_or_read_raises_instead_of_publishing_a_zero(self):
+        exporter = self.load()
+
+        def refusing(request, timeout=None):
+            return self.Answer({}, status=403)
+
+        with self.assertRaises(RuntimeError):
+            exporter.crowdsec_login(
+                "http://crowdsec-service:8080", "security-exporter", "pw", opener=refusing
+            )
+        with self.assertRaises(RuntimeError):
+            exporter.crowdsec_get(
+                "http://crowdsec-service:8080", "/v1/allowlists", "jwt", opener=refusing
+            )
+
+    def test_a_login_with_no_token_raises(self):
+        exporter = self.load()
+
+        def empty(request, timeout=None):
+            return self.Answer({})
+
+        with self.assertRaises(RuntimeError):
+            exporter.crowdsec_login(
+                "http://crowdsec-service:8080", "security-exporter", "pw", opener=empty
+            )

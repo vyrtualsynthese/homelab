@@ -9,7 +9,7 @@
 > page is being hammered, a WAF alert needs reading, or the `SecurityStackBlind` alert says the stack
 > has stopped seeing anything · **Verified** partly: proof 5 ran on 2026-11-27 and was re-checked on
 > 2026-12-08, then migrated to the centralized allowlist on 2026-12-11, proofs 8 and 9 on 2026-12-10,
-> the reboot recovery on 2026-12-05, the `firewall` key rotation on 2026-12-10; proofs 1–4, 6 and 7
+> the reboot recovery on 2026-12-05, the `firewall` key rotation on 2026-12-10; proofs 1–4, 6, 7 and 10
 > have not · **Kind:** how-to
 >
 > **Sources** `cluster/helm/security/crowdsec/values.yaml`, `cluster/helm/authentik/values.yaml`
@@ -47,6 +47,7 @@ AppSec run on `nas` because the LAPI's SQLite is state, and `nas` is where state
 | Decisions | LAPI's SQLite, `local-path` claim on `nas` | `kubectl -n security exec deploy/crowdsec-lapi -- cscli decisions list` |
 | Whether CAPI is registered, and when it last pulled | the LAPI | `kubectl -n security exec deploy/crowdsec-lapi -- cscli capi status` for the registration; `cs_capi_last_pull_timestamp` in Prometheus for the pull, which reads `0` on a new pod until its first pull — a restart does not cost the identity, only that reading |
 | What the blocklist may never insert | the centralized allowlist `homelab-lan`, in the LAPI database | `kubectl -n security exec deploy/crowdsec-lapi -- cscli allowlists inspect homelab-lan`; the eight values are recorded under proof 5 below and pinned by a test |
+| The CAPI guard's two numbers | `security-exporter`'s `/metrics`, read from the LAPI | `kubectl -n security exec deploy/security-exporter -- wget -qO- 127.0.0.1:9105/metrics \| grep homelab_crowdsec`; `SecurityCapiLanBan` reads `homelab_crowdsec_capi_guarded_decisions` and `homelab_crowdsec_allowlist_items` |
 | Bans, as the kernel has them | `nftables` on `streaming`, table `crowdsec` | `nft list set ip crowdsec crowdsec-blacklists` |
 | Bouncer | host service on `streaming` | `systemctl status crowdsec-firewall-bouncer` |
 | Ban count, and the bouncer's liveness | the bouncer's own listener | `curl -s http://127.0.0.1:60601/metrics \| grep fw_bouncer_banned_ips` |
@@ -266,12 +267,33 @@ the burst in proof 3 come from a LAN machine.
    CRS rules matched the same request out-of-band and blocked nothing. In a browser, the operator
    signed in normally and a wrong password re-rendered the form. `cscli collections list` was not
    read (the session's shell is read-only); the pod log names the same fact.
+10. **The CAPI guard reads the live allowlist.** Create the machine once, with an admin kubeconfig
+    (the agent's shells answer 403), then prove the exporter reads it:
+
+    ```bash
+    LAPI_PW=$(openssl rand -hex 32)
+    kubectl -n security exec deploy/crowdsec-lapi -- \
+      cscli machines add security-exporter --password "$LAPI_PW" -f /dev/null
+    kubectl -n security create secret generic security-exporter-crowdsec \
+      --from-literal=machine-password="$LAPI_PW"
+    kubectl -n security rollout restart deploy/security-exporter
+    ```
+
+    After the next poll (60 s), `kubectl -n security exec deploy/security-exporter -- wget -qO-
+    127.0.0.1:9105/metrics | grep homelab_crowdsec` prints
+    `homelab_crowdsec_capi_guarded_decisions 0` and
+    `homelab_crowdsec_allowlist_items{allowlist="homelab-lan"} 8`. Two failures are easy to confuse:
+    no `homelab_crowdsec` family at all means `CROWDSEC_MACHINE_PASSWORD` is empty — the pod logs that
+    once at start-up — while a frozen `homelab_security_exporter_last_success_timestamp_seconds`
+    means the LAPI read failed, which `SecurityStackBlind` reports ten minutes later. Undo a ban the
+    guard catches with `cscli decisions delete --id <id>`, and restore the list with
+    `cscli allowlists add homelab-lan <value>`, using the eight values under proof 5.
 
 ## When these were last run
 
 Proof 5 was run on 2026-11-27 and re-checked a week later, on 2026-12-08, then migrated to the
 centralized allowlist and re-proved on 2026-12-11, and proofs 8 and 9 on 2026-12-10, each with its
-command and its output under it. Proofs 1–4, 6 and 7 have not been run, so
+command and its output under it. Proofs 1–4, 6, 7 and 10 have not been run, so
 apart from those three nothing above has been observed on this cluster: it is what the code is meant
 to do, not a record of a ban. When the others are run, the operator writes one dated line per proof
 under the list above with the command and the output it gave, and the shelf row's status becomes

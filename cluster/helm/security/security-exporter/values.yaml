@@ -73,6 +73,41 @@ securityExporter:
     secretKey: token
     saltKey: address-salt
 
+  # The CAPI guard: how many active CAPI decisions overlap the centralized
+  # allowlist `homelab-lan`, and how many entries the list holds. The list's own
+  # values are the ranges compared, read live from the LAPI, so this file carries
+  # no address: a copy here would be a second policy, and the first to drift. The
+  # eight values are recorded in docs/runbooks/crowdsec.md and pinned to the
+  # chart's postoverflow by a test.
+  #
+  # The credential is a machine (watcher), created by hand, and it is the one
+  # credential that reads both endpoints: a bouncer key reads decisions but not
+  # the allowlist. Create it once, with an admin kubeconfig (the agent's shells
+  # answer 403):
+  #
+  #   LAPI_PW=$(openssl rand -hex 32)
+  #   kubectl -n security exec deploy/crowdsec-lapi -- \
+  #     cscli machines add security-exporter --password "$LAPI_PW" -f /dev/null
+  #   kubectl -n security create secret generic security-exporter-crowdsec \
+  #     --from-literal=machine-password="$LAPI_PW"
+  #
+  # Optional like the authentik token: no password means posture only, and the
+  # exporter publishes no CAPI family at all rather than two zeros that would
+  # read as "CAPI is not banning my LAN". `SecurityStackBlind` reads the missing
+  # family, so an absent Secret is loud instead of a quiet guard.
+  #
+  # The trade the card states: a watcher is the narrowest credential that reads
+  # the allowlist, and it can also push alerts, so this pod issues only the three
+  # GET/POST calls the guard needs. The LAPI's TLS is off in its chart, as it is
+  # for the agents and bouncers, so the login crosses the cluster network in
+  # cleartext — the same accepted trade as theirs.
+  crowdsec:
+    url: http://crowdsec-service:8080
+    allowlist: homelab-lan
+    machineId: security-exporter
+    secretName: security-exporter-crowdsec
+    secretKey: machine-password
+
   # 30 MiB was the design's estimate; the request is the relay's, and the limit
   # leaves room for one large route list.
   resources:

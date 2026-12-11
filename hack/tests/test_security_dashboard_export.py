@@ -124,3 +124,35 @@ class SecurityDashboardExportTests(unittest.TestCase):
         # the running-state query has to name the AppSec pod's own series.
         self.assertIn('max(cs_features{feature="waf",type="appsec"})', expressions)
         self.assertIn("authentik", panel["description"])
+
+    def test_the_danger_state_reads_the_capi_guard(self):
+        # A CAPI ban on the LAN and a missing allowlist are both "act now": the
+        # first refuses the operator's own network, the second silently removes
+        # the filter the next blocklist pull passes through. Each term is
+        # `bool` so a false one is still a 0 sample, and `or vector(0)` keeps a
+        # family that has never published from blanking the sum.
+        expression = self.panels["Danger state"]["targets"][0]["expr"]
+        self.assertIn(
+            "(sum(homelab_crowdsec_capi_guarded_decisions) > bool 0 or vector(0))",
+            expression,
+        )
+        self.assertIn(
+            "(sum(homelab_crowdsec_allowlist_items) != bool 8 or vector(0))",
+            expression,
+        )
+
+    def test_the_capi_guard_panel_names_the_two_numbers(self):
+        panel = self.panels["CAPI guard"]
+        self.assertEqual(panel["type"], "stat")
+        legends = [target.get("legendFormat") for target in panel["targets"]]
+        self.assertEqual(legends, ["guarded", "allowlisted"])
+        expressions = [target["expr"] for target in panel["targets"]]
+        self.assertIn("sum(homelab_crowdsec_capi_guarded_decisions)", expressions)
+        self.assertIn("sum(homelab_crowdsec_allowlist_items)", expressions)
+
+    def test_the_danger_state_sees_an_unarmed_capi_guard(self):
+        # The same absent-family case as SecurityStackBlind: with no machine
+        # credential the guard publishes nothing, and the tile must not read
+        # that as calm.
+        expression = self.panels["Danger state"]["targets"][0]["expr"]
+        self.assertIn("absent(homelab_crowdsec_allowlist_items)", expression)

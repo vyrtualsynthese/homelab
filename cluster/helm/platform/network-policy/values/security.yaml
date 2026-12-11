@@ -59,6 +59,11 @@ accept:
           app.kubernetes.io/name: prometheus
           app.kubernetes.io/component: server
         ports: [6060]
+      # The security exporter reads the decision list and the `homelab-lan`
+      # allowlist through this API to publish the CAPI guard (card #1558).
+      - podSelector:
+          app.kubernetes.io/name: security-exporter
+        ports: [8080]
       # The firewall bouncer on `streaming` is a systemd service, not a pod, and
       # its traffic reaches the LAPI as the node's **pod-network** address, not
       # its LAN one: kube-proxy marks every Service packet whose source is
@@ -143,7 +148,8 @@ accept:
 #   LAPI                    → the CAPI and the hub, over HTTPS, and nothing on
 #                             the cluster or the LAN
 #   exporter                → the API server (it reads routes and privileged
-#                             workloads) and authentik's LAN address
+#                             workloads), authentik's LAN address, and the LAPI
+#                             (the CAPI guard, card #1558)
 #   guard CronJob           → the API server, for the `kubectl` it runs
 egress:
   defaultDeny: true
@@ -270,6 +276,14 @@ egress:
           podSelector:
             app.kubernetes.io/name: traefik
           ports: [8000, 8443]
+        # The CAPI guard (card #1558): the exporter logs in to the LAPI and
+        # reads the active CAPI decisions and the allowlist. Without this entry
+        # the login times out, the whole poll raises, and SecurityStackBlind
+        # reports the frozen timestamp rather than a quiet guard.
+        - podSelector:
+            k8s-app: crowdsec
+            type: lapi
+          ports: [8080]
         - cidr: 192.168.1.27/32
           ports: [6443]
         - cidr: 192.168.1.48/32

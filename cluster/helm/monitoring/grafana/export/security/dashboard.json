@@ -27,7 +27,7 @@
           "type": "prometheus",
           "uid": "PBFA97CFB590B2093"
         },
-        "description": "2 = alerting, 1 = watch, 0 = calm. 2 when more than 20 bans landed in the last hour, when the posture counts moved, when the exporter is stale or a family it publishes is gone, when an agent pod of the crowdsec-agent DaemonSet is not ready, or when refusals are above 85 % of all requests. 1 when a ban this installation created is active or more than 20 sign-ins failed in 15 minutes. The CAPI blocklist's size is not a term: it is about fifteen thousand entries whenever it exists, so reading it here pinned this tile at 1 forever and the panel could never say calm. 85 % is the top of the measured hourly band (0.33-81.13 % over 92 samples) plus a margin; the 20 % this started from sat inside the band, with 42 of 92 hours above it. Nothing here reads Prometheus's ALERTS family: Grafana evaluates every rule in this cluster, so that family is empty and a term on it would never fire.",
+        "description": "2 = alerting, 1 = watch, 0 = calm. 2 when more than 20 bans landed in the last hour, when the posture counts moved, when the exporter is stale or a family it publishes is gone, when an agent pod of the crowdsec-agent DaemonSet is not ready, when a CAPI decision covers the LAN, the homelab-lan allowlist is not 8 entries, or its family is absent, or when refusals are above 85 % of all requests. 1 when a ban this installation created is active or more than 20 sign-ins failed in 15 minutes. The CAPI blocklist's size is not a term: it is about fifteen thousand entries whenever it exists, so reading it here pinned this tile at 1 forever and the panel could never say calm. 85 % is the top of the measured hourly band (0.33-81.13 % over 92 samples) plus a margin; the 20 % this started from sat inside the band, with 42 of 92 hours above it. Nothing here reads Prometheus's ALERTS family: Grafana evaluates every rule in this cluster, so that family is empty and a term on it would never fire.",
         "fieldConfig": {
           "defaults": {
             "color": {
@@ -108,7 +108,7 @@
               "type": "prometheus",
               "uid": "PBFA97CFB590B2093"
             },
-            "expr": "clamp_max( 2 * (delta(sum(cs_active_decisions{origin=\"crowdsec\"})[1h:1m]) > bool 20 or vector(0)) + 2 * (count(homelab_security_ungated_routes > 0)        or count(homelab_security_public_hosts != 9)        or count(homelab_security_privileged_workloads != 7) or vector(0)) + 2 * (((time() - homelab_security_exporter_last_success_timestamp_seconds > 600) or absent(homelab_security_exporter_last_success_timestamp_seconds) or absent(fw_bouncer_banned_ips) or absent(cs_active_decisions) or absent(cs_parser_hits_ok_total) or (sum(kube_daemonset_status_number_ready{namespace=\"security\",daemonset=\"crowdsec-agent\"}) != bool sum(kube_daemonset_status_desired_number_scheduled{namespace=\"security\",daemonset=\"crowdsec-agent\"})) or sum(absent(kube_daemonset_status_number_ready{namespace=\"security\",daemonset=\"crowdsec-agent\"})) or sum(absent(cs_features{feature=\"waf\",type=\"appsec\"})) or vector(0)) > bool 0) + (sum(cs_active_decisions{origin=\"crowdsec\"}) > bool 0 or vector(0)) + (100 * sum(rate(traefik_router_requests_total{code=~\"4..\"}[15m])) / sum(rate(traefik_router_requests_total[15m])) > bool 85 or vector(0)) + (sum(homelab_authentik_signins_15m{outcome=\"failure\"} > bool 20) or vector(0)), 2)",
+            "expr": "clamp_max( 2 * (delta(sum(cs_active_decisions{origin=\"crowdsec\"})[1h:1m]) > bool 20 or vector(0)) + 2 * (count(homelab_security_ungated_routes > 0)        or count(homelab_security_public_hosts != 9)        or count(homelab_security_privileged_workloads != 7) or vector(0)) + 2 * (((time() - homelab_security_exporter_last_success_timestamp_seconds > 600) or absent(homelab_security_exporter_last_success_timestamp_seconds) or absent(fw_bouncer_banned_ips) or absent(cs_active_decisions) or absent(cs_parser_hits_ok_total) or absent(homelab_crowdsec_allowlist_items) or (sum(kube_daemonset_status_number_ready{namespace=\"security\",daemonset=\"crowdsec-agent\"}) != bool sum(kube_daemonset_status_desired_number_scheduled{namespace=\"security\",daemonset=\"crowdsec-agent\"})) or sum(absent(kube_daemonset_status_number_ready{namespace=\"security\",daemonset=\"crowdsec-agent\"})) or sum(absent(cs_features{feature=\"waf\",type=\"appsec\"})) or vector(0)) > bool 0) + (sum(cs_active_decisions{origin=\"crowdsec\"}) > bool 0 or vector(0)) + (100 * sum(rate(traefik_router_requests_total{code=~\"4..\"}[15m])) / sum(rate(traefik_router_requests_total[15m])) > bool 85 or vector(0)) + (sum(homelab_authentik_signins_15m{outcome=\"failure\"} > bool 20) or vector(0)) + (sum(homelab_crowdsec_capi_guarded_decisions) > bool 0 or vector(0)) + (sum(homelab_crowdsec_allowlist_items) != bool 8 or vector(0)), 2)",
             "instant": true,
             "range": false,
             "refId": "A"
@@ -1455,6 +1455,87 @@
         ],
         "title": "AppSec: the authentik host's WAF",
         "type": "timeseries"
+      },
+      {
+        "collapsed": false,
+        "gridPos": {
+          "h": 1,
+          "w": 24,
+          "x": 0,
+          "y": 53
+        },
+        "id": 505,
+        "panels": [],
+        "title": "Blocklist guard",
+        "type": "row"
+      },
+      {
+        "datasource": {
+          "type": "prometheus",
+          "uid": "PBFA97CFB590B2093"
+        },
+        "description": "Two numbers with different expected values. Guarded is CAPI decisions active on an address the homelab-lan allowlist protects: it must be 0. Allowlisted is the list's size: it must be 8, and 0 means the list is gone, which is the silent failure the rule exists for. The values are read from the LAPI by the security exporter; the ranges compared are the list's own entries.",
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "mode": "none"
+            },
+            "decimals": 0,
+            "unit": "short"
+          },
+          "overrides": []
+        },
+        "gridPos": {
+          "h": 6,
+          "w": 8,
+          "x": 0,
+          "y": 54
+        },
+        "id": 16,
+        "options": {
+          "colorMode": "none",
+          "graphMode": "none",
+          "justifyMode": "center",
+          "orientation": "auto",
+          "reduceOptions": {
+            "calcs": [
+              "lastNotNull"
+            ],
+            "fields": "",
+            "values": false
+          },
+          "text": {
+            "titleSize": 12,
+            "valueSize": 32
+          },
+          "textMode": "value_and_name"
+        },
+        "targets": [
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "PBFA97CFB590B2093"
+            },
+            "expr": "sum(homelab_crowdsec_capi_guarded_decisions)",
+            "instant": true,
+            "range": false,
+            "refId": "A",
+            "legendFormat": "guarded"
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "PBFA97CFB590B2093"
+            },
+            "expr": "sum(homelab_crowdsec_allowlist_items)",
+            "instant": true,
+            "range": false,
+            "refId": "B",
+            "legendFormat": "allowlisted"
+          }
+        ],
+        "title": "CAPI guard",
+        "type": "stat"
       }
     ],
     "refresh": "1m",

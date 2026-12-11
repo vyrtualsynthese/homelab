@@ -93,3 +93,31 @@ class SecurityAlertExportTests(unittest.TestCase):
         self.assertEqual(rule["noDataState"], "OK")
         # A missing family is SecurityStackBlind's case, not this rule's.
         self.assertNotIn("absent(", expression)
+
+    def test_the_capi_guard_sums_its_two_halves_instead_of_oring_them(self):
+        # The rule answers two different failures: a CAPI ban on a guarded
+        # address, and the allowlist leaving its expected size. The halves are
+        # **added**, not `or`-ed: both are `sum()`s, so both sides carry an empty
+        # label set, and `A or B` returns A's sample whenever A exists — a
+        # guarded count of 0 would suppress a size of 7 and the rule would stay
+        # silent for the one case it exists for. `bool` keeps each half a clean
+        # 0/1, and `!= bool 8` rather than `!= 8` keeps a missing list (0) a
+        # false sample rather than the matched value.
+        rule = self.rules["SecurityCapiLanBan"]
+        expression = rule["data"][0]["model"]["expr"]
+        self.assertEqual(
+            expression,
+            "((sum(homelab_crowdsec_capi_guarded_decisions) > bool 0)"
+            " + (sum(homelab_crowdsec_allowlist_items) != bool 8)) > bool 0",
+        )
+        self.assertNotIn(") or (sum(homelab_crowdsec_allowlist_items", expression)
+        self.assertEqual(rule["for"], "5m")
+        self.assertEqual(rule["labels"]["severity"], "critical")
+
+    def test_the_blind_rule_reads_the_capi_guard_family(self):
+        # The guard is off when the machine Secret is missing, and the exporter
+        # publishes no family in that case. A rule that only reads the gauges
+        # would be quiet for exactly that state, so the blind rule names the
+        # family: absent means a guard nobody armed, not a quiet night.
+        expression = self.rules["SecurityStackBlind"]["data"][0]["model"]["expr"]
+        self.assertIn("absent(homelab_crowdsec_allowlist_items)", expression)

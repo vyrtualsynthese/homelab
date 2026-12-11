@@ -31,7 +31,7 @@ screen:
 | Cloud | `cloud-services` | 6 | Internet-facing side: endpoints answering, DNS checks passing, days to the earliest certificate, per-probe success and latency, every check in one table |
 | Homelab · Backups | `homelab-backups` | 7 | Backup health: stream age, repository size, snapshot count, each server's etcd upload age, the second copy's age, estimated monthly cost, failed jobs |
 | Homelab · Traefik | `homelab-traefik` | 14 + rows | The router in front of everything: traffic by router and by entry point, status classes, p95/p99, 5xx share, bytes and open connections by entry point, failed and slow requests from the access log, the certificate store, config reloads, the CrowdSec plugin's load failures, scrape health |
-| Homelab · Security | `homelab-security` | 15 | Danger state, bans, posture; the CrowdSec detector's own decisions, alerts, hits, LAPI callers, heartbeats and WAF; volume, rejected share, top addresses, sign-in outcomes, host blocks |
+| Homelab · Security | `homelab-security` | 16 | Danger state, bans, posture; the CrowdSec detector's own decisions, alerts, hits, LAPI callers, heartbeats and WAF; the CAPI guard on the LAN; volume, rejected share, top addresses, sign-in outcomes, host blocks |
 
 On 2026-12-10 the watched screens were brought back to the skill's panel budget: Health reads as
 three labelled rows (needs attention, workloads, capacity and logs) with three panels each, Showcase is
@@ -259,13 +259,16 @@ clamp_max(
   + (sum(cs_active_decisions{origin="crowdsec"}) > bool 0 or vector(0))
   + (100 * sum(rate(traefik_router_requests_total{code=~"4.."}[15m]))
       / sum(rate(traefik_router_requests_total[15m])) > bool 85 or vector(0))
-  + (sum(homelab_authentik_signins_15m{outcome="failure"} > bool 20) or vector(0)),
+  + (sum(homelab_authentik_signins_15m{outcome="failure"} > bool 20) or vector(0))
+  + (sum(homelab_crowdsec_capi_guarded_decisions) > bool 0 or vector(0))
+  + (sum(homelab_crowdsec_allowlist_items) != bool 8 or vector(0)),
   2)
 ```
 
 **Level 2 means act now**: more than 20 decisions created here in an hour, the posture counts moved,
 the security pipeline is blind (the exporter stale or a family it publishes gone, the AppSec scrape
-gone, or one agent pod of the `crowdsec-agent` DaemonSet not ready), or refusals above 85 % of
+gone, or one agent pod of the `crowdsec-agent` DaemonSet not ready), a CAPI decision covers the LAN or
+the `homelab-lan` allowlist is not 8 entries, or refusals above 85 % of
 everything. **Level 1 means watch**: a ban this installation created is active, or more than 20
 sign-ins failed in 15 minutes.
 
@@ -308,6 +311,19 @@ dropped, so the term would be silently ignored and the tile would keep its old v
 one-element vector drops the labels and the term counts. (Written the other way round, without the
 group's `or vector(0)`, the dropped term leaves the sum empty and the tile shows no value at all; it
 was written that way first and the tile went blank, which is how the trap was found.)
+
+**The `homelab-lan` guard joined on 2026-12-12** (card #1558), and it is the one term that is not
+about the detector's health: `sum(homelab_crowdsec_capi_guarded_decisions) > bool 0` fires when a CAPI
+decision covers an address the centralized allowlist protects, and
+`sum(homelab_crowdsec_allowlist_items) != bool 8` when the list that filters
+the blocklist has left its measured size. The *CAPI guard* panel under the CrowdSec row shows the two
+raw numbers. The exporter reads them from the LAPI with a machine credential, and the ranges it
+compares are the list's own entries — a second copy in the chart would be the drift this watches for.
+Both comparisons are `bool` because the failure to catch is a missing list: it reads 0, and a plain
+`0 != 8` would return 0, which the tile reads as calm. The rule itself adds the two halves rather than
+`or`-ing them, for the same trap one level up: two `sum()`s carry the same empty label set, and `or`
+stops at the first *defined* operand. The family is also in `SecurityStackBlind`'s `absent()` list, so
+a guard with no machine credential shows here as alerting rather than calm.
 
 The two DaemonSet terms were rewritten in the same change, and one of them was wrong in a way that
 mattered. The `absent()` over the ready count carries `namespace`/`daemonset` too, so it had the same
