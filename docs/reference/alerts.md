@@ -812,7 +812,8 @@ the provider canary in the router's chart.
   publishes no failure counter, and freshness alone cannot tell this from an idle cluster, which is
   why the old branch fired on 29 quiet hours. The router's chart now carries a synthetic change: a
   `Middleware` named `traefik-provider-canary` whose `X-Provider-Canary` header a `CronJob` rewrites
-  every ten minutes with the current epoch. The CRD provider builds every `Middleware` into the
+  every ten minutes with that run's pod name (the kubelet expands the downward-API value into the
+  args, so the image needs no shell). The CRD provider builds every `Middleware` into the
   configuration, so each write is a configuration the router must apply and each application advances
   `traefik_config_last_reload_success`. An annotation bump on an unchanging object would **not**
   work: Traefik discards a provider message whose built configuration equals the last one
