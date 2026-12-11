@@ -130,6 +130,15 @@ art, caches, an application's own rotating copies. It is reserved for what is la
 something else. A row may also carry `pv:` when two directories on the disk match the same claim name
 — a deleted claim leaves its directory behind, and the job refuses to guess.
 
+Three live claims are deliberately left without a row. Each is a decision, not a gap, and the reason
+is written here because a claim nobody backs up is the one thing this page must never leave implicit:
+
+| Claim | Node | Why it is not backed up |
+|---|---|---|
+| `docs-site-site` | `nuc0` | the site is rebuilt from every repository's `docs/` folder every minute by its own CronJob; the claim holds only the published tree and the builder's state file (repository names, shas, build errors), all of it rewritten by the next build, so a restore buys nothing |
+| `postgres-data` | `nas` | a running database's directory is not a consistent copy; the dumps on `postgres-dumps` are the restore path |
+| `prometheus-server`, `storage-loki-0` | `nas` | the Loki and Prometheus exclusion in [What is deliberately not backed up](#what-is-deliberately-not-backed-up) below |
+
 Alongside the claims, the two control-plane jobs copy `/host/etc/rancher/k3s`, `/host/etc/exports`,
 `/host/etc/netplan` and a short list of systemd units. That is not a rebuild; it stops the files a
 rebuild needs from vanishing with the disk.
