@@ -140,7 +140,7 @@ prometheus:
     image:
       registry: registry.k8s.io
       repository: kube-state-metrics/kube-state-metrics
-      tag: v2.20.0
+      tag: v2.21.0
     resources:
       requests:
         cpu: 10m
