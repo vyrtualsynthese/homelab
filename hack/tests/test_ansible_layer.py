@@ -337,12 +337,12 @@ def test_the_kernel_families_are_declared_once():
 
 
 def test_system_marks_the_kernels_it_keeps_manual_before_the_autoremove():
-    """Ubuntu protects the running kernel and the one `linux-image-generic` points
-    at. After a reboot into the newest kernel those are one package, so the rollback
-    kernel is auto and referenced by nothing: `nas` and `nuc0` each lost it to the
-    role's own `autoremove` on 2026-12-10, down to a single image and one GRUB
-    entry. Everything that survived the trim is what the role keeps, so it is marked
-    manual before the autoremove, and a later trim still purges it by name."""
+    """The newest image is held by `linux-image-generic`'s dependency; once the host
+    has booted into it, that is the running kernel and nothing holds the rollback.
+    So the rollback kernel is auto and referenced by nothing: `nas` and `nuc0` each
+    lost it to the role's own `autoremove` on 2026-12-10, down to a single image and
+    one GRUB entry. Everything that survived the trim is what the role keeps, so it
+    is marked manual before the autoremove, and a later trim still purges it by name."""
     text = (ANSIBLE / "roles/system/tasks/main.yml").read_text()
     tasks = yaml.safe_load(text)
     names = [t.get("name") for t in tasks if isinstance(t, dict)]
