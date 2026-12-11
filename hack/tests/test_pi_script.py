@@ -741,6 +741,10 @@ def _pi_fixture(root):
     )
     env_file.chmod(0o600)
     _plant_sync_keys(root)
+    # The rate producer's input, present on any host where Pi-hole has run. A
+    # fixture that lacked it would make every `verify` name it, which is the
+    # finding the missing-database test drives by deleting it.
+    _rate_database(stack, [])
     return stack
 
 
@@ -2038,7 +2042,7 @@ def _sqlite(path, table="domainlist", column="domain", value="ads.example"):
 def _stack_with_excludables(root):
     stack = root / "home/vronteix/dockers"
     pihole = stack / "etc-pihole"
-    pihole.mkdir(parents=True)
+    pihole.mkdir(parents=True, exist_ok=True)
     _sqlite(pihole / "gravity.db")
     (pihole / "gravity_old.db").write_bytes(b"old")
     for name in ("pihole-FTL.db", "pihole-FTL.db-wal"):
@@ -2203,7 +2207,7 @@ def test_stream_stages_the_stack_without_the_three_excluded_paths(tmp_path):
 def test_the_manual_copy_still_holds_the_query_log(tmp_path):
     root = tmp_path / "pi"
     _pi_fixture(root)
-    (root / "home/vronteix/dockers/etc-pihole").mkdir(parents=True)
+    (root / "home/vronteix/dockers/etc-pihole").mkdir(parents=True, exist_ok=True)
     (root / "home/vronteix/dockers/etc-pihole/pihole-FTL.db").write_bytes(b"x")
     dest = tmp_path / "usb"
     out = run("backup", str(dest), "rbp0", root=root)
@@ -3766,3 +3770,185 @@ def test_restore_refuses_a_symlinked_automation_grant(tmp_path):
     out = run("restore", str(backup), "rbp1", root=root)
     assert out.returncode == 1
     assert "symlink" in out.stderr
+
+
+RATE_PROM = "var/lib/node-exporter/textfile/pihole_client_rate.prom"
+FTL_DB = "home/vronteix/dockers/etc-pihole/pihole-FTL.db"
+RATE_SERVICE = "etc/systemd/system/pihole-client-rate.service"
+RATE_TIMER = "etc/systemd/system/pihole-client-rate.timer"
+
+
+def _rate_database(stack, rows):
+    """The one table the producer reads. FTL's own `queries` view is wider, but
+    the count needs only the client and the Unix timestamp; the fixture keeps the
+    real column names so the SQL is the one the Pi runs."""
+    database = stack / "etc-pihole/pihole-FTL.db"
+    database.parent.mkdir(parents=True, exist_ok=True)
+    connection = sqlite3.connect(database)
+    connection.execute(
+        "CREATE TABLE IF NOT EXISTS queries(timestamp INTEGER, client TEXT)"
+    )
+    connection.executemany(
+        "INSERT INTO queries(timestamp, client) VALUES (?, ?)", rows
+    )
+    connection.commit()
+    connection.close()
+    return database
+
+
+def test_rate_counts_each_client_over_one_full_minute(tmp_path):
+    """The window is [now-120, now-60): exactly the minute FTL flushed and closed,
+    so the count is the rate. A query in the newest, still-open minute and one
+    older than the window must not be counted."""
+    root = tmp_path / "pi"
+    stack = _pi_fixture(root)
+    now = int(time.time())
+    _rate_database(
+        stack,
+        [
+            (now - 110, "192.168.1.10"),
+            (now - 70, "192.168.1.10"),
+            (now - 90, "192.168.1.11"),
+            (now - 30, "192.168.1.12"),  # the newest minute is not flushed yet
+            (now - 150, "192.168.1.13"),  # older than the window
+        ],
+    )
+
+    out = run("rate", root=root)
+    assert out.returncode == 0, out.stderr
+    prom = (root / RATE_PROM).read_text()
+    lines = prom.splitlines()
+    assert 'pihole_client_queries_per_minute{client="192.168.1.10"} 2' in lines
+    assert 'pihole_client_queries_per_minute{client="192.168.1.11"} 1' in lines
+    assert 'client="192.168.1.12"' not in prom
+    assert 'client="192.168.1.13"' not in prom
+    assert "pihole_client_rate_last_update_timestamp_seconds" in prom
+
+
+def test_rate_writes_a_readable_file_and_leaves_no_temp(tmp_path):
+    """node_exporter runs as `nobody`: a 0600 file or a 0700 directory is a
+    textfile error and no series. The rename publishes one file and no temp."""
+    root = tmp_path / "pi"
+    stack = _pi_fixture(root)
+    now = int(time.time())
+    _rate_database(stack, [(now - 90, "10.0.0.5")])
+
+    assert run("rate", root=root).returncode == 0
+
+    textfile = root / "var/lib/node-exporter/textfile"
+    prom = root / RATE_PROM
+    assert prom.is_file()
+    assert prom.stat().st_mode & 0o777 == 0o644, oct(prom.stat().st_mode)
+    assert textfile.stat().st_mode & 0o777 == 0o755, oct(textfile.stat().st_mode)
+    assert not list(textfile.glob("*.tmp"))
+
+
+def test_rate_rewrites_the_whole_file_so_a_stopped_client_disappears(tmp_path):
+    """A client that stops is a client that must leave the series: the file is
+    rewritten whole each run, not appended to."""
+    root = tmp_path / "pi"
+    stack = _pi_fixture(root)
+    now = int(time.time())
+    database = _rate_database(
+        stack, [(now - 90, "10.0.0.5"), (now - 90, "10.0.0.6")]
+    )
+    assert run("rate", root=root).returncode == 0
+    assert 'client="10.0.0.5"' in (root / RATE_PROM).read_text()
+
+    connection = sqlite3.connect(database)
+    connection.execute("DELETE FROM queries")
+    connection.execute(
+        "INSERT INTO queries(timestamp, client) VALUES (?, ?)", (now - 90, "10.0.0.6")
+    )
+    connection.commit()
+    connection.close()
+    assert run("rate", root=root).returncode == 0
+
+    prom = (root / RATE_PROM).read_text()
+    assert 'client="10.0.0.5"' not in prom
+    assert 'pihole_client_queries_per_minute{client="10.0.0.6"} 1' in prom
+
+
+def test_rate_names_a_missing_database_and_writes_nothing(tmp_path):
+    """A fresh host has no FTL database until Pi-hole first starts. The run has to
+    name the path and leave the last good file alone, not publish an empty one."""
+    root = tmp_path / "pi"
+    _pi_fixture(root)
+    (root / FTL_DB).unlink()
+
+    out = run("rate", root=root)
+
+    assert out.returncode != 0
+    assert str(root / FTL_DB) in out.stderr
+    assert not (root / RATE_PROM).exists()
+
+
+def test_rate_escapes_a_client_label_so_one_row_cannot_split_the_file(tmp_path):
+    """The collector rejects the whole exposition for one malformed line, which
+    would drop every series including the freshness gauge. A client value that
+    somehow carries a newline and a quote is escaped into one label."""
+    root = tmp_path / "pi"
+    stack = _pi_fixture(root)
+    now = int(time.time())
+    _rate_database(stack, [(now - 90, 'bad\nclient"')])
+
+    out = run("rate", root=root)
+
+    assert out.returncode == 0, out.stderr
+    prom = (root / RATE_PROM).read_text()
+    metric_lines = [
+        line
+        for line in prom.splitlines()
+        if line.startswith("pihole_client_queries_per_minute{")
+    ]
+    assert len(metric_lines) == 1
+    assert 'client="bad\\nclient\\""' in metric_lines[0]
+    assert "\n" not in metric_lines[0]
+    assert "pihole_client_rate_last_update_timestamp_seconds" in prom
+
+
+def test_verify_names_a_missing_ftl_database(tmp_path):
+    """A host without FTL's long-term database publishes no rate at all, while
+    every file `setup` wrote is still right. `verify` has to name the input."""
+    root = tmp_path / "pi"
+    _pi_fixture(root)
+    assert run("setup", "rbp1", root=root).returncode == 0
+    database = root / FTL_DB
+
+    present = run("verify", "rbp1", root=root)
+    assert present.returncode == 0, present.stdout + present.stderr
+    assert "the rate producer has nothing to read" not in present.stdout
+
+    database.unlink()
+    out = run("verify", "rbp1", root=root)
+    assert out.returncode == 1
+    assert f"MISSING {database}: the rate producer has nothing to read" in out.stdout
+
+
+def test_setup_places_the_rate_units_and_verify_names_a_different_one(tmp_path):
+    root = tmp_path / "pi"
+    _pi_fixture(root)
+    assert run("setup", "rbp1", root=root).returncode == 0
+
+    service = root / RATE_SERVICE
+    timer = root / RATE_TIMER
+    assert service.is_file()
+    assert timer.is_file()
+    assert "ExecStart=/usr/local/sbin/hosts-pi.sh rate" in service.read_text()
+    assert "OnCalendar=*:0/1" in timer.read_text()
+
+    timer.write_text("[Timer]\nOnCalendar=*:0/5\n")
+
+    out = run("verify", "rbp1", root=root)
+    assert out.returncode == 1
+    assert f"DIFFERS {timer}" in out.stdout
+
+
+def test_render_prints_the_rate_units(tmp_path):
+    out = run("render", "rbp1")
+
+    assert out.returncode == 0, out.stderr
+    assert "--- /etc/systemd/system/pihole-client-rate.service" in out.stdout
+    assert "ExecStart=/usr/local/sbin/hosts-pi.sh rate" in out.stdout
+    assert "--- /etc/systemd/system/pihole-client-rate.timer" in out.stdout
+    assert "OnCalendar=*:0/1" in out.stdout
