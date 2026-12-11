@@ -52,12 +52,18 @@ annotation (deduped away) and over an `IngressRoute` route (a missing service wo
 canary into a `TraefikConfigReloadFailing` page).
 
 **The probe** — a CronJob `traefik-provider-canary` every 10 minutes, `concurrencyPolicy: Forbid`,
-`backoffLimit: 0`, `restartPolicy: Never`, image `registry.k8s.io/kubectl:v1.37.4` (the tag the
-authentik reload hook already pins), one line:
+`backoffLimit: 0`, `activeDeadlineSeconds: 300`, `restartPolicy: Never`, image
+`registry.k8s.io/kubectl:v1.37.4` pinned in `values.yaml` (the tag the authentik reload hook already
+pins). That image is distroless — no `/bin/sh` — so the command is `kubectl` itself and the changing
+value comes from the downward API, expanded by the kubelet into the args:
 
-```sh
-kubectl -n kube-system patch middleware.traefik.io/traefik-provider-canary --type=merge \
-  -p '{"spec":{"headers":{"customResponseHeaders":{"X-Provider-Canary":"'"$(date +%s)"'"}}}}'
+```yaml
+command: [kubectl, -n, kube-system, patch, middleware.traefik.io/traefik-provider-canary,
+          --type=merge, -p,
+          '{"spec":{"headers":{"customResponseHeaders":{"X-Provider-Canary":"$(POD_NAME)"}}}}']
+env:
+  - name: POD_NAME
+    valueFrom: {fieldRef: {fieldPath: metadata.name}}
 ```
 
 with a ServiceAccount, a Role in `kube-system` granting `get` and `patch` on `middlewares`
@@ -97,7 +103,7 @@ runs and fails.
 - Render the chart (`hack/check-charts.sh`) and lint the CronJob, Role and Middleware.
 - `POST /api/v1/eval` the rule's expression as stored.
 - After the sync: the CronJob's next run advances `traefik_config_last_reload_success`, and the
-  canary Middleware's header equals that run's epoch. Then suspend nothing and confirm the rule is
+  canary Middleware's header equals that run's pod name. Then suspend nothing and confirm the rule is
   `Normal` — evaluated, not NoData — on `/alerting/list`.
 - Security pass: the Role is the only new write grant, limited to one named CRD object.
 

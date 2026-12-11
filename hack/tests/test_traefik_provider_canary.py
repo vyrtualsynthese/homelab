@@ -57,18 +57,25 @@ class ProviderCanaryTests(unittest.TestCase):
     def test_the_middleware_carries_the_header_the_job_rewrites(self):
         headers = self.middleware["spec"]["headers"]["customResponseHeaders"]
         self.assertIn(HEADER, headers)
-        command = " ".join(self.container["command"] + self.container["args"])
+        command = " ".join(self.container["command"] + self.container.get("args", []))
         self.assertIn(HEADER, command)
         self.assertIn(f"middleware.traefik.io/{NAME}", command)
 
-    def test_the_patch_is_one_shell_line_that_writes_the_rendered_path(self):
-        # The arg is a folded YAML scalar. A literal block would hand `sh -c`
-        # three newline-separated commands and the job would fail every run
-        # while the header substring still matched.
-        arg = self.container["args"][0]
-        self.assertNotIn("\n", arg)
-        self.assertIn("customResponseHeaders", arg)
-        self.assertIn("--type=merge", arg)
+    def test_the_patch_runs_without_a_shell(self):
+        # registry.k8s.io/kubectl is distroless: it has no /bin/sh, so an
+        # `sh -c` command start-errors on every run. The changing value comes
+        # from the downward API instead, expanded by the kubelet into args.
+        self.assertEqual(self.container["command"][0], "kubectl")
+        self.assertNotIn("sh", self.container["command"])
+        command = self.container["command"]
+        self.assertIn("customResponseHeaders", " ".join(command))
+        self.assertIn("--type=merge", command)
+        self.assertIn("$(POD_NAME)", " ".join(command))
+        env = {e["name"]: e for e in self.container["env"]}
+        self.assertEqual(
+            env["POD_NAME"]["valueFrom"]["fieldRef"]["fieldPath"], "metadata.name"
+        )
+        self.assertEqual(env["HOME"]["value"], "/tmp")
 
     def test_the_image_is_the_one_values_yaml_pins(self):
         # Pattern D: the wrapper pins every image it renders, so Renovate can

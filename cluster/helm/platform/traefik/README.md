@@ -34,7 +34,7 @@ appears. Traefik v3 publishes no failure counter, and an idle router legitimatel
 a freshness alert alone reports quiet clusters as dead watches.
 
 The chart therefore carries a canary: a `Middleware` named `traefik-provider-canary` whose
-`X-Provider-Canary` header a `CronJob` rewrites every ten minutes with the current epoch. The CRD
+`X-Provider-Canary` header a `CronJob` rewrites every ten minutes with that pod's own name. The CRD
 provider builds every `Middleware` into the dynamic configuration, so each write is a configuration
 change the router applies, and each application advances `traefik_config_last_reload_success`. The
 rule `TraefikProviderNotDelivering` reads that age, guarded by the canary's own last successful run,

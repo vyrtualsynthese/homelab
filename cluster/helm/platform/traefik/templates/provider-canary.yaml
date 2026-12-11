@@ -108,13 +108,24 @@ spec:
           containers:
             - name: kubectl
               image: "{{ .Values.providerCanary.image.repository }}:{{ .Values.providerCanary.image.tag }}"
-              command: ["sh", "-c"]
-              args:
-                - >-
-                  kubectl -n "{{ .Release.Namespace }}" patch
-                  middleware.traefik.io/traefik-provider-canary --type=merge
-                  -p '{"spec":{"headers":{"customResponseHeaders":{"X-Provider-Canary":"'"$(date +%s)"'"}}}}'
+              # No `sh`: the official kubectl image is distroless and carries no
+              # shell, so an `sh -c` wrapper start-errors every run. The value
+              # that has to change is the pod's own name, expanded into args by
+              # the kubelet from the downward API below.
+              command:
+                - kubectl
+                - -n
+                - "{{ .Release.Namespace }}"
+                - patch
+                - middleware.traefik.io/traefik-provider-canary
+                - --type=merge
+                - -p
+                - '{"spec":{"headers":{"customResponseHeaders":{"X-Provider-Canary":"$(POD_NAME)"}}}}'
               env:
+                - name: POD_NAME
+                  valueFrom:
+                    fieldRef:
+                      fieldPath: metadata.name
                 - name: HOME
                   value: /tmp
               volumeMounts:
