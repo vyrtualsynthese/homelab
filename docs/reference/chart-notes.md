@@ -5,7 +5,7 @@
 > up.
 >
 > **Use it when** you are building or reviewing a chart and want the worked example closest to it ·
-> **Verified** 2026-11-17 · **Kind:** reference
+> **Verified** 2026-12-12 · **Kind:** reference
 >
 > **Sources** `cluster/helm/**/values.yaml`, `docs/charts/README.md`, and each chart's templates
 
@@ -15,6 +15,12 @@
 
 As of 2026-11-11: five objects render, ingress fully driven by values, env inline in the
 Deployment, claim name derived from the release.
+
+2026-11-19: the pod gained all three probes on `/api/healthz/*` — startup and liveness on
+`/api/healthz/liveness`, readiness on `/api/healthz/readiness`, which answers `500` while the
+database is loading — and it runs as `1100:1100` with every capability dropped and no privilege
+escalation. The claim has to be chowned to `1100` first: `local-path` is hostPath-backed, so the
+kubelet does not apply `fsGroup` and a freshly provisioned claim starts root-owned.
 
 ### cross-seed
 

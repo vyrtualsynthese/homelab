@@ -9,13 +9,13 @@ behind on `streaming`. Read the rollback before starting.
 > claims across with it.
 >
 > **Use it when** the Web UI stall fix ships: the chart now pins the pod to `nas` and mounts the
-> export from the host, and the claims are still bound to `streaming` · **Verified** 2026-11-25, one
+> export from the host, and the claims are still bound to `streaming` · **Verified** 2026-12-12, one
 > run: 5,935 files and 361 torrents copied and restored, 86 seconds from stop to running, and the
 > exporter back at 0.086 s from a pinned 5.00 · **Kind:** how-to
 >
 > **Sources** `cluster/helm/media-stack/qbittorrent/values.yaml`,
 > `cluster/helm/media-stack/qbittorrent/templates/persistentvolumeclaim.yaml`,
-> `cluster/helm/backup/values.yaml`, [`../qbittorrent-webui-stalls.md`](../qbittorrent-webui-stalls.md)
+> `cluster/helm/backup/values.yaml`, [`docs/qbittorrent-webui-stalls.md`](../qbittorrent-webui-stalls.md)
 
 ## Why the app moves
 

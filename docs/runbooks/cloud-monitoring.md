@@ -6,8 +6,7 @@
 > else in the cluster.
 >
 > **Use it when** `CloudEndpointDown`, `CloudDnsCheckFailing` or `CloudTlsCertificateExpiring` fires,
-> a public name or DNS record changes, or `ashuvidz.com`'s delegation moves to OVHcloud · **Verified**
-> 2026-11-20 · **Kind:** how-to
+> a public name or DNS record changes, or `ashuvidz.com`'s delegation moves to OVHcloud · **Verified** 2026-12-12 · **Kind:** how-to
 >
 > **Sources** `cluster/helm/monitoring/blackbox-exporter/` (the prober and its modules),
 > `cluster/helm/monitoring/prometheus/values.yaml` (the query API the counts are read from) and
@@ -52,7 +51,9 @@ Each DNS module is asked of **every authoritative server that zone publishes** �
 server being the one that holds the zone's real records. Today that is `dns13.ovh.net` and
 `ns13.ovh.net` for `ashudev.com` (8 checks × 2 servers = 16 probes) and `ns17.ovh.net` and
 `dns17.ovh.net` for `ashuvidz.com` (3 × 2 = 6), so **22 DNS probes every five minutes**, plus
-3 HTTP probes every minute. Asking all of them is the point: a dead secondary is invisible to a probe
+3 HTTP probes every minute and, since 2026-12-10, **4 resolver probes** on the two edge Pis every
+minute — a public name and a `*.kub.internal` name on each, so a Pi whose recursor or whose local
+answers fail is named. Asking all of them is the point: a dead secondary is invisible to a probe
 that only asks the primary.
 
 The DNS job carries no `params:` block on purpose. The module comes from each target's `module`

@@ -4,7 +4,7 @@
 > — only when the choice is made — restore production, `globals.sql` first.
 >
 > **Use it when** a database on the shared instance is lost, or the drill that proves the dumps
-> restore is due · **Verified** 2026-11-22 · **Kind:** how-to
+> restore is due · **Verified** 2026-12-12 · **Kind:** how-to
 >
 > **Sources** `cluster/helm/backup/values.yaml`, `docs/how-it-works/backups.md`,
 > `docs/backup/postgresql.md`, the drill log in `docs/runbooks/restore.md`
@@ -354,8 +354,10 @@ after `nas` survives but the database pod or its claim did not.
    ArgoCD prune — neither intercepts a namespace deletion. Because the class is `Retain`, the bytes
    are still on `nas` after a namespace deletion, but the claim object is gone and nothing here
    rebuilds it, so treat a namespace deletion as "no local copy". If step 1 deleted the claim too,
-   or the disk under it is gone, there is no local copy either, and the offsite one (W4) does not
-   exist yet. Check it before promising a restore:
+   or the disk under it is gone, there is no local copy either: the dumps are in the `nodes-nas`
+   stream in the OVH bucket, mirrored nightly at Scaleway, and
+   [`restore.md`](restore.md) section 1 brings them back. Check the claim before promising a
+   restore:
 
    ```bash
    kubectl -n databases get pvc postgres-dumps
@@ -381,6 +383,7 @@ after `nas` survives but the database pod or its claim did not.
 5. If the target database still holds data that matters, dump it before overwriting it — the restore
    in step 4 does not ask twice.
 
-The case this runbook cannot fix: **`nas`'s disk is lost.** The dumps live on it, the offsite copy
-is W4 and does not exist yet, and there is no other copy. That is stated in the design (§6.8) and it
-is the reason W2 alone is not a backup strategy.
+The case this runbook does not cover alone: **`nas`'s disk is lost.** The dumps are not lost with
+it — they are in the `nodes-nas` stream in the OVH bucket, mirrored at Scaleway, and
+[`restore.md`](restore.md) section 1 brings them back first. Run that, then this procedure against
+the recovered claim.

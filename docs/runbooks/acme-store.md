@@ -8,9 +8,9 @@ Date: 2026-11-22 · values paths re-checked 2026-11-23
 >
 > **Use it when** a certificate exists for a hostname no route serves, a renewal alert names a host
 > nobody visits, or a hostname is renamed and the old name must stop consuming the Let's Encrypt
-> issuance limit · **Verified** 2026-11-22 · **Kind:** how-to · **Sources**
+> issuance limit · **Verified** 2026-12-12 · **Kind:** how-to · **Sources**
 > `cluster/helm/platform/traefik/values.yaml`, `docs/runbooks/traefik-release.md`, and the live
-> `acme.json` read through the cluster.
+> acme.json read through the cluster.
 
 ## What the store is
 

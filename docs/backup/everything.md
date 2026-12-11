@@ -4,7 +4,7 @@
 > root, repository — and this is that order, with where each thing is held and who can produce it.
 >
 > **Use it when** the total loss is real, or you are checking that the chain would hold if it were ·
-> **Verified** 2026-11-22 · **Kind:** how-to
+> **Verified** 2026-12-12 · **Kind:** how-to
 >
 > **Sources** `docs/runbooks/last-resort.md`, `docs/security/critical-points.md`,
 > `docs/runbooks/internal-ca.md`, `docs/backup/what-a-loss-costs.md`

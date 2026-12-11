@@ -5,7 +5,7 @@
 > not.
 >
 > **Use it when** you are adding a claim, a pod will not start because of one, or you want to know what
-> a backup would save · **Verified** 2026-11-25 · **Kind:** explanation
+> a backup would save · **Verified** 2026-12-12 · **Kind:** explanation
 >
 > **Sources** `cluster/helm/media-stack/qbittorrent/values.yaml`,
 > `cluster/helm/backup/values.yaml`, `ansible/roles/nfs/templates/exports.j2`,
@@ -55,7 +55,7 @@ torrent, which is why it moved off NFS on 2026-11-25 rather than being copied ar
 that evening, to `nas`, because the claim follows the pod and the pod follows the export; its
 WireGuard claim went with it.
 
-![Configuration on local-path per node, the media library on NFS classes from nas, and the Longhorn claims that remain](../assets/diagrams/storage.svg)
+![Configuration on local-path per node, the media library on NFS classes from nas, and the four NFS claims the 2026 rebuild replaced](../assets/diagrams/storage.svg)
 
 The [stabilisation design](../superpowers/specs/2026-11-10-homelab-stabilisation-design.md#82-storage-classes)
 keeps a smaller named set and retires the rest; the NFS tail of that sweep landed on 2026-11-19, and
@@ -123,7 +123,7 @@ every rebuild since:
 
 | Volume | Claim | Mounted by | What it holds |
 |---|---|---|---|
-| `pv-traefik-nfs` | `kube-system/pvc-traefik-nfs` | the `traefik` DaemonSet | the ACME certificate store, `/mnt/storage/traefik` |
+| `pv-traefik-nfs` | `kube-system/pvc-traefik-nfs` | the `traefik` Deployment on `streaming` | the ACME certificate store, `/mnt/storage/traefik` |
 | `pv-plex-media` | `media-stack/pvc-plex-media` | `plex`, `sonarr`, `sonarr-anime`, `radarr`, `radarr-anime`, `bazarr`, `bazarr-anime` | film and television, `/mnt/storage/nfs/plexmedia` |
 | `pv-stash-nfs-nfs-stash` | `media-stack/pvc-stash-nfs-nfs-stash` | the `stash-nfs` provisioner | assets and documents, `/mnt/storage/nfs/stash`, the export FileBrowser reads |
 | `pv-nfs-qbittorrent-download-nfs-subdir-external-provisioner` | `media-stack/pvc-nfs-qbittorrent-download-nfs-subdir-external-provisioner` | `unpackerr`, `sonarr`, `sonarr-anime`, `radarr`, `radarr-anime`, `lidarr` — qBittorrent leaves this list with the 2026-11-25 move and reads the same directory from the host | the downloads queue, `/mnt/ultrafaststorage/nfs` |

@@ -4,7 +4,7 @@
 > the runbook behind it when the answer is a procedure rather than an explanation.
 >
 > **Use it when** something needs doing to the cluster and you want the shortest route to the page ·
-> **Verified** 2026-11-22 · **Kind:** explanation
+> **Verified** 2026-12-12 · **Kind:** explanation
 >
 > **Sources** `mkdocs.yml`, the pages this one indexes, `docs/runbooks/README.md`
 

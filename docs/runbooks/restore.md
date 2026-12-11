@@ -9,7 +9,7 @@ Section 2's put-back was drilled on 2026-11-22; section 4 was rehearsed the same
 > the drill log that says which of these has actually been tried.
 >
 > **Use it when** something was deleted, a claim is gone, a database has to be rebuilt, or the
-> monthly restore drill is due · **Verified** 2026-11-22: sections 1–3 restored and read back, Sonarr
+> monthly restore drill is due · **Verified** 2026-12-12: sections 1–3 restored and read back, Sonarr
 > stopped and restarted from a snapshot put back onto its live claim (32 s of downtime), the etcd
 > snapshot restored into a throwaway single-node K3s, all four repositories read from a laptop
 > outside the cluster · **Kind:** how-to
@@ -26,10 +26,10 @@ bucket proved before anything is pulled.
 
 | Repository | Written by | Holds |
 |---|---|---|
-| `nodes-nas` | `backup-node-nas`, 04:30 | the PostgreSQL dumps (`globals.sql` and `<db>-<UTC>.dump`), Grafana's database |
-| `nodes-nuc0` | `backup-node-nuc0`, 05:00 | ten claims from nine applications and the node's `/etc` |
+| `nodes-nas` | `backup-node-nas`, 04:30 | the PostgreSQL dumps (`globals.sql` and `<db>-<UTC>.dump`), Grafana's database, CrowdSec's decision database and configuration, qBittorrent's config and VPN config |
+| `nodes-nuc0` | `backup-node-nuc0`, 05:00 | eleven claims from ten applications and the node's `/etc` |
 | `nodes-streaming` | `backup-node-streaming`, 05:30 | the media stack's configuration and the node's `/etc` |
-| `nfs` | `backup-nfs`, 06:00 | syncthing, koillection's uploads, the ACME certificate store, the qBittorrent config |
+| `nfs` | `backup-nfs`, 06:00 | syncthing, koillection's uploads, the ACME certificate store |
 
 A node job's snapshot carries `stream=<name>` and `node=<name>`; an NFS one carries `stream=nfs`
 and `path=<tag>` instead of a node, because it is one job reading `nas` directly rather than a
@@ -47,8 +47,9 @@ sections below work unchanged once the repository address is swapped;
 
 ## Preconditions
 
-- The restic repository password, from the password manager, by name. It is not in the cluster and
-  not in this repository. Without it the bucket is ciphertext.
+- The restic repository password, from the password manager, by name. It is not in this repository;
+  in the cluster it exists only in the hand-made `backup-restic` Secret. Without it the bucket is
+  ciphertext.
 - `kubectl` access with the ability to create a pod in `backup`.
 - The `backup-restic` Secret still exists (it is created by hand, see
   [`../secrets.md`](../secrets.md)), or the three values are typed into the shell below instead.

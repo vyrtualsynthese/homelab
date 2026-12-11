@@ -6,7 +6,7 @@
 > from a laptop with no cluster.
 >
 > **Use it when** a risk needs weighing, a disk died, or you need to know what is left ·
-> **Verified** 2026-12-10 for the second copy, read back from the cluster and Scaleway; the restore
+> **Verified** 2026-12-12 for the second copy, read back from the cluster and Scaleway; the restore
 > rows are the drill log's · **Kind:** explanation
 >
 > **Sources** `cluster/helm/backup/values.yaml`, `docs/how-it-works/backups.md`,
@@ -21,10 +21,10 @@ put it back are the rest of this section.
 
 | Stream | Holds | Where it lands |
 |---|---|---|
-| `nodes-nas` | the PostgreSQL dumps and their `globals.sql`, Grafana's database and alert rules | OVH bucket, nightly 04:30 |
-| `nodes-nuc0` | ten claims from nine applications, the node's `/etc` | OVH bucket, nightly 05:00 |
+| `nodes-nas` | the PostgreSQL dumps and their `globals.sql`, Grafana's database and alert rules, CrowdSec's decision database and configuration, qBittorrent's config and VPN config | OVH bucket, nightly 04:30 |
+| `nodes-nuc0` | eleven claims from ten applications, the node's `/etc` | OVH bucket, nightly 05:00 |
 | `nodes-streaming` | the media stack's configuration, the node's `/etc` | OVH bucket, nightly 05:30 |
-| `nfs` | syncthing, koillection's uploads, the ACME certificate store, the qBittorrent config | OVH bucket, nightly 06:00 |
+| `nfs` | syncthing, koillection's uploads, the ACME certificate store | OVH bucket, nightly 06:00 |
 | `etcd/` (not a restic repository) | the cluster's object state: every Secret, Deployment, ArgoCD Application and claim object, uploaded by each control-plane server | OVH bucket, every six hours from each server |
 
 The four restic repositories are copied to `ashudev-homelab-backup-2` at Scaleway every night at

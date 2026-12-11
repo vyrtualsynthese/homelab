@@ -4,7 +4,7 @@
 > them, and where the answer to your question already lives.
 >
 > **Use it when** you are new to the cluster, or you cannot remember which page owns a subject ·
-> **Verified** 2026-11-22, the rules' home 2026-12-01 · **Kind:** explanation
+> **Verified** 2026-12-12, the rules' home 2026-12-01 · **Kind:** explanation
 >
 > **Sources** `mkdocs.yml`, `AGENTS.md`, the pages under `docs/`
 

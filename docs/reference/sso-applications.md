@@ -6,7 +6,7 @@
 > adding a tool.
 >
 > **Use it when** an application's sign-in surprises you, you are choosing how to protect a new one,
-> or a hostname answers 404 from authentik · **Verified** 2026-12-02 · **Kind:** reference
+> or a hostname answers 404 from authentik · **Verified** 2026-12-12 · **Kind:** reference
 >
 > **Sources** `cluster/helm/authentik/files/*.yaml`, `docs/secrets.md`,
 > `cluster/helm/authentik/values.yaml`

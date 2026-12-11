@@ -4,7 +4,7 @@
 > repeat.
 >
 > **Use it when** you sit down to the cluster and want to know whether tonight needs work ·
-> **Verified** 2026-11-22 · **Kind:** how-to
+> **Verified** 2026-12-12 · **Kind:** how-to
 >
 > **Sources** `AGENTS.md` §7, `docs/reference/alerts.md`, the Grafana dashboards
 

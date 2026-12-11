@@ -5,7 +5,7 @@
 > restore reopened.
 >
 > **Use it when** the control plane is unquorate, one server will not start, or the drill that proves
-> an etcd snapshot restores is due · **Verified** 2026-11-26: the newest production snapshot restored
+> an etcd snapshot restores is due · **Verified** 2026-12-12: the newest production snapshot restored
 > twice into a throwaway `v1.36.6+k3s1` on the workstation, 6 seconds per reset, and the access
 > re-check proved against deliberate drift · **Kind:** how-to
 >

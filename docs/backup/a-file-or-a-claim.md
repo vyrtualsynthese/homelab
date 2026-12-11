@@ -4,7 +4,7 @@
 > is a claim's contents, the snapshot has that too, and putting it back means stopping the writer first.
 >
 > **Use it when** a file was deleted, a directory was emptied, or a claim came back empty after a pod
-> was rebuilt · **Verified** 2026-11-22 · **Kind:** how-to
+> was rebuilt · **Verified** 2026-12-12 · **Kind:** how-to
 >
 > **Sources** `docs/runbooks/restore.md` §2 and §3, `cluster/helm/backup/values.yaml`
 

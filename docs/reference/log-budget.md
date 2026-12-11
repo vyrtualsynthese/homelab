@@ -4,7 +4,7 @@
 > selector that reproduces each number — so the next pass can tell a regression from an old event.
 >
 > **Use it when** you are about to reduce log volume, or a week of logs looks larger than the last
-> measurement · **Verified** 2026-11-25 · **Kind:** reference
+> measurement · **Verified** 2026-12-12 · **Kind:** reference
 >
 > **Sources** `cluster/helm/monitoring/fluent-bit/values.yaml` (the inputs, filters and outputs),
 > `cluster/helm/monitoring/loki/values.yaml` (retention and the limits), and

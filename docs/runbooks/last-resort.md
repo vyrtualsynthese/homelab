@@ -5,7 +5,7 @@
 > out of them and readable before anything is rebuilt.
 >
 > **Use it when** the cluster does not exist any more, the house is not available, one of the two
-> providers is lost, or the backups need proving from outside the cluster · **Verified** 2026-11-22
+> providers is lost, or the backups need proving from outside the cluster · **Verified** 2026-12-12
 > for the four OVH repositories, read from this laptop with no cluster and values taken from
 > Bitwarden; 2026-12-10 for the second copy, created, filled and drilled from
 > [`backup-mirror.md`](backup-mirror.md), and for the item read by its id · **Kind:** how-to

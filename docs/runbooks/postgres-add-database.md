@@ -4,7 +4,7 @@
 > as the `postgres` superuser, and recorded in the log at the end of this page.
 >
 > **Use it when** an application is rebuilt and needs its own database on the shared instance ·
-> **Verified** 2026-11-19, the last run logged below · **Kind:** how-to
+> **Verified** 2026-12-12, the last run logged below · **Kind:** how-to
 >
 > **Sources** `cluster/helm/databases/postgres/`,
 > `cluster/helm/platform/network-policy/values/databases.yaml`, `docs/runbooks/vikunja-database.md`

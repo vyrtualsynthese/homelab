@@ -5,7 +5,7 @@
 > how to change the schedule.
 >
 > **Use it when** Renovate has not opened its usual pull requests, its token has to be rotated, or
-> the nightly slot has to move · **Verified** 2026-12-10 ·
+> the nightly slot has to move · **Verified** 2026-12-12 ·
 > **Kind:** how-to · **Sources** `.github/renovate.json`, `cluster/helm/renovate/`,
 > `cluster/argocd/projects/`.
 

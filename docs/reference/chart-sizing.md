@@ -4,10 +4,10 @@
 > confirmed adequate; anything absent sets a request and a limit nobody has checked.
 >
 > **Use it when** you are setting a memory request or limit, or an audit asks which numbers are
-> evidence and which are guesses · **Verified** 2026-12-11 · **Kind:** reference
+> evidence and which are guesses · **Verified** 2026-12-12 · **Kind:** reference
 >
 > **Sources** the Prometheus samples named under each table, read from the cluster
-> `container_memory_working_set_bytes` on the dates in the headings, and the `values.yaml` of each
+> `container_memory_working_set_bytes` on the dates in the headings, and the values file of each
 > chart under `cluster/helm/`
 
 Requirement 14 is a floor, not a target. This table is the record of which charts have actually been

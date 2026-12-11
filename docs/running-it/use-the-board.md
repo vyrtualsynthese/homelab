@@ -4,7 +4,7 @@
 > column is that answer, and only your last move makes anything accepted.
 >
 > **Use it when** filing a card, picking one up, or validating what an agent handed you ·
-> **Verified** 2026-11-17 · **Kind:** how-to
+> **Verified** 2026-12-12 · **Kind:** how-to
 >
 > **Sources** `cluster/helm/vikunja/`, `hack/vikunja-seed.sh`, `~/.config/opencode/AGENTS.md`
 
@@ -46,19 +46,20 @@ when a line later deserves tracking alone, somebody makes it a card by hand.
 
 ## Filing a card
 
-A title in the imperative — *Rebuild the cross-seed chart* — and a description that opens with the
-fixed block below, then the change and its evidence.
+A title in the imperative — *Rebuild the cross-seed chart* — and a description that carries the
+optional `Docs:` line, then what changed and why, then a `Verification` line with the command and
+what it printed. A description is at most 2,500 characters and carries no `repo`, `site`, `branch`
+or `pr` line; links go inline where the sentence needs them.
 
-- One kind label, plus `implementer` or `reviewer` when a session played that role. Who wrote the
-  card is the account, not a label.
+- One kind label and one native priority. Who wrote the card is the account, not a label.
 - The parent, so a task sits under its story.
 - The command and what it printed, not the claim it passed.
-- A label for every file or pull request a reader might open; a URL inside backticks renders as
+- A link for every file or pull request a reader might open; a URL inside backticks renders as
   inert text, so the link is written out.
 
-Every card carries a `priority/*` label, and the column is ordered by it: a card sits above the first
-card at or below its band, so the top is the next thing to read. The bands are in the contract; an
-agent sets the label.
+Priority is native — 5 critical, 3 high, 2 medium, 1 low, 0 low — and the column is ordered by it:
+a card sits above the first card at or below its band, so the top is the next thing to read. The
+retired `priority/*` labels are gone; an agent sets the number.
 
 ## Validating one
 
@@ -70,24 +71,13 @@ Two outcomes. Accepted: move the card to `Done`. Refused: one comment saying wha
 would satisfy you, then a move back to `Doing`. That is the whole refusal, a comment and a move. Work
 that needs its own session becomes a task in `Backlog` in the same breath.
 
-## The fixed block
+## The description
 
-Every description opens with the same block, so the same facts sit in the same place:
-
-```text
-repo: [owner/repository](https://github.com/owner/repository)
-docs: [Plan — <title>](https://github.com/owner/repository/blob/develop/docs/superpowers/plans/<plan>.md)
-site: [Rendered page](https://docs.kub.internal/homelab/develop/superpowers/plans/<plan>/)
-branch: feature/<branch>
-pr: [#<number>](https://github.com/owner/repository/pull/<number>)
-```
-
-- **`docs:`** is the GitHub URL, because an agent cannot get through the sign-in gate.
-- **`site:`** is the same document rendered on the docs site: the file's path under `docs/`, less the
-  `.md`, with a trailing slash, as the link *Rendered page*. Written only when the file is on
-  `develop`, so a plan on an unmerged branch says `none`.
-- **`branch:` and `pr:`** say `none` while they do not exist, so "no pull request" is
-  distinguishable from "not filled in". A change that landed without one carries `commit:` instead.
+A card's body is three parts, in this order: an optional `Docs:` line naming the page or decision it
+serves, what changed and why, then `Verification` with what was run and what it printed. The budget
+is 2,500 characters; the structure inside is free. The retired `repo`, `site`, `branch` and `pr`
+lines are not written any more — the pull request lives in the handover comment, as one `PR:` line
+per pull request.
 
 The shapes to copy, and the rule behind them, are on
 [The board and worktrees](https://docs.kub.internal/handbook/sessions/board-and-worktrees/).

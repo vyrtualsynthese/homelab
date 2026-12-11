@@ -7,7 +7,7 @@ Date: 2026-11-26 · **Verified** — `v1.1.0`, the first release through the bra
 > on the first one.
 >
 > **Use it when** `develop` holds work that has to count as released, or the next release pull
-> request shows hundreds of files it should not · **Verified** 2026-11-26 · **Kind:** how-to
+> request shows hundreds of files it should not · **Verified** 2026-12-12 · **Kind:** how-to
 >
 > **Sources** pull requests #1623 and #1624, `docs/how-it-works/gitops.md`, the repository's branch
 > protection and merge settings

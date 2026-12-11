@@ -4,7 +4,7 @@
 > draws both and decides to alert; the gaps matter as much as the components.
 >
 > **Use it when** you want to know whether a fault would be noticed, or where an alert came from ·
-> **Verified** 2026-11-20 · **Kind:** explanation
+> **Verified** 2026-12-12 · **Kind:** explanation
 >
 > **Sources** `cluster/helm/monitoring/`, `docs/reference/alerts.md`, the Grafana API
 
@@ -51,11 +51,14 @@ measured series and targets: [reference/metrics.md](../reference/metrics.md#expo
 
 ## How logs arrive
 
-Fluent Bit tails `/var/log/containers/*.log` on every node: container output only, no host logs, no
-systemd journal. The line Loki stores is the application's own message: Fluent Bit strips its own
-envelope (the pod labels, ids and CRI fields it used to attach) before the write, because those are
-already stream labels or metadata. Labels are `job`, `namespace`, `container` and `node`; the pod
-name is metadata, because it changes on every restart. What a line looks like now, and what it cost
+Fluent Bit tails `/var/log/containers/*.log` on every node for container output, and since
+2026-11-25 it also reads each node's own systemd journal — sshd authentication failures and the
+kernel's `ufw` block lines — from the DaemonSet on that node. The line Loki stores is the
+application's own message: Fluent Bit strips its own envelope (the pod labels, ids and CRI fields it
+used to attach) before the write, because those are already stream labels or metadata. Container
+lines carry `job`, `namespace`, `container` and `node`, with the pod name as metadata because it
+changes on every restart; journal lines carry `job`, `source="journal"` and `unit` (`ssh` or
+`kernel`), and the node is `_HOSTNAME` inside the line. What a line looks like now, and what it cost
 before: [reference/metrics.md](../reference/metrics.md#exporter-quirks).
 
 ## What you look at
@@ -103,7 +106,8 @@ Health.
   ([Backups](backups.md), [`runbooks/restore.md`](../runbooks/restore.md)).
 - **No vulnerability scanning**: nothing reports which flaws the running images carry.
 - **The public names are probed, narrowly**: a blackbox prober on `nas` checks three HTTPS endpoints
-  and 22 DNS records ([runbooks/cloud-monitoring.md](../runbooks/cloud-monitoring.md)); mail delivery,
+  and 22 DNS records, and since 2026-12-10 four queries against the two edge resolvers
+  ([runbooks/cloud-monitoring.md](../runbooks/cloud-monitoring.md)); mail delivery,
   spend history and zone-versus-git drift are not checked.
 - **No GPU XID or ECC alert**; the NVIDIA exporter publishes temperature, utilisation and framebuffer
   only.

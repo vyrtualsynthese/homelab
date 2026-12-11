@@ -19,7 +19,7 @@
     <text x="58" y="160" font-size="12" fill="#0ea5e9" font-weight="600">storage and data</text>
     <text x="58" y="188" font-size="13" fill="#334155">PostgreSQL, Prometheus,</text>
     <text x="58" y="207" font-size="13" fill="#334155">Grafana, Loki</text>
-    <text x="58" y="226" font-size="13" fill="#334155">NFS exports</text>
+    <text x="58" y="226" font-size="13" fill="#334155">qBittorrent, NFS exports</text>
     <text x="58" y="260" font-size="12" fill="#475569">SSD · local-path</text>
     <text x="58" y="278" font-size="12" fill="#475569">HDD · the media library</text>
     <text x="58" y="296" font-size="11" fill="#64748b">pinned with nodeSelector</text>
@@ -31,7 +31,7 @@
     <text x="293" y="138" font-size="19" font-weight="700" fill="#0f172a">streaming</text>
     <text x="293" y="160" font-size="12" fill="#8b5cf6" font-weight="600">GPU and media</text>
     <text x="293" y="188" font-size="13" fill="#334155">Plex, the *arr apps,</text>
-    <text x="293" y="207" font-size="13" fill="#334155">qBittorrent, Kavita,</text>
+    <text x="293" y="207" font-size="13" fill="#334155">Seerr, Tautulli, Kavita,</text>
     <text x="293" y="226" font-size="13" fill="#334155">the books pair</text>
     <text x="293" y="260" font-size="12" fill="#475569">SSD · local-path</text>
     <text x="293" y="278" font-size="12" fill="#475569">NVIDIA GPU for Plex</text>
@@ -67,8 +67,8 @@
   <g>
     <rect x="40" y="350" width="230" height="72" rx="10" fill="#ffffff" stroke="#94a3b8"/>
     <text x="58" y="378" font-size="15" font-weight="600" fill="#0f172a">Router / firewall</text>
-    <text x="58" y="398" font-size="12" fill="#475569">forwards 80/443 to the cluster</text>
-    <text x="58" y="414" font-size="12" fill="#475569">Traefik answers on all four nodes</text>
+    <text x="58" y="398" font-size="12" fill="#475569">forwards 80/443 to streaming</text>
+    <text x="58" y="414" font-size="12" fill="#475569">Traefik runs once, on streaming</text>
   </g>
   <line x1="155" y1="350" x2="155" y2="310" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
 
@@ -91,7 +91,7 @@
   <g>
     <rect x="40" y="480" width="920" height="64" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
     <text x="58" y="506" font-size="14" font-weight="600" fill="#1e3a8a">Shared library</text>
-    <text x="58" y="528" font-size="12" fill="#1e40af">NFS exports on nas, one class each: plex-media, nfs-audio, nfs-books, qbittorrent-download, nfs-qbittorrent-config, nfs-syncthing, stash-nfs, traefik-nfs.</text>
+    <text x="58" y="528" font-size="12" fill="#1e40af">NFS exports on nas, one class each: plex-media, nfs-audio, nfs-books, qbittorrent-download, nfs-syncthing, stash-nfs, traefik-nfs.</text>
   </g>
   <path d="M240,305 L285,330 L285,478" fill="none" stroke="#60a5fa" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#arrow)"/>
 

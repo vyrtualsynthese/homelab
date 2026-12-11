@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 600" role="img" aria-labelledby="title desc" font-family="Inter, 'Segoe UI', Helvetica, Arial, sans-serif">
   <title id="title">Two storage worlds</title>
-  <desc id="desc">Configuration claims live on local-path, one node's disk each, while the media library lives on NFS exports served by nas. Claims stuck Terminating after Longhorn are not all inert.</desc>
+  <desc id="desc">Configuration claims live on local-path, one node's disk each, while the media library lives on NFS exports served by nas. Longhorn and its claims are gone, and no volume is Terminating.</desc>
   <rect width="1000" height="600" fill="#f8fafc"/>
   <text x="40" y="40" font-size="24" font-weight="700" fill="#0f172a">Two storage worlds</text>
   <text x="40" y="68" font-size="14" fill="#475569">Configuration is small and node-bound. The library is large and shared from nas over NFS.</text>
@@ -60,13 +60,13 @@
     <text x="764" y="336">stash-nfs</text>
   </g>
   <text x="540" y="378" font-size="12" fill="#334155">Immediate binding: the class names an export, not a node.</text>
-  <text x="540" y="398" font-size="11" fill="#64748b">traefik-nfs holds the ACME store; the eight classes are one release each of cluster/helm/nfs/provisioner.</text>
+  <text x="540" y="398" font-size="11" fill="#64748b">traefik-nfs holds the ACME store; the seven classes are one release each of cluster/helm/nfs/provisioner.</text>
 
   <!-- warning -->
   <rect x="40" y="460" width="920" height="86" rx="10" fill="#fffbeb" stroke="#fde68a"/>
-  <text x="60" y="488" font-size="15" font-weight="700" fill="#78350f">Longhorn is gone; its claims are not</text>
-  <text x="60" y="511" font-size="12" fill="#92400e">Claims stuck Terminating look broken, but they are not all inert: the ones still mounted by a running app hold its configuration.</text>
-  <text x="60" y="532" font-size="12" fill="#92400e">Clearing a finalizer on one of those stops the app and loses its config. The status page names the apps.</text>
+  <text x="60" y="488" font-size="15" font-weight="700" fill="#78350f">Longhorn is gone, and nothing is Terminating</text>
+  <text x="60" y="511" font-size="12" fill="#92400e">All twenty-six Longhorn volumes and six claims were cleared on 2026-11-18/19. Four NFS volumes carried a deletion mark since 2023; they were rebuilt on 2026-11-21 by deleting each claim.</text>
+  <text x="60" y="532" font-size="12" fill="#92400e">kubectl get pv now prints no volume in Terminating. A name in that list is a rebuild, not a mark to tolerate.</text>
 
   <text x="40" y="578" font-size="12" fill="#64748b">Config claims stay on the node their pod is pinned to; media classes point at nas.</text>
 </svg>

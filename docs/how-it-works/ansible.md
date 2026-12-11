@@ -6,7 +6,7 @@
 >
 > **Use it when** you need to know what a host owns outside the cluster, you are preparing a new or
 > reflashed machine, or a host and the repository disagree ·
-> **Verified** 2026-12-10 · **Kind:** explanation
+> **Verified** 2026-12-12 · **Kind:** explanation
 >
 > **Sources** `ansible/playbooks/site.yml`, `ansible/roles/`, `ansible/inventory/hosts.yml`,
 > `ansible/Makefile`, `ansible/ansible.cfg`, `ansible/pi/hosts-pi.sh`, `AGENTS.md` §1

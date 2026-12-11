@@ -5,7 +5,7 @@
 >
 > **Use it when** a VPN client stops reconnecting, nobody seems to hold `192.168.1.9`, the standby's
 > copy of the panel refuses to update, or the router's forward has to be pointed or read back ·
-> **Verified** 2026-12-02 for the rendering, the two firewall paths (the name on `rbp0`'s ufw
+> **Verified** 2026-12-12 for the rendering, the two firewall paths (the name on `rbp0`'s ufw
 > 0.36.2, the protocol number in `before.rules` on `rbp1`'s 0.36.1) and both keepalived paths, with
 > the numbers below measured at the shared address; the panel Host was set to `vpn.ashuvidz.com` and
 > read back from both copies of the database on 2026-12-10; the public endpoint stays untimed until

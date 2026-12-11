@@ -5,7 +5,7 @@
 > that never reaches it: published container ports and everything between pods.
 >
 > **Use it when** you are opening a port for an exporter, a connection is refused and you do not know
-> which layer refused it, or you need to know what a host actually allows · **Verified** 2026-12-10
+> which layer refused it, or you need to know what a host actually allows · **Verified** 2026-12-12
 > against the repository, whose audit records carry the live measurements · **Kind:** explanation
 >
 > **Sources** `ansible/roles/firewall/vars/main.yml`, `ansible/roles/firewall/tasks/main.yml`,

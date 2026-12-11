@@ -6,7 +6,7 @@
 >
 > **Use it when** you are about to ask the operator to click something in an app's UI, a call answered
 > `401` or `403` and the next move looks like theirs, or you need to know what the agent may read from
-> the cluster · **Verified** 2026-11-26 for the cluster identity, 2026-12-10 for the Argo CD
+> the cluster · **Verified** 2026-12-12 for the cluster identity, 2026-12-10 for the Argo CD
 > credential and sign-in, 2026-12-10 for the router, 2026-12-10 for the token rotation's facts (its
 > procedure untried) · **Kind:** how-to
 >

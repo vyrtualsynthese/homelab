@@ -4,7 +4,7 @@
 > git-tracked seed, with the `--verify` run that checks it.
 >
 > **Use it when** the boards must be recreated after a loss, or the seed script changes ·
-> **Verified** 2026-11-26 · **Kind:** how-to
+> **Verified** 2026-12-12 · **Kind:** how-to
 >
 > **Sources** `hack/vikunja-seed.sh`, a `--dry-run` against the live board, and
 > `docs/runbooks/vikunja-first-start.md`

@@ -4,15 +4,16 @@
 > change (a commit on `develop`), and five rules that explain most of what looks odd at first.
 >
 > **Use it when** you want the shape of the place before opening a topic page, or you are explaining it
-> to someone · **Verified** 2026-11-17 · **Kind:** explanation
+> to someone · **Verified** 2026-12-12 · **Kind:** explanation
 >
 > **Sources** `AGENTS.md` §1, `mkdocs.yml`, the topic pages this one indexes
 
 ## Four nodes, two edge Pis
 
-`nas` holds the media library and the monitoring stack. `nuc0` runs the general catalogue, authentik
-included. `streaming` has the GPU and runs Plex, the *arr apps (Sonarr, Radarr, Lidarr and Prowlarr, the
-tools that fetch and organise media) and qBittorrent. `rbp2` runs nothing but the control plane. Two
+`nas` holds the media library, qBittorrent and its download export, and the monitoring stack. `nuc0`
+runs the general catalogue, authentik included. `streaming` has the GPU and runs Plex and the *arr
+apps (Sonarr, Radarr, Lidarr and Prowlarr, the tools that fetch and organise media). `rbp2` runs
+nothing but the control plane. Two
 Pis outside the cluster, `rbp0` and `rbp1`, answer DNS and the VPN. Which machine a pod belongs to, and
 what a dead node takes with it: [Nodes](nodes.md).
 

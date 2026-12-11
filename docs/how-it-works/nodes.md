@@ -5,7 +5,7 @@
 > before moving anything.
 >
 > **Use it when** you are about to place an application, want to know what a machine is for, or need
-> to know what a dead node would take with it · **Verified** 2026-11-17 · **Kind:** explanation
+> to know what a dead node would take with it · **Verified** 2026-12-12 · **Kind:** explanation
 >
 > **Sources** `ansible/`, `AGENTS.md` §1 and §4, the live cluster on 2026-11-22
 
@@ -30,9 +30,9 @@ package detail for all six is in the record:
 
 | Node | Role | CPU / architecture | Memory | What runs there |
 |---|---|---|---|---|
-| `nas` | worker | 12 vCPU, amd64 | ~62.6 GiB | the media library and its NFS exports, the observability stack (Prometheus, Grafana, Loki), PostgreSQL |
+| `nas` | worker | 12 vCPU, amd64 | ~62.6 GiB | the media library and its NFS exports, qBittorrent and its download export, the observability stack (Prometheus, Grafana, Loki), PostgreSQL |
 | `nuc0` | control plane, etcd | 16 vCPU, amd64 | ~62.4 GiB | the general catalogue: authentik, Vikunja, Koillection, n8n, and the forum and chat tools |
-| `streaming` | control plane, etcd, NVIDIA GPU | 16 vCPU, amd64 | ~31.2 GiB | Plex and transcoding, the *arr apps (Sonarr, Radarr, Lidarr and Prowlarr, the tools that fetch and organise media), qBittorrent and its download helpers, Seerr, Tautulli, Kavita, Calibre-Web |
+| `streaming` | control plane, etcd, NVIDIA GPU | 16 vCPU, amd64 | ~31.2 GiB | Plex and transcoding, the *arr apps (Sonarr, Radarr, Lidarr and Prowlarr, the tools that fetch and organise media), Seerr, Tautulli, Kavita, Calibre-Web |
 | `rbp2` | control plane, etcd | 4 cores, arm64 | ~7.6 GiB | nothing but the control plane |
 
 Three of the four are control-plane machines and hold etcd, the database that keeps the
