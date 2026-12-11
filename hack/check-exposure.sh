@@ -15,6 +15,7 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CHECKER="$ROOT/hack/check_exposure.py"
+RENDERER="$ROOT/hack/route_inventory.py"
 HELM="${HELM:-helm}"
 ONLY=""
 SELF_TEST=0
@@ -45,29 +46,9 @@ cleanup() {
 trap cleanup EXIT
 
 render() {
-  local chart="$1" work="$1" repoconfig cache
-  if grep -q '^dependencies:' "$chart/Chart.yaml" 2>/dev/null && [ ! -d "$chart/charts" ]; then
-    work="$(mktemp -d)"
-    tmpdirs+=("$work")
-    cp -R "$chart/." "$work/"
-    # Build dependencies against a private repo config so the operator's helm is untouched.
-    repoconfig="$work/.repositories.yaml"
-    userconfig="$("$HELM" env HELM_REPOSITORY_CONFIG 2>/dev/null || true)"
-    usercache="$("$HELM" env HELM_REPOSITORY_CACHE 2>/dev/null || true)"
-    if [ -n "$userconfig" ] && [ -f "$userconfig" ]; then
-      cp "$userconfig" "$repoconfig"
-    fi
-    HELM_REPOSITORY_CONFIG="$repoconfig" HELM_REPOSITORY_CACHE="$usercache" \
-      "$HELM" repo add bitnami https://charts.bitnami.com/bitnami >/dev/null 2>&1
-    if ! HELM_REPOSITORY_CONFIG="$repoconfig" HELM_REPOSITORY_CACHE="$usercache" \
-      "$HELM" dependency build "$work" >/dev/null 2>&1; then
-      return 3
-    fi
-    HELM_REPOSITORY_CONFIG="$repoconfig" HELM_REPOSITORY_CACHE="$usercache" \
-      "$HELM" template test "$work" -f "$work/values.yaml"
-    return $?
-  fi
-  "$HELM" template test "$work" -f "$work/values.yaml"
+  # One renderer, shared with `hack/gen_docs.py`, so the page and this count cannot
+  # disagree. It builds dependencies in a private copy and returns 3 when that fails.
+  HELM="$HELM" python3 "$RENDERER" render "$1"
 }
 
 while IFS= read -r chart_yaml; do
@@ -96,15 +77,15 @@ while IFS= read -r chart_yaml; do
     grep -v '^level=INFO' "$errfile" >&2 || true
   fi
 
-  # Count what the checker reads: the HTTP `IngressRoute` objects, and the layer-4
-  # ones on their own. `^kind: Ingress` would also take `IngressClass`, which is a
-  # class rather than a route, and counting it hid the four L4 routes behind a
-  # number that looked like coverage. Two dashy templates are CRLF files, so their
-  # rendered `kind:` line ends in a carriage return and an anchored grep misses it:
-  # strip it before counting, or the count disagrees with the page it feeds.
-  counted="$(printf '%s\n' "$rendered" | tr -d '\r')"
-  count="$(printf '%s\n' "$counted" | grep -c '^kind: IngressRoute$')"
-  l4="$(printf '%s\n' "$counted" | grep -cE '^kind: IngressRoute(TCP|UDP)$')"
+  # Count what the checker reads, through the checker's own dispatcher: an object is
+  # counted exactly when `route_kind` routes it to a check, so a mis-versioned route
+  # cannot inflate the count. The parser reads YAML, so CRLF templates need no strip.
+  if ! counts="$(printf '%s\n' "$rendered" | python3 "$CHECKER" --counts -)"; then
+    echo "FAIL $rel (the rendered manifest could not be read)"
+    violations=1
+    continue
+  fi
+  read -r count l4 <<< "$counts"
   routes=$((routes + count))
   l4_routes=$((l4_routes + l4))
 
