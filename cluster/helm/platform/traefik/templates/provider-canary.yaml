@@ -90,10 +90,15 @@ spec:
   jobTemplate:
     spec:
       backoffLimit: 0
+      # A kubectl call has no request timeout of its own. With Forbid, one pod
+      # hung on a slow API server would hold the slot forever, no later run
+      # would start, and the rule's canary guard would fall silent exactly
+      # while the watch it exists to test is dead.
+      activeDeadlineSeconds: 300
       template:
         metadata:
           labels:
-            app.kubernetes.io/name: traefik
+            app.kubernetes.io/name: traefik-provider-canary
             app.kubernetes.io/part-of: traefik
         spec:
           serviceAccountName: traefik-provider-canary
@@ -102,11 +107,11 @@ spec:
             kubernetes.io/hostname: nuc0
           containers:
             - name: kubectl
-              image: registry.k8s.io/kubectl:v1.37.4
+              image: "{{ .Values.providerCanary.image.repository }}:{{ .Values.providerCanary.image.tag }}"
               command: ["sh", "-c"]
               args:
                 - >-
-                  kubectl -n {{ .Release.Namespace }} patch
+                  kubectl -n "{{ .Release.Namespace }}" patch
                   middleware.traefik.io/traefik-provider-canary --type=merge
                   -p '{"spec":{"headers":{"customResponseHeaders":{"X-Provider-Canary":"'"$(date +%s)"'"}}}}'
               env:
@@ -122,6 +127,8 @@ spec:
                 runAsUser: 65532
                 capabilities:
                   drop: ["ALL"]
+                seccompProfile:
+                  type: RuntimeDefault
               resources:
                 requests:
                   cpu: 1m

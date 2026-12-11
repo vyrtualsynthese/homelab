@@ -61,6 +61,33 @@ class ProviderCanaryTests(unittest.TestCase):
         self.assertIn(HEADER, command)
         self.assertIn(f"middleware.traefik.io/{NAME}", command)
 
+    def test_the_patch_is_one_shell_line_that_writes_the_rendered_path(self):
+        # The arg is a folded YAML scalar. A literal block would hand `sh -c`
+        # three newline-separated commands and the job would fail every run
+        # while the header substring still matched.
+        arg = self.container["args"][0]
+        self.assertNotIn("\n", arg)
+        self.assertIn("customResponseHeaders", arg)
+        self.assertIn("--type=merge", arg)
+
+    def test_the_image_is_the_one_values_yaml_pins(self):
+        # Pattern D: the wrapper pins every image it renders, so Renovate can
+        # move the tag without editing the template or this test.
+        values = yaml.safe_load((CHART / "values.yaml").read_text())
+        image = values["providerCanary"]["image"]
+        self.assertEqual(
+            self.container["image"], f"{image['repository']}:{image['tag']}"
+        )
+
+    def test_the_job_is_bounded_in_time(self):
+        # concurrencyPolicy Forbid plus no deadline is a probe that can hang
+        # forever: no later run starts, and the rule's canary guard falls
+        # silent exactly while the watch it tests is dead.
+        self.assertEqual(self.cronjob["spec"]["jobTemplate"]["spec"]["backoffLimit"], 0)
+        self.assertEqual(self.cronjob["spec"]["jobTemplate"]["spec"]["activeDeadlineSeconds"], 300)
+        self.assertEqual(self.cronjob["spec"]["startingDeadlineSeconds"], 300)
+        self.assertEqual(self.cronjob["spec"]["failedJobsHistoryLimit"], 3)
+
     def test_the_grant_names_one_object_and_two_verbs(self):
         rule = self.role["rules"][0]
         self.assertEqual(rule["apiGroups"], ["traefik.io"])
@@ -75,10 +102,20 @@ class ProviderCanaryTests(unittest.TestCase):
         self.assertEqual(self.job["restartPolicy"], "Never")
 
     def test_the_container_is_bounded_and_pinned(self):
-        self.assertEqual(self.container["image"], "registry.k8s.io/kubectl:v1.37.4")
         self.assertIn("requests", self.container["resources"])
         self.assertIn("limits", self.container["resources"])
+        self.assertEqual(self.container["resources"]["limits"]["memory"], "32Mi")
         self.assertEqual(
             self.job["nodeSelector"], {"kubernetes.io/hostname": "nuc0"}
         )
-        self.assertIs(self.container["securityContext"]["allowPrivilegeEscalation"], False)
+        security = self.container["securityContext"]
+        self.assertIs(security["allowPrivilegeEscalation"], False)
+        self.assertIs(security["readOnlyRootFilesystem"], True)
+        self.assertIs(security["runAsNonRoot"], True)
+        self.assertEqual(security["runAsUser"], 65532)
+        self.assertEqual(security["capabilities"]["drop"], ["ALL"])
+        self.assertEqual(security["seccompProfile"]["type"], "RuntimeDefault")
+        # The pod must not wear the router's name label: one selector change in
+        # the upstream chart would otherwise adopt it.
+        labels = self.cronjob["spec"]["jobTemplate"]["spec"]["template"]["metadata"]["labels"]
+        self.assertEqual(labels["app.kubernetes.io/name"], NAME)
