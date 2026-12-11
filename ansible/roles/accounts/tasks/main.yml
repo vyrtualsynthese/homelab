@@ -134,7 +134,7 @@
   ansible.builtin.copy:
     dest: /etc/ssh/sshd_config.d/00-homelab.conf
     content: |
-      # Written by ansible/roles/accounts; an edit here is reverted on the next run.
+      # Written by ansible/roles/accounts and ansible/pi/hosts-pi.sh; an edit here is reverted by the next run of either.
       PasswordAuthentication {{ sshd_password_auth | ternary('yes', 'no') }}
       X11Forwarding no
     owner: root

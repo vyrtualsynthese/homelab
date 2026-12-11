@@ -1228,7 +1228,7 @@ def test_setup_closes_password_logins_with_a_dropin_that_sorts_first(tmp_path):
     dropin = root / SSHD_DROPIN
     assert dropin.is_file()
     assert "PasswordAuthentication no" in dropin.read_text()
-    assert dropin.read_text().startswith("# Written by ansible/pi/hosts-pi.sh")
+    assert dropin.read_text() == rendered_section("rbp1", SSHD_HEADER)
     mode = dropin.stat().st_mode & 0o777
     assert mode == 0o644, oct(mode)
 
@@ -1372,17 +1372,28 @@ def test_render_prints_the_ssh_and_sudo_state():
 
 def test_the_pi_and_the_ansible_layer_write_the_same_ssh_policy():
     """The two records must not drift: the Pis cannot be reached by the layer, so
-    a change to one alone leaves half the fleet on the other."""
-    role = (REPO / "ansible/roles/accounts/tasks/main.yml").read_text()
-    variables = (REPO / "ansible/inventory/group_vars/all.yml").read_text()
-    rendered = rendered_section("rbp0", SSHD_HEADER)
-    assert "sshd_password_auth: false" in variables
-    assert (
-        "PasswordAuthentication {{ sshd_password_auth | ternary('yes', 'no') }}" in role
+    a change to one alone leaves half the fleet on the other. The whole rendered
+    file is compared, because `hosts-pi.sh verify` compares it byte for byte:
+    a header that differs reports DIFFERS after a clean `site.yml` run."""
+    variables = yaml.safe_load(
+        (REPO / "ansible/inventory/group_vars/all.yml").read_text()
     )
-    assert "X11Forwarding no" in role
-    for line in ("PasswordAuthentication no", "X11Forwarding no"):
-        assert line in rendered, line
+    assert variables["sshd_password_auth"] is False, "the role is written to say no"
+    tasks = yaml.safe_load(
+        (REPO / "ansible/roles/accounts/tasks/main.yml").read_text()
+    )
+    content = next(
+        task["ansible.builtin.copy"]["content"]
+        for task in tasks
+        if task.get("ansible.builtin.copy", {}).get("dest")
+        == "/etc/ssh/sshd_config.d/00-homelab.conf"
+    )
+    role = content.replace(
+        "{{ sshd_password_auth | ternary('yes', 'no') }}",
+        "yes" if variables["sshd_password_auth"] else "no",
+    )
+    assert "{{" not in role, "the test knows every Jinja expression the role uses"
+    assert rendered_section("rbp0", SSHD_HEADER) == role
 
 
 def test_the_pi_and_the_ansible_layer_remove_the_same_grant():
