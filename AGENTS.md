@@ -188,7 +188,13 @@ The inventory is [`docs/secrets.md`](docs/secrets.md). The chart that mounts or 
 is the authority on its keys. A missing Secret shows as `CreateContainerConfigError`, not as a
 failed sync.
 
-## 6. Validate before committing (no cluster needed)
+## 6. Validate the rebased tree before the pull request (no cluster needed)
+
+Rebase before you check: `git fetch origin && git rebase origin/develop`, then run everything below
+on that tree. A rebase can bring in a page deletion that this branch still links to, and a check made
+before it passes on a tree the pull request will not carry. That is how a `docs/README.md` row for
+`decisions/README.md` outlived the move to the handbook by one handover. The procedure is
+[`docs/running-it/ship-a-change.md`](docs/running-it/ship-a-change.md#branch-then-the-local-checks).
 
 Render every self-contained chart:
 

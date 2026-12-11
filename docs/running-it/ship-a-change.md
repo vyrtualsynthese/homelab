@@ -1,7 +1,8 @@
 # Ship a change
 
-> **In one line.** Find where the value lives, run the checks, branch from `develop`, open the pull
-> request — then watch the Application pick the commit up and prove it with a status and a pod age.
+> **In one line.** Find where the value lives, branch from `develop`, rebase, run the checks on the
+> rebased tree, open the pull request — then watch the Application pick the commit up and prove it
+> with a status and a pod age.
 >
 > **Use it when** you are changing a chart, a value, a route or a secret and want it on the cluster ·
 > **Verified** 2026-12-10 · **Kind:** how-to
@@ -12,9 +13,9 @@ The commit's journey is [gitops.md](../how-it-works/gitops.md); this page is the
 
 ```mermaid
 flowchart LR
-    E[Edit the chart or values] --> C[Local checks]
-    C --> B[Branch, commit, push]
-    B --> P[Pull request]
+    E[Edit the chart or values] --> B[Branch, rebase onto develop]
+    B --> C[Local checks on the rebased tree]
+    C --> P[Commit, push, pull request]
     P --> M[Merge to develop]
     M --> S[ArgoCD sync]
     S --> V[Verify]
@@ -41,7 +42,21 @@ Four patterns decide where the version lives:
 - **D, wrapper chart** — pins the upstream `version:` in `Chart.yaml` and the image in `values.yaml`;
   both are yours to bump.
 
-## The local checks
+## Branch, then the local checks
+
+`develop` is integration, `main` is production. Neither takes a direct commit: branch from `develop`
+and let the pull request be the record.
+
+Rebase before you check, because a rebase can delete a page this branch still links to:
+
+```bash
+git fetch origin && git rebase origin/develop
+```
+
+When `docs/decisions/` moved to the handbook, a branch that still cited `decisions/README.md` passed
+both `check-docs.sh` and `mkdocs build --strict`; the rebase then landed the deletion, and nothing
+ran again before the handover. Both runs had passed on a tree the pull request never carried. Run the
+checks below on the rebased tree, not before it.
 
 From the chart directory:
 
@@ -69,24 +84,22 @@ uv run --with-requirements hack/tests/requirements.txt python -m pytest -q hack/
 The exposure check is the gate. The last command runs the checker suite against the fixtures under
 `hack/tests/`; its dependencies are declared in `hack/tests/requirements.txt`.
 
-The link checker exits 1 on the known `reference/` forward links until stage 3. The chart contract is
-[charts/README.md](../charts/README.md#checking-a-chart-against-this-list).
+The chart contract is [charts/README.md](../charts/README.md#checking-a-chart-against-this-list).
 
-## Branch, commit, pull request
+## Commit and pull request
 
-`develop` is integration, `main` is production. Neither takes a direct commit: branch from `develop`
-and let the pull request be the record.
+With the checks green on the rebased tree, commit and push:
 
 - One logical change per commit, squashed before review, with an emoji prefix: `🚀` feature, `🐛` fix,
   `⬆️` upgrade, `♻️` refactor, `📝` docs.
-- `git fetch origin && git rebase origin/develop`, then `git push origin <branch>`. Rebase, never
-  merge.
+- `git push origin <branch>`. Rebase, never merge.
 - Open the pull request against `develop`.
 
 A release of `main` is a different pair of merges — `develop` into `main` and then `main` back into
 `develop` — and [Cutting a release](../runbooks/release.md) is that procedure.
 
-The long form — worktrees, handover, review — is [`AGENTS.md`](../../AGENTS.md), §Git workflow.
+The long form — worktrees, handover, review — is [`AGENTS.md`](../../AGENTS.md) §6, "Validate the
+rebased tree before the pull request".
 
 ## Merge and sync
 
