@@ -95,7 +95,7 @@
     "noDataState": "OK",
     "execErrState": "OK",
     "annotations": {
-      "description": "Traefik logged a dynamic-configuration error \u2014 a Middleware, IngressRoute or certificate resolver it could not resolve. The router keeps serving the last good configuration, so the routes may still answer while the object you just applied is not in effect; the log line is the evidence. Read it with `kubectl -n kube-system logs deploy/traefik --tail=100`. This rule counts the router's own configuration-error lines in Loki over 15 minutes, because Traefik v3 exposes no reload-failure counter and advances `traefik_config_last_reload_success` even when part of the configuration fails to build. The old no-successful-reload-in-24-h branch was removed on 2026-11-28: it fired after 29 quiet hours on a healthy router, because a cluster with no route changes legitimately reloads nothing. It does not cover a Helm values file that fails to render, which never reaches Traefik, or an unreachable /metrics endpoint, which ScrapeTargetDown owns.",
+      "description": "Traefik logged a dynamic-configuration error — a Middleware, IngressRoute or certificate resolver it could not resolve. The router keeps serving the last good configuration, so the routes may still answer while the object you just applied is not in effect; the log line is the evidence. Read it with `kubectl -n kube-system logs deploy/traefik --tail=100`. This rule counts the router's own configuration-error lines in Loki over 15 minutes, because Traefik v3 exposes no reload-failure counter and advances `traefik_config_last_reload_success` even when part of the configuration fails to build. The old no-successful-reload-in-24-h branch was removed on 2026-11-28: it fired after 29 quiet hours on a healthy router, because a cluster with no route changes legitimately reloads nothing. It does not cover a Helm values file that fails to render, which never reaches Traefik, or an unreachable /metrics endpoint, which ScrapeTargetDown owns.",
       "summary": "Traefik refused a configuration reload"
     },
     "labels": {
@@ -205,7 +205,7 @@
     "noDataState": "OK",
     "execErrState": "OK",
     "annotations": {
-      "description": "Traefik could not build the CrowdSec plugin at start-up and logged 'Plugins are disabled because an error has occurred.'. The module is a local plugin vendored in cluster/helm/platform/traefik/files/plugins/crowdsec-bouncer-traefik-plugin, so the fault is a bad push: a module edited wrongly, or a ConfigMap items list that no longer matches. `abortOnPluginFailure` is false on purpose, so the rest of the router keeps serving \u2014 but the authentik route names the `crowdsec-appsec` middleware, so it answers 500 while the plugin is gone, and every SSO sign-in with it. Read the error with `kubectl -n kube-system logs deploy/traefik | grep -i plugin`; the recovery is to remove `kube-system-crowdsec-appsec@kubernetescrd` from the authentik route and re-sync, which brings the page back without the WAF. docs/runbooks/crowdsec.md \u00a7 The WAF.",
+      "description": "Traefik could not build the CrowdSec plugin at start-up and logged 'Plugins are disabled because an error has occurred.'. The module is a local plugin vendored in cluster/helm/platform/traefik/files/plugins/crowdsec-bouncer-traefik-plugin, so the fault is a bad push: a module edited wrongly, or a ConfigMap items list that no longer matches. `abortOnPluginFailure` is false on purpose, so the rest of the router keeps serving — but the authentik route names the `crowdsec-appsec` middleware, so it answers 500 while the plugin is gone, and every SSO sign-in with it. Read the error with `kubectl -n kube-system logs deploy/traefik | grep -i plugin`; the recovery is to remove `kube-system-crowdsec-appsec@kubernetescrd` from the authentik route and re-sync, which brings the page back without the WAF. docs/runbooks/crowdsec.md § The WAF.",
       "runbook_url": "https://github.com/vyrtualsynthese/homelab/blob/develop/docs/runbooks/crowdsec.md",
       "summary": "the router is running without the CrowdSec plugin"
     },
@@ -385,6 +385,116 @@
       "summary": "Traefik router {{ $labels.router }}: more than half its requests took over 1 s"
     },
     "labels": {
+      "severity": "warning"
+    },
+    "provenance": "api",
+    "isPaused": false,
+    "notification_settings": null,
+    "record": null,
+    "for": "10m",
+    "keep_firing_for": "0s"
+  },
+  {
+    "id": 105,
+    "uid": "dg6zm6gf9hj40b",
+    "orgID": 1,
+    "folderUID": "homelab",
+    "ruleGroup": "homelab-core",
+    "title": "TraefikProviderNotDelivering",
+    "condition": "C",
+    "data": [
+      {
+        "refId": "A",
+        "queryType": "instant",
+        "relativeTimeRange": {
+          "from": 600,
+          "to": 0
+        },
+        "datasourceUid": "PBFA97CFB590B2093",
+        "model": {
+          "editorMode": "code",
+          "expr": "(time() - traefik_config_last_reload_success > 1800) and on() (time() - kube_cronjob_status_last_successful_time{namespace=\"kube-system\", cronjob=\"traefik-provider-canary\"} < 1800)",
+          "instant": true,
+          "intervalMs": 1000,
+          "maxDataPoints": 43200,
+          "queryType": "instant",
+          "range": false,
+          "refId": "A"
+        }
+      },
+      {
+        "refId": "B",
+        "queryType": "",
+        "relativeTimeRange": {
+          "from": 0,
+          "to": 0
+        },
+        "datasourceUid": "__expr__",
+        "model": {
+          "datasource": {
+            "type": "__expr__",
+            "uid": "__expr__"
+          },
+          "expression": "A",
+          "intervalMs": 1000,
+          "maxDataPoints": 43200,
+          "reducer": "last",
+          "refId": "B",
+          "type": "reduce"
+        }
+      },
+      {
+        "refId": "C",
+        "queryType": "",
+        "relativeTimeRange": {
+          "from": 0,
+          "to": 0
+        },
+        "datasourceUid": "__expr__",
+        "model": {
+          "conditions": [
+            {
+              "evaluator": {
+                "params": [
+                  0
+                ],
+                "type": "gt"
+              },
+              "operator": {
+                "type": "and"
+              },
+              "query": {
+                "params": [
+                  "B"
+                ]
+              },
+              "reducer": {
+                "type": "last"
+              },
+              "type": "query"
+            }
+          ],
+          "datasource": {
+            "type": "__expr__",
+            "uid": "__expr__"
+          },
+          "expression": "B",
+          "intervalMs": 1000,
+          "maxDataPoints": 43200,
+          "refId": "C",
+          "type": "threshold"
+        }
+      }
+    ],
+    "updated": "2026-12-11T21:28:25Z",
+    "noDataState": "OK",
+    "execErrState": "OK",
+    "annotations": {
+      "description": "The router has applied no configuration for 30 minutes while the provider canary succeeded in the last 30 minutes: a Kubernetes provider watch that has stopped delivering. The router keeps serving its last good configuration, so /ping answers and every existing route works — what is missing is the next change: a new IngressRoute never appears, a removed one keeps getting traffic. Traefik v3 publishes no failure counter, and an idle router legitimately reloads nothing, which is why the canary writes a header to a dummy Middleware every ten minutes; the and-on guard keeps a canary that stopped succeeding from paging. Read the canary first: `kubectl -n kube-system get cronjob traefik-provider-canary` and the newest Job under it, then `kubectl -n kube-system get middleware traefik-provider-canary -o yaml` for the last written value. A provider that recovers catches up on its own; a dead watcher needs a router restart.",
+      "summary": "Traefik stopped applying configurations"
+    },
+    "labels": {
+      "board": "card",
       "severity": "warning"
     },
     "provenance": "api",
