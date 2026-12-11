@@ -87,6 +87,7 @@ nav:
       - Renovate: runbooks/renovate.md
       - The GPU stack: runbooks/gpu-operator.md
       - A host's machine check: runbooks/host-machine-check.md
+      - A client REFUSED by Pi-hole: runbooks/pihole-refused.md
       - Cloud monitoring: runbooks/cloud-monitoring.md
       - The alert relay: runbooks/alert-relay.md
       - Add a database: runbooks/postgres-add-database.md

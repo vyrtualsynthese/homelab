@@ -54,6 +54,7 @@ run at least once. Each one's status — proved on a date, or still pending its 
 | [Renovate](../runbooks/renovate.md) | the dependency pull requests stopped, or its token has to be rotated |
 | [The GPU stack](../runbooks/gpu-operator.md) | the GPU disappears from a pod, or Plex stops transcoding |
 | [Cloud monitoring](../runbooks/cloud-monitoring.md) | a `Cloud*` alert fires, or a public name or DNS record changes |
+| [A client REFUSED by Pi-hole](../runbooks/pihole-refused.md) | one host loses DNS and answers `REFUSED` while the rest of the LAN resolves |
 | [The alert relay](../runbooks/alert-relay.md) | Grafana alerts stop reaching the board, or the relay needs rebuilding |
 | [Add a database](../runbooks/postgres-add-database.md) | an application is rebuilt and needs its own role, database and Secrets |
 | [Shape the board](../runbooks/vikunja-board-seed.md) | the board's columns have to be recreated from the tracked seed |
