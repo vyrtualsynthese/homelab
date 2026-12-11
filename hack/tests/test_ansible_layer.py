@@ -273,11 +273,11 @@ def test_the_kernel_list_refuses_to_run_without_a_running_kernel():
 def test_system_removes_the_kernels_autoremove_cannot_be_trusted_with():
     """The static `01autoremove` pattern `^linux-image-[a-z0-9]*-[a-z0-9]*$` stops at
     the first dot of `linux-image-5.15.0-204-generic`, and the dynamic
-    `01autoremove-kernels` is absent on these hosts, so `apt-mark auto` plus
-    `autoremove` left kernels behind: on 2026-11-24 `nas` still held four and `rbp2`
-    eighteen after two clean runs, while the role reported `changed=0`. The removal
-    therefore names the versions, computed on the host, with the running one and the
-    newest kept excluded."""
+    `01autoremove-kernels` is absent on these hosts, so only `linux-image-generic`'s
+    dependency holds the newest image. Marking the rest auto and running `autoremove`
+    left kernels behind anyway: on 2026-11-24 `nas` still held four and `rbp2`
+    eighteen. The removal therefore names the versions, computed on the host, with
+    the running one and the newest kept excluded."""
     text = (ANSIBLE / "roles/system/tasks/main.yml").read_text()
     tasks = yaml.safe_load(text)
     lister = next(t for t in tasks if t.get("register") == "system_kernel_remove")
@@ -296,6 +296,9 @@ def test_system_removes_the_kernels_autoremove_cannot_be_trusted_with():
     assert "kept_bases" in script, (
         "a headers package carries the version without the flavour; it must follow its image"
     )
+    assert "s/^({{ system_kernel_package_families_regex }})-//" in script, (
+        "the alternation holds full family names, so the sed must not add a second `linux-`"
+    )
     assert remover["ansible.builtin.apt"]["purge"] is True
     assert lister["changed_when"] is False and lister["check_mode"] is False
     assert "01autoremove" in text, "the next reader has to know why autoremove is not enough"
@@ -305,10 +308,11 @@ def test_system_removes_the_kernels_autoremove_cannot_be_trusted_with():
 def test_the_kernel_families_are_declared_once():
     """The trim and the manual mark have to agree on what makes up a kernel. A family
     in one list and not the other leaves that package autoremovable again — the bug
-    card #1523 fixed — so there is one list, in the role's defaults."""
-    families = yaml.safe_load((ANSIBLE / "roles/system/defaults/main.yml").read_text())[
-        "system_kernel_package_families"
-    ]
+    card #1523 fixed — so there is one list, in the role's defaults. The sed that
+    strips the prefix is rendered from that same list, and is applied here so a
+    doubled `linux-` prefix cannot pass as a string match."""
+    defaults = yaml.safe_load((ANSIBLE / "roles/system/defaults/main.yml").read_text())
+    families = defaults["system_kernel_package_families"]
     assert families == [
         "linux-image",
         "linux-modules-extra",
@@ -321,8 +325,15 @@ def test_the_kernel_families_are_declared_once():
     for register in ("system_kernel_remove", "system_kernel_mark"):
         task = next(t for t in tasks if t.get("register") == register)
         assert "{% for family in system_kernel_package_families %}" in task["ansible.builtin.shell"]
-    assert text.count("'linux-modules-extra-[0-9]*'") == 0, "no second literal copy of the list"
-
+    regex = "|".join(families)
+    for package, version in (
+        ("linux-image-6.8.0-149-generic", "6.8.0-149-generic"),
+        ("linux-modules-extra-6.8.0-149-generic", "6.8.0-149-generic"),
+        ("linux-headers-6.8.0-149", "6.8.0-149"),
+    ):
+        assert re.sub(rf"^({regex})-", "", package) == version
+    for family in families[1:]:
+        assert f"'{family}-[0-9]*'" not in text, "the glob comes from the shared list"
 
 
 def test_system_marks_the_kernels_it_keeps_manual_before_the_autoremove():
