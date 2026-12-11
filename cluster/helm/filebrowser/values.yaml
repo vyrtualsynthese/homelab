@@ -142,6 +142,26 @@ extraEnv:
         name: filebrowser-oidc
         key: CLIENTSECRET
 
+# authentik must be answering before FileBrowser starts. The app validates its
+# OIDC provider at startup and calls `logger.Fatalf` on any error, so a 503 from
+# authentik is fatal; on a `nuc0` reboot both pods start at once and this one
+# crash-loops until it is deleted (measured 2026-12-10: `[FATAL] Error
+# validating OIDC auth … 503 Service Unavailable`). This init container polls
+# the exact discovery URL the app asks for and holds the pod in `Init:` until it
+# answers 200, so the two start in a known order. A wait longer than ten minutes
+# fails the init container, which is a visible `Init:Error` the kubelet retries
+# — not an app in `CrashLoopBackOff` with a stack trace.
+waitForOidc:
+  enabled: true
+  image: curlimages/curl:8.24.0
+  url: https://authentik.kub.home.ashudev.com/application/o/filebrowser/.well-known/openid-configuration
+  resources:
+    requests:
+      cpu: 1m
+      memory: 8Mi
+    limits:
+      memory: 32Mi
+
 extraVolumes:
   - name: stash-volume
     persistentVolumeClaim:

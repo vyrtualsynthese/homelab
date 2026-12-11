@@ -9,9 +9,9 @@
 # top-level common schema and win. Keep every override in the inner block.
 #
 # The chart's hardcoded base (not ours to set) already provides the Service on
-# port 3456, the config mounted at /etc/vikunja/config.yml, probes on
-# /api/v1/info and podSecurityContext.fsGroup 1000. `ingressRoute:` is our own
-# template, so it stays outside `vikunja:`.
+# port 3456, the config mounted at /etc/vikunja/config.yml, liveness and readiness
+# probes on /api/v1/info (startup off) and podSecurityContext.fsGroup 1000.
+# `ingressRoute:` is our own template, so it stays outside `vikunja:`.
 vikunja:
   vikunja:
     image:
@@ -78,6 +78,44 @@ vikunja:
       prometheus.io/scrape: "true"
       prometheus.io/port: "3456"
       prometheus.io/path: /api/v1/metrics
+
+    # The app connects to PostgreSQL before it opens its listener on :3456, and
+    # the upstream chart points liveness and readiness at the same /api/v1/info
+    # endpoint and leaves the startup probe off. `/api/v1/info` reads no
+    # database, but it cannot answer before the listener exists, so when the
+    # database is still starting — a `nas` reboot, or this pod starting before
+    # `postgres` — liveness killed the container every ~30 s and it never
+    # recovered on its own (measured 2026-12-10, exit 143 / five restarts).
+    #
+    # The split is requirement 13 of docs/charts/README.md:
+    #  - startup on /api/v1/info gives the database up to 10 minutes to arrive
+    #    while liveness is suspended, so a slow start is waited out, not killed;
+    #  - liveness stays on /api/v1/info, which reports the process and never a
+    #    dependency, so a database blip cannot restart the container;
+    #  - readiness moves to /api/v2/health, which pings the database and answers
+    #    500 while it is unreachable — the pod leaves the Service until it is
+    #    back, which is what a dependency failure should do.
+    probes:
+      readiness:
+        enabled: true
+        custom: true
+        spec:
+          httpGet:
+            path: /api/v2/health
+            port: http
+          periodSeconds: 10
+          timeoutSeconds: 1
+          failureThreshold: 3
+      startup:
+        enabled: true
+        custom: true
+        spec:
+          httpGet:
+            path: /api/v1/info
+            port: http
+          periodSeconds: 10
+          timeoutSeconds: 1
+          failureThreshold: 60
 
     # The upstream ingress is a networking.k8s.io/v1 Ingress; this cluster only
     # speaks Traefik CRDs, so the route lives in templates/ingressroute.yaml.
