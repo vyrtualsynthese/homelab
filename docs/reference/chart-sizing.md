@@ -4,7 +4,7 @@
 > confirmed adequate; anything absent sets a request and a limit nobody has checked.
 >
 > **Use it when** you are setting a memory request or limit, or an audit asks which numbers are
-> evidence and which are guesses · **Verified** 2026-11-22 · **Kind:** reference
+> evidence and which are guesses · **Verified** 2026-12-11 · **Kind:** reference
 >
 > **Sources** the Prometheus samples named under each table, read from the cluster
 > `container_memory_working_set_bytes` on the dates in the headings, and the `values.yaml` of each
@@ -23,8 +23,8 @@ Source for the 2026-11-18 pass: the **6 days of history Prometheus retained then
 leave margin), `container_memory_working_set_bytes` (working set — file cache included — not RSS),
 p95 and max per container. The card that asked for this pass said 14 days; the retention is the
 limit, and the window is written into every chart's `values.yaml` so the next reader knows what the
-number covers. The 2026-11-18 drop left the TSDB with **7.7 days** of history by 2026-11-19, so the
-next pass can use a full week. Method: **request = p95**, **limit = peak × 1.5**, CPU request 10–100m
+number covers. The TSDB keeps **90 days** now, so the window a pass uses is what the app has lived,
+bounded by that retention. Method: **request = p95**, **limit = peak × 1.5**, CPU request 10–100m
 and no CPU limit.
 
 The monitoring stack is sized in the same way but recorded with the rest of its facts, in
@@ -120,6 +120,15 @@ seconds across its four workers. It is not in this repo and no chart here
 creates it; it disappeared from the cluster during the pass, and its last
 Prometheus sample is 2026-11-22T02:59Z, so there is nothing left to remove. The
 GPU operator's own NFD (`v0.20.1`, in `gpu-operator`) sets no CPU limit.
+
+## Measured on 2026-12-11
+
+The 16 days since `crowdsec-web-ui` first ran on 2026-11-25, the same method as
+the earlier passes.
+
+| Chart | p95 / peak | Request was → now | Limit was → now | Why |
+|---|---|---|---|---|
+| `security/crowdsec-web-ui` | 374Mi / 389Mi | 128Mi → **384Mi** | 512Mi → **640Mi** | First measurement since the app's first day. The old 128Mi request was 34 % of p95 and the old 512Mi limit 1.3× the peak, below the method's 1.5×; the new limit is peak × 1.5 (583.5Mi) rounded up |
 
 ## Enforced by the method, not by these numbers
 

@@ -615,7 +615,8 @@ documents no log-level variable, so container logs stay at its default and the a
 (`[audit]` JSON lines on every decision change) is the record instead; that is written next to `env`
 in the values. It runs as uid 1000, the image's own `node` user, on a fresh claim, so no `chown` on
 the node was needed; the claim is 1Gi rather than 128Mi because it mirrors a 168h alert lookback.
-Sizing is unmeasured until the first night: 20m/128Mi requested, 512Mi limit.
+Sizing was measured on 2026-12-11 over the 16 days since its first run: p95 374Mi, peak 389Mi, so
+20m/384Mi is requested and the limit 640Mi; the row is in [`chart-sizing.md`](chart-sizing.md).
 
 ### backup
 
