@@ -15,6 +15,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import textwrap
 import unittest
 
 import yaml
@@ -144,6 +145,20 @@ class ChartTests(unittest.TestCase):
     def test_the_deprecated_blocklist_key_is_gone(self):
         config = yaml.safe_load(self.crowdsec["config"]["config.yaml.local"])
         self.assertNotIn("capi_whitelists_path", config["api"]["server"])
+
+    def test_the_runbook_records_the_allowlist_the_postoverflow_names(self):
+        # The allowlist lives in the LAPI database, so the runbook is the git
+        # record of what it must contain. This fails when either list changes
+        # alone, which is the only way the two can drift silently.
+        post = yaml.safe_load(
+            self.crowdsec["config"]["postoverflows"]["s01-whitelist"]["whitelist-lan.yaml"]
+        )["whitelist"]
+        text = (ROOT / "docs/runbooks/crowdsec.md").read_text()
+        blocks = re.findall(r"^[ \t]*```yaml\n(.*?)^[ \t]*```", text, re.S | re.M)
+        records = [b for b in blocks if "allowlist: homelab-lan" in b]
+        self.assertEqual(len(records), 1)
+        record = yaml.safe_load(textwrap.dedent(records[0]))
+        self.assertEqual(set(record["values"]), set(post["ip"]) | set(post["cidr"]))
 
     def test_the_engine_does_not_share_custom_or_tainted_alerts(self):
         # The official hub scenarios still leave — that is how the full list is

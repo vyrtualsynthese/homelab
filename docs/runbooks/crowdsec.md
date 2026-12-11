@@ -8,8 +8,9 @@
 > **Use it when** a chatty address is being refused, a legitimate visitor was banned, the sign-in
 > page is being hammered, a WAF alert needs reading, or the `SecurityStackBlind` alert says the stack
 > has stopped seeing anything · **Verified** partly: proof 5 ran on 2026-11-27 and was re-checked on
-> 2026-12-08, proofs 8 and 9 on 2026-12-10, the reboot recovery on 2026-12-05, the `firewall` key
-> rotation on 2026-12-10; proofs 1–4, 6 and 7 have not · **Kind:** how-to
+> 2026-12-08, then migrated to the centralized allowlist on 2026-12-11, proofs 8 and 9 on 2026-12-10,
+> the reboot recovery on 2026-12-05, the `firewall` key rotation on 2026-12-10; proofs 1–4, 6 and 7
+> have not · **Kind:** how-to
 >
 > **Sources** `cluster/helm/security/crowdsec/values.yaml`, `cluster/helm/authentik/values.yaml`
 > (the server's log level), `cluster/helm/platform/traefik/values.yaml` and
@@ -18,9 +19,10 @@
 > `ansible/roles/crowdsec/tasks/main.yml`, `ansible/roles/crowdsec/templates/bouncer.yaml.j2`,
 > `cluster/helm/monitoring/prometheus/values.yaml`
 
-**Status: pending — proof 5 was run on 2026-11-27 and re-checked on 2026-12-08, and proofs 8 and 9
-on 2026-12-10; proofs 1–4, 6 and 7 have not been run. The `firewall` key rotation was run end to end
-on 2026-12-10; the `traefik` half has not.**
+**Status: pending — proof 5 was run on 2026-11-27, re-checked on 2026-12-08 and migrated to the
+centralized allowlist on 2026-12-11, and proofs 8 and 9 on 2026-12-10; proofs 1–4, 6 and 7 have not
+been run. The `firewall` key rotation was run end to end on 2026-12-10; the `traefik` half has
+not.**
 
 Four pieces do the work. The **agent** reads logs and turns a pattern it recognises into a
 **decision** (CrowdSec's instruction to refuse one address for a while). The **LAPI** (CrowdSec's
@@ -44,7 +46,7 @@ AppSec run on `nas` because the LAPI's SQLite is state, and `nas` is where state
 | What the agent reads | `/var/log/traefik/access.log` on `streaming`, and the authentik pods' CRI files under `/var/log/pods` on `nuc0` | `kubectl -n security exec ds/crowdsec-agent -- cat /etc/crowdsec/acquis.yaml`; `cscli metrics` on the same pod lists the sources it parsed |
 | Decisions | LAPI's SQLite, `local-path` claim on `nas` | `kubectl -n security exec deploy/crowdsec-lapi -- cscli decisions list` |
 | Whether CAPI is registered, and when it last pulled | the LAPI | `kubectl -n security exec deploy/crowdsec-lapi -- cscli capi status` for the registration; `cs_capi_last_pull_timestamp` in Prometheus for the pull, which reads `0` on a new pod until its first pull — a restart does not cost the identity, only that reading |
-| What the blocklist may never insert | `capi_whitelists.yaml`, mounted at `/etc/crowdsec_data/capi_whitelists.yaml` | `kubectl -n security exec deploy/crowdsec-lapi -- cat /etc/crowdsec_data/capi_whitelists.yaml`; the LAPI log's `loaded capi whitelist from …` line says whether the engine read it |
+| What the blocklist may never insert | the centralized allowlist `homelab-lan`, in the LAPI database | `kubectl -n security exec deploy/crowdsec-lapi -- cscli allowlists inspect homelab-lan`; the eight values are recorded under proof 5 below and pinned by a test |
 | Bans, as the kernel has them | `nftables` on `streaming`, table `crowdsec` | `nft list set ip crowdsec crowdsec-blacklists` |
 | Bouncer | host service on `streaming` | `systemctl status crowdsec-firewall-bouncer` |
 | Ban count, and the bouncer's liveness | the bouncer's own listener | `curl -s http://127.0.0.1:60601/metrics \| grep fw_bouncer_banned_ips` |
@@ -94,37 +96,77 @@ the burst in proof 3 come from a LAN machine.
    LAPI's decisions and rebuilds the same set, which is the half a naive `nft` script would lose.
 5. **The blocklist cannot reach the LAN.** Two checks, the filter first, because a list with nothing
    local in it passes the second one for the wrong reason.
-   `kubectl -n security logs deploy/crowdsec-lapi | grep 'loaded capi whitelist'` prints
-   `loaded capi whitelist from /etc/crowdsec_data/capi_whitelists.yaml: 4 IPs, 4 CIDRs`, with a
-   deprecation warning beside it — the key is deprecated upstream, not removed, and it is the only
-   control that keeps a blocklist address out of the table. No such line means the file is mounted
-   and ignored. Then `cscli decisions list --origin CAPI -o json` names addresses, and none of them
-   falls in `192.168.1.0/24`, `10.8.0.0/24`, `10.42.0.0/16` or `10.43.0.0/16` — the LAN, the tunnel,
-   the pods and the services; `nft list set ip crowdsec crowdsec-blacklists` holds the same
-   addresses and no local one. A decision already in the table is *not* retroactively removed, which
-   is why the check reads the list and not a count.
+   `kubectl -n security exec deploy/crowdsec-lapi -- cscli allowlists inspect homelab-lan` names the
+   eight values — the four node addresses and the four ranges. That list is the filter: a blocklist
+   address in it never enters the table. The list lives in the LAPI database (`crowdsec.db`), not a
+   file on disk, so there is no `loaded capi whitelist` log line any more; the `inspect` output is
+   the proof it exists. Then `cscli decisions list --origin CAPI --limit 0 -o json` names addresses,
+   and none of them falls in `192.168.1.0/24`, `10.8.0.0/24`, `10.42.0.0/16` or `10.43.0.0/16` — the
+   LAN, the tunnel, the pods and the services; `nft list set ip crowdsec crowdsec-blacklists` holds
+   the same addresses and no local one. The JSON is a list of alert objects each holding a
+   `decisions` array, so flatten it before checking, and `--limit 0` is required (the default is
+   100). A decision already in the table is *not* retroactively removed, which is why the check
+   reads the list and not a count.
 
-   **2026-11-27 — proved.** `kubectl -n security logs deploy/crowdsec-lapi | grep 'loaded capi
-   whitelist'` printed `loaded capi whitelist from /etc/crowdsec_data/capi_whitelists.yaml: 4 IPs,
-   4 CIDRs`, with the deprecation warning beside it. The same grep before the config was corrected
-   printed nothing, while the first pull had already inserted 15,000 entries unfiltered — which is
-   why this line, and not the list, is the check that the file is read at all. The list then answered
-   `no guarded address` for all four ranges, and `fw_bouncer_banned_ips{origin="CAPI"}` stood at
-   14,653.
+   The allowlist is the git record's subject, not its storage: the eight values are written here,
+   and a test fails when they disagree with the postoverflow whitelist in `values.yaml`. A restore of
+   `crowdsec-db-pvc` keeps them, because the nightly backup copies `crowdsec.db`; re-create them after
+   a rebuild from an empty claim.
 
-   **2026-12-08 — one week on, still held.** The LAPI had been up five days, so its startup line was
-   gone to log rotation; a `kubectl -n security rollout restart deploy/crowdsec-lapi` re-emitted it
-   and the fresh pod printed `loaded capi whitelist from /etc/crowdsec_data/capi_whitelists.yaml:
-   4 IPs, 4 CIDRs`, then `crowdsecurity/community-blocklist : added 15000 entries, deleted 14982
-   entries`. `cs_features{feature="capi"}` read `1` on the LAPI pod, `cs_capi_last_pull_timestamp`
-   advanced every two hours (re-checked over 48 h before the restart, and repopulated at the first
-   pull after it), `sum by (origin) (cs_active_decisions)` still named `CAPI`, and
-   `cscli decisions list --origin CAPI -o json` held 15,171 addresses with none in `192.168.1.0/24`,
-   `10.8.0.0/24`, `10.42.0.0/16` or `10.43.0.0/16`. `fw_bouncer_banned_ips{origin="CAPI"}` read
-   14,555 on the bouncer's `60601` listener. The `nft list set` read on `streaming` was not
-   repeated — the host name did not resolve from the laptop — but the bouncer's own exported count
-   is scraped from that same process. `cluster/helm/security/crowdsec/values.yaml` still carries the
-   path and the four ranges, so no rollback had happened.
+   ```yaml
+   allowlist: homelab-lan
+   description: "never create a decision for the LAN, the tunnel, the pods or a node"
+   values:
+     - 192.168.1.41
+     - 192.168.1.27
+     - 192.168.1.46
+     - 192.168.1.48
+     - 192.168.1.0/24
+     - 10.8.0.0/24
+     - 10.42.0.0/16
+     - 10.43.0.0/16
+   ```
+
+   ```bash
+   kubectl -n security exec deploy/crowdsec-lapi -- cscli allowlists create homelab-lan \
+     -d "never create a decision for the LAN, the tunnel, the pods or a node"
+   kubectl -n security exec deploy/crowdsec-lapi -- cscli allowlists add homelab-lan \
+     192.168.1.41 192.168.1.27 192.168.1.46 192.168.1.48 \
+     192.168.1.0/24 10.8.0.0/24 10.42.0.0/16 10.43.0.0/16 \
+     -d "the operator's own network"
+   ```
+
+   **The cost, stated.** An allowlisted address also skips AppSec (the WAF) and bot detection
+   entirely, not only the blocklist insert. This is the accepted trade of
+   [the 2026-12-11 decision](../superpowers/specs/2026-12-11-crowdsec-centralized-allowlists-design.md):
+   the LAN is already whitelisted from bans, and the WAF's threat model is the public sign-in route
+   from outside. The postoverflow whitelist stays as the source-side control and the address test.
+
+   **2026-11-27 — proved (before the migration).** `kubectl -n security logs deploy/crowdsec-lapi |
+   grep 'loaded capi whitelist'` printed `loaded capi whitelist from
+   /etc/crowdsec_data/capi_whitelists.yaml: 4 IPs, 4 CIDRs`, with the deprecation warning beside it.
+   The same grep before the config was corrected printed nothing, while the first pull had already
+   inserted 15,000 entries unfiltered — which is why this line, and not the list, was the check that
+   the file was read at all. The list then answered `no guarded address` for all four ranges, and
+   `fw_bouncer_banned_ips{origin="CAPI"}` stood at 14,653.
+
+   **2026-12-08 — one week on, still held (before the migration).** The LAPI had been up five days,
+   so its startup line was gone to log rotation; a `kubectl -n security rollout restart
+   deploy/crowdsec-lapi` re-emitted it and the fresh pod printed `loaded capi whitelist from
+   /etc/crowdsec_data/capi_whitelists.yaml: 4 IPs, 4 CIDRs`, then `crowdsecurity/community-blocklist :
+   added 15000 entries, deleted 14982 entries`. `cs_features{feature="capi"}` read `1` on the LAPI
+   pod, `cs_capi_last_pull_timestamp` advanced every two hours (re-checked over 48 h before the
+   restart, and repopulated at the first pull after it), `sum by (origin) (cs_active_decisions)`
+   still named `CAPI`, and `cscli decisions list --origin CAPI -o json` held 15,171 addresses with
+   none in `192.168.1.0/24`, `10.8.0.0/24`, `10.42.0.0/16` or `10.43.0.0/16`.
+   `fw_bouncer_banned_ips{origin="CAPI"}` read 14,555 on the bouncer's `60601` listener. The `nft
+   list set` read on `streaming` was not repeated — the host name did not resolve from the laptop —
+   but the bouncer's own exported count is scraped from that same process.
+
+   **2026-12-11 — migrated to the allowlist.** `cscli allowlists create homelab-lan` then `cscli
+   allowlists add homelab-lan …` reported `added 8 values`; `cscli allowlists inspect homelab-lan`
+   listed all eight; `cscli decisions list --origin CAPI --limit 0 -o json` held 15,508 decisions,
+   none in the four ranges.
 6. **A failed sign-in becomes a decision.** From an address outside the LAN — the same mobile-data
    phone — sign in to `https://authentik.kub.home.ashudev.com` six times with the wrong password,
    inside about a minute. Six rather than five: the scenario's bucket holds five and leaks one every
@@ -219,8 +261,9 @@ the burst in proof 3 come from a LAN machine.
 
 ## When these were last run
 
-Proof 5 was run on 2026-11-27 and re-checked a week later, on 2026-12-08, and proofs 8 and 9 on
-2026-12-10, each with its command and its output under it. Proofs 1–4, 6 and 7 have not been run, so
+Proof 5 was run on 2026-11-27 and re-checked a week later, on 2026-12-08, then migrated to the
+centralized allowlist and re-proved on 2026-12-11, and proofs 8 and 9 on 2026-12-10, each with its
+command and its output under it. Proofs 1–4, 6 and 7 have not been run, so
 apart from those three nothing above has been observed on this cluster: it is what the code is meant
 to do, not a record of a ban. When the others are run, the operator writes one dated line per proof
 under the list above with the command and the output it gave, and the shelf row's status becomes
