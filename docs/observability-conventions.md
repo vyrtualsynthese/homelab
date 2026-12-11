@@ -132,9 +132,9 @@ window. Neither probe
 reads it, on purpose. A liveness probe that does turns a Loki outage into a restart of the one
 component that has to stay up and retry; a readiness probe that does removes the pod from
 `fluent-bit.monitoring.svc`, which is where Prometheus reads the retry counters. Upstream defaults
-liveness to a GET on `/`; both probes here are a TCP connect to the same port. Delivery is the
-rules' business: `FluentBitDroppingLogs` reads `fluentbit_output_retries_failed_total`, and
-`ScrapeTargetDown` notices a shipper that has gone.
+liveness to a GET on `/`; both probes here GET `/` too, so the kubelet only checks that the HTTP
+server answers. Delivery is the rules' business: `FluentBitDroppingLogs` reads
+`fluentbit_output_retries_failed_total`, and `ScrapeTargetDown` notices a shipper that has gone.
 
 The 2026-12-10/11 failure is why this is written down. `rbp2`'s shipper restarted 103 times in seven
 hours. `in_systemd_collect()` (`plugins/in_systemd/systemd.c` in 5.2.1) seeks the journal's **head**
