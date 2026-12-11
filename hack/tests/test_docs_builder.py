@@ -876,8 +876,10 @@ class DocsBuilderTest(unittest.TestCase):
                 "failures": self.build.FAILURE_LIMIT,
             }
             self.assertEqual(
-                self.build.decide(
-                    "ghost", "develop", published_before, full=False
+                self.build.classify(
+                    self.build.probe_head("ghost", "develop", published_before),
+                    published_before,
+                    full=False,
                 ).action,
                 "build",
                 "a pair whose site disappeared must not wait for its head to move",
@@ -887,20 +889,25 @@ class DocsBuilderTest(unittest.TestCase):
                 published_before, built_at=None, detail="mkdocs refused"
             )
             self.assertEqual(
-                self.build.decide("ghost", "main", never_published, full=False).action,
+                self.build.classify(
+                    self.build.probe_head("ghost", "main", never_published),
+                    never_published,
+                    full=False,
+                ).action,
                 "skip",
                 "a pair that never published keeps its backoff",
             )
         finally:
             self.build.head_sha = original
 
-    def test_decide_is_the_probe_classified_against_a_layout(self) -> None:
-        """The split must not change any answer the old function gave.
+    def test_a_probed_head_is_classified_the_same_way_under_every_layout(
+        self,
+    ) -> None:
+        """A head is probed once and the answer does not vary with the layout.
 
-        `decide` is what every existing caller and test goes through, so its
-        answers are pinned against literal expectations rather than against
-        itself: comparing `decide` to `classify(probe_head(...))` would only
-        compare the composition with its own definition.
+        The answers are pinned against literal expectations: what is asserted is
+        what `classify` decides once the head is known, which is the only
+        question left now that `main` plans a run.
         """
         original = self.build.head_sha
         self.build.head_sha = lambda repo, ref, etag: ("sha1", "etag1", "changed")
@@ -921,9 +928,7 @@ class DocsBuilderTest(unittest.TestCase):
             # A moved head is rebuilt whichever shape is in play, and the site is
             # there, so `lost` must not fire for either layout.
             for layout in (None, {}, {"repo": ["main"]}, {"repo": ["main", "develop"]}):
-                decision = self.build.decide(
-                    "repo", "main", stored, False, False, layout
-                )
+                decision = self.build.classify(head, stored, False, False, layout)
                 self.assertEqual(decision.action, "build")
                 self.assertEqual((decision.sha, decision.etag), ("sha1", "etag1"))
 
@@ -933,8 +938,8 @@ class DocsBuilderTest(unittest.TestCase):
             head = self.build.probe_head("repo", "main", stored)
             self.assertEqual(head.sha, "sha0", "a 304 keeps the recorded sha")
             self.assertEqual(
-                self.build.decide(
-                    "repo", "main", stored, False, False, {"repo": ["main"]}
+                self.build.classify(
+                    head, stored, False, False, {"repo": ["main"]}
                 ).action,
                 "skip",
             )
