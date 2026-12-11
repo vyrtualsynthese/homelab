@@ -223,7 +223,21 @@ prints `changed=0` on a host that already matches.
   `default-src 'none'` policy with per-directive allowlists), and it is reverted to the default in
   the panel. `dns.bogusPriv` was false, which forwards PTR queries for private ranges
   `dns.revServers` does not name — the VPN ranges — to DNS4EU instead of answering them locally; it
-  is reverted too. A reflash starts at both defaults anyway.
+  is reverted too. A reflash does **not** start at both defaults: it restores the `pihole.toml` the
+  backup holds, so a copy taken before either revert brings both values back, and the parity check
+  names them after the restore. Revert them with the panel's own CLI, on the host:
+
+  ```bash
+  docker exec pihole pihole-FTL --config dns.bogusPriv true
+  headers=$(cat <<'EOF'
+  ["X-DNS-Prefetch-Control: off","Content-Security-Policy: default-src 'none'; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; img-src 'self'; manifest-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; form-action 'self'","X-Frame-Options: DENY","X-XSS-Protection: 0","X-Content-Type-Options: nosniff","Referrer-Policy: strict-origin-when-cross-origin"]
+  EOF
+  )
+  docker exec pihole pihole-FTL --config webserver.headers "$headers"
+  ```
+
+  The headers take the JSON array form: the `;`-separated form the environment uses cannot carry a
+  CSP, whose directives are themselves separated by `;`.
 - **The resolvers point at both Pis**, `192.168.1.22` then `192.168.1.38`, on both hosts. Never
   `127.0.0.1`: a container cannot reach the host's loopback, and a host that asked itself would have
   no resolver at all when the stack was down. Never `1.1.1.1`, and never any other public resolver
