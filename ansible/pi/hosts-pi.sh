@@ -460,7 +460,7 @@ desired_sync_service() {
 # main file. Ours sorts ahead of it, which is what makes `no` the answer.
 desired_sshd_dropin() {
     cat <<'EOF'
-# Written by ansible/pi/hosts-pi.sh; an edit here is reverted on the next setup.
+# Written by ansible/roles/accounts and ansible/pi/hosts-pi.sh; an edit here is reverted by the next run of either.
 PasswordAuthentication no
 X11Forwarding no
 EOF
