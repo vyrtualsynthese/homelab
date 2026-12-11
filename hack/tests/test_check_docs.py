@@ -187,5 +187,157 @@ class BannerTests(unittest.TestCase):
             self.assertEqual(check_docs.banner_problems([root / "AGENTS.md"], root), [])
 
 
+ROUTES = """# Routes
+
+## Internal over TLS (2)
+
+| Host | Application | Namespace | Gate | TLS | Public? |
+|---|---|---|---|---|---|
+| `grafana.kub.internal` | grafana | `monitoring` | `lan-only` | internal CA | no |
+| `legacy.kub.local` | legacy | `monitoring` | `lan-only` | internal CA | no |
+
+## Internal without TLS (1)
+
+| Host | Application | Namespace | Gate | TLS | Public? |
+|---|---|---|---|---|---|
+| `pgadmin.kub.internal` | pgadmin | `databases` | `lan-only` | none | no |
+"""
+
+
+class TlsHttpTests(unittest.TestCase):
+    def test_a_live_page_calling_a_tls_host_over_http_is_reported(self):
+        with temp_tree(
+            {
+                "docs/reference/routes.md": ROUTES,
+                "docs/runbooks/a.md": "Run it:\n\n```bash\ncurl http://grafana.kub.internal/api/v1/query\n```\n",
+            }
+        ) as root:
+            self.assertEqual(
+                check_docs.tls_http_problems(root),
+                ["docs/runbooks/a.md:4: http://grafana.kub.internal"],
+            )
+
+    def test_the_https_call_is_not_reported(self):
+        with temp_tree(
+            {
+                "docs/reference/routes.md": ROUTES,
+                "docs/runbooks/a.md": "```bash\ncurl https://grafana.kub.internal/api\n```\n",
+            }
+        ) as root:
+            self.assertEqual(check_docs.tls_http_problems(root), [])
+
+    def test_a_host_the_page_lists_as_plain_http_is_not_reported(self):
+        with temp_tree(
+            {
+                "docs/reference/routes.md": ROUTES,
+                "docs/runbooks/a.md": "```bash\ncurl http://pgadmin.kub.internal/browser/\n```\n",
+            }
+        ) as root:
+            self.assertEqual(check_docs.tls_http_problems(root), [])
+
+    def test_a_kub_local_legacy_name_waits_for_card_936(self):
+        with temp_tree(
+            {
+                "docs/reference/routes.md": ROUTES,
+                "docs/runbooks/a.md": "```bash\ncurl http://legacy.kub.local/\n```\n",
+            }
+        ) as root:
+            self.assertEqual(check_docs.tls_http_problems(root), [])
+
+    def test_a_superpowers_plan_is_not_scanned(self):
+        with temp_tree(
+            {
+                "docs/reference/routes.md": ROUTES,
+                "docs/superpowers/plans/p.md": "```bash\ncurl http://grafana.kub.internal/\n```\n",
+            }
+        ) as root:
+            self.assertEqual(check_docs.tls_http_problems(root), [])
+
+    def test_a_record_page_is_history_and_is_not_scanned(self):
+        with temp_tree(
+            {
+                "docs/reference/routes.md": ROUTES,
+                "docs/runbooks/first-start.md": (
+                    "> **In one line.** x\n> **Kind:** record\n\n"
+                    "```bash\ncurl http://grafana.kub.internal/\n```\n"
+                ),
+            }
+        ) as root:
+            self.assertEqual(check_docs.tls_http_problems(root), [])
+
+    def test_a_chart_readme_is_scanned(self):
+        with temp_tree(
+            {
+                "docs/reference/routes.md": ROUTES,
+                "cluster/helm/a/b/Chart.yaml": "apiVersion: v2\n",
+                "cluster/helm/a/b/README.md": "```bash\ncurl http://grafana.kub.internal/\n```\n",
+            }
+        ) as root:
+            self.assertEqual(
+                check_docs.tls_http_problems(root),
+                ["cluster/helm/a/b/README.md:2: http://grafana.kub.internal"],
+            )
+
+    def test_a_readme_outside_a_chart_is_not_scanned(self):
+        with temp_tree(
+            {
+                "docs/reference/routes.md": ROUTES,
+                "cluster/helm/monitoring/grafana/export/x/README.md": (
+                    "```bash\ncurl http://grafana.kub.internal/\n```\n"
+                ),
+            }
+        ) as root:
+            self.assertEqual(check_docs.tls_http_problems(root), [])
+
+    def test_a_redirect_probe_is_allowed(self):
+        with temp_tree(
+            {
+                "docs/reference/routes.md": ROUTES,
+                "docs/runbooks/a.md": (
+                    "```bash\n"
+                    "curl -sI http://grafana.kub.internal/ | grep -i '^location'\n"
+                    "curl -s -o /dev/null -w '%{http_code}' http://grafana.kub.internal/\n"
+                    "```\n"
+                ),
+            }
+        ) as root:
+            self.assertEqual(check_docs.tls_http_problems(root), [])
+
+    def test_prose_and_inline_code_are_not_scanned(self):
+        with temp_tree(
+            {
+                "docs/reference/routes.md": ROUTES,
+                "docs/runbooks/a.md": "Call `http://grafana.kub.internal/` only outside a fence.\n",
+            }
+        ) as root:
+            self.assertEqual(check_docs.tls_http_problems(root), [])
+
+    def test_a_host_followed_by_a_full_stop_is_still_reported(self):
+        with temp_tree(
+            {
+                "docs/reference/routes.md": ROUTES,
+                "docs/runbooks/a.md": "```bash\n# the old address was http://grafana.kub.internal.\n```\n",
+            }
+        ) as root:
+            self.assertEqual(
+                check_docs.tls_http_problems(root),
+                ["docs/runbooks/a.md:2: http://grafana.kub.internal"],
+            )
+
+    def test_an_xargs_i_is_not_a_head_probe(self):
+        with temp_tree(
+            {
+                "docs/reference/routes.md": ROUTES,
+                "docs/runbooks/a.md": (
+                    "```bash\nfind . | xargs -I {} curl http://grafana.kub.internal/{}\n```\n"
+                ),
+            }
+        ) as root:
+            self.assertEqual(
+                check_docs.tls_http_problems(root),
+                ["docs/runbooks/a.md:2: http://grafana.kub.internal"],
+            )
+
+
 if __name__ == "__main__":
     unittest.main()

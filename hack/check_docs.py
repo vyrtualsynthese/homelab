@@ -1,9 +1,13 @@
 """Check the documentation rules that a script can hold.
 
-Five checks, each returning a list of `"<path>: <message>"` problems:
+Each check returns a list of `"<path>: <message>"` problems:
 
     references   every `docs/*.md` path cited anywhere in the repository exists
     nav          every page under `docs/` is in `mkdocs.yml`, and every entry resolves
+    catalogue    the applications table names exactly the live Applications
+    secrets      no page holds a secret value
+    banner       a page this change touches opens with its five-line banner
+    tls-http     no recipe calls a host the routes page serves over TLS as `http://`
 
     hack/check_docs.py                       every check
     hack/check_docs.py --only references
@@ -235,11 +239,107 @@ def changed_pages(root: pathlib.Path, base: str = "origin/develop") -> list[path
     return [root / line for line in diff.stdout.splitlines() if line.strip().endswith(".md")]
 
 
+ROUTES_PAGE = "docs/reference/routes.md"
+ROUTE_ROW_RE = re.compile(r"^\|\s*`([^`]+)`\s*\|")
+FENCE_RE = re.compile(r"^\s*(?:```|~~~)")
+HEAD_RE = re.compile(r"(?<!\S)-[A-Za-z]*I(?=[\s\"']|$)|--head\b")
+DEVNULL_RE = re.compile(r"-o\s*/dev/null\b")
+STATUS_FORMAT_RE = re.compile(r"%\{(?:http_code|http_redirect|redirect_url)\}")
+GREP_STATUS_RE = re.compile(r"(?i)\bgrep\b[^\n]*\b(?:http|location)\b")
+KUB_LOCAL = ".kub.local"
+
+
+def tls_hosts(root: pathlib.Path) -> set[str]:
+    """The hosts the generated routes page serves over TLS: every row whose `TLS` cell is not `none`."""
+    page = root / ROUTES_PAGE
+    if not page.is_file():
+        return set()
+    hosts: set[str] = set()
+    for line in page.read_text(encoding="utf-8").splitlines():
+        match = ROUTE_ROW_RE.match(line)
+        if not match:
+            continue
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        tls = cells[4] if len(cells) > 4 else ""
+        if tls and tls.lower() != "none":
+            hosts.add(match.group(1))
+    return hosts
+
+
+def _historical(text: str) -> bool:
+    """A record or a snapshot is history and is not edited, so a stale `http://` in it is not a defect."""
+    match = KIND_RE.search(text)
+    if not match:
+        return False
+    kind = match.group(1).lower()
+    return "record" in kind or "snapshot" in kind
+
+
+def _scanned_pages(root: pathlib.Path):
+    """Live documentation pages and chart READMEs: where a recipe is meant to be run today."""
+    docs = root / "docs"
+    if docs.is_dir():
+        for path in sorted(docs.rglob("*.md")):
+            relative = path.relative_to(root).as_posix()
+            if relative.startswith("docs/superpowers/"):
+                continue
+            yield path
+    charts = root / "cluster" / "helm"
+    if charts.is_dir():
+        for path in sorted(charts.rglob("README.md")):
+            if (path.parent / "Chart.yaml").is_file():
+                yield path
+
+
+def _redirect_probe(line: str) -> bool:
+    """A curl that asks for the status or the headers alone is checking the redirect, not calling the route.
+
+    The flag is read after `curl` so an `xargs -I` on the same line is not mistaken for a HEAD request.
+    """
+    start = line.find("curl")
+    if start < 0:
+        return False
+    args = line[start:]
+    if HEAD_RE.search(args) or DEVNULL_RE.search(args):
+        return bool(STATUS_FORMAT_RE.search(args) or GREP_STATUS_RE.search(args))
+    return False
+
+
+def tls_http_problems(root: pathlib.Path) -> list[str]:
+    """A fenced recipe that calls a TLS host as `http://` breaks: the plain entry point only redirects."""
+    problems: list[str] = []
+    hosts = {host for host in tls_hosts(root) if not host.endswith(KUB_LOCAL)}
+    if not hosts:
+        return problems
+    patterns = {
+        host: re.compile(r"(?i)http://" + re.escape(host) + r"(?=[/:?#\s\"'`,.)>]|$)")
+        for host in hosts
+    }
+    for path in _scanned_pages(root):
+        relative = path.relative_to(root).as_posix()
+        text = path.read_text(encoding="utf-8")
+        if relative.startswith("docs/") and _historical(text):
+            continue
+        in_fence = False
+        for number, line in enumerate(text.splitlines(), start=1):
+            if FENCE_RE.match(line):
+                in_fence = not in_fence
+                continue
+            if not in_fence or _redirect_probe(line):
+                continue
+            for host, pattern in patterns.items():
+                if pattern.search(line):
+                    problems.append(f"{relative}:{number}: http://{host}")
+                    break
+    return problems
+
+
 CHECKS = {
     "references": reference_problems,
     "nav": nav_problems,
     "catalogue": catalogue_problems,
     "secrets": secret_problems,
+    "tls-http": tls_http_problems,
 }
 
 

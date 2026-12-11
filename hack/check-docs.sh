@@ -6,7 +6,7 @@
 #
 # 1. gen_docs.py --check     every generated page still matches its source
 # 2. check_docs_links.py     every relative link between pages resolves
-# 3. check_docs.py           cited paths, nav, banner, catalogue, secrets
+# 3. check_docs.py           cited paths, nav, banner, catalogue, secrets, TLS routes called over http
 # 4. check_docs_staleness.py pages older than their sources (report only, never fails)
 #
 # Exit: 0 clean, 1 a check reported.

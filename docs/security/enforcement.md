@@ -4,7 +4,7 @@
 > shows whether it still holds — and the three that have no command say so.
 >
 > **Use it when** you want to check a claim rather than trust it, or you are changing something a
-> guarantee rests on · **Verified** 2026-11-22 · **Kind:** reference
+> guarantee rests on · **Verified** 2026-12-11 · **Kind:** reference
 >
 > **Sources** `hack/check_exposure.py`, `hack/check-exposure.sh`, `hack/check-app-version.sh`,
 > `hack/check_docs.py`, `kubectl/mcp-readonly-rbac.yaml`, `docs/how-it-works/network.md`,
@@ -26,6 +26,7 @@ Each one prints nothing, or a short list, when the guarantee holds.
 | Every image is pinned to a version | the `image.tag` in each chart, and the `appVersion` beside it | `hack/check-app-version.sh` |
 | Agents read the cluster and cannot write it | the `view` role plus read-only objects, bound to `kube-system/opencode-mcp`, **and** the `opencode` wrapper's `KUBECONFIG` default that makes a tool shell use that account — the RBAC alone cannot make a shell use it | `kubectl auth whoami` in a session shell, then `kubectl auth can-i --list --as=system:serviceaccount:kube-system:opencode-mcp -n kube-system` |
 | The docs cannot drift from their sources | `hack/check-docs.sh` | `hack/check-docs.sh --base origin/develop` |
+| A recipe never calls a TLS route over `http://` | `tls_http_problems` in `hack/check_docs.py`: the hosts come from the generated [routes table](../reference/routes.md), and a request for the status or headers alone (a redirect probe) is allowed | `python3 hack/check_docs.py --only tls-http` |
 
 ## The claims with no command
 
