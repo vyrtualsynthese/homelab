@@ -112,6 +112,15 @@ The `security` exporter has the same API need, for reading routes and privileged
 does the `crowdsec-agent-guard` CronJob, which runs `kubectl` every five minutes to clear an agent
 stuck in its registration trap.
 
+The OIDC provider needs the same care for the opposite reason. `authentik.kub.home.ashudev.com`
+resolves to the cluster address `192.168.1.46`, but that address is a K3s ServiceLB: an
+`svclb-traefik` pod runs on every node with a `443` hostPort, and the hostPort DNAT rewrites the
+destination to that pod before the egress policy sees the packet. A peer on the `192.168.1.46` `cidr`
+alone renders, reads correctly, and is refused — measured 2026-12-11 when the security exporter's
+authentik poll started failing the second the floor landed. Every OIDC allow therefore names both the
+node address (the pre-DNAT path) and the `svclb-traefik` pod, matched by
+`svccontroller.k3s.cattle.io/svcname: traefik`, on `443`.
+
 ## Adding a consumer
 
 A new caller needs two entries, not one: the provider's `accept` opens the port it answers on, and

@@ -465,6 +465,12 @@ egress:
       to:
         - cidr: 192.168.1.46/32
           ports: [443]
+        # K3s's svclb-traefik hostPort DNATs the LB address to its own pod before
+        # the egress policy runs, so the node-address peer alone is refused.
+        - namespace: kube-system
+          podSelector:
+            svccontroller.k3s.cattle.io/svcname: traefik
+          ports: [443]
     # The five subdir provisioners watch PVCs through the API and create PVs;
     # without this they stop provisioning, quietly, and a new claim sits Pending.
     # The API Service is 10.43.0.1:443, and its endpoints are the three

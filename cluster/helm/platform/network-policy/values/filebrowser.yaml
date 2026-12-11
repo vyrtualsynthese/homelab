@@ -33,3 +33,10 @@ egress:
           ports: [2049]
         - cidr: 192.168.1.46/32
           ports: [443]
+        # The Traefik entry point as the egress policy sees it: K3s's
+        # svclb-traefik hostPort DNATs the LB address to this pod before the
+        # policy runs, so a peer on the node address alone is refused.
+        - namespace: kube-system
+          podSelector:
+            svccontroller.k3s.cattle.io/svcname: traefik
+          ports: [443]
