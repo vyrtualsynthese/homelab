@@ -326,9 +326,17 @@ finishes a sync leaves no failure to alert on. Recyclarr 9 has no CronJob, so
 since 2026-12-04 the rule reads the server's own counter instead:
 
 ```
-increase(sum by (namespace, recyclarr_sync_job_status)
-  (recyclarr_sync_job_duration_seconds_count{recyclarr_sync_job_status="succeeded"})[26h:5m]) < 1
+(increase(sum by (namespace, recyclarr_sync_job_status)
+  (recyclarr_sync_job_duration_seconds_count{recyclarr_sync_job_status="succeeded"})[26h:5m])
+  < bool 1)
+* on (namespace, recyclarr_sync_job_status)
+((time() - max by (namespace, recyclarr_sync_job_status)
+  (recyclarr_sync_job_duration_seconds_created{recyclarr_sync_job_status="succeeded"}))
+  > bool 93600)
 ```
+
+and the condition is `> 0`, since the expression is now a 0/1 test rather than a
+count.
 
 `for: 5m`, and `NoData` is OK on purpose: a missing series means the server is
 not being scraped, which the pod rules cover, not a silent sync failure. The
@@ -346,12 +354,26 @@ was succeeding. `sum by (namespace, recyclarr_sync_job_status)` collapses the po
 into one series first, so the new counter is read as a reset, which `increase`
 counts. Detection keeps its full 26 h window across a rollout.
 
-**The `_created` amnesty it replaces (2026-12-08).** The first attempt added
-`unless (time() - max(recyclarr_sync_job_duration_seconds_created{…}) < bool 93600)`,
-which dropped the result while the process was younger than 26 h. It stopped the
-false positive but made every restarted pod unjudgeable for a day, so a real
-failure that began right after a rollout went unreported. The aggregation above
-removes that blind spot, and the amnesty is gone.
+**The series' creation bounds it again** (2026-12-12). The aggregation alone is
+not enough: it counts the reset only while the old pod's last sample is still
+inside the 26 h window. Once that sample leaves the window — 26 h after the old
+pod stopped — the only samples left are the new series, flat at its first value,
+and `increase` returns 0: a false positive from then until the new pod's next
+daily success, up to 22 h. Measured on 2026-12-11 at 23:20Z: the expression
+dropped from 1.0032 to 0 exactly as the window passed the replaced pod's last
+sample, while the last sync had succeeded 18 h earlier. The rule therefore also
+requires `time() - max(recyclarr_sync_job_duration_seconds_created{…}) > 26 h`.
+The `_created` of the `succeeded` series is the first successful job's start —
+measured at 05:00:00Z for a pod that had started at 22:02Z the day before — so it
+is a true lower bound on the last success and never suppresses one under 26 h
+old.
+
+The 2026-12-08 note that removed this guard said `_created` was the process start
+and made a restarted pod unjudgeable for a day. The measurement above shows it is
+the first success, so the guard suppresses only what cannot be true: a series
+created by a success less than 26 h ago means a success less than 26 h ago. A pod
+that never succeeds has no `succeeded` series at all, which is the `NoData` case
+this rule already declares OK.
 
 **It was a CronJob rule before that.** Until 2026-12-04 it fired when
 `kube_cronjob_status_last_successful_time{namespace="media-stack",cronjob="recyclarr"}`
@@ -827,9 +849,11 @@ the provider canary in the router's chart.
   why the old branch fired on 29 quiet hours. The router's chart now carries a synthetic change: a
   `Middleware` named `traefik-provider-canary` whose `X-Provider-Canary` header a `CronJob` rewrites
   every ten minutes with that run's pod name (the kubelet expands the downward-API value into the
-  args, so the image needs no shell). The CRD provider builds every `Middleware` into the
-  configuration, so each write is a configuration the router must apply and each application advances
-  `traefik_config_last_reload_success`. An annotation bump on an unchanging object would **not**
+  args, so the image needs no shell). The Application excludes that one header from its diff:
+  self-heal would otherwise revert the write inside the router's two-second debounce, and the router
+  would see no change at all — measured 2026-12-11, two writes per run and no reload. The CRD provider
+  builds every `Middleware` into the configuration, so each write is a configuration the router must
+  apply and each application advances `traefik_config_last_reload_success`. An annotation bump on an unchanging object would **not**
   work: Traefik discards a provider message whose built configuration equals the last one
   (`reflect.DeepEqual` in `configurationwatcher.go`). The rule fires when the age passes 30 minutes
   **and** the canary's own last successful run is under 30 minutes (`and on()`), so an idle router
