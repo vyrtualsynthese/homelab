@@ -62,14 +62,17 @@ Application each; the design is
 | Prometheus | 966 MiB | 1,102 MiB | 1,618 MiB | 1.25Gi | 2Gi |
 | Grafana | 538 MiB | 545 MiB | 553 MiB | 576Mi | 768Mi |
 | Loki | 144 MiB | 193 MiB | 437 MiB | 256Mi | 1Gi |
-| Fluent Bit (per pod) | 6-9 MiB | 9.8 MiB | 11.6 MiB | 32Mi | 64Mi |
+| Fluent Bit (per pod) | 28 MiB | 44 MiB | 58 MiB | 32Mi | 128Mi |
 | config-reloader | 9 MiB | 9.6 MiB | 9.9 MiB | 16Mi | 32Mi |
 | pihole-exporter | 17 MiB | 18 MiB | 22 MiB | 24Mi | 48Mi |
 
 The Prometheus and Loki rows are the 2026-11-19 pass over the seven days the
 TSDB then held; it retains 90 days now (`storage.tsdb.retention.time`), with 10
-days on disk on 2026-11-22, so the next pass can use a month. Fluent Bit and
-config-reloader are still the 2026-11-12 15-hour sample. `pihole-exporter` was
+days on disk on 2026-11-22, so the next pass can use a month. Fluent Bit was
+re-measured on 2026-12-11 over three days, because the journal inputs raised its
+working set well past the 2026-11-12 15-hour sample it used to carry; that row's
+numbers are the worst pod, `streaming`. config-reloader is still that 15-hour
+sample. `pihole-exporter` was
 measured on 2026-11-26, in the change that repaired its authentication, then
 re-measured on 2026-12-11 when its peak reached 92 % of the 24Mi limit; the
 other four exporters are still unexamined. Grafana and `pihole-exporter` were
@@ -120,6 +123,32 @@ does not use cluster DNS — `dnsPolicy: None` with DNS4EU's unfiltered pair, `8
 because Pi-hole rewrites `ashudev.com` to the LAN address `192.168.1.46`, and a
 probe resolving through it would test Traefik instead of the public zone and call a
 broken name green.
+
+### Why the shipper is never killed for its output
+
+Fluent Bit's `[SERVICE] Health_Check On` registers `/api/v2/health`, and that endpoint reports
+delivery: it answers 500 once the output error or retry counters pass five inside its 60-second
+window. Neither probe
+reads it, on purpose. A liveness probe that does turns a Loki outage into a restart of the one
+component that has to stay up and retry; a readiness probe that does removes the pod from
+`fluent-bit.monitoring.svc`, which is where Prometheus reads the retry counters. Upstream defaults
+liveness to a GET on `/`; both probes here are a TCP connect to the same port. Delivery is the
+rules' business: `FluentBitDroppingLogs` reads `fluentbit_output_retries_failed_total`, and
+`ScrapeTargetDown` notices a shipper that has gone.
+
+The 2026-12-10/11 failure is why this is written down. `rbp2`'s shipper restarted 103 times in seven
+hours. `in_systemd_collect()` (`plugins/in_systemd/systemd.c` in 5.2.1) seeks the journal's **head**
+when `sd_journal_next()` fails — a journal file rotated out from under the saved cursor does it — and
+the cursor it then saves sits at the oldest record. Loki rejects a sample older than
+`reject_old_samples_max_age` — the 168-hour default, untouched by the chart, which sets only the
+30-day `retention_period` — so `rbp2` replayed months of journal on every start, got a `400`, and
+the health endpoint returned `500`; the liveness probe killed the container, which resumed at the same
+cursor and did it again. It was never an OOM kill: the peak was 52.1 MiB of the 64 MiB limit, the exit
+was 255 with reason `Unknown`, `container_oom_events_total` stayed 0 and no `Killed process` line
+reached the node's kernel stream. A pod replacement empties the pod's `emptyDir` and so clears the
+position DB, but this pod was not replaced: it has been `1/1` since `rbp2` rebooted into 26.04.1 at
+04:37Z on 2026-12-11, and why the stuck cursor stopped resolving at that boot is not established.
+The restart trap is the probe's, and that is the part this configuration closes.
 
 ## How to query the stack
 

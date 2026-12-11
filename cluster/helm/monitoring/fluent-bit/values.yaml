@@ -10,17 +10,37 @@ fluent-bit:
     create: true
     nodeAccess: false
     eventsAccess: false
-  # Measured 2026-11-12 over 15 h, per DaemonSet pod: 6-9 MiB average, 11.6 MiB
-  # peak. 64 MiB leaves five times the observed peak for a log burst.
+  # Measured 2026-12-11 over three days, per DaemonSet pod, after the journal
+  # inputs were added: 52.1 MiB peak on `rbp2` and 58.1 MiB on `streaming`. That
+  # is the worst pod at 44 MiB p95 and 28 MiB average, so the observed peak is
+  # 91 % of the old 64 MiB limit and an ordinary burst could OOM-kill the
+  # shipper. The 2026-11-12 sample this comment used to carry (11.6 MiB peak)
+  # predates those inputs. 128 MiB is the upstream chart's own example limit.
   resources:
     requests:
       cpu: 10m
       memory: 32Mi
     limits:
-      memory: 64Mi
+      memory: 128Mi
+  # Both probes test the listener, not delivery. `/api/v2/health` reports
+  # delivery — it answers 500 once the output error or retry counters pass five
+  # in a 60 s window — and a liveness probe reading it restarts the one
+  # component that has to stay up and retry. The incident, its evidence and the
+  # rule names are in docs/observability-conventions.md, "Why the shipper is
+  # never killed for its output". `httpGet: null` deletes the chart's default
+  # handler: a probe may carry exactly one, and Helm merges maps rather than
+  # replacing them.
   livenessProbe:
-    httpGet:
-      path: /api/v2/health
+    httpGet: null
+    tcpSocket:
+      port: http
+  # Readiness is a TCP check for the same reason, plus a second one: a NotReady
+  # pod leaves the Service's endpoints, and `fluent-bit.monitoring.svc` is what
+  # Prometheus scrapes, so the retry counters that explain the failure would
+  # stop being read.
+  readinessProbe:
+    httpGet: null
+    tcpSocket:
       port: http
   config:
     service: |
