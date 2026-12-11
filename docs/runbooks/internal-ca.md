@@ -104,17 +104,31 @@ Do it before 2028-11-14. The root stays; every client keeps working.
 
 ```bash
 hack/internal-cert.sh          # reuses local-ca.pem, signs a new leaf
+```
 
+The command to replace the Secret follows the type already in it, which
+`kubectl -n kube-system get secret local-cert -o jsonpath='{.type}'` prints, and which the script reads
+before printing the procedure.
+
+A `kubernetes.io/tls` object is patched in place — no window without a certificate:
+
+```bash
+kubectl -n kube-system create secret tls local-cert --save-config \
+  --cert=$HOME/.config/secrets/kub-local/kub.local.pem \
+  --key=$HOME/.config/secrets/kub-local/kub.local-key.pem \
+  --dry-run=client -o yaml | kubectl apply -f -
+```
+
+An `Opaque` object is deleted and recreated instead: a Secret's `type` field is immutable, so an `apply`
+that adds `type: kubernetes.io/tls` is rejected with `field is immutable`. `--save-config` records the
+last-applied annotation so a later `apply` does not warn about it.
+
+```bash
 kubectl -n kube-system delete secret local-cert --ignore-not-found
 kubectl -n kube-system create secret tls local-cert --save-config \
   --cert=$HOME/.config/secrets/kub-local/kub.local.pem \
   --key=$HOME/.config/secrets/kub-local/kub.local-key.pem
 ```
-
-**Delete then create, not `apply`.** The Secret in place is `Opaque` (it was made with
-`--from-file`), and a Secret's `type` field is immutable, so `kubectl apply` with `type: kubernetes.io/tls`
-is rejected with `field is immutable`. `--save-config` records the last-applied annotation so a later
-`apply` does not warn about it.
 
 Traefik picks the new Secret up without a restart. Confirm:
 

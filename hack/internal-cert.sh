@@ -22,13 +22,11 @@
 #                                        repeat --alt for more than one
 #
 # Nothing here is committed: keys never enter the repository. Replacing the Secret
-# takes effect at once, without a Traefik restart — but it has to be deleted and
-# recreated, not applied in place: the existing object is `Opaque` and a Secret's
-# `type` field is immutable, so `kubectl apply` fails with "field is immutable".
-#
-#   kubectl -n kube-system delete secret local-cert --ignore-not-found
-#   kubectl -n kube-system create secret tls local-cert --save-config \
-#     --cert=DIR/kub.local.pem --key=DIR/kub.local-key.pem
+# takes effect at once, without a Traefik restart, but the command depends on the
+# type already there: a `kubernetes.io/tls` object is patched in place and stays
+# served throughout, while an `Opaque` one is deleted and recreated, because a
+# Secret's `type` field is immutable and `kubectl apply` fails with "field is
+# immutable". The script reads the live type and prints the matching procedure.
 #
 # Why this script exists: `kube-system/local-cert` was last signed by hand with
 # mkcert and expired on 2026-05-06, which went unnoticed for ten months, and the
@@ -59,7 +57,7 @@ while [ $# -gt 0 ]; do
     --force-ca) FORCE_CA=1; shift ;;
     --host) HOST_NAME="${2:?--host needs a name}"; shift 2 ;;
     --alt) ALT_NAMES+=("${2:?--alt needs a name}"); shift 2 ;;
-    -h|--help) sed -n '2,42p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,40p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -198,10 +196,32 @@ echo "leaf   : $OUT/$LEAF_CRT"
 openssl x509 -in "$LEAF_CRT" -noout -subject -dates -ext subjectAltName | sed 's/^/         /'
 echo "root   : $OUT/$CA_CRT   (install this once on every client)"
 echo
+# The type in place decides the replacement: patching a `kubernetes.io/tls` object
+# leaves it served throughout, while an `Opaque` one has to go, because a Secret's
+# `type` is immutable. An unreadable answer, or no Secret at all, reads as empty and
+# the create is printed alone; the note then says which case is which.
+SECRET_TYPE="$(kubectl -n kube-system get secret local-cert -o jsonpath='{.type}' 2>/dev/null || true)"
+
 echo "==> replace the Secret (Traefik reloads it without a restart):"
-printf '    kubectl -n kube-system delete secret local-cert --ignore-not-found\n    kubectl -n kube-system create secret tls local-cert --save-config \\\n      --cert=%s/%s --key=%s/%s\n' \
-  "$OUT" "$LEAF_CRT" "$OUT" "$LEAF_KEY"
-echo "    (delete then create: the existing Secret is Opaque, and a Secret's type is immutable)"
+case "$SECRET_TYPE" in
+  kubernetes.io/tls)
+    printf '    kubectl -n kube-system create secret tls local-cert --save-config \\\n      --cert=%s/%s --key=%s/%s \\\n      --dry-run=client -o yaml | kubectl apply -f -\n' \
+      "$OUT" "$LEAF_CRT" "$OUT" "$LEAF_KEY"
+    echo "    (in place: the Secret already is kubernetes.io/tls, so this patches its data"
+    echo "     and never deletes it)"
+    ;;
+  *)
+    printf '    kubectl -n kube-system delete secret local-cert --ignore-not-found\n    kubectl -n kube-system create secret tls local-cert --save-config \\\n      --cert=%s/%s --key=%s/%s\n' \
+      "$OUT" "$LEAF_CRT" "$OUT" "$LEAF_KEY"
+    if [ -n "$SECRET_TYPE" ]; then
+      echo "    (delete then create: the existing Secret is $SECRET_TYPE, not kubernetes.io/tls,"
+      echo "     and a Secret's type is immutable)"
+    else
+      echo "    (delete then create: no local-cert found, or kubectl could not read it — the"
+      echo "     delete is a no-op when it is absent, and a type is immutable when it is not)"
+    fi
+    ;;
+esac
 echo
 echo "==> verify what the cluster now offers:"
 printf '    openssl s_client -connect 192.168.1.46:443 -servername calibre.kub.internal \\\n      </dev/null 2>/dev/null | openssl x509 -noout -issuer -dates\n'

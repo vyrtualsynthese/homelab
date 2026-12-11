@@ -221,14 +221,14 @@ client action) and signs a leaf from it.
 
 ```bash
 hack/internal-cert.sh                       # reuse the CA, sign a fresh leaf
-kubectl -n kube-system delete secret local-cert --ignore-not-found
-kubectl -n kube-system create secret tls local-cert --save-config \
-  --cert=$HOME/.config/secrets/kub-local/kub.local.pem \
-  --key=$HOME/.config/secrets/kub-local/kub.local-key.pem
 ```
 
-Delete then create, not `apply`: the Secret in place is `Opaque`, and a Secret's `type` is immutable — an
-`apply` that adds `type: kubernetes.io/tls` is refused with `field is immutable`.
+Then replace the Secret with the procedure for the type already there
+(`kubectl -n kube-system get secret local-cert -o jsonpath='{.type}'`): a `kubernetes.io/tls` object is
+patched in place with `kubectl create secret tls local-cert --save-config --cert=… --key=… --dry-run=client
+-o yaml | kubectl apply -f -`, while an `Opaque` object is deleted and recreated, because a Secret's
+`type` is immutable — an `apply` that adds `type: kubernetes.io/tls` is refused with
+`field is immutable`. The script reads the type and prints the matching pair.
 
 Traefik serves the new certificate as soon as that Secret changes, without a restart, and every
 `kub.internal` route in the namespace uses it — the TLS selector is the shared `kube-system/internal-tls`
