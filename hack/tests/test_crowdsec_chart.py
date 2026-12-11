@@ -12,7 +12,9 @@ is silent without that level, and nothing else would notice.
 import ipaddress
 import pathlib
 import re
+import shutil
 import subprocess
+import tempfile
 import unittest
 
 import yaml
@@ -368,6 +370,86 @@ class ChartTests(unittest.TestCase):
             "10.42.0.0/16",
         ):
             self.assertNotIn(wide, ranges)
+
+
+_RENDER = None
+
+
+def render():
+    """Render the wrapper chart the way ArgoCD does, into its documents.
+
+    `charts/` is gitignored (pattern D), so the chart is copied to a temporary
+    directory and its dependency built there before rendering — the same steps
+    ArgoCD runs at sync time. Cached: the build fetches from the Helm repo.
+    """
+    global _RENDER
+    if _RENDER is None:
+        _RENDER = _render()
+    return _RENDER
+
+
+def _render():
+    with tempfile.TemporaryDirectory() as tmp:
+        work = pathlib.Path(tmp) / "crowdsec"
+        shutil.copytree(CHART, work)
+        # Chart.lock is gitignored scratch: a checkout can carry one that
+        # predates the last Chart.yaml bump, and helm would then refuse to build.
+        lock = work / "Chart.lock"
+        if lock.exists():
+            lock.unlink()
+        subprocess.run(
+            ["helm", "dependency", "build", str(work)],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        out = subprocess.run(
+            [
+                "helm", "template", "crowdsec", str(work),
+                "-n", "security", "-f", str(work / "values.yaml"),
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
+    return [doc for doc in yaml.safe_load_all(out) if doc]
+
+
+def lapi_pod_spec():
+    """The one container spec of the LAPI Deployment, whichever name it keeps."""
+    deployments = [d for d in render() if d["kind"] == "Deployment"]
+    lapi = next(d for d in deployments if d["metadata"]["name"].endswith("-lapi"))
+    return lapi["spec"]["template"]["spec"]["containers"][0]
+
+
+class CapiRenderTests(unittest.TestCase):
+    """CAPI is read from the rendered output, not from the flag that sets it.
+
+    The LAPI is what talks to the Central API: it registers on first start and
+    writes `online_api_credentials.yaml` to the config claim, which the backup
+    matrix covers, so a rebuild keeps the identity. Chart 0.24.3 renders a
+    registration Job *instead* when that claim is not persistent — and that Job
+    wants a Secret this repository never makes. Asserting the values flag alone
+    would stay green through a chart bump that flips the rendering condition
+    (PR #1671); these tests read the manifests the cluster would apply.
+    """
+
+    def test_a_chart_bump_that_renders_a_registration_job_fails(self):
+        jobs = [d["metadata"]["name"] for d in render() if d["kind"] == "Job"]
+        self.assertEqual(
+            jobs,
+            [],
+            "the config claim is not persistent, so the chart renders a CAPI "
+            "registration Job that needs a Secret this repository does not make",
+        )
+
+    def test_the_lapi_pod_spec_does_not_disable_the_online_api(self):
+        # `DISABLE_ONLINE_API` in the LAPI's own spec is the switch that takes
+        # CAPI offline; its absence is what makes the blocklist work. The agent
+        # and AppSec pods carry it on purpose — they never talk to CAPI
+        # directly, the LAPI does — so this reads the LAPI's container alone.
+        env = {e["name"] for e in lapi_pod_spec().get("env") or []}
+        self.assertNotIn("DISABLE_ONLINE_API", env)
 
 
 class AuthentikLogLevelTests(unittest.TestCase):
