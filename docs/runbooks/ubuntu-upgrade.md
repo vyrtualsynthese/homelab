@@ -4,7 +4,7 @@
 > watching each one come back before the next starts.
 >
 > **Use it when** a cluster node has to move to the next Ubuntu LTS. The two edge Pis do not take this
-> route: they are reflashed — [reflashing an edge Pi](pi-reflash.md) · **Verified** 2026-11-24: the
+> route: they are reflashed — [reflashing an edge Pi](pi-reflash.md) · **Verified** 2026-12-12: the
 > releases offered and the state of all six hosts read from the machines, and the P400's 580 module
 > built against both 26.04 kernels in a throwaway container; no node has taken the path below ·
 > **Kind:** how-to

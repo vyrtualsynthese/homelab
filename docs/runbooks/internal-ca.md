@@ -6,7 +6,7 @@
 > nothing regenerates it.
 >
 > **Use it when** a certificate expires or has to be reissued, a client must trust the root, or a host
-> outside the cluster needs a name it can prove. **Verified** 2026-11-27: the SAN line and the leaf's
+> outside the cluster needs a name it can prove. **Verified** 2026-12-12: the SAN line and the leaf's
 > file names read in `hack/internal-cert.sh`, and both zone wildcards in `02-my-wildcard-dns.conf`; the
 > generator itself was run end to end on 2026-11-26 for the cluster leaf and a host leaf, each chain
 > verified against the root, and the host leaf served by Caddy on 8443. **Kind:** reference

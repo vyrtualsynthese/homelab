@@ -5,7 +5,7 @@
 > have been read back with the cluster and without it.
 >
 > **Use it when** you are weighing a risk, a disk has died, a claim will not start, or you are
-> planning the morning after a total loss · **Verified** 2026-12-10 for the second copy, read back
+> planning the morning after a total loss · **Verified** 2026-12-12 for the second copy, read back
 > from the cluster and Scaleway · **Kind:** explanation
 >
 > **Sources** `cluster/helm/backup/values.yaml`, `docs/how-it-works/backups.md`,

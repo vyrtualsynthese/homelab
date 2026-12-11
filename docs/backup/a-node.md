@@ -5,7 +5,7 @@
 > a directory, so a rebuilt node can hand its claims back.
 >
 > **Use it when** a machine will not boot, its disk has failed, or it is being replaced ·
-> **Verified** 2026-11-22 · **Kind:** how-to
+> **Verified** 2026-12-12 · **Kind:** how-to
 >
 > **Sources** `cluster/helm/backup/values.yaml`, `docs/how-it-works/nodes.md`,
 > `docs/how-it-works/storage.md`, `docs/runbooks/restore.md`

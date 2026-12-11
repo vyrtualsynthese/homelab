@@ -8,7 +8,7 @@ Date: 2026-11-21/22 and 2026-11-24 · **Proved** on `v1.30.1+k3s1` → `v1.31.14
 >
 > **Use it when** K3s has to move to a new minor version, or a single node is stuck on an older one.
 > The next step up is 1.37 and that is a decision, not a scheduled hop.
-> · **Verified** 2026-11-24: all four nodes on `v1.36.6+k3s1`, containerd `2.3.7-k3s1.36`, Ready,
+> · **Verified** 2026-12-12: all four nodes on `v1.36.6+k3s1`, containerd `2.3.7-k3s1.36`, Ready,
 > etcd `ok`, both Plans pinned to the version they reached, controller kubectl `v1.36.2`; five minors
 > climbed in three chains on this procedure, quorum never lost, and no ingress blip in the last three
 > hops (6 s at 1.33)

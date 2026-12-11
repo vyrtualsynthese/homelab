@@ -5,7 +5,7 @@
 > PostgreSQL instance and the per-application database passwords.
 >
 > **Use it when** a pod is stuck in `CreateContainerConfigError`, a rebuild needs to know which Secret
-> to create first, or a credential is being rotated · **Verified** 2026-11-26 · **Kind:** reference
+> to create first, or a credential is being rotated · **Verified** 2026-12-12 · **Kind:** reference
 >
 > **Sources** `docs/runbooks/last-resort.md`, `docs/security/critical-points.md`, `cluster/helm/`
 

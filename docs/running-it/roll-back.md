@@ -5,7 +5,7 @@
 > them. None of them puts data back.
 >
 > **Use it when** a change you merged went wrong, a pod is wedged, or you are about to delete a claim
-> to make an application start · **Verified** 2026-11-17 · **Kind:** how-to
+> to make an application start · **Verified** 2026-12-12 · **Kind:** how-to
 >
 > **Sources** `docs/how-it-works/gitops.md`, `docs/how-it-works/storage.md`, `AGENTS.md` §2
 
@@ -67,12 +67,14 @@ The first two leave the next pod on an empty directory: `local-path` uses the `R
 policy, so the directory survives on the node, but nothing rebinds it — and deleting that leftover
 `Released` volume erases it. A namespace takes every claim inside it, a database's too.
 
-Clearing a finalizer is worse: it looks like tidying. The driver that would clear those
-claims was Longhorn and it is gone, so the finalizer alone holds the volume attached to a running
-pod; clearing it destroys that volume under a serving application. The apps in that position are the
-ones whose claim is on another node's disk, which [storage.md](../how-it-works/storage.md) explains.
+Clearing a finalizer is worse: it looks like tidying. Patching the **volume's** finalizer alone
+deletes the volume under a live claim, which is why the rebuild in
+[storage.md](../how-it-works/storage.md#four-volumes-that-carried-a-deletion-mark) deletes the claim
+first and lets self-heal recreate the pair. No volume has carried a pending deletion since
+2026-11-21, so a name printed as `Terminating` today is a rebuild waiting to happen, not a mark to
+tolerate.
 
-Instead: leave it alone. Scale the application to zero if it must stop, fix the template in git, and
+Instead, for a claim whose data matters: scale the application to zero if it must stop, fix the template in git, and
 treat "an empty claim would let it start" as a data decision. When a claim really must go, retire the
 application in git first, so the next sync does not recreate it. Copy what the nightly backup did not
 keep out with a throwaway pod first, and check the row in `cluster/helm/backup/values.yaml` to know

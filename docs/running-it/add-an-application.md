@@ -5,7 +5,7 @@
 > row in the catalogue — in that order, because each step leans on the one before.
 >
 > **Use it when** you are putting something the cluster does not run yet on it ·
-> **Verified** 2026-12-10 · **Kind:** how-to
+> **Verified** 2026-12-12 · **Kind:** how-to
 >
 > **Sources** `docs/charts/README.md`, `cluster/argocd/projects/`, `cluster/helm/`
 
@@ -28,6 +28,8 @@ What each shape costs when you change it is [gitops.md](../how-it-works/gitops.m
 New chart at `cluster/helm/<area>/<app>`.
 
 - **Image pinned.** `image.tag` an explicit version, `appVersion` the same number, never `latest`.
+  The one exception is `mktxp`, whose upstream publishes no usable tag; the
+  [contract](../charts/README.md) names it as the exception rather than a precedent.
 - **Node pinned.** `nodeSelector` names one node and the config claim lands there. Never `rbp2`.
 - **Recreate and a claim.** An app that keeps config gets `strategy: Recreate` and a
   `<fullname>-config` claim on `local-path`, `128Mi` unless there is a reason.

@@ -4,7 +4,7 @@
 > container never started — and the event at the end of `describe pod` says which.
 >
 > **Use it when** a pod is `Pending`, `CreateContainerConfigError` or `ImagePullBackOff` and you
-> want the cause · **Verified** 2026-11-17 · **Kind:** how-to
+> want the cause · **Verified** 2026-12-12 · **Kind:** how-to
 >
 > **Sources** `cluster/helm/**/templates/`, `docs/how-it-works/storage.md`, the live cluster
 

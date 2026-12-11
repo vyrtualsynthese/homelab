@@ -5,7 +5,7 @@
 > deleting one retires it.
 >
 > **Use it when** a laptop has to run `ansible/` against the hosts, a laptop is retired, or you want to
-> know which keys a host actually accepts · **Verified** 2026-11-25: both writes on all four hosts, the
+> know which keys a host actually accepts · **Verified** 2026-12-12: both writes on all four hosts, the
 > drift report at `changed=0`, the retirement round trip, and `ansible` and `vronteix` logging in with
 > `homelab_live` on every one · **Kind:** how-to
 >

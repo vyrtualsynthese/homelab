@@ -3,7 +3,7 @@
 > **In one line.** A rotated value changes everywhere it is written down — the Secret, the role's
 > password, the password manager — and the pod must restart to see it.
 >
-> **Use it when** rotating a database password or a client secret · **Verified** 2026-11-17 ·
+> **Use it when** rotating a database password or a client secret · **Verified** 2026-12-12 ·
 > **Kind:** how-to
 >
 > **Sources** `docs/secrets.md`, `docs/runbooks/postgres-add-database.md`,

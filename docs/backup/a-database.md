@@ -4,7 +4,7 @@
 > staged copy is the one to put back — the live file may have been half-written when the job read it.
 >
 > **Use it when** an application starts with an empty library, or its database file is corrupt, and its
-> configuration otherwise still exists · **Verified** 2026-11-22 · **Kind:** how-to
+> configuration otherwise still exists · **Verified** 2026-12-12 · **Kind:** how-to
 >
 > **Sources** `docs/runbooks/restore.md` §2, `cluster/helm/backup/values.yaml`
 

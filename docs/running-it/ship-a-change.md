@@ -5,7 +5,7 @@
 > with a status and a pod age.
 >
 > **Use it when** you are changing a chart, a value, a route or a secret and want it on the cluster ·
-> **Verified** 2026-12-10 · **Kind:** how-to
+> **Verified** 2026-12-12 · **Kind:** how-to
 >
 > **Sources** `AGENTS.md` §2 and §6, `hack/check-charts.sh`, `cluster/argocd/projects/`
 

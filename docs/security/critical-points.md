@@ -5,7 +5,7 @@
 > longer reach. This page names them and says where the copy is.
 >
 > **Use it when** you are deciding what to back up, auditing custody, or facing the morning after a
-> loss · **Verified** 2026-11-22 · **Kind:** reference
+> loss · **Verified** 2026-12-12 · **Kind:** reference
 >
 > **Sources** `docs/how-it-works/backups.md`, `docs/runbooks/internal-ca.md`,
 > `docs/runbooks/last-resort.md`, `docs/secrets.md`, `cluster/helm/backup/values.yaml`

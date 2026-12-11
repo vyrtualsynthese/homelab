@@ -4,7 +4,7 @@
 > is the whole situation, what it takes, and what it can and cannot prove — the commands are elsewhere.
 >
 > **Use it when** the cluster does not exist, the house is not available, or you want to know whether
-> the backups open without the thing that made them · **Verified** 2026-11-22 · **Kind:** how-to
+> the backups open without the thing that made them · **Verified** 2026-12-12 · **Kind:** how-to
 >
 > **Sources** `docs/runbooks/last-resort.md`, `docs/security/critical-points.md`,
 > `docs/how-it-works/backups.md`

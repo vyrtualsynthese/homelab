@@ -5,7 +5,7 @@
 > auto-sync switch — leave that path.
 >
 > **Use it when** you are changing an application, adding one, or wondering why a sync did not happen
-> · **Verified** 2026-12-10, paths re-checked 2026-11-23, branch gates and release method 2026-11-26 · **Kind:** explanation · **Sources**
+> · **Verified** 2026-12-12, paths re-checked 2026-11-23, branch gates and release method 2026-11-26 · **Kind:** explanation · **Sources**
 > `cluster/argocd/`, `cluster/helm/`, `cluster/infrastructure/`, `docs/charts/README.md`.
 
 ## A commit's journey

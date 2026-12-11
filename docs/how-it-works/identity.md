@@ -4,7 +4,7 @@
 > takes proxy auth, sits behind a gate that asks it, or trusts the LAN alone — in that order.
 >
 > **Use it when** you are wiring an app to single sign-on, someone cannot get in, or you need to know
-> what still works without authentik · **Verified** 2026-11-22 · **Kind:** explanation
+> what still works without authentik · **Verified** 2026-12-12 · **Kind:** explanation
 >
 > **Sources** `cluster/helm/authentik/`, `cluster/helm/platform/traefik-gate/`, `docs/secrets.md`, the authentik API on 2026-11-22
 

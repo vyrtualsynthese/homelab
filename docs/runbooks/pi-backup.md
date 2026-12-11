@@ -7,7 +7,7 @@
 >
 > **Use it when** `EdgeBackupBroken` or `JobFailed` on `backup-verify` names `edge-rbp0` or
 > `edge-rbp1`, the export has to be installed on a Pi, or the host's journal is needed without an SSH
-> prompt · **Verified** 2026-11-29 against `ansible/pi/hosts-pi.sh` and its fixture tests; no host has
+> prompt · **Verified** 2026-12-12 against `ansible/pi/hosts-pi.sh` and its fixture tests; no host has
 > run it yet · **Kind:** how-to
 >
 > **Status:** pending — written from the script and its tests, not from a run. The first run makes it

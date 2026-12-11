@@ -4,7 +4,7 @@
 > grants, then the database's dump — and `globals.sql` goes first because a dump does not carry them.
 >
 > **Use it when** a database on the shared instance is damaged, or the whole instance is being rebuilt
-> after `nas` lost its disk · **Verified** 2026-11-22 · **Kind:** how-to
+> after `nas` lost its disk · **Verified** 2026-12-12 · **Kind:** how-to
 >
 > **Sources** `docs/runbooks/postgres-restore.md`, `docs/runbooks/restore.md` §1,
 > `cluster/helm/backup/values.yaml`

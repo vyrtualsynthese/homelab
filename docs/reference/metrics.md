@@ -7,7 +7,7 @@
 > log's field list on 2026-11-25.
 >
 > **Use it when** a panel is blank or a metric reads wrong, before trusting a series or volume count
-> or a retention claim, or before proposing a new metric · **Verified** 2026-12-10 · **Kind:** reference
+> or a retention claim, or before proposing a new metric · **Verified** 2026-12-12 · **Kind:** reference
 >
 > **Sources** `cluster/helm/monitoring/prometheus/values.yaml`,
 > `cluster/helm/monitoring/loki/values.yaml`, `cluster/helm/monitoring/fluent-bit/values.yaml`,

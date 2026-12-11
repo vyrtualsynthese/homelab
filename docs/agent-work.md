@@ -5,7 +5,7 @@
 > handbook, so this page indexes them by theme and carries nothing else.
 >
 > **Use it when** you are looking for the argument behind a chart that looks odd, or wondering why a
-> past decision was made · **Verified** 2026-12-11 · **Kind:** reference
+> past decision was made · **Verified** 2026-12-12 · **Kind:** reference
 >
 > **Sources** `docs/superpowers/` in this repository
 
