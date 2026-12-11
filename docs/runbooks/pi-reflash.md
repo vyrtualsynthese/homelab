@@ -414,10 +414,17 @@ names each difference: a value the file and the panel disagree on, a rendered na
 key for, a rendered line no `setup` has applied yet (the environment is fixed when the container is
 created), or a setting the file never declares. `ansible/pi/README.md` has the detail. The last one
 is not drift between the hosts: it is a setting git cannot reproduce, and the operator decides
-whether to add it to the file or change the panel. A reflash mints a new certificate, so the read
-fails until the pair is re-exported with the commands in the script's header and committed — the
-failure is by design, an unknown certificate being the one thing this check must not accept
-silently.
+whether to add it to the file or change the panel. A reflash restores the panel certificate carried
+in the backup, and that leaf can be older than the one pinned in `hack/pihole/` when the backup
+predates a re-issue: the read then fails at the TLS handshake, before any setting is compared. Put
+the current leaf back from the copy taken in step 1, or re-export the pair with the commands in the
+script's header and commit them — the failure is by design, an unknown certificate being the one
+thing this check must not accept silently.
+
+A restore also brings back `pihole.toml` as the backup held it, so a value changed in a panel after
+the snapshot returns with it. Two are expected to be FTL's defaults and carry no line in
+`pihole.settings`: `webserver.headers` and `dns.bogusPriv`. The check names them as settings no
+rendered line declares, and `ansible/pi/README.md` has the CLI calls that revert them.
 
 ## One apply at a time
 
