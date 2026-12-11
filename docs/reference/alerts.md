@@ -5,10 +5,11 @@
 > nobody watches.
 >
 > **Use it when** an alert fired and you want to know what it means, you are writing or editing a
-> rule, or you are asking whether something is monitored at all · **Verified** 2026-12-11 · **Kind:** reference
+> rule, or you are asking whether something is monitored at all · **Verified** 2026-12-12 · **Kind:** reference
 >
 > **Sources** the live rules and the two contact points, read from Grafana's API on 2026-11-26,
-> 2026-11-27, 2026-11-28, 2026-11-29, 2026-12-05, 2026-12-08, 2026-12-09, 2026-12-10 and 2026-12-11 ·
+> 2026-11-27, 2026-11-28, 2026-11-29, 2026-12-05, 2026-12-08, 2026-12-09, 2026-12-10, 2026-12-11 and
+> 2026-12-12 ·
 > `cluster/helm/monitoring/grafana/values.yaml`, `cluster/helm/renovate/`,
 > `docs/observability-conventions.md`, and the two
 > exports under `cluster/helm/monitoring/grafana/export/{traefik,security}/rules.json`
@@ -20,7 +21,7 @@ The overview — what runs where, its sizing, and how to query the stack:
 
 Grafana unified alerting, folder `Homelab`, **two rule groups split by cadence
 on 2026-11-18**: `homelab-core-fast` at **60 s** (37 rules) and `homelab-core` at
-**300 s** (44 rules). **81 rules**, **two contact points**, and four child routes: two by severity and
+**300 s** (45 rules). **82 rules**, **two contact points**, and four child routes: two by severity and
 two on `board=card` — one to each contact point.
 
 The split rule is the `for` duration: a rule sits in the fast group when its `for`
@@ -38,12 +39,13 @@ checked every five minutes: `CertificateExpiring`, `CloudTlsCertificateExpiring`
 `RestoreDrillOverdue` and `ArgoAppAutoSyncOff` (all `for: 1h`), the three disk-fill predictions (`for: 30m`), the temperature and
 SLO-ish checks (`for: 10m` and above). The slowest ratio is the `for: 10m` rules in
 `homelab-core`: half their own `for` between checks, so an alert is delayed by up to five
-minutes and never by more than that. At 81 rules (measured 2026-12-11 in the live database, the two
+minutes and never by more than that. At 82 rules (measured 2026-12-12 in the live database, the two
 `Pihole` liveness rules of that day, `PiholeClientRateHigh`, `ArgoAppAutoSyncOff`,
 `MergerfsBranchMissing`, `DocsSiteRemovalBurst`, `GrafanaRelayDeliveryFailing`,
-`RenovateTokenExpiring`, the five edge-VPN rules and `TraefikProviderNotDelivering` included) the
-load is **45.8 evaluations a minute** — 37 rules every 60 s plus 44 every 300 s — just above 35.0
-when the split was made, with all 35 rules of that day on the fast cadence.
+`RenovateTokenExpiring`, `QbittorrentFirewalled`, the five edge-VPN rules and
+`TraefikProviderNotDelivering` included) the load is **46.0 evaluations a minute** — 37 rules every
+60 s plus 45 every 300 s — just above 35.0 when the split was made, with all 35 rules of that day on
+the fast cadence.
 
 **Delivery**: contact point `discord-homelab` (type `discord`).
 `group_by [alertname, instance]`, `group_wait 30s`, `group_interval 5m`.
@@ -135,8 +137,8 @@ count and `CloudDnsCheckFailing` to a sustained failure on 2026-12-05,
 `SnapraidParityStale`, which is created through Grafana's provisioning API after
 its metric reached `develop`, `BackupCopyStale` and `ArgoAppAutoSyncOff` on 2026-12-10,
 `MergerfsBranchMissing` on 2026-12-10, and `RenovateTokenExpiring` on 2026-12-10, also created after
-its metric reached `develop` — the state below is the state it was
-written with, confirmed by the first read-back):**
+its metric reached `develop`, and `QbittorrentFirewalled` on 2026-12-12 — the state below is the state
+it was written with, confirmed by the first read-back):**
 
 | Rule | Condition | for | Severity | State |
 |---|---|---|---|---|
@@ -221,6 +223,17 @@ written with, confirmed by the first read-back):**
 | `PiholeClientRateHigh` | a client averaging more than 5000 queries/min on one edge Pi — half the 10000 limit — from the Pi's FTL database through the node-exporter textfile (`pihole_client_queries_per_minute`, 2026-12-11, card #1450) | 2m | warning | inactive |
 | `PiholeDnsDown` | `probe_success{job="blackbox-pihole"} == 0` — the edge Pi named by `host` stopped answering one of the two questions asked on its own `:53`: `example.com` A (the `public` check, which proves the recursor) or `grafana.kub.internal` A (the `lan` check, which proves its own local answers), named by `check` (2026-12-10, `lan` since card #1507) | 5m | critical | inactive |
 | `PiholeExporterFailing` | more than five exporter warnings naming one edge Pi in 10 min — a rejected password, a refused connection or a TLS failure (Loki, `{job="fluent-bit", service_name="pihole-exporter"}`, 2026-12-10) | 5m | warning | inactive |
+| `QbittorrentFirewalled` | `qbittorrent_transfer_connection_status{connection_status="firewalled"}` — the VPN provider's port forward is gone, so the client keeps downloading only from peers it dials out to | 30m | warning, `board: card` | inactive |
+
+**`QbittorrentFirewalled`** (2026-12-12) watches the one thing that says the provider's port forward
+is still there. Card 541 proved the forward on 2026-11-26; the forwarding itself is provider-side
+state that no chart declares, so a rebuilt tunnel identity is the moment it can vanish and nothing
+else would notice. The `for` is 30 minutes for a measured reason: a restart reads `firewalled` until
+the first incoming peer arrives, nine minutes on 2026-11-25, and a forward that is truly gone stays
+`firewalled` until someone re-registers it. `noDataState: OK` because the expression returns an empty
+vector while connected — an exporter that stops is `ScrapeTargetDown`'s, and a client that cannot be
+read at all is not this rule's case. It carries `board: card` because the fix is a person's: the
+notice names the port and the tunnel, and one card waits for whoever can re-register the forward.
 
 **`DocsSiteRemovalBurst`** (2026-12-10) is the one rule that watches a deletion rather than a failure.
 The docs builder removes a repository's served tree when GitHub answers `404` for it, and a

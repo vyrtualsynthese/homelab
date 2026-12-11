@@ -172,9 +172,11 @@ outside to `109.235.50.35:18515`, the tunnel's exit address and the port qBittor
   then returns to `connected`. That is the normal wait for the first incoming peer, not a broken
   forward — a forward that is gone stays `firewalled`.
 - The forwarding is provider-side state, not GitOps state. Rebuilding the tunnel identity
-  (`qbittorrent-vpn-config`) is the moment to check it again, and nothing in the cluster notices if
-  it is missing: the client keeps downloading from outgoing peers only, and no alert watches that
-  metric.
+  (`qbittorrent-vpn-config`) is the moment to check it again. `QbittorrentFirewalled` now watches it:
+  the rule fires when `connection_status` stays `firewalled` for 30 minutes, long after the
+  post-restart wait, and opens one card for the person who can re-register the forward. The rule is
+  Grafana's, not this chart's — its description and the rest of the rule set are in
+  [`docs/reference/alerts.md`](../../../../docs/reference/alerts.md).
 
 The WebUI really does listen on 8080: the previous values carried 32400, Plex's port left over from
 the scaffold, and the Service template ignored the value, so the two could disagree silently.
