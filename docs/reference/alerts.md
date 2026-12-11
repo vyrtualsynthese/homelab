@@ -683,6 +683,12 @@ in three days on hardware that was behaving. The expression tests each class ins
 For an NVMe the usable reading is `smartprom_temperature` (the composite); `smartprom_temperature_sensor2`
 is the flash sensor and runs much hotter.
 
+The SATA branch also falls back to `smartprom_airflow_temperature_cel_raw` (2026-12-11), because some
+drives publish the airflow attribute and no `temperature_celsius_raw` at all — both edge Pis' Samsung
+870 QVO, for instance. It reads `_raw`, never the bare `smartprom_airflow_temperature_cel`: that is the
+normalized attribute (68 on a drive whose raw reading is 32 °C), and comparing it to 55 would fire on
+healthy hardware. Only `_raw` is a temperature.
+
 **`GpuNotAllocatable` watches the scheduler resource, not the card.** The card stays usable through
 the `nvidia` runtime class after a restart, so `GpuTemperatureHigh` and Plex are unaffected and
 `nvidia-smi` still lists it; only `nvidia.com/gpu` on the node drops to 0, and a pod that requests
