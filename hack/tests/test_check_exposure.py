@@ -1,3 +1,5 @@
+import contextlib
+import io
 import pathlib
 import sys
 import unittest
@@ -113,6 +115,55 @@ class GateTests(unittest.TestCase):
 
     def test_an_entry_point_written_as_a_string_is_read_as_one_name(self):
         self.assertEqual(violations("l4-string-entrypoint.yaml"), [])
+
+    def test_a_layer_four_route_under_another_api_group_is_reported(self):
+        found = violations("l4-wrong-api.yaml")
+        self.assertEqual(len(found), 1)
+        self.assertIn("misplaced-l4", found[0])
+        self.assertIn("apiVersion", found[0])
+
+
+class DispatchTests(unittest.TestCase):
+    """One dispatcher decides what is checked and what is counted."""
+
+    def test_a_traefik_http_route_is_http(self):
+        doc = {"apiVersion": "traefik.io/v1alpha1", "kind": "IngressRoute"}
+        self.assertEqual(check_exposure.route_kind(doc), "http")
+
+    def test_a_traefik_layer_four_route_is_l4(self):
+        for kind in ("IngressRouteTCP", "IngressRouteUDP"):
+            doc = {"apiVersion": "traefik.io/v1alpha1", "kind": kind}
+            self.assertEqual(check_exposure.route_kind(doc), "l4")
+
+    def test_a_route_kind_outside_the_traefik_group_is_not_dispatched(self):
+        doc = {"apiVersion": "networking.k8s.io/v1", "kind": "IngressRouteTCP"}
+        self.assertIsNone(check_exposure.route_kind(doc))
+
+    def test_a_non_route_kind_is_not_dispatched(self):
+        doc = {"apiVersion": "traefik.io/v1alpha1", "kind": "Middleware"}
+        self.assertIsNone(check_exposure.route_kind(doc))
+
+    def test_the_counts_are_the_documents_the_checker_dispatches(self):
+        docs = [
+            {"apiVersion": "traefik.io/v1alpha1", "kind": "IngressRoute"},
+            {"apiVersion": "traefik.io/v1alpha1", "kind": "IngressRoute"},
+            {"apiVersion": "traefik.io/v1alpha1", "kind": "IngressRouteTCP"},
+            {"apiVersion": "traefik.io/v1alpha1", "kind": "IngressRouteUDP"},
+            {"apiVersion": "networking.k8s.io/v1", "kind": "IngressRouteTCP"},
+            {"apiVersion": "traefik.io/v1alpha1", "kind": "Middleware"},
+        ]
+        self.assertEqual(check_exposure.route_counts(docs), (2, 2))
+
+    def test_the_counts_ignore_a_route_kind_under_another_api_group(self):
+        docs = [{"apiVersion": "networking.k8s.io/v1", "kind": "IngressRouteTCP"}]
+        self.assertEqual(check_exposure.route_counts(docs), (0, 0))
+
+    def test_the_counts_command_prints_the_dispatcher_counts(self):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            status = check_exposure.main(["--counts", str(HACK / "fixtures" / "gated.yaml")])
+        self.assertEqual(status, 0)
+        self.assertEqual(output.getvalue().strip(), "1 0")
 
 
 if __name__ == "__main__":

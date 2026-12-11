@@ -26,8 +26,9 @@ read in Grafana. The `IngressRouteTCP` and `IngressRouteUDP` entries Syncthing a
 declare match on `HostSNI(*)`, carry no hostname, and are therefore not rows here. They are
 checked all the same, as layer 4 rather than by hostname: `hack/check-exposure.sh` prints
 `checked: 78 routes` for the `IngressRoute` objects and `4 L4 routes` beside
-it, and the checker passes an L4 route only when its entry point is on the forwarded list in
-`hack/check_exposure.py`.
+it. Both numbers come from the dispatcher that drives the check, so the page and the script
+cannot count differently; an L4 route passes only when its entry point is on the forwarded
+list in `hack/check_exposure.py`.
 How a request arrives, what the gate does and which certificate answers the handshake are
 [how it works](../how-it-works/network.md); who signs in where is
 [the SSO matrix](sso-applications.md). `Public?` is what `hack/check_exposure.py` allows.

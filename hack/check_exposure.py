@@ -50,7 +50,10 @@ MIDDLEWARE_ANNOTATION = "traefik.ingress.kubernetes.io/router.middlewares"
 # TCP and UDP routers. `lan-only` is an HTTP `Middleware`, so there is no way to
 # put it on one of these; what keeps them closed is the house router not
 # forwarding their ports.
-L4_KINDS = ("IngressRouteTCP", "IngressRouteUDP")
+#
+# The values are the two sets the checker and the routes page both count, and
+# `route_kind` is the one place a document is assigned to one of them.
+ROUTE_KINDS = {"IngressRoute": "http", "IngressRouteTCP": "l4", "IngressRouteUDP": "l4"}
 
 # The entry points the house router does forward, and which therefore answer the
 # internet on purpose: `mc` is Minecraft on 25565/TCP, `sttcp`/`studp` are
@@ -61,6 +64,27 @@ L4_KINDS = ("IngressRouteTCP", "IngressRouteUDP")
 PUBLIC_L4_ENTRY_POINTS = frozenset({"mc", "sttcp", "studp", "stdiscovery"})
 
 HOST_RE = re.compile(r"Host\(`([^`]+)`\)")
+
+
+def route_kind(doc):
+    """Dispatch one parsed document: `"http"`, `"l4"`, or `None`.
+
+    A route is counted exactly when this function routes it to a checker, so the
+    count cannot include an object the check never reads. A Traefik route kind under
+    another apiVersion is a violation of its own, not silence.
+    """
+    kind = doc.get("kind")
+    if kind not in ROUTE_KINDS:
+        return None
+    if not str(doc.get("apiVersion") or "").startswith("traefik."):
+        return None
+    return ROUTE_KINDS[kind]
+
+
+def route_counts(documents):
+    """(HTTP routes, layer-4 routes) over parsed documents, by `route_kind`."""
+    kinds = [route_kind(doc) for doc in documents if isinstance(doc, dict)]
+    return kinds.count("http"), kinds.count("l4")
 
 
 def _where(doc):
@@ -224,10 +248,18 @@ def check_documents(docs):
             continue
         api_version = doc.get("apiVersion", "")
         kind = doc.get("kind")
-        if kind == "IngressRoute" and api_version.startswith("traefik."):
+        dispatched = route_kind(doc)
+        if dispatched == "http":
             _check_ingress_route(doc, violations)
-        elif kind in L4_KINDS and api_version.startswith("traefik."):
+        elif dispatched == "l4":
             _check_l4_route(doc, violations)
+        elif kind in ROUTE_KINDS:
+            # A kind-only reader counts this and this reader never sees it, which hid
+            # the object behind a coverage number. The wrong group is the defect.
+            violations.append(
+                f"{_where(doc)}: {kind} carries apiVersion {api_version!r}, which is not a "
+                "traefik.* group; no checker reads it, so it does not count as coverage"
+            )
         elif kind == "Ingress" and api_version.startswith("networking.k8s.io/"):
             _check_core_ingress(doc, violations)
         elif kind == "Middleware" and api_version.startswith("traefik."):
@@ -248,17 +280,31 @@ def main(argv):
 
     import yaml
 
+    counts_only = False
+    if argv and argv[0] == "--counts":
+        counts_only = True
+        argv = argv[1:]
     if not argv:
-        print("usage: check_exposure.py <file> [<file>...]  ('-' reads stdin)", file=sys.stderr)
+        print(
+            "usage: check_exposure.py [--counts] <file> [<file>...]  ('-' reads stdin)",
+            file=sys.stderr,
+        )
         return 2
-    violations = []
+    documents = []
     for path in argv:
         stream = sys.stdin if path == "-" else open(path, encoding="utf-8")
         try:
-            violations.extend(check_documents(list(yaml.safe_load_all(stream))))
+            documents.extend(
+                doc for doc in yaml.safe_load_all(stream) if isinstance(doc, dict)
+            )
         finally:
             if path != "-":
                 stream.close()
+    if counts_only:
+        http, l4 = route_counts(documents)
+        print(f"{http} {l4}")
+        return 0
+    violations = check_documents(documents)
     for violation in violations:
         print(violation)
     return 1 if violations else 0
