@@ -126,17 +126,18 @@ securityContext:
     drop:
       - ALL
 
-# Sized the way docs/reference/chart-sizing.md says: measured against Prometheus
-# on 2026-11-26 over the seven days the TSDB then held — 9.2 MiB average, 11.4
-# MiB p95, 12.2 MiB peak — so request = p95 (12Mi) and limit = peak x 1.5 (24Mi).
-# The old 28Mi/56Mi pair was a guess. The exporter holds one HTTP session per
-# Pi-hole and nothing else, so the band is narrow.
+# Re-measured 2026-12-11 over 7 days on the current pod: 17 MiB average, 18 MiB
+# p95, 22 MiB peak. The 2026-11-26 sizing (11.4 p95 / 12.2 peak, request =
+# p95, limit = peak x 1.5) no longer covers it — the exporter grew past its
+# 24Mi ceiling to 92 % at peak. The request moves to 24Mi (above the peak, the
+# band is narrow) and the limit to 48Mi; the exporter holds one HTTP session per
+# Pi-hole and nothing else.
 resources:
   requests:
     cpu: 1m
-    memory: 12Mi
-  limits:
     memory: 24Mi
+  limits:
+    memory: 48Mi
 
 # Pinned the way every other workload is. The pod reads both Pis over the LAN,
 # so the node is a home, not a need; it stays where it has run since 2023.

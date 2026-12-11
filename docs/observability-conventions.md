@@ -60,27 +60,32 @@ Application each; the design is
 | Workload | avg | p95 | peak | request | limit |
 |---|---|---|---|---|---|
 | Prometheus | 966 MiB | 1,102 MiB | 1,618 MiB | 1.25Gi | 2Gi |
-| Grafana | 370 MiB | 391 MiB | 427 MiB | 416Mi | 768Mi |
+| Grafana | 538 MiB | 545 MiB | 553 MiB | 576Mi | 768Mi |
 | Loki | 144 MiB | 193 MiB | 437 MiB | 256Mi | 1Gi |
 | Fluent Bit (per pod) | 6-9 MiB | 9.8 MiB | 11.6 MiB | 32Mi | 64Mi |
 | config-reloader | 9 MiB | 9.6 MiB | 9.9 MiB | 16Mi | 32Mi |
-| pihole-exporter | 9.2 MiB | 11.4 MiB | 12.2 MiB | 12Mi | 24Mi |
+| pihole-exporter | 17 MiB | 18 MiB | 22 MiB | 24Mi | 48Mi |
 
-The first three rows are the 2026-11-19 pass over the seven days the TSDB then
-held; it retains 90 days now (`storage.tsdb.retention.time`), with 10 days on
-disk on 2026-11-22, so the next pass can use a month. Fluent Bit and
+The Prometheus and Loki rows are the 2026-11-19 pass over the seven days the
+TSDB then held; it retains 90 days now (`storage.tsdb.retention.time`), with 10
+days on disk on 2026-11-22, so the next pass can use a month. Fluent Bit and
 config-reloader are still the 2026-11-12 15-hour sample. `pihole-exporter` was
-measured on 2026-11-26, in the change that repaired its authentication; the
-other four exporters are still unexamined.
-Grafana was measured across the eight pod generations the rollouts left behind,
-and its row is the worst generation.
+measured on 2026-11-26, in the change that repaired its authentication, then
+re-measured on 2026-12-11 when its peak reached 92 % of the 24Mi limit; the
+other four exporters are still unexamined. Grafana and `pihole-exporter` were
+re-measured on 2026-12-11, and their rows carry that date rather than the
+2026-11-19 one.
+Grafana's row is the current pod generation, re-measured on 2026-12-11; the
+2026-11-19 pass had measured the eight generations the rollouts left behind.
 
 Prometheus keeps its 2 GiB ceiling because it sizes its own GC from the cgroup
 limit and was OOM-killed at 1 GiB; its request moved from 1 GiB to 1.25 GiB.
 Seven days put the p95 at 1,102 MiB, but the worst day was 1,162 MiB and the
 trend is upward, so 1.125 GiB would have sat a hair below the recent steady
-state. Grafana's request moved from 256 MiB to 416 MiB because every generation
-since 2026-11-17 ran above its 391 MiB p95; its limit moved from 512 MiB to
+state. Grafana's request moved from 256 MiB to 416 MiB on 2026-11-19 because every
+generation since 2026-11-17 ran above its 391 MiB p95; on 2026-12-11 it moved
+again to 576 MiB, because the current generation has run at 538 MiB average and
+545 MiB p95 since, past the 416 MiB request. Its limit moved from 512 MiB to
 768 MiB on 2026-11-13, when the rebuilt pod filled the old limit to 74 %, and
 this app evaluates and delivers every alert in the cluster. Loki's 256 MiB
 request stays: its p95 is 193 MiB over the week and 216 MiB over the last 24 h,

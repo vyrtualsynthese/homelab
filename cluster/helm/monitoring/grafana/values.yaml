@@ -79,15 +79,15 @@ grafana:
     type: Recreate
   nodeSelector:
     kubernetes.io/hostname: nas
-  # Re-measured 2026-11-19 over 7 days, across the eight pod generations the
-  # rollouts left behind: 370Mi average, 391Mi p95, 427Mi peak. The request was
-  # 256Mi, below every generation's p95; 416Mi is the next size above the
-  # highest. The 768Mi limit stays at 1.8x the peak, because this app evaluates
-  # and delivers every alert in the cluster.
+  # Re-measured 2026-12-11 over 7 days on the current pod generation: 538Mi
+  # average, 545Mi p95, 553Mi peak. The 416Mi request came from the 2026-11-19
+  # pass (391Mi p95 across the rollouts then), and the app has since grown past
+  # it; 576Mi is the next size above the p95. The 768Mi limit stays, at 1.4x the
+  # peak, because this app evaluates and delivers every alert in the cluster.
   resources:
     requests:
       cpu: 50m
-      memory: 416Mi
+      memory: 576Mi
     limits:
       memory: 768Mi
   image:
