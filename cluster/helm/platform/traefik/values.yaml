@@ -418,3 +418,12 @@ traefik:
       # SingleStack, which is not the object that serves today.
       ipFamilyPolicy: PreferDualStack
       externalTrafficPolicy: Local
+
+# The provider canary (templates/provider-canary.yaml) is the wrapper's own, so
+# its one image sits here rather than under `traefik:` — that key belongs to the
+# subchart, and anything else in it is refused by its values schema.
+providerCanary:
+  image:
+    repository: registry.k8s.io/kubectl
+    # renovate: datasource=docker depName=registry.k8s.io/kubectl
+    tag: v1.37.4

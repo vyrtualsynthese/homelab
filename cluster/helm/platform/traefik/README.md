@@ -42,8 +42,11 @@ so neither an idle router nor a broken probe pages; the rule, its expression and
 in [`docs/reference/alerts.md`](../../../../docs/reference/alerts.md).
 
 The `ServiceAccount`, `Role` and `RoleBinding` are the canary's only grant: `get` and `patch` on that
-one `middlewares.traefik.io` object, named by `resourceNames`. The pod runs as 65532 with a read-only
-root filesystem, writes its discovery cache to a `/tmp` `emptyDir`, and is pinned to `nuc0`.
+one `middlewares.traefik.io` object, named by `resourceNames`. `patch` is object-wide — Kubernetes has
+no field-level grant — so the boundary is one unreferenced `Middleware`, not one field of it. The pod
+runs as 65532 with a read-only root filesystem, no capabilities and a `RuntimeDefault` seccomp
+profile, writes its discovery cache to a `/tmp` `emptyDir`, and is pinned to `nuc0`. Its image is
+pinned in `values.yaml` under `providerCanary:`, so Renovate can move it.
 
 ## CRDs are not synced
 
