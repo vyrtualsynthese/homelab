@@ -111,12 +111,13 @@ the burst in proof 3 come from a LAN machine.
    The allowlist is the git record's subject, not its storage: the eight values are written here,
    and a test fails when they disagree with the postoverflow whitelist in `values.yaml`. A restore of
    `crowdsec-db-pvc` keeps them, because the nightly backup copies `crowdsec.db`; re-create them after
-   a rebuild from an empty claim. To change the list, edit the block here and the postoverflow
-   whitelist in `values.yaml` together, then `cscli allowlists remove homelab-lan <old value>` and
-   `cscli allowlists add homelab-lan <new value>` — an entry cannot be added twice — and re-run
-   `inspect`. If the allowlist was absent during a pull, re-creating it does not clear addresses
-   already inserted; delete them with `cscli decisions delete -r <range>` for each of the four
-   ranges, which is safe because no decision should name them.
+   a rebuild from an empty claim. To change the list, edit the record block here, the `cscli
+   allowlists add` command below and the postoverflow whitelist in `values.yaml` together, then
+   `cscli allowlists remove homelab-lan <old value>` and `cscli allowlists add homelab-lan <new
+   value>` — an entry cannot be added twice — and re-run `inspect`; a test fails when the record and
+   the command disagree. If the allowlist was absent during a pull, re-creating it does not clear
+   addresses already inserted; delete them with `cscli decisions delete -r <range>` for each of the
+   four ranges named above, which is safe because no decision should name them.
 
    ```yaml
    allowlist: homelab-lan
@@ -141,8 +142,8 @@ the burst in proof 3 come from a LAN machine.
      -d "the operator's own network"
    ```
 
-   **The cost, stated.** An allowlisted address also skips AppSec (the WAF) and bot detection
-   entirely, not only the blocklist insert. This is the accepted trade of
+   **The cost, stated.** A listed address never gets a decision, whatever its origin, and its requests
+   skip AppSec (the WAF) and bot detection — not only the blocklist insert. This is the accepted trade of
    [the 2026-12-11 decision](../superpowers/specs/2026-12-11-crowdsec-centralized-allowlists-design.md):
    the LAN is already whitelisted from bans, and the WAF's threat model is the public sign-in route
    from outside. The WireGuard tunnel (`10.8.0.0/24`) is inside that bypass too, so a roaming laptop
@@ -173,7 +174,7 @@ the burst in proof 3 come from a LAN machine.
    **2026-12-11 — migrated to the allowlist.** `cscli allowlists create homelab-lan` then `cscli
    allowlists add homelab-lan …` reported `added 8 values`; `cscli allowlists inspect homelab-lan`
    listed all eight; `cscli decisions list --origin CAPI --limit 0 -o json` held 15,508 decisions,
-   none in the four ranges.
+   none in the four ranges. The `nft list set` read on `streaming` was not repeated in this pass.
 6. **A failed sign-in becomes a decision.** From an address outside the LAN — the same mobile-data
    phone — sign in to `https://authentik.kub.home.ashudev.com` six times with the wrong password,
    inside about a minute. Six rather than five: the scenario's bucket holds five and leaks one every

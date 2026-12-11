@@ -40,8 +40,10 @@ crowdsec:
     # It is a **postoverflow**, so it runs before a decision exists: a
     # whitelisted address is never banned, as opposed to banned-then-excused.
     # The bouncer has no allow-list of its own — its configuration has no such
-    # key — so this is the only enforcement point, which is why it is the one
-    # thing here with a test that names addresses.
+    # key — so this list is the source-side control for a local alert. The CAPI
+    # blocklist is filtered instead by the `homelab-lan` allowlist in the LAPI
+    # database; the two tests below pin this list and the allowlist's git record
+    # together, which is why both name addresses.
     postoverflows:
       s01-whitelist:
         whitelist-lan.yaml: |
@@ -65,10 +67,11 @@ crowdsec:
     # eight values are recorded in `docs/runbooks/crowdsec.md`, which is the git
     # record of what the allowlist must contain; a test fails when that record
     # and the postoverflow above disagree. It filters blocklist inserts before
-    # they enter the table, drops local alerts, and skips AppSec for a listed
-    # address — the accepted trade, stated in the design record. The
-    # postoverflow above stays: it carries the reason and the address test, and
-    # it is the source-side control a local alert meets before the allowlist.
+    # they enter the table, and a listed address never gets a decision whatever
+    # its origin; its requests also skip AppSec (the WAF) and bot detection — the
+    # accepted trade, stated in the design record. The postoverflow above stays:
+    # it carries the reason and the address test, and it is the source-side
+    # control a local alert meets before the allowlist.
 
     # Signals from scenarios that are not the official, unmodified hub set count
     # for nothing upstream, so they are not sent. The official set still leaves;

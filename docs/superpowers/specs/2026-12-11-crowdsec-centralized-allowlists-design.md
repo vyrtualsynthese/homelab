@@ -1,7 +1,7 @@
 # CrowdSec: the blocklist whitelist moves to centralized allowlists
 
 Date: 2026-12-11
-Decided by: the operator (card #640), on the recommendation in this document
+Decided by: the operator (card #933, identifier #640), on the recommendation in this document
 Status: decided
 
 ## Intent
@@ -39,10 +39,12 @@ end date. The decision is **migrate**, and the file goes.
 
 ## What it costs if it is wrong
 
-- **The WAF stops inspecting the LAN.** An allowlisted address skips AppSec/WAF and bot detection
-  entirely, where today only blocklist inserts are filtered. This is accepted: the LAN is already
-  whitelisted from bans, and the WAF's threat model is the public sign-in route from outside. It is a
-  posture change and is written down here so a later reader can reverse it.
+- **The WAF stops inspecting the LAN.** An allowlisted address never gets a decision, whatever its
+  origin, and its requests skip AppSec/WAF and bot detection, where today only blocklist inserts are
+  filtered. This is accepted: the LAN is already whitelisted from bans, and the WAF's threat model is
+  the public sign-in route from outside. The WireGuard tunnel (`10.8.0.0/24`) is inside the bypass
+  too, so a roaming laptop is treated as inside the LAN — the wide half of the trade. It is a posture
+  change and is written down here so a later reader can reverse it.
 - **The list is state outside git.** If the database is lost and the backup is not restored, the
   filter is absent until the runbook commands are re-run. The runbook step, the drift test and the
   backup row are the three things that make that recoverable.
