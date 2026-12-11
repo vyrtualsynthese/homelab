@@ -1,8 +1,9 @@
 ---
-# The package families that make up one kernel version. The trim and the manual
-# mark both read this list, so a family added here is trimmed and protected in the
-# same change. Two copies is how a family silently escapes the mark and becomes
-# autoremovable again — the defect card #1523 fixed.
+# The package families that the trim and the manual mark both walk. `linux-image`
+# also anchors the version list above, in its own line, which is why it appears
+# once more there. Every other use comes from this list: a family added here is
+# trimmed and protected in the same change, where two copies would let one silently
+# escape the mark and become autoremovable again — the defect card #1523 fixed.
 system_kernel_package_families:
   - linux-image
   - linux-modules-extra
@@ -10,7 +11,8 @@ system_kernel_package_families:
   - linux-headers
   - linux-buildinfo
 
-# The same list as a sed alternation, so the shell task needs no quoted Jinja
-# expression of its own (`join('|')` inside a single-quoted shell string is what
-# Ansible's free-form argument parser reads as an unbalanced quote).
+# The same list as a sed alternation of full package-family names, so a shell task
+# needs no quoted Jinja expression of its own (`join('|')` inside a single-quoted
+# shell string is what Ansible's free-form argument parser reads as an unbalanced
+# quote).
 system_kernel_package_families_regex: "{{ system_kernel_package_families | join('|') }}"

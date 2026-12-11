@@ -64,12 +64,13 @@
 # The static `/etc/apt/apt.conf.d/01autoremove` pattern
 # `^linux-image-[a-z0-9]*-[a-z0-9]*$` stops at the first dot of a versioned name
 # (`linux-image-5.15.0-204-generic` cannot match it), and the dynamic file the
-# kernel hook writes there, `01autoremove-kernels`, is absent on these hosts. So
-# nothing marks a kernel safe, and the role names its removals here instead of
-# relying on `apt-mark auto`: on 2026-11-24 `nas` still held four kernels and
-# `rbp2` eighteen after an `autoremove` that reported `changed=0`. The versions
-# are computed here, never written into this file, because "the newest other"
-# changes the day the host updates.
+# kernel hook writes there, `01autoremove-kernels`, is absent on these hosts. The
+# only thing holding a kernel is therefore `linux-image-generic`'s dependency on
+# the newest image, so the role names its removals here instead of relying on
+# `apt-mark auto`: on 2026-11-24 `nas` still held four kernels and `rbp2` eighteen
+# after marking the rest auto and running `autoremove`. The versions are computed
+# here, never written into this file, because "the newest other" changes the day
+# the host updates.
 - name: List the kernel packages that are neither running nor the newest kept
   ansible.builtin.shell: |
     set -euo pipefail
@@ -87,15 +88,15 @@
     kept="$(printf '%s\n' "$others" | tail -n $(( keep - 1 )) || true)"
     # A headers or buildinfo package carries the version without the flavour
     # (`linux-headers-5.15.0-204` under `linux-image-5.15.0-204-generic`), so a
-    # version is kept when it is a kept version or the base of that version.
-    kept_bases="$(printf '%s\n' "$kept" | sed 's/-[^-]*$//' || true)"
+    # version is kept when it is a kept version or the base of a kept or running one.
+    kept_bases="$(printf '%s\n' "$running" "$kept" | sed 's/-[^-]*$//' || true)"
     # `dpkg-query` exits non-zero when a pattern matches nothing, and `headers`
     # and `buildinfo` match nothing on a host that never built a module: `|| true`
     # inside the group is what keeps `set -e` from ending the task there.
     versions="$(
       { dpkg-query -W -f='${Package}\n' \
           {% for family in system_kernel_package_families %}'{{ family }}-[0-9]*' {% endfor %}2>/dev/null || true; } \
-        | sed -E 's/^linux-({{ system_kernel_package_families_regex }})-//' | sort -uV
+        | sed -E 's/^({{ system_kernel_package_families_regex }})-//' | sort -uV
     )"
     printf '%s\n' "$versions" | while read -r version; do
       [ -n "$version" ] || continue
@@ -123,12 +124,12 @@
     autoremove: false
   when: system_kernel_remove.stdout_lines | length > 0
 
-# Ubuntu's auto-removal hook protects two things: the running kernel, and the one
-# `linux-image-generic` points at. Once the host has rebooted into the newest kernel
-# those are the same package, so the rollback kernel is marked auto and referenced by
-# nothing, and the `autoremove` below collects it — measured on `nas` and `nuc0` on
-# 2026-12-10, each left with one image and one GRUB entry, while `streaming` and `rbp2`
-# kept two. Marking the packages manual is what the hand-restore did
+# The newest image stays installed only because `linux-image-generic` depends on it,
+# and once the host has rebooted into that image the meta package points at the running
+# kernel. Nothing then holds the rollback: it is marked auto and referenced by nothing,
+# and the `autoremove` below collects it — measured on `nas` and `nuc0` on 2026-12-10,
+# each left with one image and one GRUB entry, while `streaming` and `rbp2` kept two.
+# Marking the packages manual is what the hand-restore did
 # (`apt-get install linux-image-5.15.0-204-generic`, then `apt-mark manual`).
 #
 # Everything that survived the trim above is a kernel this role keeps, so it is marked
