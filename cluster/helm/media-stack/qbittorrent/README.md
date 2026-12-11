@@ -168,9 +168,9 @@ outside to `109.235.50.35:18515`, the tunnel's exit address and the port qBittor
 `/api/v2/transfer/info` answered `connection_status: connected` with
 `last_external_address_v4: 109.235.50.35`. Two consequences:
 
-- `qbittorrent_transfer_connection_status` reads `firewalled` for a few minutes after a restart and
-  then returns to `connected`. That is the normal wait for the first incoming peer, not a broken
-  forward — a forward that is gone stays `firewalled`.
+- `qbittorrent_transfer_connection_status` reads `firewalled` for up to nine minutes after a restart
+  (measured 2026-11-25) and then returns to `connected`. That is the normal wait for the first
+  incoming peer, not a broken forward — a forward that is gone stays `firewalled`.
 - The forwarding is provider-side state, not GitOps state. Rebuilding the tunnel identity
   (`qbittorrent-vpn-config`) is the moment to check it again. `QbittorrentFirewalled` now watches it:
   the rule fires when `connection_status` stays `firewalled` for 30 minutes, long after the

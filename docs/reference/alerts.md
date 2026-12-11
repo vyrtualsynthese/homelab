@@ -225,15 +225,16 @@ it was written with, confirmed by the first read-back):**
 | `PiholeExporterFailing` | more than five exporter warnings naming one edge Pi in 10 min — a rejected password, a refused connection or a TLS failure (Loki, `{job="fluent-bit", service_name="pihole-exporter"}`, 2026-12-10) | 5m | warning | inactive |
 | `QbittorrentFirewalled` | `qbittorrent_transfer_connection_status{connection_status="firewalled"}` — the VPN provider's port forward is gone, so the client keeps downloading only from peers it dials out to | 30m | warning, `board: card` | inactive |
 
-**`QbittorrentFirewalled`** (2026-12-12) watches the one thing that says the provider's port forward
-is still there. Card 541 proved the forward on 2026-11-26; the forwarding itself is provider-side
-state that no chart declares, so a rebuilt tunnel identity is the moment it can vanish and nothing
-else would notice. The `for` is 30 minutes for a measured reason: a restart reads `firewalled` until
-the first incoming peer arrives, nine minutes on 2026-11-25, and a forward that is truly gone stays
-`firewalled` until someone re-registers it. `noDataState: OK` because the expression returns an empty
-vector while connected — an exporter that stops is `ScrapeTargetDown`'s, and a client that cannot be
-read at all is not this rule's case. It carries `board: card` because the fix is a person's: the
-notice names the port and the tunnel, and one card waits for whoever can re-register the forward.
+**`QbittorrentFirewalled`** (2026-12-12) is the check for the forward card 541 proved, and the only
+thing that would notice it going away; why the forwarding is provider-side state is in
+`cluster/helm/media-stack/qbittorrent/README.md`, section *Ports, one value*. The `for` is 30 minutes
+for a measured reason: a restart reads `firewalled` until the first incoming peer arrives, nine
+minutes on 2026-11-25, and a forward that is truly gone stays `firewalled` until someone re-registers
+it. `noDataState: OK` because the expression returns an empty vector while connected — an exporter
+that cannot answer is `ScrapeTargetDown`'s, since a dead or logged-out exporter answers `500` on
+`/metrics`, which is what its `up` reads. It carries `board: card` because the fix is a person's: the
+description names the port and the tunnel, and one card waits for whoever can re-register the
+forward.
 
 **`DocsSiteRemovalBurst`** (2026-12-10) is the one rule that watches a deletion rather than a failure.
 The docs builder removes a repository's served tree when GitHub answers `404` for it, and a
