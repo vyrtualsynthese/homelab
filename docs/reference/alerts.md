@@ -5,10 +5,10 @@
 > nobody watches.
 >
 > **Use it when** an alert fired and you want to know what it means, you are writing or editing a
-> rule, or you are asking whether something is monitored at all · **Verified** 2026-12-10 · **Kind:** reference
+> rule, or you are asking whether something is monitored at all · **Verified** 2026-12-11 · **Kind:** reference
 >
 > **Sources** the live rules and the two contact points, read from Grafana's API on 2026-11-26,
-> 2026-11-27, 2026-11-28, 2026-11-29, 2026-12-05, 2026-12-08, 2026-12-09 and 2026-12-10 ·
+> 2026-11-27, 2026-11-28, 2026-11-29, 2026-12-05, 2026-12-08, 2026-12-09, 2026-12-10 and 2026-12-11 ·
 > `cluster/helm/monitoring/grafana/values.yaml`, `cluster/helm/renovate/`,
 > `docs/observability-conventions.md`, and the two
 > exports under `cluster/helm/monitoring/grafana/export/{traefik,security}/rules.json`
@@ -19,8 +19,8 @@ The overview — what runs where, its sizing, and how to query the stack:
 ## Alerting
 
 Grafana unified alerting, folder `Homelab`, **two rule groups split by cadence
-on 2026-11-18**: `homelab-core-fast` at **60 s** (35 rules) and `homelab-core` at
-**300 s** (43 rules). **78 rules**, **two contact points**, and four child routes: two by severity and
+on 2026-11-18**: `homelab-core-fast` at **60 s** (36 rules) and `homelab-core` at
+**300 s** (43 rules). **79 rules**, **two contact points**, and four child routes: two by severity and
 two on `board=card` — one to each contact point.
 
 The split rule is the `for` duration: a rule sits in the fast group when its `for`
@@ -38,10 +38,10 @@ checked every five minutes: `CertificateExpiring`, `CloudTlsCertificateExpiring`
 `RestoreDrillOverdue` and `ArgoAppAutoSyncOff` (all `for: 1h`), the three disk-fill predictions (`for: 30m`), the temperature and
 SLO-ish checks (`for: 10m` and above). The slowest ratio is the `for: 10m` rules in
 `homelab-core`: half their own `for` between checks, so an alert is delayed by up to five
-minutes and never by more than that. At 78 rules (measured 2026-12-10, the two `Pihole` liveness
+minutes and never by more than that. At 79 rules (measured 2026-12-11, the two `Pihole` liveness
 rules of that day, `ArgoAppAutoSyncOff`, `MergerfsBranchMissing`, `DocsSiteRemovalBurst`,
 `GrafanaRelayDeliveryFailing`, `RenovateTokenExpiring` and the five edge-VPN rules included) the load
-is **43.6 evaluations a minute** — 35 rules every 60 s plus 43 every 300 s — just above 35.0 when the
+is **44.6 evaluations a minute** — 36 rules every 60 s plus 43 every 300 s — just above 35.0 when the
 split was made, with all 35 rules of that day on the fast cadence.
 
 **Delivery**: contact point `discord-homelab` (type `discord`).
@@ -212,6 +212,7 @@ written with, confirmed by the first read-back):**
 | `SecurityExposureDrift` | an ungated route, or the public-host or privileged-controller count off its expected value | 10m | critical | inactive |
 | `SecurityStackBlind` | the exporter stale or a family gone, the AppSec scrape gone, an agent pod not ready, or no access-log line in 10 minutes (`noDataState: Alerting`) | 5m | critical | inactive |
 | `SecurityBouncerStalled` | the bouncer's decision-stream requests flat for 10 minutes | 5m | critical | inactive |
+| `SecurityHeartbeatStalled` | a machine's heartbeat older than 5 minutes (live pods only), or no CAPI pull for 2.5 h | 5m | critical | inactive |
 | `PiholeRateLimitSustained` | a client rate-limited by an edge Pi for at least 10 s in the last 5 min (Loki, `{job="pihole-ftl"}`) | 1m | warning | inactive |
 | `PiholeRateLimitRepeated` | the same stream, at least three rate-limit lines for one client in 5 min | 1m | warning | inactive |
 | `PiholeDnsDown` | `probe_success{job="blackbox-pihole"} == 0` — the edge Pi named by `host` stopped answering one of the two questions asked on its own `:53`: `example.com` A (the `public` check, which proves the recursor) or `grafana.kub.internal` A (the `lan` check, which proves its own local answers), named by `check` (2026-12-10, `lan` since card #1507) | 5m | critical | inactive |
@@ -803,9 +804,10 @@ None of the four carries a `TraefikDown` twin, and none needs one: the `Deployme
 `kube-system`, so `CoreDeploymentDown` covers a router that stops running, and `ScrapeTargetDown`
 covers the pod's `:9100` scrape going quiet while the pod still answers.
 
-**The eight security rules** (six on 2026-11-25, `SecurityBouncerStalled` and
-`AuthentikSignInSuccessAfterBurst` on 2026-11-26) are the ones whose job is a person rather than an
-application; only the first five read a log rather than a metric. Seven sit in
+**The nine security rules** (six on 2026-11-25, `SecurityBouncerStalled` and
+`AuthentikSignInSuccessAfterBurst` on 2026-11-26, `SecurityHeartbeatStalled` on 2026-12-11) are the
+ones whose job is a person rather than an
+application; only the first five read a log rather than a metric. Eight sit in
 `homelab-core-fast`; `SecurityExposureDrift` sits in `homelab-core` because its `for` is 10 minutes,
 which is the split above, and a posture change is a slow fault that gains nothing from a 60-second
 check.
@@ -820,6 +822,7 @@ check.
 | `SecurityExposureDrift` | the exporter's three posture gauges | expected 0 ungated, 9 public hosts, 7 privileged controllers. Those two numbers are literals in the rule, in Grafana's database, and the readable copy is `cluster/helm/monitoring/grafana/export/security/rules.json`; the route count is published but not compared |
 | `SecurityStackBlind` | the exporter's age, three families, the AppSec component's scrape, the `crowdsec-agent` DaemonSet's ready count, and the access-log count | ten minutes — no ten-minute window has ever held zero lines |
 | `SecurityBouncerStalled` | `rate(cs_lapi_bouncer_requests_total[10m])`, Prometheus | 0.1 req/s is the normal poll, one every 10 s; zero across ten minutes is a dead stream, not a quiet one |
+| `SecurityHeartbeatStalled` | `time() - cs_machines_last_heartbeat_timestamp` for machines whose pod is running, or `time() - cs_capi_last_pull_timestamp{type="lapi"}` | agents heartbeat every few seconds, so five minutes is a stopped process, not a slow one; the CAPI pull runs every 2 h, so 2.5 h is a missed one |
 
 **`SecurityBouncerStalled`** (2026-11-26) is the half `SecurityStackBlind` cannot see. The bouncer's
 listener answers, the exporter is fresh and all three families are present — every green signal —
@@ -832,6 +835,22 @@ condition tests "above 0" (the trap under *The rule pattern matters*). `bool` tu
 returns no sample, which this rule reports as NoData and stays quiet about, because the missing family
 is `SecurityStackBlind`'s case — one fault, one message. The metric carries one series for the cluster,
 so the message cannot name a host; the action is the bouncer's systemd unit on `streaming`.
+
+**`SecurityHeartbeatStalled`** (2026-12-11) is the half neither `SecurityStackBlind` nor
+`SecurityBouncerStalled` can see: an agent whose pod is Running and Ready but which has stopped
+reporting to the LAPI — a NetworkPolicy, a refused re-registration, a wedged process — keeps every
+readiness term green and keeps its own scrape alive, while the log it reads is no longer judged. The
+first half is `time() - cs_machines_last_heartbeat_timestamp > 300`, but that family keeps an entry
+for every machine that ever registered, including two agent pods removed hours earlier (measured
+2026-12-11: 16 h stale). The query therefore joins each machine to `kube_pod_info` on the pod name and
+counts only machines whose pod is actually running, with the web UI's and the LAPI's own entries kept
+by name because their machine names are not their pod names; a leftover entry therefore cannot page
+once per deploy. The second half is `time() - cs_capi_last_pull_timestamp{type="lapi"} > 9000`: the
+pull runs on a fixed two-hour cycle, measured at nine pulls over three days between 7199.8 and 7200.3
+seconds, so 2.5 h is a missed pull rather than a slow one. Both halves keep a `machine` label — the
+CAPI term is relabelled `CAPI pull` — so the message names which one stopped. `for: 5m` and
+`noDataState: OK`: a family that disappears is `SecurityStackBlind`'s case, and the runbook is
+[`runbooks/crowdsec.md`](../runbooks/crowdsec.md).
 
 **The two Pi-hole rate-limit rules** (2026-12-09) watch the edge Pis, which sit outside the cluster.
 `pihole-exporter` cannot see the event: its `/api/stats/summary` and `/api/info/metrics` carry no

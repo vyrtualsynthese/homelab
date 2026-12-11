@@ -4,11 +4,12 @@
 > calls that change one.
 >
 > **Use it when** you need to know where to look, are adding or editing a panel, or are explaining why
-> a dashboard is not in git · **Verified** 2026-12-10 · **Kind:** reference
+> a dashboard is not in git · **Verified** 2026-12-11 · **Kind:** reference
 >
 > **Sources** `cluster/helm/monitoring/grafana/export/traefik/` and `cluster/helm/monitoring/grafana/export/security/`,
 > the two snapshots in git and nothing that applies them; the live Grafana instance and its Prometheus
-> and Loki datasources, read through the HTTP API on 2026-11-21, 2026-11-25 and 2026-12-10.
+> and Loki datasources, read through the HTTP API on 2026-11-21, 2026-11-25, 2026-12-10 and
+> 2026-12-11.
 
 ## Dashboards
 
@@ -30,7 +31,7 @@ screen:
 | Cloud | `cloud-services` | 6 | Internet-facing side: endpoints answering, DNS checks passing, days to the earliest certificate, per-probe success and latency, every check in one table |
 | Homelab · Backups | `homelab-backups` | 7 | Backup health: stream age, repository size, snapshot count, each server's etcd upload age, the second copy's age, estimated monthly cost, failed jobs |
 | Homelab · Traefik | `homelab-traefik` | 14 + rows | The router in front of everything: traffic by router and by entry point, status classes, p95/p99, 5xx share, bytes and open connections by entry point, failed and slow requests from the access log, the certificate store, config reloads, the CrowdSec plugin's load failures, scrape health |
-| Homelab · Security | `homelab-security` | 9 | Danger state, bans, volume, rejected share, top addresses, sign-in outcomes, host blocks, posture |
+| Homelab · Security | `homelab-security` | 15 | Danger state, bans, posture; the CrowdSec detector's own decisions, alerts, hits, LAPI callers, heartbeats and WAF; volume, rejected share, top addresses, sign-in outcomes, host blocks |
 
 On 2026-12-10 the watched screens were brought back to the skill's panel budget: Health reads as
 three labelled rows (needs attention, workloads, capacity and logs) with three panels each, Showcase is
@@ -193,10 +194,9 @@ still described here and applied through the API.
 exported to `cluster/helm/monitoring/grafana/export/traefik/` on 2026-11-21, and Homelab · Security to
 `cluster/helm/monitoring/grafana/export/security/` on 2026-11-25: each `dashboard.json` is a
 ready-to-post API body and each `rules.json` the rules as the API returns them. Both dashboards were
-re-exported after the second 2026-12-10 pass, so the copies at versions 17 and 18 match the database.
-They are a snapshot to
-read in a pull request and to restore after a wipe — the security one's `rules.json` arrives with
-Task 14's seven rules, so until then only the dashboard is there. Nothing applies either copy, no
+re-exported after the second 2026-12-10 pass, and the security one again on 2026-12-11 when the
+CrowdSec row was added, so the copies at versions 18 and 23 match the database. They are a snapshot to
+read in a pull request and to restore after a wipe. Nothing applies either copy, no
 sidecar or configmap reads them, and editing them changes nothing in Grafana — the database stays
 authoritative for every dashboard and every rule, including these.
 
@@ -222,11 +222,12 @@ nothing has one; the job's log names the stream that failed when the rule fires.
 ## Homelab · Security
 
 **Homelab · Security** was added on 2026-11-25 with the detection work, and it is the screen to open
-when the question is "is anything happening?" rather than "is anything broken?". Nine panels: the
-**danger state** and **bans active** in the top row, the **posture** counts beside them; then requests
+when the question is "is anything happening?" rather than "is anything broken?". Fifteen panels in
+five rows: the **danger state** and **bans active** in the top row, the **posture** counts beside
+them; then the **CrowdSec** row, added on 2026-12-11, which reads the detector itself; then requests
 per host over 24 h, the rejected share over time, the top refused addresses, sign-in outcomes by
-result, requests by host and status over 15 minutes, and the host firewall's `UFW BLOCK` lines. The
-danger state is one expression, not six, because a Grafana target reads one datasource — the rejected
+result, requests by host and status over 15 minutes, and the host firewall's `UFW BLOCK` lines.
+The danger state is one expression, not six, because a Grafana target reads one datasource — the rejected
 share therefore comes from Traefik's own counters rather than the log, which is the same number in one
 query.
 
@@ -259,6 +260,26 @@ the security pipeline is blind (the exporter stale or a family it publishes gone
 gone, or one agent pod of the `crowdsec-agent` DaemonSet not ready), or refusals above 85 % of
 everything. **Level 1 means watch**: a ban this installation created is active, or more than 20
 sign-ins failed in 15 minutes.
+
+**The CrowdSec row** (2026-12-11) is the detector's own view, six panels under the header, because the
+first row's tiles say whether the cluster is under attack and nothing said whether the detector was
+still looking. *Active decisions* is a table by scenario and origin — the `CAPI` rows are the shared
+blocklist and the local rows are the bans a person acts on — and *Alerts and bucket overflows* reads
+the two counters per hour. *Parser and node hits* is two totals — parser hits and node hits a minute,
+the parser line on a right axis because the rates differ about 12× — so an agent that stops reading its
+source shows as a fall. *LAPI requests* is by route, and it carries the bouncer's
+heartbeat: the firewall bouncer exposes no timestamp of its own, only request and packet counters, so
+its liveness is the `/v1/decisions/stream` and `/v1/heartbeat` rate the rule
+`SecurityBouncerStalled` already reads. *Heartbeat and pull age* is the one panel with a trap: the
+LAPI's machine list keeps an entry for every pod that ever registered, and two removed agent pods sat
+16 h stale on 2026-12-11, so the query joins `cs_machines_last_heartbeat_timestamp` to
+`kube_pod_info` and counts only machines whose pod is running; the web UI and the LAPI's own entry are
+kept by name because their machine names are not their pod names. The same panel carries the CAPI pull
+age, whose normal sawtooth climbs to 7200 s between pulls (measured across nine pulls over three
+days, 7199.8–7200.3 s). *AppSec* is the WAF on the authentik host — the plugin is attached to that
+route only — split by out-of-band (alert) and in-band (block) rule hits, with the component's
+`cs_features{feature="waf",type="appsec"}` line on the right axis as the running state. The rule the
+row exists for, `SecurityHeartbeatStalled`, reads the same heartbeat and CAPI ages as an alert.
 
 The CAPI blocklist's size is **not** a term. Until 2026-12-04 one was
 `sum(fw_bouncer_banned_ips) > bool 0`, which is true for as long as a blocklist exists — about fifteen

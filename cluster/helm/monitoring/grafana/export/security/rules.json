@@ -69,7 +69,7 @@
         }
       }
     ],
-    "updated": "2026-11-25T16:30:45Z",
+    "updated": "2026-11-27T03:53:26Z",
     "noDataState": "OK",
     "execErrState": "OK",
     "annotations": {
@@ -419,7 +419,7 @@
         }
       }
     ],
-    "updated": "2026-11-25T16:35:01Z",
+    "updated": "2026-11-26T19:46:58Z",
     "noDataState": "OK",
     "execErrState": "OK",
     "annotations": {
@@ -732,6 +732,93 @@
     "labels": {
       "severity": "critical"
     },
+    "isPaused": false,
+    "notification_settings": null,
+    "record": null,
+    "for": "5m",
+    "keep_firing_for": "0s"
+  },
+  {
+    "id": 103,
+    "uid": "cg6z7rl0126tcb",
+    "orgID": 1,
+    "folderUID": "homelab",
+    "ruleGroup": "homelab-core-fast",
+    "title": "SecurityHeartbeatStalled",
+    "condition": "C",
+    "data": [
+      {
+        "refId": "A",
+        "queryType": "",
+        "relativeTimeRange": {
+          "from": 600,
+          "to": 0
+        },
+        "datasourceUid": "PBFA97CFB590B2093",
+        "model": {
+          "editorMode": "code",
+          "expr": "(\n  time() - (\n    cs_machines_last_heartbeat_timestamp\n    and on(machine) label_replace(\n      kube_pod_info{namespace=\"security\", created_by_name=~\"crowdsec-agent|crowdsec-appsec-.*\"},\n      \"machine\", \"$1\", \"pod\", \"(.*)\")\n  ) > 300\n)\nor\nlabel_replace(\n  (time() - cs_capi_last_pull_timestamp{type=\"lapi\"} > 9000),\n  \"machine\", \"CAPI pull\", \"\", \"\")",
+          "instant": true,
+          "intervalMs": 1000,
+          "maxDataPoints": 43200,
+          "range": false,
+          "refId": "A"
+        }
+      },
+      {
+        "refId": "C",
+        "queryType": "",
+        "relativeTimeRange": {
+          "from": 0,
+          "to": 0
+        },
+        "datasourceUid": "__expr__",
+        "model": {
+          "conditions": [
+            {
+              "evaluator": {
+                "params": [
+                  0
+                ],
+                "type": "gt"
+              },
+              "operator": {
+                "type": "and"
+              },
+              "query": {
+                "params": [
+                  "A"
+                ]
+              },
+              "reducer": {
+                "type": "last"
+              },
+              "type": "query"
+            }
+          ],
+          "datasource": {
+            "type": "__expr__",
+            "uid": "__expr__"
+          },
+          "expression": "A",
+          "intervalMs": 1000,
+          "maxDataPoints": 43200,
+          "refId": "C",
+          "type": "threshold"
+        }
+      }
+    ],
+    "updated": "2026-12-11T18:46:50Z",
+    "noDataState": "OK",
+    "execErrState": "OK",
+    "annotations": {
+      "description": "Nothing has been heard from {{ $labels.machine }} beyond its heartbeat window: agents and the AppSec component heartbeat every few seconds, and the CAPI blocklist pulls every 2 hours. Run `kubectl -n security get pods`, then `cscli machines list` and `cscli capi status` on the LAPI; the recovery steps are in docs/runbooks/crowdsec.md. A machine that was simply removed from the LAPI list does not fire this rule: the query only counts machines whose pod is running, plus the web UI, the LAPI's own entry and the CAPI pull.",
+      "summary": "{{ $labels.machine }} has not reported to CrowdSec for over 5 minutes, or the CAPI pull is over 2.5 h old"
+    },
+    "labels": {
+      "severity": "critical"
+    },
+    "provenance": "api",
     "isPaused": false,
     "notification_settings": null,
     "record": null,

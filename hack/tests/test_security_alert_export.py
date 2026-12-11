@@ -70,3 +70,26 @@ class SecurityAlertExportTests(unittest.TestCase):
         expression = self.rules["SecurityStackBlind"]["data"][0]["model"]["expr"]
         self.assertIn('absent(cs_features{feature="waf",type="appsec"})', expression)
         self.assertNotIn('absent(cs_features{feature="waf"})', expression)
+
+    def test_the_heartbeat_rule_counts_live_machines_and_the_capi_pull(self):
+        # Added 2026-12-11: a Running-but-silent agent keeps every readiness
+        # signal green, and nothing watched a machine that stopped reporting.
+        # The LAPI keeps entries for removed pods (two were 16 h stale), so the
+        # rule joins the running pods instead of reading every machine age.
+        rule = self.rules["SecurityHeartbeatStalled"]
+        expression = rule["data"][0]["model"]["expr"]
+        self.assertIn("time() - (", expression)
+        self.assertIn("cs_machines_last_heartbeat_timestamp", expression)
+        self.assertIn('created_by_name=~"crowdsec-agent|crowdsec-appsec-.*"', expression)
+        self.assertIn("> 300", expression)
+        # The CAPI pull runs every 7200 s exactly; 9000 s is a missed pull.
+        self.assertIn('cs_capi_last_pull_timestamp{type="lapi"} > 9000', expression)
+        # One rule, two causes: the CAPI series is relabelled so the message can
+        # name it as the machine.
+        self.assertIn('"machine", "CAPI pull"', expression)
+        condition = rule["data"][1]["model"]["conditions"][0]
+        self.assertEqual(condition["evaluator"]["params"], [0])
+        self.assertEqual(rule["for"], "5m")
+        self.assertEqual(rule["noDataState"], "OK")
+        # A missing family is SecurityStackBlind's case, not this rule's.
+        self.assertNotIn("absent(", expression)
