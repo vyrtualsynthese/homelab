@@ -184,6 +184,12 @@ egress:
         # address is as load-bearing as the LAPI.
         - cidr: 192.168.1.46/32
           ports: [443]
+        # The egress policy sees K3s's svclb-traefik pod after the hostPort DNAT,
+        # not the node address the name resolves to.
+        - namespace: kube-system
+          podSelector:
+            svccontroller.k3s.cattle.io/svcname: traefik
+          ports: [443]
     - name: crowdsec-lapi-to-capi
       podSelector:
         k8s-app: crowdsec
@@ -251,6 +257,11 @@ egress:
           ports: [443]
         - cidr: 192.168.1.46/32
           ports: [443, 6443]
+        # The authentik hop, as the egress policy sees it after the svclb DNAT.
+        - namespace: kube-system
+          podSelector:
+            svccontroller.k3s.cattle.io/svcname: traefik
+          ports: [443]
         - cidr: 192.168.1.27/32
           ports: [6443]
         - cidr: 192.168.1.48/32
