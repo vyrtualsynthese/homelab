@@ -226,6 +226,11 @@ Applications that exist, no page holds a secret-shaped value, and no recipe call
 page serves over TLS as `http://`. It takes `--base <ref>` (default
 `origin/develop`) and ends with the staleness report, which prints and never fails.
 
+`hack/check-private-keys.sh` fails when a tracked file carries a private key block, with the
+exemptions the documentation secret scan already has (`docs/superpowers/`, `hack/fixtures/` and
+`hack/tests/`). It is the whole-tree counterpart of that scan, which reads `docs/` only, and it is
+what stops a combined certificate-and-key PEM from committing from a chart or a fixture.
+
 Check that ArgoCD references resolve (CRLF-safe):
 
 ```bash
