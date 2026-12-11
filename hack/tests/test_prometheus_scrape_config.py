@@ -22,6 +22,33 @@ class ArgocdDropTests(unittest.TestCase):
         values = yaml.safe_load(VALUES.read_text())
         self.configs = values["prometheus"]["scrapeConfigs"]
 
+    def test_every_per_target_module_reaches_the_prober(self):
+        """A job that names its module on the target must forward it.
+
+        blackbox jobs without a `params` block read their module from the target's
+        `module` label, which only reaches the prober through the
+        `[module] -> __param_module` relabel. Without it the exporter falls back to
+        `http_2xx` and probes a nameserver on port 53 with an HTTP GET, so every
+        DNS check fails while `up` stays 1.
+        """
+        for job, config in self.configs.items():
+            labels = [
+                label
+                for static in config.get("static_configs") or []
+                for label in (static.get("labels") or {})
+            ]
+            if "module" not in labels or "module" in (config.get("params") or {}):
+                continue
+            with self.subTest(job=job):
+                self.assertTrue(
+                    any(
+                        rule.get("source_labels") == ["module"]
+                        and rule.get("target_label") == "__param_module"
+                        for rule in config.get("relabel_configs") or []
+                    ),
+                    f"{job} labels each target with a module but never maps it to __param_module",
+                )
+
     def argocd_entries(self, job):
         return [
             rule

@@ -610,6 +610,8 @@ prometheus:
           target_label: __param_target
         - source_labels: [__param_target]
           target_label: instance
+        - source_labels: [module]
+          target_label: __param_module
         - target_label: __address__
           replacement: blackbox-exporter.monitoring.svc:9115
     # The two edge resolvers, asked directly. Every other DNS job here asks a
