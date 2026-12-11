@@ -102,7 +102,7 @@ tokenExpiry:
   image:
     repository: curlimages/curl
     # renovate: datasource=docker depName=curlimages/curl
-    tag: "8.23.0"
+    tag: "8.24.0"
     pullPolicy: IfNotPresent
   # An hour after the nightly run and before the 04:30 database dump. The value
   # changes once a year, so the hour is chosen for quiet, not for freshness.
