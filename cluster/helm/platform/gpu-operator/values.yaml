@@ -146,7 +146,7 @@ gpu-operator:
     repository: nvcr.io/nvidia/cloud-native
     image: k8s-mig-manager
     # renovate: datasource=docker depName=nvcr.io/nvidia/cloud-native/k8s-mig-manager
-    version: v0.14.0
+    version: v0.15.2
     resources:
       requests:
         cpu: 10m
