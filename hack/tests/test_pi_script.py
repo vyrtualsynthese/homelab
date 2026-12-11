@@ -389,6 +389,80 @@ def test_setup_leaves_the_engine_alone_in_a_fixture(tmp_path):
     assert not (root / "etc/apt").exists()
 
 
+def test_every_apt_call_waits_for_the_dpkg_lock():
+    """A fresh image starts unattended-upgrades within minutes of its first
+    boot, and it holds `/var/lib/dpkg/lock-frontend`. Both Pis of the 2026-12-11
+    reflash aborted on it before restic, the backup units and the stack. apt's
+    own `DPkg::Lock::Timeout` is the wait, so every call site goes through it."""
+    text = SCRIPT.read_text()
+    code = [line for line in text.splitlines() if not line.lstrip().startswith("#")]
+    assert 'apt-get -o "DPkg::Lock::Timeout=' in text
+    for prefix in ("apt-get update", "apt-get install"):
+        assert not any(prefix in line for line in code), (
+            f"a bare `{prefix}` bypasses the lock wait"
+        )
+
+
+def test_wait_for_resolver_returns_once_the_name_resolves():
+    out = sh(
+        'sleep(){ :; }; RESOLVER_WAIT=5; n=0; '
+        'getent(){ n=$((n + 1)); [ "$n" -ge 2 ]; }; '
+        'wait_for_resolver registry-1.docker.io; echo rc=$?'
+    )
+    assert "rc=0" in out.stdout, out.stdout + out.stderr
+
+
+def test_wait_for_resolver_gives_up_and_names_the_name():
+    out = sh(
+        'sleep(){ :; }; RESOLVER_WAIT=3; getent(){ return 2; }; '
+        'wait_for_resolver registry-1.docker.io || echo rc=$?'
+    )
+    assert "did not resolve within 3s" in out.stderr, out.stderr
+    assert "rc=1" in out.stdout, out.stdout
+
+
+def test_setup_waits_for_the_resolver_before_the_stack():
+    """`setup` applies netplan and restarts systemd-resolved, then runs
+    `docker compose up -d`, which has to resolve registry-1.docker.io. On rbp0
+    the pull ran inside that window and the run ended with no stack."""
+    setup = SCRIPT.read_text().split("cmd_setup()", 1)[1]
+    wait = setup.index('wait_for_resolver "$RESOLVER_PROBE"')
+    compose = setup.index("docker compose up -d --remove-orphans")
+    assert wait < compose, "the stack starts before name resolution is back"
+
+
+def test_ipv4_drift_names_a_link_local_only_host():
+    """rbp0's first boot of 2026-12-11 came up with a link-local address only:
+    systemd-networkd was started in the initramfs, stopped at switch-root, and
+    never came back. `verify` names it in one line."""
+    out = sh(
+        'ip(){ :; }; '
+        'ipv4_drift rbp0 || echo rc=$?'
+    )
+    assert "no global IPv4 address" in out.stdout, out.stdout
+    assert "rc=1" in out.stdout, out.stdout
+
+
+def test_ipv4_drift_accepts_a_global_address():
+    out = sh(
+        'ip(){ echo "2: eth0    inet 192.168.1.22/24 brd 192.168.1.255 '
+        'scope global eth0"; }; ipv4_drift rbp0; echo rc=$?'
+    )
+    assert "rc=0" in out.stdout, out.stdout
+
+
+def test_ipv4_drift_names_a_lan_address_a_bridge_would_hide():
+    """docker0 carries a global address of its own, so "a global IPv4 exists"
+    passes on a host whose LAN address is gone. The host's own address is the
+    question."""
+    out = sh(
+        'ip(){ echo "3: docker0 inet 172.17.0.1/16 brd 172.17.255.255 '
+        'scope global docker0"; }; ipv4_drift rbp0 || echo rc=$?'
+    )
+    assert "should carry 192.168.1.22" in out.stdout, out.stdout
+    assert "rc=1" in out.stdout, out.stdout
+
+
 def test_the_engine_suite_is_read_not_hard_coded():
     text = SCRIPT.read_text()
     assert "/etc/os-release" in text
