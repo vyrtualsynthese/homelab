@@ -149,6 +149,11 @@
   ansible.builtin.systemd:
     name: systemd-networkd-wait-online.service
     state: started
+  # A oneshot runs and exits, so it is inactive again a second later and
+  # `state: started` starts it on every run: the module reports `changed` for a
+  # proof that changed nothing. A unit that still times out fails the task, which
+  # is the part the proof is for.
+  changed_when: false
   when: units_wait_online_interface | length > 0
 
 # `nas` carried `snap-core20-2769.mount` with no unit file anywhere and

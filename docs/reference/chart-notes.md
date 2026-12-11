@@ -585,8 +585,12 @@ was found to render no scheduling field at all. Every object name and the Deploy
 ones that chart rendered, because a Deployment selector is immutable and the config claim holds the
 database with the OIDC users and scopes. `nodeSelector` pins `nuc0`; the claim was provisioned there
 and `local-path` binds on first consumer, so any other node would leave it unschedulable. Liveness
-and readiness share `/health` — the only dependency is the local SQLite database, which fails with
-the process — and `server.logging` keeps `warning|error`. Uploads run as uid 1100 with primary gid
+and readiness share `/health` — their data dependency is the local SQLite database, which fails with
+the process. The one remote dependency is at startup: the app validates its OIDC provider before it
+listens and `logger.Fatalf`s on a 503, so since 2026-12-11 a `wait-for-oidc` init container holds the
+pod in `Init:` until authentik's discovery URL answers `200` (measured 2026-12-10: a `nuc0` reboot
+started both at once and the app crash-looped until it was deleted). `server.logging` keeps
+`warning|error`. Uploads run as uid 1100 with primary gid
 1000; the primary group is the mergerfs requirement, not a preference. Debt: the four startup lines
 the app logs before it reads its config stay at `INFO`; the level applies after that. The 1 Gi
 claims are the ones the previous chart created and a `local-path` claim cannot shrink.

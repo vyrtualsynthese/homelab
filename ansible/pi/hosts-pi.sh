@@ -100,6 +100,18 @@ DOCKER_SOURCES="/etc/apt/sources.list.d/docker.sources"
 # only thing that opens the port; a reflash that skipped it left both targets
 # down, quiet because the scrape failed while the host was otherwise healthy.
 DOCKER_DAEMON="/etc/docker/daemon.json"
+# apt holds /var/lib/dpkg/lock-frontend while it runs, and a fresh image has
+# unattended-upgrades doing exactly that within minutes of its first boot. Every
+# apt call waits this long for the lock rather than failing: on both Pis of the
+# 2026-12-11 reflash a bare call aborted setup before restic, the backup units
+# and the stack, leaving a half-applied host.
+APT_LOCK_WAIT=300
+# The name the stack's first pull has to resolve. `setup` rewrites netplan and
+# restarts systemd-resolved just before it starts the containers; on rbp0 the
+# pull landed in that window and answered "connect: network is unreachable".
+# setup waits for this name, and so for the route a lookup needs, before `up -d`.
+RESOLVER_WAIT=60
+RESOLVER_PROBE="registry-1.docker.io"
 # The VPN panel's database. It holds every peer's private key and the panel
 # account's password hash, and a fresh container writes it 0644 root:root, so
 # any local account that reads it owns the tunnels. `setup` narrows the copy the
@@ -460,7 +472,7 @@ desired_sync_service() {
 # main file. Ours sorts ahead of it, which is what makes `no` the answer.
 desired_sshd_dropin() {
     cat <<'EOF'
-# Written by ansible/pi/hosts-pi.sh; an edit here is reverted on the next setup.
+# Written by ansible/roles/accounts and ansible/pi/hosts-pi.sh; an edit here is reverted by the next run of either.
 PasswordAuthentication no
 X11Forwarding no
 EOF
@@ -965,6 +977,13 @@ Architectures: arm64
 Signed-By: $DOCKER_KEYRING"
 }
 
+# The one door to apt, so every call waits for the dpkg lock the way apt's own
+# `DPkg::Lock::Timeout` describes. A call site that spells `apt-get` directly is
+# the one the 2026-12-11 reflash aborted on.
+apt_get() {
+    DEBIAN_FRONTEND=noninteractive apt-get -o "DPkg::Lock::Timeout=$APT_LOCK_WAIT" "$@"
+}
+
 # A fresh image has no runtime; that is what this installs. An engine that is
 # already there is named and left alone: upgrading it restarts the daemon that
 # answers the house's DNS, and on these hosts a reflash is what moves it.
@@ -1016,8 +1035,8 @@ ensure_engine() {
 
     # Pinned to the bands above. A suite that carries a newer major only fails
     # here, naming both the suite and the pins, rather than silently moving.
-    if ! DEBIAN_FRONTEND=noninteractive apt-get update -qq ||
-       ! DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    if ! apt_get update -qq ||
+       ! apt_get install -y --no-install-recommends \
            "docker-ce=$DOCKER_PIN" "docker-ce-cli=$DOCKER_PIN" \
            "containerd.io=$CONTAINERD_PIN" "docker-compose-plugin=$COMPOSE_PIN"; then
         echo "the engine install failed: check that the network reaches download.docker.com, that it carries the $ENGINE_SUITE suite, and that the pins above still match it" >&2
@@ -1530,8 +1549,8 @@ ensure_firewall() {
         return 0
     fi
     if ! command -v ufw >/dev/null 2>&1; then
-        DEBIAN_FRONTEND=noninteractive apt-get update -qq
-        DEBIAN_FRONTEND=noninteractive apt-get install -y ufw >/dev/null
+        apt_get update -qq
+        apt_get install -y ufw >/dev/null
         CHANGED=$((CHANGED + 1))
         echo "firewall: installed ufw"
     fi
@@ -1632,8 +1651,8 @@ ensure_sync_packages() {
     if [ -z "$packages" ]; then
         return 0
     fi
-    DEBIAN_FRONTEND=noninteractive apt-get update -qq
-    DEBIAN_FRONTEND=noninteractive apt-get install -y $packages >/dev/null
+    apt_get update -qq
+    apt_get install -y $packages >/dev/null
     CHANGED=$((CHANGED + 1))
     echo "keepalived: installed$packages"
 }
@@ -2333,7 +2352,7 @@ install_restic() {
     # Pi-hole unable to bind.
     if ! command -v bunzip2 >/dev/null 2>&1; then
         echo "restic: bzip2 is not installed; installing it"
-        if ! DEBIAN_FRONTEND=noninteractive apt-get install -y -qq bzip2 >/dev/null 2>&1; then
+        if ! apt_get install -y -qq bzip2 >/dev/null 2>&1; then
             echo "restic: bzip2 is missing and could not be installed; cannot unpack $RESTIC_URL" >&2
             exit 1
         fi
@@ -2383,6 +2402,31 @@ retire_legacy_backup() {
         echo "retired: the dead RESTIC/AWS keys from $envfile"
         CHANGED=$((CHANGED + 1))
     fi
+}
+
+# A name that has to resolve before the stack starts. `getent hosts` asks the
+# host's own resolver chain, the one netplan and systemd-resolved were just
+# rewritten to feed, and it fails while the interface has no route — the state
+# the 2026-12-11 pull ran in. Wait for it, then name it if it never comes back,
+# rather than letting compose die on the raw lookup error.
+wait_for_resolver() {
+    local name="$1" waited=0
+
+    if [ -n "$ROOT" ]; then
+        return 0
+    fi
+    while [ "$waited" -lt "$RESOLVER_WAIT" ]; do
+        if getent hosts "$name" >/dev/null 2>&1; then
+            if [ "$waited" -gt 0 ]; then
+                echo "resolver: $name answered after ${waited}s"
+            fi
+            return 0
+        fi
+        sleep 1
+        waited=$((waited + 1))
+    done
+    echo "resolver: $name did not resolve within ${RESOLVER_WAIT}s" >&2
+    return 1
 }
 
 cmd_setup() {
@@ -2528,6 +2572,14 @@ cmd_setup() {
     install -d -m 0755 "$ROOT$STACK_DIR/logs/pihole" "$ROOT$STACK_DIR/logs/fluent-bit"
 
     if [ -z "$ROOT" ]; then
+        # The resolvers were rewritten above. The first compose run below pulls
+        # registry-1.docker.io, and a lookup inside the reconfiguration window
+        # answers "network is unreachable"; rbp0's 2026-12-11 run ended there
+        # with no stack. Wait for the name (and so for the route) first.
+        if ! wait_for_resolver "$RESOLVER_PROBE"; then
+            echo "the stack was not started: $RESOLVER_PROBE still does not resolve" >&2
+            exit 1
+        fi
         # The recursor first, on its own, and checked before anything else is
         # recreated. It is the only resolver in Pi-hole's path, and the stack
         # run below recreates Pi-hole when its definition changed — the
@@ -2597,6 +2649,33 @@ check_text() {
     if ! cmp -s <(printf '%s\n' "$content") "$dest"; then
         echo "DIFFERS $dest"
         diff -u "$dest" <(printf '%s\n' "$content") || true
+        return 1
+    fi
+    return 0
+}
+
+# The first boot of 2026-12-11 that came up link-local: systemd-networkd was
+# started in the initramfs, stopped at switch-root and never restarted, so the
+# host had no global address and could not be reached by name. The image owns
+# that race; this names it in a line instead of ten minutes of guessing. Only a
+# real host can answer it, since a fixture has no interfaces of its own.
+ipv4_drift() {
+    local host="$1" address seen
+
+    if [ -n "$ROOT" ]; then
+        echo "network: the host's IPv4 address is not checked under PI_ROOT"
+        return 0
+    fi
+    address="$(host_address "$host")"
+    seen="$(ip -4 -o addr show scope global 2>/dev/null || true)"
+    if [ -z "$seen" ]; then
+        echo "DIFFERS this host has no global IPv4 address: systemd-networkd did not come back after switch-root"
+        return 1
+    fi
+    # A container bridge also holds a global address, so "one exists" is not the
+    # question: the host's own address is the one that has to be on an interface.
+    if ! grep -qF "inet $address/" <<<"$seen"; then
+        echo "DIFFERS this host should carry $address but no interface does"
         return 1
     fi
     return 0
@@ -2675,6 +2754,8 @@ cmd_verify() {
         echo "DIFFERS $ROOT/etc/hostname: $(cat $ROOT/etc/hostname)"
         problems=1
     fi
+
+    ipv4_drift "$host" || problems=1
 
     # SSH and sudo: what the 2026-11-24 measurement found on both Pis, and what
     # setup converges them to. The winning value is the drop-in's; the main file

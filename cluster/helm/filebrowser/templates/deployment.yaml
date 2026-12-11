@@ -32,6 +32,39 @@ spec:
       serviceAccountName: {{ include "app.serviceAccountName" . }}
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      {{- if .Values.waitForOidc.enabled }}
+      initContainers:
+        # FileBrowser validates its OIDC provider before it serves anything and
+        # exits on a 503. Polling the discovery URL the app itself asks for is
+        # the dependency check: once it answers 200, the app can start.
+        - name: wait-for-oidc
+          image: {{ .Values.waitForOidc.image }}
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
+          resources:
+            {{- toYaml .Values.waitForOidc.resources | nindent 12 }}
+          command:
+            - sh
+            - -c
+            - |
+              i=0
+              until curl -fsS -o /dev/null --max-time 5 {{ .Values.waitForOidc.url | quote }}; do
+                i=$((i+1))
+                if [ "$i" -ge 60 ]; then
+                  echo "authentik OIDC discovery still unreachable after 10 minutes, failing"
+                  exit 1
+                fi
+                echo "authentik OIDC discovery not ready, retrying in 5s"
+                sleep 5
+              done
+              echo "authentik OIDC discovery ready"
+      {{- end }}
       containers:
         - name: {{ .Chart.Name }}
           securityContext:

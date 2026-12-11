@@ -6,9 +6,9 @@
 >
 > **Use it when** `rbp0` or `rbp1` has to move to the next Ubuntu LTS, or a Pi has to come back after a
 > disk or board failure. The four cluster nodes take a different route: [moving Ubuntu to a new
-> LTS](ubuntu-upgrade.md) · **Verified** 2026-12-11: `rbp1` reflashed to 26.04.1 and serving — DNS
-> answering, `verify` printing `ok`, the standby sync current — after stepping over the three traps
-> below; `rbp0` reflashed 2026-11-24 only as a read · **Kind:** how-to
+> LTS](ubuntu-upgrade.md) · **Verified** 2026-12-11: `rbp1` and then `rbp0` reflashed to 26.04.1;
+> `rbp1` served DNS and `verify` printed `ok` after stepping over the traps below, and the two setup
+> waits added since have not yet run on a fresh image · **Kind:** how-to
 >
 > **Status:** proved on `rbp1`. The procedure below is the one that run followed, with what it cost
 > written into it. `rbp0` is the authority, so it has no sync key to lose and its Pi-hole database is
@@ -202,7 +202,13 @@ lsb_release -ds        # Ubuntu 26.04.1 LTS
 uname -r               # 7.0.0-1017-raspi
 df -h / /boot/firmware # root grown to the SSD; 497 M on /boot/firmware
 findmnt -no SOURCE /   # the USB disk, not an SD card
+ip -4 -o addr show scope global   # a 192.168.1.x address, not only fe80::
 ```
+
+The last line is the one that catches a boot with no route. `rbp0`'s first boot on
+2026-12-11 came up with a link-local address only: `systemd-networkd` was started in the initramfs,
+stopped at switch-root and never restarted. `hosts-pi.sh verify` now names the same thing as
+`DIFFERS this host has no global IPv4 address`; enabling `systemd-networkd` on that disk is the fix.
 
 **6. Put the stack back, then let the script install the engine and own its files.**
 
@@ -324,6 +330,14 @@ the restic install needs, and the resolved restart sat after it. Both are fixed 
 is installed when missing, and the restart now asks the live socket as well as the file. A run on an
 older tree that stops at `bunzip2: command not found` or leaves DNS silent is cleared by
 `apt-get install -y bzip2` and `systemctl restart systemd-resolved`, then `setup` again.
+
+Two waits keep a correct host from failing on its own first run. apt's install waits for
+`/var/lib/dpkg/lock-frontend` (`DPkg::Lock::Timeout`, 300 s), because a fresh image starts
+unattended-upgrades within minutes and a bare call aborted both 2026-12-11 runs. Before the first
+`docker compose up`, `setup` also waits for `registry-1.docker.io` to resolve: it has just rewritten
+netplan and restarted `systemd-resolved`, and a pull inside that window answered
+`connect: network is unreachable` on `rbp0`. Neither wait fires on a host where the lock is free and
+the name resolves; they only turn a race into a pause.
 
 **7. Give the host the internal root, so a failed backup run can be exported.** `setup` installed the
 backup units and their state timer, but the push to Loki verifies against the cluster's own CA, which a

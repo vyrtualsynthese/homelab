@@ -43,6 +43,26 @@ and the offsite copy is W4, which is unbuilt — see `AGENTS.md` §7.3. Until W4
 recovery path for the board beyond what the live cluster itself holds. This README does not promise
 one.
 
+## Probes and a rebooting database
+
+The upstream chart points liveness and readiness at the same `/api/v1/info` and leaves the startup
+probe off. Vikunja connects to PostgreSQL before it opens its listener, so while `postgres` is still
+starting the container answers nothing, liveness fails and the kubelet restarts it — a loop it never
+leaves on its own (measured 2026-12-10, exit 143, five restarts). `probes` in `values.yaml` separates
+the three:
+
+| Probe | Path | What it reports |
+|---|---|---|
+| startup | `/api/v1/info` | the listener is up, which the app reaches only after its database connect; up to 10 minutes, with liveness suspended |
+| liveness | `/api/v1/info` | the process only — this path reads no database, so a database blip cannot restart the pod |
+| readiness | `/api/v2/health` | `500` while PostgreSQL is unreachable, so the pod leaves the Service and returns when it is back |
+
+That split is requirement 13 of [`docs/charts/README.md`](../../../docs/charts/README.md), not a
+preference: readiness follows the dependency, liveness never does. If the database is gone for longer
+than the startup window, the container is restarted and the next window begins, so the pod still
+recovers on its own. `/api/v2/health` is Vikunja's public healthcheck; it also reports each OIDC
+provider's availability, but a degraded provider keeps the answer at `200` and does not remove the pod.
+
 ## Why the upstream ingress is disabled
 
 The upstream chart renders a `networking.k8s.io/v1` Ingress. This cluster routes only through
