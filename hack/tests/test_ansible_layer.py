@@ -297,6 +297,34 @@ def test_system_removes_the_kernels_autoremove_is_forbidden_to_touch():
     assert "linux-image-{{" not in text, "a version is never written into the role"
 
 
+def test_system_marks_the_kernels_it_keeps_manual_before_the_autoremove():
+    """Ubuntu protects the running kernel and the one `linux-image-generic` points
+    at. After a reboot into the newest kernel those are one package, so the rollback
+    kernel is auto and referenced by nothing: `nas` and `nuc0` each lost it to the
+    role's own `autoremove` on 2026-12-10, down to a single image and one GRUB
+    entry. Everything that survived the trim is what the role keeps, so it is marked
+    manual before the autoremove, and a later trim still purges it by name."""
+    text = (ANSIBLE / "roles/system/tasks/main.yml").read_text()
+    tasks = yaml.safe_load(text)
+    names = [t.get("name") for t in tasks if isinstance(t, dict)]
+    trim = names.index("Drop the kernels that are neither running nor the newest kept")
+    mark = names.index(
+        "Mark the kernels that survived the trim manual, so the autoremove cannot collect them"
+    )
+    autoremove = names.index("Remove what nothing references any more, configuration files included")
+    assert trim < mark < autoremove, "the mark has to come after the trim and before autoremove"
+    task = tasks[mark]
+    script = task["ansible.builtin.shell"]
+    assert "apt-mark manual" in script, "a manual mark is what autoremove leaves alone"
+    assert "apt-mark showmanual" in script, "an already-manual package is not rewritten every run"
+    assert "dpkg-query" in script, "the versions are read from the host, never written down"
+    assert "db:Status-Abbrev" in script, "a package known but not installed (`un`) has no mark to set"
+    assert "/^ii/" in script
+    assert "'linux-image-[0-9]*'" in script, "the image is what pulls its module tree"
+    assert "linux-modules-extra" in script
+    assert task["register"] in task["changed_when"], "a run that changes nothing reports nothing"
+
+
 def test_system_pins_the_running_kernel_before_any_removal():
     text = (ANSIBLE / "roles/system/tasks/main.yml").read_text()
     tasks = [

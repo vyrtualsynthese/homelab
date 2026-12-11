@@ -31,7 +31,7 @@ Six machines are in scope: the four K3s nodes and the two edge Pis that sit in f
 | `automation` | all | creates the `ansible` account, writes the declared SSH keys into it, and gives it the one passwordless sudo rule |
 | `accounts` | all six | removes the `%admins ALL=(ALL) NOPASSWD: ALL` grant and its group, closes password logins, turns X11 forwarding off, and removes cloud-init's grant for the retired `ubuntu` account |
 | `packages` | all | removes what `inventory/host_vars/<host>.yml` names, after resolving each pattern against dpkg |
-| `system` | all | one time zone, two kernels kept (the running one and the newest other), `apt autoremove --purge`, the `rc` residue purged |
+| `system` | all | one time zone, two kernels kept (the running one and the newest other, marked manual so the autoremove cannot collect the rollback), `apt autoremove --purge`, the `rc` residue purged |
 | `firewall` | `cluster`; the Pis through `pi/hosts-pi.sh` | `ufw`, default deny in, and the ports each host runs opened to the addresses that use them |
 | `units` | `cluster` | no swap on the nodes, the `failed` state of a unit whose file is gone cleared, the leftover `rc.local` removed, `wait-online` pointed at the interface the host has |
 | `resolver` | `cluster` | `/etc/resolv.conf` names the two edge Pi-holes and nothing else, with resolved's stub listener off |

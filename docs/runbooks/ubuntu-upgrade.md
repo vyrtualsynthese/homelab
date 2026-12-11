@@ -136,6 +136,8 @@ procedure, and 1.37 is a decision of its own — [moving K3s to a new minor](k3s
    kubectl get nodes -o wide       # this node Ready, same version as the rest
    sudo ufw status verbose         # still active, still the layer's rules
    timedatectl | grep 'Time zone'  # Europe/Paris, not UTC
+   dpkg-query -W 'linux-image-[0-9]*' | wc -l   # 2, the new kernel and the one before it
+   grep -c '^menuentry' /boot/grub/grub.cfg     # x86 nodes: 2, so the older entry still boots
    ```
 
    On `streaming` add: `nvidia-smi -L` names the Quadro P400 and `dkms status` shows the 580 module built
