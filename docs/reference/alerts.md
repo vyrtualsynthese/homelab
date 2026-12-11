@@ -19,8 +19,8 @@ The overview — what runs where, its sizing, and how to query the stack:
 ## Alerting
 
 Grafana unified alerting, folder `Homelab`, **two rule groups split by cadence
-on 2026-11-18**: `homelab-core-fast` at **60 s** (36 rules) and `homelab-core` at
-**300 s** (43 rules). **79 rules**, **two contact points**, and four child routes: two by severity and
+on 2026-11-18**: `homelab-core-fast` at **60 s** (37 rules) and `homelab-core` at
+**300 s** (44 rules). **81 rules**, **two contact points**, and four child routes: two by severity and
 two on `board=card` — one to each contact point.
 
 The split rule is the `for` duration: a rule sits in the fast group when its `for`
@@ -38,12 +38,12 @@ checked every five minutes: `CertificateExpiring`, `CloudTlsCertificateExpiring`
 `RestoreDrillOverdue` and `ArgoAppAutoSyncOff` (all `for: 1h`), the three disk-fill predictions (`for: 30m`), the temperature and
 SLO-ish checks (`for: 10m` and above). The slowest ratio is the `for: 10m` rules in
 `homelab-core`: half their own `for` between checks, so an alert is delayed by up to five
-minutes and never by more than that. At 80 rules (measured 2026-12-11, the two `Pihole` liveness
-rules of that day, `PiholeClientRateHigh`, `ArgoAppAutoSyncOff`, `MergerfsBranchMissing`,
-`DocsSiteRemovalBurst`, `GrafanaRelayDeliveryFailing`, `RenovateTokenExpiring` and the five
-edge-VPN rules included) the load is **45.6 evaluations a minute** — 37 rules every 60 s plus 43
-every 300 s — just above 35.0 when the split was made, with all 35 rules of that day on the fast
-cadence.
+minutes and never by more than that. At 81 rules (measured 2026-12-11 in the live database, the two
+`Pihole` liveness rules of that day, `PiholeClientRateHigh`, `ArgoAppAutoSyncOff`,
+`MergerfsBranchMissing`, `DocsSiteRemovalBurst`, `GrafanaRelayDeliveryFailing`,
+`RenovateTokenExpiring`, the five edge-VPN rules and `TraefikProviderNotDelivering` included) the
+load is **45.8 evaluations a minute** — 37 rules every 60 s plus 44 every 300 s — just above 35.0
+when the split was made, with all 35 rules of that day on the fast cadence.
 
 **Delivery**: contact point `discord-homelab` (type `discord`).
 `group_by [alertname, instance]`, `group_wait 30s`, `group_interval 5m`.
@@ -85,11 +85,12 @@ uid means "keep the stored one", so it writes nothing when nothing was stored. T
 only way to see the Discord template render, since the message itself cannot be read back.
 
 **A failure that leaves no work item is a ticket, not a message** (2026-11-27; the Traefik rule
-joined on 2026-11-28; `ArgoAppAutoSyncOff` on 2026-12-10; `RenovateTokenExpiring` on 2026-12-10).
-Thirteen rules carry `board: card`: `JobFailed`,
+joined on 2026-11-28; `ArgoAppAutoSyncOff` on 2026-12-10; `RenovateTokenExpiring` on 2026-12-10;
+`TraefikProviderNotDelivering` on 2026-12-11).
+Fourteen rules carry `board: card`: `JobFailed`,
 `BackupStreamStale`, `BackupJobAbsent`, `BackupCopyStale`, `PostgresDumpStale`, `PostgresDumpAbsent`,
 `DriveWorn`, `EdgeBackupBroken`, `TraefikConfigReloadFailing`, `TraefikPluginDisabled`,
-`ArgoAppAutoSyncOff`, `DocsSiteRemovalBurst` and `RenovateTokenExpiring`. The reasoning is the one class of failure whose silence is invisible:
+`TraefikProviderNotDelivering`, `ArgoAppAutoSyncOff`, `DocsSiteRemovalBurst` and `RenovateTokenExpiring`. The reasoning is the one class of failure whose silence is invisible:
 nothing on a dashboard looks wrong when the nightly dump stops producing files, and a warning that
 repeats every 12 h scrolls out of Discord by morning. The `postgres-dump` failure of 2026-11-27 is
 the specimen — three refused pods at 02:30Z, one Discord message, and no work item anywhere, so
@@ -99,7 +100,7 @@ somebody has to look at; `DriveWorn` keeps it from before, being the drive rule 
 pages; and a refused Traefik configuration keeps serving the last good one, so the card is where the
 refusal waits for a person even though the router logs it. An Application with its sync switched off
 belongs to the same class from the other side: it stays `Synced`, so every dashboard shows it healthy
-while each merge to `develop` that changes it waits for someone to press Sync. The cost is the same for all thirteen: one
+while each merge to `develop` that changes it waits for someone to press Sync. The cost is the same for all fourteen: one
 notice, `1y` between repeats, and one card per incident that the relay never closes — a warning that
 recovers on its own still leaves its card for a person to move. For `JobFailed` that is one card for
 *all* failing Jobs, not one each: the routes group on `[alertname, instance]` and `instance` is
@@ -184,6 +185,7 @@ written with, confirmed by the first read-back):**
 | `TraefikRouterLatencyHigh` | more than half a router's requests above 1 s, on a router handling at least 50 requests in 5 minutes (2026-12-05) | 10m | warning | inactive |
 | `TraefikConfigReloadFailing` | at least one Traefik configuration-error line in Loki over 15 min | 10m | warning, `board: card` | inactive |
 | `TraefikPluginDisabled` | at least one `Plugins are disabled…` line in Loki in the last hour | 10m | warning, `board: card` | inactive |
+| `TraefikProviderNotDelivering` | reload age above 30 min, with the canary successful in the last 30 min | 10m | warning, `board: card` | inactive |
 | `PodCrashLooping` | CrashLoopBackOff | 15m | warning | **firing, silenced** ×3 |
 | `PodPending` | Pending, created <2 h ago | 15m | warning | **firing** on `databases/pgadmin-67c5f5c85` (missing Secret, 2026-11-14) |
 | `PodNotStarting` | Scheduled, container still not started, older than 2 h | 5m | warning | inactive |
@@ -738,11 +740,12 @@ rule: the proof they still look at something is `count(probe_success{job="blackb
 intended, and [`runbooks/cloud-monitoring.md` §8](../runbooks/cloud-monitoring.md#8-known-limits)
 explains why.
 
-**Four rules watch the router in front of everything.** Three were added on 2026-11-21, out of the
+**Five rules watch the router in front of everything.** Three were added on 2026-11-21, out of the
 Traefik audit ([`audit/traefik-2026-11-21.md`](../audit/traefik-2026-11-21.md), card 542), and are the
 first rules that read the router itself rather than the workload behind it; `CertificateExpiring`
 was the only Traefik rule before them. The fourth, `TraefikPluginDisabled`, was added on 2026-12-10
-with the CrowdSec AppSec cutover.
+with the CrowdSec AppSec cutover, and the fifth, `TraefikProviderNotDelivering`, on 2026-12-11 with
+the provider canary in the router's chart.
 
 - **`TraefikRouterErrorRate`** is the 5xx share per router. The ratio is built inside the PromQL and
   the 10 % comparison is inside the expression too, because the condition only tests "above 0" —
@@ -802,7 +805,28 @@ with the CrowdSec AppSec cutover.
   failures, 24 h* reads the same line over a day; the runbook is
   [`runbooks/crowdsec.md` § The WAF](../runbooks/crowdsec.md#the-waf).
 
-None of the four carries a `TraefikDown` twin, and none needs one: the `Deployment` is in
+- **`TraefikProviderNotDelivering`** (2026-12-11) closes the gap the 24 h branch could not, and the
+  reason is the canary. A Kubernetes provider that stops delivering leaves the router serving its
+  last good configuration: `/ping` answers 200, every existing route works, and the only symptom is
+  the change that never arrives — a new route 404s, a deleted one keeps answering. Traefik v3
+  publishes no failure counter, and freshness alone cannot tell this from an idle cluster, which is
+  why the old branch fired on 29 quiet hours. The router's chart now carries a synthetic change: a
+  `Middleware` named `traefik-provider-canary` whose `X-Provider-Canary` header a `CronJob` rewrites
+  every ten minutes with the current epoch. The CRD provider builds every `Middleware` into the
+  configuration, so each write is a configuration the router must apply and each application advances
+  `traefik_config_last_reload_success`. An annotation bump on an unchanging object would **not**
+  work: Traefik discards a provider message whose built configuration equals the last one
+  (`reflect.DeepEqual` in `configurationwatcher.go`). The rule fires when the age passes 30 minutes
+  **and** the canary's own last successful run is under 30 minutes (`and on()`), so an idle router
+  and a probe that stopped writing both stay quiet; `JobFailed` covers a canary run that fails. Its
+  blind spot is a canary job that never starts at all — suspended, deleted, mis-scheduled — which
+  leaves the age rule with no evidence and no page, and is why the `CronJob` lives in the router's
+  own chart rather than beside the backups. The first read on a page is the canary: `kubectl -n
+  kube-system get cronjob traefik-provider-canary` and the newest Job under it, then the
+  `Middleware`'s last written value. A provider that recovers catches up on its own; a dead watcher
+  needs a router restart.
+
+None of the five carries a `TraefikDown` twin, and none needs one: the `Deployment` is in
 `kube-system`, so `CoreDeploymentDown` covers a router that stops running, and `ScrapeTargetDown`
 covers the pod's `:9100` scrape going quiet while the pod still answers.
 
@@ -1114,14 +1138,13 @@ reports `firing` on the Health dashboard.
   K3s the same day ([`../runbooks/restore-etcd.md`](../runbooks/restore-etcd.md)).
   `RestoreDrillOverdue` makes the habit fail loudly when it stops, but it reads a date the operator
   writes, so it does not prove a drill happened.
-- **A Traefik provider that stops delivering is not watched.** `TraefikConfigReloadFailing`
-  reads the router's error log, so it sees a refused object and nothing when the Kubernetes watch
-  merely stops feeding one. Traefik v3 publishes no failure counter and leaves
-  `traefik_config_last_reload_success` advancing on every applied configuration, so an idle router
-  and a dead watch look the same from Prometheus; the 24 h branch that tried to tell them apart
-  fired on 2026-11-28 after 29 quiet hours and was removed. A route change that fails to apply is
-  visible in the log; a watch that never delivers is not. `ScrapeTargetDown` covers the metrics
-  endpoint, not the watch.
+- **A Traefik provider that stops delivering was not watched; it is since 2026-12-11.**
+  `TraefikConfigReloadFailing` reads the router's error log, so it sees a refused object and nothing
+  when the Kubernetes watch merely stops feeding one. The provider canary and
+  `TraefikProviderNotDelivering` close it: the `CronJob` in the router's chart forces a configuration
+  every ten minutes, and the rule reads the reload age against it. What remains uncovered is a
+  canary that never runs at all, and a watch that delivers some objects but not others. `ScrapeTargetDown`
+  covers the metrics endpoint, not the watch.
 - **No vulnerability scanning.** Nothing reports which CVEs affect the running
   images, so there is no metric to alert on. Design and cost are recorded in
   [`superpowers/specs/2026-11-14-vulnerability-alerting-design.md`](../superpowers/specs/2026-11-14-vulnerability-alerting-design.md);
