@@ -117,11 +117,11 @@ they are what everything above stands on.
 | `prometheus-smartctl` | `monitoring` | every node | A | DaemonSet: drive health (SMART) metrics |
 | `traefik` | `kube-system` | streaming | D | the ingress router: the one door the house router forwards to |
 | `traefik-gate` | `kube-system` | — | A | middlewares, TLS options and the `lan-only` gate: no workload of its own |
-| `network-policy-databases` | `databases` | — | A | the ingress floor of `databases`, and the allows PostgreSQL and pgAdmin need |
-| `network-policy-filebrowser` | `filebrowser` | — | A | the ingress floor of `filebrowser`, and the one allow FileBrowser needs |
-| `network-policy-vikunja` | `vikunja` | — | A | the ingress floor of `vikunja`, and the four callers the board needs: Traefik, Prometheus, the alert relay and its lifecycle job |
-| `network-policy-media-stack` | `media-stack` | — | A | the ingress floor of `media-stack`, and one allow per caller measured from the running apps |
-| `network-policy-security` | `security` | — | A | the ingress floor of `security`, and the allows the CrowdSec stack and its scrapes need — Traefik to AppSec on `7422` among them |
+| `network-policy-databases` | `databases` | — | A | the ingress floor and egress fence of `databases`, and the allows PostgreSQL and pgAdmin need in both directions |
+| `network-policy-filebrowser` | `filebrowser` | — | A | the ingress floor and egress fence of `filebrowser`, and the one allow FileBrowser needs |
+| `network-policy-vikunja` | `vikunja` | — | A | the ingress floor and egress fence of `vikunja`, and the four callers the board needs: Traefik, Prometheus, the alert relay and its lifecycle job |
+| `network-policy-media-stack` | `media-stack` | — | A | the ingress floor and egress fence of `media-stack`, one allow per caller measured from the running apps, and the reverse of that matrix outbound |
+| `network-policy-security` | `security` | — | A | the ingress floor and egress fence of `security`, and the allows the CrowdSec stack, its scrapes and its CAPI pull need — Traefik to AppSec on `7422` among them |
 
 All seven provisioners are one release each of the wrapper chart at
 `cluster/helm/nfs/provisioner/`, one values file per export, and every release asks for `streaming`.

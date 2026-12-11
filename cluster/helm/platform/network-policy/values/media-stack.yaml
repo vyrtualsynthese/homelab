@@ -35,8 +35,10 @@
 #
 # Not in the matrix because nothing calls them: Kavita and
 # Calibre-Web-Automated (external metadata only), Unpackerr (no listener), and
-# the five NFS provisioner pods. Egress is out of this chart's scope, so every
-# app above still opens PostgreSQL, authentik and the internet on its own.
+# the five NFS provisioner pods. The `egress:` block at the end of this file is
+# the reverse direction: each consumer may open the peer it calls, plus DNS,
+# NFS, Traefik on the LAN and — for the apps that fetch from the internet — the
+# public internet short of the cluster and the LAN.
 defaultDeny: true
 accept:
   - name: autobrr
@@ -433,3 +435,311 @@ accept:
       - podSelector:
           app.kubernetes.io/name: maintainerr
         ports: [8181]
+
+# The egress floor (card #700). The matrix below is the reverse of `accept`
+# above: a consumer may open the peer it already calls, and nothing else in the
+# cluster. `media-internet` is the one broad rule, and it is broad on purpose:
+# the torrent client needs arbitrary ports, and every indexer and metadata
+# provider reaches the public internet on an address git cannot enumerate. It
+# stops short of the pod and Service CIDRs — so the API server and every pod
+# the namespace did not name stay out — and short of the LAN, so the NFS server
+# and Traefik are the only hosts on `192.168.1.0/24` any app may open.
+egress:
+  defaultDeny: true
+  allow:
+    - name: media-internet
+      podSelector: {}
+      to:
+        - cidr: 0.0.0.0/0
+          except:
+            - 10.42.0.0/16
+            - 10.43.0.0/16
+            - 192.168.1.0/24
+    - name: media-nfs
+      podSelector: {}
+      to:
+        - cidr: 192.168.1.41/32
+          ports: [2049]
+    - name: media-authentik
+      podSelector: {}
+      to:
+        - cidr: 192.168.1.46/32
+          ports: [443]
+    # The five subdir provisioners watch PVCs through the API and create PVs;
+    # without this they stop provisioning, quietly, and a new claim sits Pending.
+    # The API Service is 10.43.0.1:443, and its endpoints are the three
+    # control-plane nodes on 6443; the peer names both because a NetworkPolicy
+    # engine may match the packet before or after the Service DNAT.
+    - name: media-provisioners
+      podSelector:
+        app: nfs-subdir-external-provisioner
+      to:
+        - cidr: 10.43.0.1/32
+          ports: [443]
+        - cidr: 192.168.1.46/32
+          ports: [6443]
+        - cidr: 192.168.1.27/32
+          ports: [6443]
+        - cidr: 192.168.1.48/32
+          ports: [6443]
+    - name: media-provisioner-plex
+      podSelector:
+        app: plex-media
+      to:
+        - cidr: 10.43.0.1/32
+          ports: [443]
+        - cidr: 192.168.1.46/32
+          ports: [6443]
+        - cidr: 192.168.1.27/32
+          ports: [6443]
+        - cidr: 192.168.1.48/32
+          ports: [6443]
+    - name: media-provisioner-stash
+      podSelector:
+        app: nfs-stash
+      to:
+        - cidr: 10.43.0.1/32
+          ports: [443]
+        - cidr: 192.168.1.46/32
+          ports: [6443]
+        - cidr: 192.168.1.27/32
+          ports: [6443]
+        - cidr: 192.168.1.48/32
+          ports: [6443]
+
+    - name: qbittorrent
+      podSelector:
+        app.kubernetes.io/name: qbittorrent
+      to:
+        - podSelector:
+            app.kubernetes.io/name: cross-seed
+          ports: [2468]
+    - name: prowlarr
+      podSelector:
+        app.kubernetes.io/name: prowlarr
+      to:
+        - podSelector:
+            app.kubernetes.io/name: flaresolverr
+          ports: [8191]
+        - podSelector:
+            app.kubernetes.io/name: lidarr
+          ports: [8686]
+        - podSelector:
+            app.kubernetes.io/name: radarr
+          ports: [7878]
+        - podSelector:
+            app.kubernetes.io/name: radarr-anime
+          ports: [7878]
+        - podSelector:
+            app.kubernetes.io/name: sonarr
+          ports: [8989]
+        - podSelector:
+            app.kubernetes.io/name: sonarr-anime
+          ports: [8989]
+        - podSelector:
+            app.kubernetes.io/name: qbittorrent
+          ports: [8080]
+    - name: radarr
+      podSelector:
+        app.kubernetes.io/name: radarr
+      to:
+        - podSelector:
+            app.kubernetes.io/name: prowlarr
+          ports: [9696]
+        - podSelector:
+            app.kubernetes.io/name: qbittorrent
+          ports: [8080]
+    - name: radarr-anime
+      podSelector:
+        app.kubernetes.io/name: radarr-anime
+      to:
+        - podSelector:
+            app.kubernetes.io/name: prowlarr
+          ports: [9696]
+        - podSelector:
+            app.kubernetes.io/name: qbittorrent
+          ports: [8080]
+    - name: sonarr
+      podSelector:
+        app.kubernetes.io/name: sonarr
+      to:
+        - podSelector:
+            app.kubernetes.io/name: prowlarr
+          ports: [9696]
+        - podSelector:
+            app.kubernetes.io/name: qbittorrent
+          ports: [8080]
+    - name: sonarr-anime
+      podSelector:
+        app.kubernetes.io/name: sonarr-anime
+      to:
+        - podSelector:
+            app.kubernetes.io/name: prowlarr
+          ports: [9696]
+        - podSelector:
+            app.kubernetes.io/name: qbittorrent
+          ports: [8080]
+    - name: lidarr
+      podSelector:
+        app.kubernetes.io/name: lidarr
+      to:
+        - podSelector:
+            app.kubernetes.io/name: prowlarr
+          ports: [9696]
+        - podSelector:
+            app.kubernetes.io/name: qbittorrent
+          ports: [8080]
+    - name: cross-seed
+      podSelector:
+        app.kubernetes.io/name: cross-seed
+      to:
+        - podSelector:
+            app.kubernetes.io/name: prowlarr
+          ports: [9696]
+        - podSelector:
+            app.kubernetes.io/name: qbittorrent
+          ports: [8080]
+        - podSelector:
+            app.kubernetes.io/name: radarr
+          ports: [7878]
+        - podSelector:
+            app.kubernetes.io/name: radarr-anime
+          ports: [7878]
+        - podSelector:
+            app.kubernetes.io/name: sonarr
+          ports: [8989]
+        - podSelector:
+            app.kubernetes.io/name: sonarr-anime
+          ports: [8989]
+    - name: autobrr
+      podSelector:
+        app.kubernetes.io/name: autobrr
+      to:
+        - podSelector:
+            app.kubernetes.io/name: qbittorrent
+          ports: [8080]
+        - podSelector:
+            app.kubernetes.io/name: radarr
+          ports: [7878]
+        - podSelector:
+            app.kubernetes.io/name: radarr-anime
+          ports: [7878]
+        - podSelector:
+            app.kubernetes.io/name: sonarr
+          ports: [8989]
+        - podSelector:
+            app.kubernetes.io/name: sonarr-anime
+          ports: [8989]
+    - name: bazarr
+      podSelector:
+        app.kubernetes.io/name: bazarr
+      to:
+        - podSelector:
+            app.kubernetes.io/name: radarr
+          ports: [7878]
+        - podSelector:
+            app.kubernetes.io/name: sonarr
+          ports: [8989]
+    - name: bazarr-anime
+      podSelector:
+        app.kubernetes.io/name: bazarr-anime
+      to:
+        - podSelector:
+            app.kubernetes.io/name: radarr-anime
+          ports: [7878]
+        - podSelector:
+            app.kubernetes.io/name: sonarr-anime
+          ports: [8989]
+    - name: maintainerr
+      podSelector:
+        app.kubernetes.io/name: maintainerr
+      to:
+        - podSelector:
+            app.kubernetes.io/name: plex
+          ports: [32400]
+        - podSelector:
+            app.kubernetes.io/name: seerr
+          ports: [5055]
+        - podSelector:
+            app.kubernetes.io/name: tautulli
+          ports: [8181]
+        - podSelector:
+            app.kubernetes.io/name: radarr
+          ports: [7878]
+        - podSelector:
+            app.kubernetes.io/name: radarr-anime
+          ports: [7878]
+        - podSelector:
+            app.kubernetes.io/name: sonarr
+          ports: [8989]
+        - podSelector:
+            app.kubernetes.io/name: sonarr-anime
+          ports: [8989]
+    - name: recyclarr
+      podSelector:
+        app.kubernetes.io/name: recyclarr
+      to:
+        - podSelector:
+            app.kubernetes.io/name: lidarr
+          ports: [8686]
+        - podSelector:
+            app.kubernetes.io/name: radarr
+          ports: [7878]
+        - podSelector:
+            app.kubernetes.io/name: radarr-anime
+          ports: [7878]
+        - podSelector:
+            app.kubernetes.io/name: sonarr
+          ports: [8989]
+        - podSelector:
+            app.kubernetes.io/name: sonarr-anime
+          ports: [8989]
+    - name: seerr
+      podSelector:
+        app.kubernetes.io/name: seerr
+      to:
+        - podSelector:
+            app.kubernetes.io/name: plex
+          ports: [32400]
+        - podSelector:
+            app.kubernetes.io/name: radarr
+          ports: [7878]
+        - podSelector:
+            app.kubernetes.io/name: radarr-anime
+          ports: [7878]
+        - podSelector:
+            app.kubernetes.io/name: sonarr
+          ports: [8989]
+        - podSelector:
+            app.kubernetes.io/name: sonarr-anime
+          ports: [8989]
+    - name: tautulli
+      podSelector:
+        app.kubernetes.io/name: tautulli
+      to:
+        - podSelector:
+            app.kubernetes.io/name: plex
+          ports: [32400]
+    - name: unpackerr
+      podSelector:
+        app.kubernetes.io/name: unpackerr
+      to:
+        - podSelector:
+            app.kubernetes.io/name: radarr
+          ports: [7878]
+        - podSelector:
+            app.kubernetes.io/name: radarr-anime
+          ports: [7878]
+        - podSelector:
+            app.kubernetes.io/name: sonarr
+          ports: [8989]
+        - podSelector:
+            app.kubernetes.io/name: sonarr-anime
+          ports: [8989]
+    - name: qbittorrent-exporter
+      podSelector:
+        app.kubernetes.io/name: qbittorrent-exporter
+      to:
+        - podSelector:
+            app.kubernetes.io/name: qbittorrent
+          ports: [8080]

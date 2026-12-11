@@ -1,0 +1,126 @@
+{{- /*
+One NetworkPolicy per pod that opens outbound connections, named
+allow-egress-<name>, plus one namespace-wide DNS allow the chart renders by
+itself. The egress floor in default-deny.yaml selects every pod and lists no
+rule, so these are the only ways out.
+
+DNS is not a values-file entry on purpose. Every pod resolves through kube-dns,
+and a floor that forgot it would cut an application off exactly the way a
+missing peer does — the failure this chart exists to avoid. The chart therefore
+renders `allow-egress-dns` for the whole namespace, and a values file only names
+the destinations that are particular to it.
+
+A peer is one of three shapes, never two:
+
+  namespace            a pod in that namespace, matched through
+                       `kubernetes.io/metadata.name`, with an optional
+                       `podSelector` to narrow to one pod
+  podSelector          a pod in the namespace the Application targets
+  cidr                 an address or range, rendered as `ipBlock`; `except`
+                       (a list of CIDRs) keeps part of it out, which is how an
+                       "internet but not the cluster and not the LAN" rule is
+                       written
+
+`ports` are TCP and `udpPorts` are UDP, because DNS is the one peer here that
+needs both and a torrent client needs neither narrowed. A peer with no ports
+opening is every port, which is only for the internet rule.
+*/}}
+{{- $egress := .Values.egress | default dict }}
+{{- if $egress.defaultDeny }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-dns
+  labels:
+    app.kubernetes.io/name: network-policy
+    app.kubernetes.io/instance: {{ .Release.Name }}
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: TCP
+          port: 53
+        - protocol: UDP
+          port: 53
+{{- end }}
+{{- range $egress.allow }}
+{{- $entry := . }}
+{{- if not .name }}
+{{- fail "egress.allow: every entry needs a name" }}
+{{- end }}
+{{- range .to }}
+{{- if and (not .namespace) (not .podSelector) (not .cidr) }}
+{{- fail (printf "egress.allow.%s: a peer needs a namespace, a podSelector or a cidr" $entry.name) }}
+{{- end }}
+{{- if and .cidr (or .namespace .podSelector) }}
+{{- fail (printf "egress.allow.%s: a cidr peer names no namespace and no podSelector" $entry.name) }}
+{{- end }}
+{{- if and .except (not .cidr) }}
+{{- fail (printf "egress.allow.%s: except is a key on a cidr peer" $entry.name) }}
+{{- end }}
+{{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-{{ .name }}
+  labels:
+    app.kubernetes.io/name: network-policy
+    app.kubernetes.io/instance: {{ $.Release.Name }}
+spec:
+  {{- if .podSelector }}
+  podSelector:
+    matchLabels:
+      {{- toYaml .podSelector | nindent 6 }}
+  {{- else }}
+  podSelector: {}
+  {{- end }}
+  policyTypes:
+    - Egress
+  egress:
+  {{- range .to }}
+    - to:
+      {{- if .cidr }}
+        - ipBlock:
+            cidr: {{ .cidr }}
+            {{- with .except }}
+            except:
+              {{- toYaml . | nindent 14 }}
+            {{- end }}
+      {{- else if .namespace }}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .namespace }}
+          {{- with .podSelector }}
+          podSelector:
+            matchLabels:
+              {{- toYaml . | nindent 14 }}
+          {{- end }}
+      {{- else }}
+        - podSelector:
+            matchLabels:
+              {{- toYaml .podSelector | nindent 14 }}
+      {{- end }}
+      {{- if or .ports .udpPorts }}
+      ports:
+        {{- range .ports }}
+        - protocol: TCP
+          port: {{ . }}
+        {{- end }}
+        {{- range .udpPorts }}
+        - protocol: UDP
+          port: {{ . }}
+        {{- end }}
+      {{- end }}
+  {{- end }}
+{{- end }}

@@ -1,26 +1,29 @@
 # network-policy
 
-One namespace's ingress floor, and the allows its consumers need on top of it.
+One namespace's ingress floor and egress fence, and the allows its consumers need on top of them.
 
 Every pod in this cluster shares one flat network: any pod reaches any Service, whatever namespace it
 lives in, so a compromised Plex or Seerr can open PostgreSQL, authentik, the CrowdSec LAPI and
 Prometheus. The only credential standing in the way is each service's own login. This chart is the
-first layer that stops at the packet: a namespace gets a policy that denies every inbound connection,
-then one object per consumer that opens exactly the port that consumer uses.
+first layer that stops at the packet: a namespace gets a policy that denies every inbound and every
+outbound connection, then one object per consumer that opens exactly the port that consumer uses, in
+each direction.
 
 ## What it renders
 
-Two shapes, both in `networking.k8s.io/v1`:
+Every object is in `networking.k8s.io/v1`:
 
 | Object | When | What it does |
 |---|---|---|
 | `default-deny-ingress` | `defaultDeny: true` | selects every pod in the namespace (`podSelector: {}`) and lists no ingress rule, so every inbound connection is refused |
+| `default-deny-egress` | `egress.defaultDeny: true` | selects every pod and lists no egress rule, so every outbound connection is refused |
 | `allow-<name>` | one per `accept` entry | selects one pod and opens the ports named there to the peers named there |
+| `allow-egress-dns` | `egress.defaultDeny: true` | selects every pod and opens DNS to `kube-system/kube-dns` on 53/TCP and 53/UDP; the chart renders it because a values file must not be able to forget it |
+| `allow-egress-<name>` | one per `egress.allow` entry | selects one pod and opens the destinations named there |
 
-NetworkPolicies are additive, so the allows open their ports on top of the floor and nothing else
-gets in. Egress is out of the chart on purpose: a namespace-wide egress deny would have to name DNS,
-NFS on `192.168.1.41`, the object-storage bucket and the internet for every workload, and one missing
-entry cuts an app off silently. It is its own change.
+NetworkPolicies are additive, so the allows open their ports on top of the floor and nothing else gets
+in or out. The two floors are separate switches — `defaultDeny` and `egress.defaultDeny` — so egress
+can be rolled back by one value without touching an ingress floor that is already proven.
 
 ## One Application per namespace
 
@@ -74,9 +77,49 @@ hold far more than one workload. The two relay pods are the exception to the nam
 application consumers because they are the only ones that reach the board directly instead of through
 Traefik, and because a label on a per-run CronJob pod is the only handle the policy has on it.
 
+The egress side is the same file, under `egress:`, and the same three peer shapes. Two keys are its
+own: a `cidr` may be any range (the internet is one, so the ingress side's `/32`-only rule does not
+apply), and a `cidr` peer takes `except` — the ranges inside it to refuse, which is how "the internet
+but not the cluster and not the LAN" is written. `ports` are TCP and `udpPorts` are UDP; a peer that
+names neither opens every port, which only the internet rule does.
+
+`egress.allow[].to[]` takes:
+
+| Key | Meaning |
+|---|---|
+| `namespace` | a pod in that namespace, matched through `kubernetes.io/metadata.name`; omit it for this namespace |
+| `podSelector` | narrow to these pod labels; with `namespace` it names one pod of another namespace |
+| `cidr` | an address or range, rendered as `ipBlock`; takes no `namespace` and no `podSelector` |
+| `except` | a list of CIDRs inside a `cidr` peer to refuse |
+| `ports` | the TCP ports that peer may use, as numbers |
+| `udpPorts` | the UDP ports that peer may use, as numbers |
+
+What each namespace allows outbound, and why:
+
+| Namespace | Egress allows |
+|---|---|
+| `databases` | the three pods that speak to PostgreSQL — `pgadmin`, the bootstrap Job, the nightly dump. The instance initiates nothing, so it has no entry. |
+| `filebrowser` | the NFS server on `192.168.1.41:2049` (every claim is mounted with `nfsvers=4.2`, so there is no portmapper), and the OIDC provider on Traefik's LAN address — OIDC is the only login, so the provider is load-bearing. |
+| `vikunja` | PostgreSQL, and the OIDC provider on Traefik's LAN address — that is where `authentik.kub.home.ashudev.com` resolves. |
+| `security` | the LAPI clients in the namespace — the agents and AppSec on the API, the web UI on the API and its Metrics tab, and on AppSec's engine metrics and the OIDC provider; the agents and AppSec out to the CrowdSec hub on 443, which the image's entrypoint fetches on every start; the LAPI out to CAPI and the hub on 443, short of the cluster and the LAN; the exporter and the guard CronJob to the API server; the exporter also to authentik. The card that added the fence (#700) names this namespace first: it holds the bouncer key and the LAPI's machine identity. |
+| `media-stack` | the reverse of the ingress matrix, so each consumer may open the peer it calls; DNS; NFS; Traefik's LAN address for OIDC; the API for the five NFS provisioners; and one internet rule `0.0.0.0/0` with the pod CIDR, the Service CIDR and `192.168.1.0/24` in `except`. The internet rule is broad because the torrent client needs arbitrary ports and no file in git can enumerate every indexer and metadata provider; it stops short of the API server and every pod the namespace did not name. |
+
+The provisioners are the egress entry most likely to be forgotten: they watch PVCs through the API and
+create PVs, so a fence without the API stops provisioning quietly and leaves a new claim `Pending`.
+The API Service is `10.43.0.1:443` and its endpoints are the three control-plane nodes on `6443`, so
+the peer names both — a NetworkPolicy engine may match the packet before or after the Service DNAT.
+The `security` exporter has the same API need, for reading routes and privileged workloads, and so
+does the `crowdsec-agent-guard` CronJob, which runs `kubectl` every five minutes to clear an agent
+stuck in its registration trap.
+
 ## Adding a consumer
 
-1. Add the peer to the right `values/<namespace>.yaml`.
+A new caller needs two entries, not one: the provider's `accept` opens the port it answers on, and
+the caller's `egress.allow` opens the same peer in the other direction. A caller with no egress entry
+is refused as surely as a provider with no accept entry — the floor is on both sides.
+
+1. Add the peer to the right `values/<namespace>.yaml` — `accept` for the provider, `egress.allow`
+   for the caller.
 2. `helm template test cluster/helm/platform/network-policy -n <namespace> -f cluster/helm/platform/network-policy/values/<namespace>.yaml`
 3. Commit, let ArgoCD see it, then sync that one Application. Pruning is on for this chart, so a rule
    removed from values leaves the cluster instead of surviving its justification.
@@ -161,6 +204,49 @@ card #1239, still in `Backlog`.
 
 A `kubectl` probe from the LAN or a node is the one thing that cannot answer: it runs as the node, not
 as a pod, so a NetworkPolicy does not apply to it and it reports `OPEN` whether or not the floor works.
+
+## Proving the egress fence
+
+The ingress checks above do not answer for egress, and the fence has two sides. Both are probed from
+a pod in the namespace, carrying the caller's labels:
+
+- **The allow holds.** The pod reaches the peer its values file names, on the port it names: the
+  board's database, the LAPI, the NFS server, the provisioner's API. A refused allow shows in the
+  application's log, not on a page, so probe the peer itself. `up{namespace="<namespace>"}` stays at
+  `1` for every exporter; the scrape crosses the fence from `monitoring`, and a missing DNS allow takes
+  the whole namespace down.
+- **The floor holds.** The same pod is refused an address the values file does not name — a Service in
+  another fenced namespace, and the API server on `10.43.0.1:443`. For `media-stack` that is what the
+  `except` list buys: `10.42.0.0/16` and `10.43.0.0/16` must be refused while an internet address is
+  accepted.
+
+A `kubectl` probe from a node does not answer here either: egress is enforced on the pod, so the probe
+has to run inside one. The trap mirrors the ingress one: a missing ingress allow breaks a page someone
+notices, while a missing egress allow breaks a caller that acts on an event — the nightly provisioner,
+the CAPI pull, the dump — and the first symptom is a claim that stays `Pending` or a ban list that
+stops growing. Grep the repository for the Service name before calling an `egress.allow` list
+complete.
+
+## What the egress fence does not remove
+
+The fence is an allowlist of addresses and ports, and four things are outside what that shape can do:
+
+- **An internet rule is itself an exfil channel.** CAPI, the CrowdSec hub and the media indexers live
+  on CDNs with no address git can enumerate, so `security`'s LAPI and the whole `media-stack` namespace
+  allow `0.0.0.0/0` once the pod CIDR, the Service CIDR and `192.168.1.0/24` are excluded. A
+  compromised pod there can still hand a secret to an arbitrary address on 443. What the fence buys is
+  the rest: no path to the API server, no path to a pod the values file did not name, and for the
+  agents, AppSec and the web UI no path out at all beyond their named peers.
+- **Traefik's LAN address is every route.** A policy filters addresses, not Host headers, so a pod
+  allowed `192.168.1.46:443` can request any hostname Traefik serves, a `lan-only` route included if
+  the middleware admits a pod source. The per-pod matrix inside a namespace is undercut through that
+  hop; the control there is the middleware, not this chart.
+- **DNS is a low-bandwidth channel.** The chart-owned allow opens 53 to kube-dns for every pod, and a
+  compromised pod can encode a secret in a query. A fence short of a DNS proxy cannot close it.
+- **Plex's LAN discovery stops.** GDM and DLNA use UDP 32410–32414 and 1900 to the LAN, which the
+  `192.168.1.0/24` exception in `media-internet` refuses. Streams still play because clients initiate
+  the connection; local discovery is what goes quiet. pgAdmin's update check is refused too, which is
+  cosmetic.
 
 ## `media-stack`, applied and walked on 2026-11-26
 

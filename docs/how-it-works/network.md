@@ -5,7 +5,7 @@
 > answers.
 >
 > **Use it when** you are adding a route, an app answers `403` or serves the wrong certificate, or you
-> need to know whether a hostname is reachable from outside · **Verified** 2026-12-10 ·
+> need to know whether a hostname is reachable from outside · **Verified** 2026-12-11 ·
 > **Kind:** explanation
 >
 > **Sources** `cluster/helm/**/templates/*.yaml`, `cluster/argocd/projects/**/*.yaml`,
@@ -171,8 +171,17 @@ running pods on 2026-12-10, and it is the one namespace where a missing allow is
 listener on `7422` is called by Traefik alone and that plugin is fail-open, so a floor without the
 Traefik peer leaves the WAF inspecting nothing while every route still answers.
 
-**Egress is not covered.** The chart denies inbound connections only, so a pod in one of those
-namespaces still opens whatever it likes on its own.
+**Egress is fenced too.** The same values file that names a namespace's callers
+names its outbound destinations, and the chart renders `default-deny-egress` beside the ingress floor,
+one `allow-egress-<name>` per pod that needs to leave, and one namespace-wide DNS allow the chart owns
+because a values file must not be able to forget it. The two floors are separate switches, so egress
+rolls back by one value without touching an ingress floor that is already proven. `databases` may reach
+only its own PostgreSQL, `filebrowser` only the NFS server and the OIDC provider, `vikunja` only
+PostgreSQL and the OIDC provider, `security` only the LAPI, AppSec's metrics, the OIDC provider, CAPI
+and the hub plus the API server for its exporter and guard CronJob, and `media-stack` the reverse of its ingress
+matrix plus DNS, NFS, Traefik's LAN address and one internet rule that stops short of the pod and
+Service CIDRs — so the API server and every pod the namespace did not name stay out of reach. The
+chart's README holds the per-namespace list and the two-sided probe.
 
 **The fence is real, and it was proven the hard way.** The four Applications were synced on
 2026-11-26, `media-stack` last, and it is a `NetworkPolicy` engine that enforces, not a tally in git:
