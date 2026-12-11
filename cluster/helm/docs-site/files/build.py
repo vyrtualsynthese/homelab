@@ -2426,19 +2426,6 @@ def classify(
     return Decision(repo, ref, "build" if rebuild else "skip", sha=sha, etag=etag)
 
 
-def decide(
-    repo: str,
-    ref: str,
-    stored: dict[str, Any],
-    full: bool,
-    retry_failed: bool = False,
-    layout: dict[str, list[str]] | None = None,
-) -> Decision:
-    """One conditional head check, turned into one action."""
-    head = probe_head(repo, ref, stored)
-    return classify(head, stored, full, retry_failed, layout)
-
-
 def plan_run(
     repos: list[str],
     refs: tuple[str, ...],
@@ -3165,7 +3152,7 @@ def execute(
         except Exception as exc:  # noqa: BLE001 - one repository never stops the run
             # The head that was attempted is recorded, not the one before it:
             # the failure counter can only bound the retries if the comparison
-            # it feeds converges. `decide` still retries a `failed` entry at
+            # it feeds converges. `classify` still retries a `failed` entry at
             # once for the first `FAILURE_LIMIT` runs, because the status says
             # so; the sha is what lets the sixth run wait for the head to move.
             sha = decision.sha if isinstance(decision.sha, str) else stored.get("sha")
