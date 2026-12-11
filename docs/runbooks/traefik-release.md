@@ -33,13 +33,13 @@ decoration.
 
 | What | Where |
 |---|---|
-| The values the release runs with | `cluster/helm/platform/traefik/values.yaml` (chart `43.1.0`), nested under `traefik:` |
-| The Application that applies them | `cluster/argocd/projects/platform/traefik.yaml`, automated sync (`prune`, `selfHeal`), `helm.skipCrds` |
+| The values the release runs with | `cluster/helm/platform/traefik/values.yaml` (chart `43.2.0`), nested under `traefik:` |
+| The Application that applies them | `cluster/argocd/projects/platform/traefik.yaml`, automated sync (`prune`, `selfHeal`), `helm.skipCrds`, `ServerSideApply=true` |
 | The values a rollback to chart `27.0.2` needs | `cluster/infrastructure/traefik/values-2.11.yaml` (flat) |
 | The values a rollback to chart `25.0.3` needs | `cluster/infrastructure/traefik/values-25.0.3.yaml` (flat) |
-| The chart | `traefik` `43.1.0` from the upstream index, pinned in the wrapper's `Chart.yaml`; `25.0.3+up25.0.0` came from K3s's static path (see below) |
+| The chart | `traefik` `43.2.0` from the upstream index, pinned in the wrapper's `Chart.yaml`; `25.0.3+up25.0.0` came from K3s's static path (see below) |
 | The certificate store | claim `pvc-traefik-nfs` mounted at `/data`; PV `pv-traefik-nfs`, NFS, `Retain` |
-| The objects it owns | `Deployment`, `Service`, `IngressClass`, `IngressRoute traefik-dashboard`, `ClusterRole`, `ClusterRoleBinding`, `ServiceAccount`, and the `ConfigMap traefik-crowdsec-plugin` the wrapper renders itself |
+| The objects it owns | ten: `Deployment`, `Service`, `IngressClass`, `IngressRoute traefik-dashboard`, `ClusterRole`, `ClusterRoleBinding`, `Role`, `RoleBinding`, `ServiceAccount`, and the `ConfigMap traefik-crowdsec-plugin` the wrapper renders itself |
 
 Until 2026-11-21 it was the K3s addon's release. K3s shipped two `HelmChart` objects, `traefik` and
 `traefik-crd`, plus a `HelmChartConfig` applied from a drop-in file on every server, and its
@@ -177,8 +177,12 @@ With a signed-in CLI (`argocd login argocd.kub.internal --sso`; authentik, there
 `argocd app diff traefik` reads the change before it and `argocd app sync traefik` applies it.
 
 The first sync ran with `--server-side --force`, because the objects were created by Helm and its
-field manager owns the fields ArgoCD was about to claim. That is a one-time need: later syncs are
-plain applies.
+field manager owned the fields ArgoCD was about to claim. The Application now carries
+`ServerSideApply=true` in `syncOptions`, so **every** sync is server-side: Argo CD runs
+`kubectl apply --server-side --force-conflicts`, and the one-time forced adoption is no longer a
+separate step. Server-side apply records ownership in `managedFields` instead of in the
+`kubectl.kubernetes.io/last-applied-configuration` annotation, and `--force-conflicts` is what lets
+it take fields the Helm release still owns.
 
 **What the adoption measured.** On 2026-11-23, `develop` at `9b7b966e`, the diff read before the sync
 was one line per object — `argocd.argoproj.io/tracking-id` — and nothing else, so the Application
@@ -187,11 +191,38 @@ kept its name, its creation time and its zero restarts across the sync, which is
 certificate was re-requested, and the routes answered as before (`plex` 401, `dashy` 302,
 `ashuvidz.com` 200, the dashboard's `/dashboard/` 401 behind its own login and its port 80 twin 301).
 
-A later plain sync changed no object's spec, but it did client-side-apply the dashboard
-`IngressRoute` and write `kubectl.kubernetes.io/last-applied-configuration` onto it, with a warning,
-because Helm never wrote that annotation on the objects it created. ArgoCD does not report it as a
-diff. Making every sync server-side (`syncOptions: [ServerSideApply=true]`) would stop that
-annotation appearing; it is not set today.
+A later plain (client-side) sync changed no object's spec, but it wrote
+`kubectl.kubernetes.io/last-applied-configuration` onto the dashboard `IngressRoute` — and, once the
+adoption stopped being a special operation, onto every object the Application manages — because
+client-side apply keeps the previous state in that annotation. ArgoCD reports no diff, so nothing
+broke; the cost was a second, stale copy of each object and two field managers (`helm` and
+`argocd-controller`) on the same fields.
+
+**Decided 2026-12-11: every sync is server-side.** `syncOptions: [ServerSideApply=true]` is Argo CD's
+supported answer to exactly this case — patching objects not fully managed by Argo CD. It tracks field
+ownership in `managedFields`, writes no `last-applied-configuration`, and applies with
+`--force-conflicts`, so the fields the Helm release still owns transfer in the same sync. Client-side
+apply migration is on by default in Argo CD `v3.6.6`, so the first sync after the change moves the
+`argocd-controller` Update manager's fields to its Apply manager.
+
+**What a sync must show afterwards.** All ten managed objects carry no
+`kubectl.kubernetes.io/last-applied-configuration`; their other annotations and their specs are
+unchanged; the pod keeps its name and its restart count; and `argocd app diff traefik` stays empty.
+A loop that reads the annotation across every resource the Application reports. It needs `kubectl`
+and `jq` only, and it says `unreadable` for anything the caller's credentials cannot get:
+
+```bash
+kubectl -n argocd get application traefik -o json |
+  jq -r '.status.resources[] | [.kind, (.namespace // "-"), .name] | @tsv' |
+  while IFS=$'\t' read -r kind ns name; do
+    if [ "$ns" = "-" ]; then
+      ann=$(kubectl get "$kind" "$name" -o jsonpath='{.metadata.annotations.kubectl\.kubernetes\.io/last-applied-configuration}' 2>/dev/null) || { echo "unreadable: $kind/$name"; continue; }
+    else
+      ann=$(kubectl -n "$ns" get "$kind" "$name" -o jsonpath='{.metadata.annotations.kubectl\.kubernetes\.io/last-applied-configuration}' 2>/dev/null) || { echo "unreadable: $kind/$name"; continue; }
+    fi
+    [ -n "$ann" ] && echo "still client-side: $kind/$name" || echo "server-side: $kind/$name"
+  done
+```
 
 Two rules this configuration depends on:
 
