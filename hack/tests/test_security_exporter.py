@@ -1152,7 +1152,8 @@ class CrowdsecTests(unittest.TestCase):
             "/v1/alerts?origin=CAPI&has_active_decision=true&limit=0", token, opener=opener,
         )
         allowlists = exporter.crowdsec_get(
-            "http://crowdsec-service:8080", "/v1/allowlists", token, opener=opener,
+            "http://crowdsec-service:8080", "/v1/allowlists?with_content=true", token,
+            opener=opener,
         )
         self.assertEqual(token, "jwt")
         self.assertEqual(seen[0][0], "http://crowdsec-service:8080/v1/watchers/login")
@@ -1162,6 +1163,9 @@ class CrowdsecTests(unittest.TestCase):
         self.assertIn("limit=0", seen[1][0])
         self.assertEqual(seen[1][1], "Bearer jwt")
         self.assertEqual(seen[2][1], "Bearer jwt")
+        # The list endpoint answers `items: []` unless the content is asked for;
+        # the gauge read 0 against an 8-entry list on 2026-12-12.
+        self.assertIn("with_content=true", seen[2][0])
         self.assertEqual(exporter.allowlist_entries(allowlists, "homelab-lan"),
                          ["192.168.1.0/24"])
         self.assertEqual(exporter.guarded_decisions(alerts, ["192.168.1.0/24"], self.now()), 1)

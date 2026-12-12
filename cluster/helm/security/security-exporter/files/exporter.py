@@ -607,7 +607,15 @@ def measure(public: set[str], now: datetime | None = None, previous: Snapshot | 
             opener=opener,
         )
         entries = allowlist_entries(
-            crowdsec_get(CROWDSEC_URL, "/v1/allowlists", token, opener=opener),
+            # The list endpoint omits `items` unless it is asked for them
+            # (`with_content=true`); measured on 2026-12-12, the answer was
+            # `items: []` and the size read 0 against a list holding 8.
+            crowdsec_get(
+                CROWDSEC_URL,
+                "/v1/allowlists?with_content=true",
+                token,
+                opener=opener,
+            ),
             CROWDSEC_ALLOWLIST,
         )
         crowdsec = Crowdsec(
