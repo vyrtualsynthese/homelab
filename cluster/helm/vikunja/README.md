@@ -43,25 +43,39 @@ and the offsite copy is W4, which is unbuilt — see `AGENTS.md` §7.3. Until W4
 recovery path for the board beyond what the live cluster itself holds. This README does not promise
 one.
 
-## Probes and a rebooting database
+## Probes: a rebooting database and an unreachable identity provider
 
 The upstream chart points liveness and readiness at the same `/api/v1/info` and leaves the startup
-probe off. Vikunja connects to PostgreSQL before it opens its listener, so while `postgres` is still
-starting the container answers nothing, liveness fails and the kubelet restarts it — a loop it never
-leaves on its own (measured 2026-12-10, exit 143, five restarts). `probes` in `values.yaml` separates
-the three:
+probe off. Two failures come from that, and `probes` in `values.yaml` separates the three probes so
+neither can restart a healthy process:
+
+- **A rebooting database.** Vikunja connects to PostgreSQL before it opens its listener, so while
+  `postgres` is still starting the container answers nothing, liveness fails and the kubelet
+  restarts it — a loop it never leaves on its own (measured 2026-12-10, exit 143, five restarts).
+- **An unreachable identity provider.** `/api/v1/info` reads no database, but on a cold cache it
+  rebuilds the OIDC provider list by dialling authentik (`openid.GetAllProviders` ->
+  `setOicdProvider` -> `utils.RetryWithBackoff`, three attempts with 1 s and 2 s sleeps) over a
+  client whose timeout is 30 s. While authentik is down one `/api/v1/info` can hang for about ninety
+  seconds, far past the probe's 1 s timeout, so the kubelet kills a healthy container (2026-12-12,
+  seven restarts, `Liveness probe failed: context deadline exceeded`, exit 143).
 
 | Probe | Path | What it reports |
 |---|---|---|
-| startup | `/api/v1/info` | the listener is up, which the app reaches only after its database connect; up to 10 minutes, with liveness suspended |
-| liveness | `/api/v1/info` | the process only — this path reads no database, so a database blip cannot restart the pod |
+| startup | `/api/v1/info` | the listener is up, which the app reaches only after its database connect; up to 10 minutes, with liveness suspended. A 5 s timeout lets a cold OIDC discovery finish instead of failing the boot path |
+| liveness | `/api/v1/info` | the process only — this path never reads the database. A 5 s timeout outlasts the ~3 s a refused discovery retry costs, so the probe passes during an authentik outage; 6 failures add ~60 s of margin |
 | readiness | `/api/v2/health` | `500` while PostgreSQL is unreachable, so the pod leaves the Service and returns when it is back |
 
 That split is requirement 13 of [`docs/charts/README.md`](../../../docs/charts/README.md), not a
 preference: readiness follows the dependency, liveness never does. If the database is gone for longer
 than the startup window, the container is restarted and the next window begins, so the pod still
 recovers on its own. `/api/v2/health` is Vikunja's public healthcheck; it also reports each OIDC
-provider's availability, but a degraded provider keeps the answer at `200` and does not remove the pod.
+provider's availability, but from cached state only — a degraded provider keeps the answer at `200`
+and does not remove the pod.
+
+A TCP probe on the listener would be immune to the identity provider too, but the upstream chart
+anchors liveness and readiness to a single probe spec: a `custom: true` liveness that omits `httpGet`
+still inherits it through the deep merge, and Kubernetes rejects a probe with both handlers. So
+liveness stays on the HTTP health endpoint and is made tolerant instead.
 
 ## Why the upstream ingress is disabled
 
