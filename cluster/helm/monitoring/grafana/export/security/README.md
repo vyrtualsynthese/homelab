@@ -43,6 +43,13 @@ live `SecurityStackBlind` gained `absent(homelab_crowdsec_allowlist_items)` and 
 it. This copy is the re-export taken after both were applied, so it matches the database: ten rules,
 `SecurityCapiLanBan` at id 107, and the guard reading 0 guarded and 8 allowlisted on the day.
 
+**2026-12-12, `SecurityHeartbeatStalled` and a restarted LAPI.** The CAPI half of the rule fired at
+21:42, six minutes after the LAPI pod restarted at 21:36, because the fresh process reports `0` for
+`cs_capi_last_pull_timestamp` while its own database knew the last pull was 20:38 and had scheduled
+the next for 23:33. The expression now reads a zero sample only once the pod is 2.5 h old, so a
+restart is not a missed pull; `rules.json` is the re-export taken after the fix, and the alert
+returned to Normal when the 23:33 pull landed.
+
 ## What the sixteen panels read
 
 | Panel | Datasource | Reads |
@@ -84,7 +91,11 @@ things about the data are worth knowing before changing them.
 - **The CAPI pull is a two-hour clock.** `cs_capi_last_pull_timestamp{type="lapi"}` advances every
   7200 s exactly — nine pulls over three days measured between 7199.8 and 7200.3 s — so the panel's
   line rises from 0 to 7200 and resets, and the rule's threshold is 9000 s: a missed pull, not a slow
-  one. The agents' and the AppSec pod's series of the same metric read `0`; only the LAPI pulls.
+  one. A restarted LAPI reports `0` until its own first pull — it skips a pull whose predecessor is
+  under 1 h 30 old and schedules the next in 1 h 57 m — so `SecurityHeartbeatStalled` counts a zero
+  only once the pod is 2.5 h old. It did not on 2026-12-12: a 21:36 restart fired the alert at 21:42
+  and pulled at 23:33. The agents' and the AppSec pod's series of the same metric read `0`; only the
+  LAPI pulls.
 - **The bouncer has no heartbeat timestamp.** Its listener on `streaming:60601` publishes only
   `fw_bouncer_banned_ips`, `_processed_*` and `_dropped_*`, so "how long since its last poll" cannot
   be computed. Its heartbeat is its request rate, on the LAPI-requests panel and in
@@ -98,7 +109,8 @@ things about the data are worth knowing before changing them.
 
 `SecurityHeartbeatStalled` (2026-12-11) is the rule that reads the same two ages: a live machine's
 heartbeat older than 300 s, or a CAPI pull older than 9000 s, both relabelled with `machine` so the
-message says which stopped. It fires into `homelab-core-fast`, `severity: critical`, `for: 5m`, with
+message says which stopped. The CAPI term reads a zero sample only while the LAPI pod is under 2.5 h
+old, so a restart is not a missed pull (2026-12-12). It fires into `homelab-core-fast`, `severity: critical`, `for: 5m`, with
 `noDataState: OK` — a family that disappears is `SecurityStackBlind`'s case.
 
 ## The danger state

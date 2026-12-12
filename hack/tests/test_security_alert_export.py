@@ -94,6 +94,25 @@ class SecurityAlertExportTests(unittest.TestCase):
         # A missing family is SecurityStackBlind's case, not this rule's.
         self.assertNotIn("absent(", expression)
 
+    def test_the_capi_pull_term_ignores_a_restarted_lapi_zero(self):
+        # `cs_capi_last_pull_timestamp` reads 0 until the new process pulls, even
+        # when the LAPI's database holds a recent pull; on 2026-12-12 a 21:36
+        # restart skipped the pull (its predecessor was 20:38, under the 1h30
+        # skip) and scheduled the next for 23:33, and the rule fired at 21:42
+        # because `time() - 0` is never small. A zero sample is therefore read
+        # only once the pod is 2.5 h old; a set timestamp is read unguarded.
+        expression = self.rules["SecurityHeartbeatStalled"]["data"][0]["model"]["expr"]
+        self.assertIn('cs_capi_last_pull_timestamp{type="lapi"} > 0', expression)
+        self.assertIn(
+            'time() - kube_pod_start_time{pod=~"crowdsec-lapi.*"}', expression
+        )
+        # The grace is the same 2.5 h as the pull threshold.
+        self.assertEqual(
+            expression.count('> 9000'),
+            2,
+            "one threshold for a set pull, one for a fresh pod's zero",
+        )
+
     def test_the_capi_guard_sums_its_two_halves_instead_of_oring_them(self):
         # The rule answers two different failures: a CAPI ban on a guarded
         # address, and the allowlist leaving its expected size. The halves are

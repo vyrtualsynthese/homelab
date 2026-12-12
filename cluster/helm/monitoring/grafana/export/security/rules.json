@@ -757,7 +757,7 @@
         "datasourceUid": "PBFA97CFB590B2093",
         "model": {
           "editorMode": "code",
-          "expr": "(\n  time() - (\n    cs_machines_last_heartbeat_timestamp\n    and on(machine) label_replace(\n      kube_pod_info{namespace=\"security\", created_by_name=~\"crowdsec-agent|crowdsec-appsec-.*\"},\n      \"machine\", \"$1\", \"pod\", \"(.*)\")\n  ) > 300\n)\nor\nlabel_replace(\n  (time() - cs_capi_last_pull_timestamp{type=\"lapi\"} > 9000),\n  \"machine\", \"CAPI pull\", \"\", \"\")",
+          "expr": "(\n  time() - (\n    cs_machines_last_heartbeat_timestamp\n    and on(machine) label_replace(\n      kube_pod_info{namespace=\"security\", created_by_name=~\"crowdsec-agent|crowdsec-appsec-.*\"},\n      \"machine\", \"$1\", \"pod\", \"(.*)\")\n  ) > 300\n)\nor\nlabel_replace(\n  (\n    (time() - cs_capi_last_pull_timestamp{type=\"lapi\"} > 9000)\n    and on(pod) (\n      (cs_capi_last_pull_timestamp{type=\"lapi\"} > 0)\n      or (time() - kube_pod_start_time{pod=~\"crowdsec-lapi.*\"}) > 9000\n    )\n  ),\n  \"machine\", \"CAPI pull\", \"\", \"\")",
           "instant": true,
           "intervalMs": 1000,
           "maxDataPoints": 43200,
@@ -808,11 +808,11 @@
         }
       }
     ],
-    "updated": "2026-12-11T18:46:50Z",
+    "updated": "2026-12-12T23:36:37Z",
     "noDataState": "OK",
     "execErrState": "OK",
     "annotations": {
-      "description": "Nothing has been heard from {{ $labels.machine }} beyond its heartbeat window: agents and the AppSec component heartbeat every few seconds, and the CAPI blocklist pulls every 2 hours. Run `kubectl -n security get pods`, then `cscli machines list` and `cscli capi status` on the LAPI; the recovery steps are in docs/runbooks/crowdsec.md. A machine that was simply removed from the LAPI list does not fire this rule: the query only counts machines whose pod is running, plus the web UI, the LAPI's own entry and the CAPI pull.",
+      "description": "Nothing has been heard from {{ $labels.machine }} beyond its heartbeat window: agents and the AppSec component heartbeat every few seconds, and the CAPI blocklist pulls every 2 hours. The CAPI half ignores the 0 a restarted LAPI reports until its first pull, and only counts it once the pod is 2.5 h old. Run `kubectl -n security get pods`, then `cscli machines list` and `cscli capi status` on the LAPI; the recovery steps are in docs/runbooks/crowdsec.md. A machine that was simply removed from the LAPI list does not fire this rule: the query only counts machines whose pod is running, plus the web UI, the LAPI's own entry and the CAPI pull.",
       "summary": "{{ $labels.machine }} has not reported to CrowdSec for over 5 minutes, or the CAPI pull is over 2.5 h old"
     },
     "labels": {
