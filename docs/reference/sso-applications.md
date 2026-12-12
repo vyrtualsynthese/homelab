@@ -37,12 +37,12 @@ absent from this table has no single sign-on at all — no provider, no gate —
 | pgAdmin | OIDC | configured; no local login left | `pgadmin.kub.internal` |
 | Radarr | OIDC | configured 2026-11-18 — Radarr 7's own OIDC; the forward-auth gate and the app's login are gone, `/api` exempt | `radarr.kub.internal` |
 | Radarr (anime) | OIDC | configured 2026-11-18 — same settings as Radarr, own client id; `/api` exempt | `radarr-anime.kub.internal` |
-| Vikunja | OIDC | done 2026-11-16 — gate removed, subject linked to the original account; the blueprint in git describes this provider since 2026-11-20 | `vikunja.kub.internal` |
+| Vikunja | OIDC | done 2026-11-16 — gate removed, subject linked to the original account; the blueprint in git describes this provider since 2026-11-20; Admins and `homelab-users` since 2026-12-12, each person in their own space | `vikunja.kub.internal` |
 | FileBrowser | OIDC | configured 2026-11-19 — FileBrowser Quantum, password form off, so the browser redirects straight to authentik; `filebrowser-editors` admits the editor, whose folder scope is set inside the app | `filebrowser.kub.home.ashudev.com` |
 | VPN panel (wg-easy) | none, by decision | local login only: no OIDC provider exists and none is created, because the edge must open with the cluster down ([the record](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-26-edge-pis-local-auth-only.md)). TLS ends on the Pi itself (Caddy, 8443) | `vpn-rbp0.kub.local:8443`, `vpn-rbp1.kub.local:8443` |
 | Bazarr | forward-auth gate | configured; its own login is off; `/api` exempt | `bazarr.kub.internal` |
 | Bazarr (anime) | forward-auth gate | configured; no login of its own; `/api` exempt | `bazarr-anime.kub.internal` |
-| Docs site (Zensical) | forward-auth gate | live since 2026-11-17 — blueprint `app-docs`, Admins only | `docs.kub.internal` |
+| Docs site (Zensical) | forward-auth gate | live since 2026-11-17 — blueprint `app-docs`, Admins and `homelab-users` since 2026-12-12 | `docs.kub.internal` |
 | Lidarr | forward-auth gate | configured; its own login is off; `/api` exempt | `lidarr.kub.internal` |
 | Loki | forward-auth gate | configured 2026-11-22 — blueprint `app-loki`, Admins only; no `/api` exemption, because the query API is exactly what the gate protects; the tile opens Grafana's Logs Drilldown, since Loki serves no page at `/ui` | `loki.kub.internal` |
 | Maintainerr | forward-auth gate | **to verify** before the next touch — it has no login of its own; `/api` exempt since 2026-11-15 | `maintainerr.kub.internal` |
@@ -50,7 +50,7 @@ absent from this table has no single sign-on at all — no provider, no gate —
 | Sonarr | forward-auth gate | configured; its own login is off; `/api` exempt | `sonarr.kub.internal` |
 | Tautulli | none | by decision: no gate and no authentik object; `lan-only` stays, and Tautulli's own login is the gate because a gate would collapse per-user history | `tautulli.kub.internal` |
 | The Lounge | LDAP | configured 2026-11-20 — authentik's LDAP outpost `ashulab-ldap` and provider `thelounge-ldap`; the gate is gone and the app's own form is the credential, so the account is the person's own username | `thelounge.kub.home.ashudev.com` |
-| Dashy | forward-auth gate | configured 2026-11-18 — blueprint `app-dashy`, Admins only; the only application whose gate is the public sign-in page, since `dashy.ashudev.com` answers the internet | `dashy.ashudev.com` |
+| Dashy | forward-auth gate | configured 2026-11-18 — blueprint `app-dashy`, Admins and `homelab-users` since 2026-12-12; the only application whose gate is the public sign-in page, since `dashy.ashudev.com` answers the internet | `dashy.ashudev.com` |
 | qBittorrent | forward-auth gate | configured 2026-11-18 — blueprint `app-qbittorrent`, Admins only; its own login is bypassed for the pod network so the gate is the only prompt, and port-forward still asks (the break-glass); no `/api` exemption because every API client uses the Service name | `qbittorrent.kub.internal` |
 | Syncthing | forward-auth gate | configured 2026-11-19 — blueprint `app-syncthing`, Admins only; it has no single sign-on of its own, so the gate is the only user check. Its own GUI login stays until the operator removes it, then Insecure Admin Access is what lets Traefik in | `syncthing.kub.home.ashudev.com` |
 | Sonarr (anime) | forward-auth gate | configured 2026-11-18; its own login is off; `/api` exempt | `sonarr-anime.kub.internal` |

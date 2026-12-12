@@ -42,12 +42,19 @@ entries:
       meta_icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/mkdocs.png
       policy_engine_mode: any
 
-  # Admins only, for now: the site is the operator's own documentation, built
-  # from private repositories. Widening it is this binding plus a second one for
-  # `homelab-users`, nothing in the chart.
+  # Admins, and the plain user level since 2026-12-12: the site is the operator's
+  # own documentation, built from private repositories, and a `homelab-users`
+  # member is a household user who may read it. Widening it again is one more
+  # binding here, nothing in the chart.
   - model: authentik_policies.policybinding
     identifiers:
       target: !KeyOf docs-app
       order: 0
     attrs:
       group: !Find [authentik_core.group, [name, authentik Admins]]
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf docs-app
+      order: 1
+    attrs:
+      group: !Find [authentik_core.group, [name, homelab-users]]

@@ -93,12 +93,20 @@ entries:
       meta_icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/vikunja.png
       policy_engine_mode: any
 
-  # Operator-only. The board's identity is the operator's own OIDC account;
-  # agents reach it with API tokens, which are local users and never pass
-  # through the authorization flow, so this binding gates the browser only.
+  # Admins and the plain user level since 2026-12-12. Each person who opens the
+  # board signs in with their own OIDC identity and gets their own space; the
+  # operator's projects are private to him and are not shared by this binding.
+  # Agents reach the board with API tokens, which are local users and never pass
+  # through the authorization flow, so these bindings gate the browser only.
   - model: authentik_policies.policybinding
     identifiers:
       target: !KeyOf vikunja-app
       order: 0
     attrs:
       group: !Find [authentik_core.group, [name, authentik Admins]]
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf vikunja-app
+      order: 1
+    attrs:
+      group: !Find [authentik_core.group, [name, homelab-users]]

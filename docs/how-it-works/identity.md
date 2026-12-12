@@ -38,6 +38,10 @@ their applications away at their next sign-in without stopping them signing in.
 its members to FileBrowser, which then decides which folders each of them sees. One admin group serves both because one person runs both, as reasoned in
 the [SSO access-model design](../superpowers/specs/2026-11-14-sso-access-model-design.md#51-three-levels-and-the-admin-level-is-authentiks-own).
 
+Since 2026-12-12 the Docs site, Dashy and Vikunja also admit `homelab-users`. Dashy and Docs know
+nobody's name; Vikunja does — every `homelab-users` account that signs in gets its own space, and the
+operator's projects stay private to him.
+
 ## Choosing how an app is protected
 
 The order is fixed: **native OIDC first**, then proxy auth where the app is built for it, then the
