@@ -297,6 +297,14 @@ Each file is stored verbatim as a Bitwarden secure note (`edge-rbp0.env`, `edge-
 what a reflashed Pi needs before its first timer run is exactly those four lines. The password inside
 is the `homelab-backup-last-resort` item's.
 
+The human account's sudo password is the other edge credential outside this tree: one vault entry per
+host, `sudo rbp0` and `sudo rbp1`, 28 characters each and different per host. `hosts-pi.sh` never
+writes it and the runbook's `user-data` locks the account (`lock_passwd: true`), because the boot
+partition is plain FAT; it is set by hand after a reflash, and step 6 of
+[`runbooks/pi-reflash.md`](runbooks/pi-reflash.md) is where, because that is the point when `sudo`
+starts asking for it. `hosts-pi.sh verify` names a locked account from that step on. Card #1588 is
+the repair that found both Pis locked since the 2026-07-27 reflash.
+
 Three credentials are **not** Kubernetes Secrets, and a rebuild needs all three; the fourth row is the
 one Secret K3s reads from outside a chart.
 

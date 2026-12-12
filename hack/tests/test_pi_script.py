@@ -747,6 +747,14 @@ def _pi_fixture(root):
     (root / "etc/sudoers.d/90-cloud-init-users").write_text(
         "ubuntu ALL=(ALL) NOPASSWD:ALL\n"
     )
+    # The two account states `verify` reads as a status and never a value: the
+    # human account usable, which is the 2026-12-12 repair, and no line for the
+    # automation account, which step 8 creates. A test that wants the locked
+    # account `user-data` leaves behind rewrites this field.
+    (root / "etc/shadow").write_text(
+        "root:*:19000:0:99999:7:::\n"
+        "vronteix:$y$j9T$fixture$0:20400:0:99999:7:::\n"
+    )
     env_file = root / "etc/restic/edge.env"
     env_file.parent.mkdir(parents=True, exist_ok=True)
     env_file.write_text(
@@ -1619,6 +1627,96 @@ def test_verify_names_the_admins_grant(tmp_path):
 
     assert out.returncode == 1
     assert "admins" in out.stdout
+
+
+def test_verify_names_a_locked_human_password(tmp_path):
+    """The 2026-12-12 finding: both Pis carried `L` from the 2026-07-27 reflash
+    while every other line passed, so `sudo` asked for a password no vault value
+    satisfied. `user-data` sets `lock_passwd: true` on purpose, and this line is
+    what says the host was never given the vault's value."""
+    root = tmp_path / "pi"
+    _pi_fixture(root)
+    assert run("setup", "rbp1", root=root).returncode == 0
+    shadow = root / "etc/shadow"
+    shadow.write_text(
+        shadow.read_text().replace("vronteix:$y$j9T$fixture$0:", "vronteix:!$y$j9T$fixture$0:")
+    )
+
+    out = run("verify", "rbp1", root=root)
+
+    assert out.returncode == 1
+    assert "DIFFERS the vronteix account has no usable password" in out.stdout, out.stdout
+    assert "passwd -S says L" in out.stdout
+    assert "sudo passwd vronteix" in out.stdout, "the fix is named, not just the difference"
+
+
+def test_verify_names_an_automation_account_that_can_type_a_password(tmp_path):
+    """The automation account is key-only with a NOPASSWD grant, so a usable
+    password is a second credential nobody declared: the opposite of the human
+    account, and the reason the two checks cannot share one rule."""
+    root = tmp_path / "pi"
+    _pi_fixture(root)
+    assert run("setup", "rbp1", root=root).returncode == 0
+    with open(root / "etc/shadow", "a") as shadow:
+        shadow.write("ansible:$y$j9T$fixture$0:20400:0:99999:7:::\n")
+
+    out = run("verify", "rbp1", root=root)
+
+    assert out.returncode == 1
+    assert "DIFFERS the ansible account has a usable password" in out.stdout, out.stdout
+    assert "sudo passwd -l ansible" in out.stdout
+
+
+def test_verify_accepts_the_locked_automation_account(tmp_path):
+    """`roles/automation` creates it with `password_lock: true`, so `L` is the
+    state both writers leave: a run that named it would report the fleet's own
+    configuration as drift."""
+    root = tmp_path / "pi"
+    _pi_fixture(root)
+    assert run("setup", "rbp1", root=root).returncode == 0
+    with open(root / "etc/shadow", "a") as shadow:
+        shadow.write("ansible:!$y$j9T$fixture$0:20400:0:99999:7:::\n")
+
+    out = run("verify", "rbp1", root=root)
+
+    assert out.returncode == 0, out.stdout
+    assert "ansible" not in out.stdout
+
+
+def test_verify_names_a_missing_human_account_line(tmp_path):
+    """A tree with no line for the account has no status to read, and saying so
+    is not the same as saying the password is locked."""
+    root = tmp_path / "pi"
+    _pi_fixture(root)
+    assert run("setup", "rbp1", root=root).returncode == 0
+    shadow = root / "etc/shadow"
+    shadow.write_text(
+        "\n".join(
+            line for line in shadow.read_text().splitlines() if not line.startswith("vronteix:")
+        )
+        + "\n"
+    )
+
+    out = run("verify", "rbp1", root=root)
+
+    assert out.returncode == 1
+    assert "no vronteix line in /etc/shadow" in out.stdout, out.stdout
+
+
+def test_verify_reads_the_first_shadow_line_like_the_host_does(tmp_path):
+    """`passwd -S` reads what getspnam answers: the first line for a name. A file
+    with a second line for the same account is malformed, and reading it instead
+    of the first would report a state the host does not have."""
+    root = tmp_path / "pi"
+    _pi_fixture(root)
+    assert run("setup", "rbp1", root=root).returncode == 0
+    with open(root / "etc/shadow", "a") as shadow:
+        shadow.write("vronteix:!$y$j9T$fixture$0:20400:0:99999:7:::\n")
+
+    out = run("verify", "rbp1", root=root)
+
+    assert out.returncode == 0, out.stdout
+    assert "vronteix account has no usable password" not in out.stdout
 
 
 def test_the_sudoers_edit_is_validated_with_visudo():

@@ -177,6 +177,8 @@ users:
     groups: [adm, sudo]
     shell: /bin/bash
     sudo: "ALL=(ALL) PASSWD:ALL"
+    # no password here: this partition is plain FAT, so the value comes from the
+    # vault after first boot (step 6); `verify` names the account while it is locked
     lock_passwd: true
     ssh_authorized_keys:
       - <one public key, pasted from ~/.ssh/*.pub on this machine>
@@ -311,6 +313,14 @@ grant is absent, and `verify` names that file and the missing `ansible` account.
 `sudo` on a Pi asks for `vronteix`'s password**: the `%admins` grant is gone and the `ansible` account
 does not exist until step 8 creates it — the `verify` after step 8 is the one whose exit code counts.
 
+That prompt has nothing to satisfy on a fresh image: step 4's `user-data` sets `lock_passwd: true`, so
+`passwd -S vronteix` answers `L` and `verify` now names it — `DIFFERS the vronteix account has no usable
+password` — where every earlier run passed. That is the 2026-07-27 → 2026-12-12 state both Pis were in.
+The value is the vault's `sudo <host>` entry (one per host, card #1588), and it is
+set by hand because the boot partition is plain FAT: one route from step 8 — the offline disk's
+`ansible` grant, or the console — is what gets a root shell first, then `sudo passwd vronteix`. `verify`
+reads the status only, never a value.
+
 A fresh image also has no container runtime, and `setup` installs that too: `docker-ce`, `docker-ce-cli`,
 `containerd.io` and `docker-compose-plugin` from Docker's own repository, then `vronteix` into the `docker`
 group. The suite (the release name apt matches on) is read from the image's `/etc/os-release`; measured on
@@ -360,7 +370,8 @@ Pi is adopted by the line that is already there — and the second connects as i
 **Check `vronteix` can sudo before relying on `-K`.** Step 4's `user-data` sets `lock_passwd: true`, so a
 fresh image has no password to type: `passwd -S vronteix` answers `L` and `sudo -n true` answers
 "interactive authentication is required", which means `-K` cannot succeed and the account must exist
-another way. Three routes, in the order to try them:
+another way. `hosts-pi.sh verify` names the same lock from step 6 on, so a run that skipped this check
+says so. Three routes, in the order to try them:
 
 1. **The copy carried it.** If step 1 took the stick copy, `restore` writes `/etc/sudoers.d/00-homelab-automation`
    and the account it names arrives with the copy; `ssh ansible@<host> sudo -n true` answers and the two
@@ -369,8 +380,9 @@ another way. Three routes, in the order to try them:
    `/home/ansible/.ssh/authorized_keys` holding `trusted_ssh_keys`, and the one
    `ansible ALL=(ALL) NOPASSWD: ALL` line at `/etc/sudoers.d/00-homelab-automation` mode `0440`. The layer
    then reports no drift for the account, because the content is the role's own.
-3. **The console**, for a host with no route at all: set `vronteix` a password there, run the first
-   playbook with `-K`, and remove the password afterwards.
+3. **The console**, for a host with no route at all: set `vronteix` the password its vault entry holds —
+   `sudo <host>`, the same value `verify` expects to see — and keep it, because `sudo` needs it from
+   then on. The first playbook then runs with `-K`.
 
 ```bash
 cd ansible

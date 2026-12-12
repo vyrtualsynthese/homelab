@@ -57,6 +57,7 @@ PI_ROOT=/tmp/fake-pi ./hosts-pi.sh setup rbp0
 | the `admins` group | yes, its removal | it exists only to carry that grant. Removed after the line, the order `roles/accounts` uses |
 | `/etc/sudoers.d/90-cloud-init-users` | yes, its removal | cloud-init's grant for the `ubuntu` account the image's rename retired: a live passwordless root the moment anything creates that account again |
 | `/etc/sudoers.d/00-homelab-automation` | yes, when the grant is absent | the one passwordless grant, `ansible ALL=(ALL) NOPASSWD: ALL`. `roles/automation` writes it on the Ansible runs; `setup` writes it on a reflashed Pi that has not had them, `verify` names it when it is gone, and `backup` carries it |
+| the two accounts' passwords | **no**, the status is read | `verify` reads `passwd -S`'s status and never a value. `vronteix`'s must be usable (`P`): `sudo` asks it for one, and both Pis carried a locked `!` from the 2026-07-27 reflash to 2026-12-12, so the host was unadministrable from the operator's shell while every other line passed. The `ansible` account is the opposite — key and `NOPASSWD` are its whole credential — so a usable password there is a credential nobody declared. The human value is the vault's `sudo <host>` entry, set by hand; `user-data` sets `lock_passwd: true` because the boot partition is plain FAT |
 | `ufw` | yes | the edge rule set, the default deny incoming and the allow routed the containers need. Rules first, the defaults second, `enable` last |
 | `/home/vronteix/.ssh/authorized_keys` | **no** | the operator's keys: written by the image's `user-data` and, on the cluster nodes, by `roles/accounts`. `setup` reads it and refuses to close password logins when it holds no key |
 | `/etc/hosts` | **no** | cloud-init rewrites it from its own template on every boot (`manage_etc_hosts: true`); its copy already names the host and localhost |
@@ -99,6 +100,13 @@ rest of it. `verify` names a difference in any of them, the netplan file include
   a reflashed Pi that has not had the Ansible runs gets it back — `verify` names it and the missing
   account, and `backup` carries it with the rest of the reflash copy. `roles/automation` remains the
   owner of the account and of the `trusted_ssh_keys` list (card #731).
+- **`verify` names a password that cannot be typed**, in both directions. It reads `passwd -S`'s
+  status and never a value: `vronteix` must answer `P`, because the prompt above is the credential
+  the design keeps, and `ansible` must not, because its key and grant are the whole credential. Both
+  Pis answered `L` for `vronteix` from the 2026-07-27 reflash until 2026-12-12 — a locked password
+  satisfies no prompt, and nothing else here noticed ([card #1588](https://vikunja.kub.internal/tasks/1588)).
+  The fix is `sudo passwd vronteix` with the vault's `sudo <host>` value, and step 6 of the reflash
+  runbook says how to reach a root shell first.
 - **`/etc/sudoers.d/90-cloud-init-users` is removed** when it is present: it grants the retired
   `ubuntu` account root without a password.
 
