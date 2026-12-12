@@ -40,6 +40,13 @@ postgresql:
   work_mem: 8MB
   maintenance_work_mem: 64MB
   log_min_duration_statement: 1000
+  # PostgreSQL 18 defaults to asynchronous I/O through worker processes. On
+  # 2026-12-12, after nas rebooted into 26.04.1, every new backend hung in
+  # authentication waiting on ep_poll for a catalog page (pg_authid) that its
+  # I/O worker never delivered; the 60 slots filled and the database was
+  # unusable. sync I/O is the supported fallback and costs throughput this
+  # database does not need. Card #691.
+  io_method: sync
 
 # The NetworkPolicy is not here any more (card 829, 2026-11-26). The chart used
 # to carry one, switched off, and a namespace floor cannot live in one
