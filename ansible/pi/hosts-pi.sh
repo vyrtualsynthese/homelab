@@ -2894,8 +2894,35 @@ ipv4_drift() {
     return 0
 }
 
+# An account's password status in one word, and never a value: `passwd -S`'s
+# second field. Under PI_ROOT the same answers are read from the fixture's
+# /etc/shadow, because `passwd -S` reads the real host's database and a fixture
+# tree is not it: `P` is a usable hash, `L` a locked one (the field opens with
+# `!` or `*`), `NP` anything else that is not one — an empty field, or the `x`
+# placeholder that names /etc/passwd — and `absent` an account with no line. The
+# first line matching the name is the one read, as getspnam does on a real host.
+password_status() {
+    local field
+    if [ -n "$ROOT" ]; then
+        if ! field="$(awk -F: -v user="$1" '$1 == user { print "x" $2; found = 1; exit } END { exit !found }' \
+            "$ROOT/etc/shadow" 2>/dev/null)"; then
+            echo absent
+            return 0
+        fi
+        field="${field#x}"
+        case "$field" in
+            '!'*|'*'*) echo L ;;
+            '$'*) echo P ;;
+            *) echo NP ;;
+        esac
+        return 0
+    fi
+    field="$(passwd -S "$1" 2>/dev/null | awk 'NR == 1 { print $2 }')" || true
+    echo "${field:-absent}"
+}
+
 cmd_verify() {
-    local host="$1" problems=0 file content mode
+    local host="$1" problems=0 file content mode status
 
     require_templates
 
@@ -3017,6 +3044,33 @@ cmd_verify() {
     fi
     if [ -z "$ROOT" ] && ! getent passwd "$AUTOMATION_USER" >/dev/null 2>&1; then
         echo "MISSING the $AUTOMATION_USER account (pi-reflash.md step 8 creates it)"
+        problems=1
+    fi
+    # The human account's password, read as a status and never as a value: sudo
+    # asks this account for one, so a locked password is a host the operator
+    # cannot administer from their own shell while every other line here passes.
+    # Both Pis carried `L` from the 2026-07-27 reflash until 2026-12-12, and the
+    # runbook's `user-data` sets `lock_passwd: true` on purpose: the boot
+    # partition is plain FAT, so the value belongs in the vault and is set by
+    # hand after the first boot.
+    status="$(password_status "$HUMAN_USER")"
+    case "$status" in
+        P) ;;
+        absent)
+            echo "MISSING no $HUMAN_USER line in /etc/shadow, so 'passwd -S $HUMAN_USER' has no status"
+            problems=1
+            ;;
+        *)
+            echo "DIFFERS the $HUMAN_USER account has no usable password (passwd -S says $status); sudo asks for one, so set it from the vault with 'sudo passwd $HUMAN_USER'"
+            problems=1
+            ;;
+    esac
+    # The automation account is the other way round: its key and its NOPASSWD
+    # grant are the whole credential, so a usable password is a second one
+    # nobody declared. A locked or absent one is the state `roles/automation`
+    # writes, and the account's absence is named above.
+    if [ "$(password_status "$AUTOMATION_USER")" = "P" ]; then
+        echo "DIFFERS the $AUTOMATION_USER account has a usable password (passwd -S says P); it logs in by key and runs sudo without one, so lock it with 'sudo passwd -l $AUTOMATION_USER'"
         problems=1
     fi
     if [ -z "$ROOT" ] && [ -f "$ROOT$AUTOMATION_SUDOERS" ] &&
