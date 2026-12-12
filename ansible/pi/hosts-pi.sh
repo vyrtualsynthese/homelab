@@ -1357,13 +1357,26 @@ EOF
 
 # A named source set, resolved to the addresses it stands for. One rule per
 # address, which is what roles/firewall/tasks/resolve.yml does on the nodes.
+#
+# `peer` is the *other* edge host, so it names an address only while a known
+# host is named. The empty host used to resolve to nothing, and the row rendered
+# `ufw allow from  proto vrrp`, a rule that names no source and so admits every
+# one. `peer_address` is called outside a substitution, so its own refusal of an
+# unknown host ends this shell too instead of coming back as no address.
 firewall_source_addresses() {
     case "$1" in
         lan) printf '%s\n' "$LAN_CIDR" ;;
         nodes) printf '%s\n' $CLUSTER_ADDRESSES ;;
         vpn) printf '%s\n' "$VPN_CIDR" ;;
         panel) printf '%s\n' "$PANEL_CIDR" ;;
-        peer) printf '%s\n' "$(peer_address "$FIREWALL_HOST")" ;;
+        peer)
+            if [ -z "$FIREWALL_HOST" ]; then
+                echo "firewall source 'peer' is the other edge host, and" \
+                    "FIREWALL_HOST is empty: name the host (rbp0 or rbp1)" >&2
+                exit 1
+            fi
+            peer_address "$FIREWALL_HOST"
+            ;;
         *)
             echo "unknown firewall source '$1'" >&2
             exit 1
@@ -1373,11 +1386,15 @@ firewall_source_addresses() {
 
 # address|port|proto|comment, in the order the rules are declared.
 firewall_entries() {
-    local port proto source comment address
+    local port proto source comment address addresses
     while IFS='|' read -r port proto source comment; do
+        # Command substitution, so a source that refuses to resolve (the
+        # addressless `peer` above) fails here too instead of yielding an empty
+        # address the rule is then written around.
+        addresses="$(firewall_source_addresses "$source")" || exit 1
         while IFS= read -r address; do
             printf '%s|%s|%s|%s\n' "$address" "$port" "$proto" "$comment"
-        done < <(firewall_source_addresses "$source")
+        done <<< "$addresses"
     done < <(firewall_rule_table)
 }
 
@@ -1398,10 +1415,11 @@ ufw_rule_line() {
 # portless row whose protocol the build has no name for is not one of them: it
 # lives in before.rules, and `firewall_drift` reads it there.
 desired_firewall_commands() {
-    local address port proto comment
+    local address port proto comment entries
+    entries="$(firewall_entries)" || exit 1
     while IFS='|' read -r address port proto comment; do
         ufw_rule_line "$address" "$port" "$proto" "$comment"
-    done < <(firewall_entries)
+    done <<< "$entries"
 }
 
 # ufw names protocols from a fixed list, and the list moved between releases:
@@ -1443,25 +1461,29 @@ protocol_number() {
 # The rows ufw has no name for: address|proto|comment, one per entry. Only a
 # portless row can be in this position — a port rule always names tcp or udp.
 firewall_raw_entries() {
-    local address port proto comment
+    local address port proto comment entries
+    entries="$(firewall_entries)" || exit 1
+    [ -n "$entries" ] || return 0
     while IFS='|' read -r address port proto comment; do
         [ -z "$port" ] || continue
         ufw_names_protocol "$proto" && continue
         printf '%s|%s|%s\n' "$address" "$proto" "$comment"
-    done < <(firewall_entries)
+    done <<< "$entries"
 }
 
 # The rules ufw takes by name, in the form `ufw show added` keeps them. The
 # portless rows whose protocol the build has no name for are not among them:
 # they live in before.rules, and `firewall_drift` reads them there.
 desired_ufw_commands() {
-    local address port proto comment
+    local address port proto comment entries
+    entries="$(firewall_entries)" || exit 1
+    [ -n "$entries" ] || return 0
     while IFS='|' read -r address port proto comment; do
         if [ -z "$port" ] && ! ufw_names_protocol "$proto"; then
             continue
         fi
         ufw_rule_line "$address" "$port" "$proto" "$comment"
-    done < <(firewall_entries)
+    done <<< "$entries"
 }
 
 before_rules_begin="### BEGIN edge-failover (ansible/pi/hosts-pi.sh, not hand-edited)"
@@ -1471,12 +1493,14 @@ before_rules_end="### END edge-failover"
 # `-A ufw-before-input` puts it at the end of the chain ufw reads first, where an
 # ACCEPT is reached by anything the earlier rules did not already decide.
 before_rules_block() {
-    local address proto comment
+    local address proto comment entries
+    entries="$(firewall_raw_entries)" || exit 1
+    [ -n "$entries" ] || return 0
     while IFS='|' read -r address proto comment; do
         printf '# %s\n' "$comment"
         printf -- '-A ufw-before-input -p %s -s %s -j ACCEPT\n' \
             "$(protocol_number "$proto")" "$address"
-    done < <(firewall_raw_entries)
+    done <<< "$entries"
 }
 
 # The block the file carries now, read back the way `render_before_rules` would
@@ -1582,7 +1606,7 @@ ensure_before_rules() {
 # so run this from the LAN or the console: a run over the tunnel has no rule to
 # lose the session to, and sudo drops SSH_CLIENT, so no check can see it.
 ensure_firewall() {
-    local added status address port proto comment rule
+    local added status address port proto comment rule entries
 
     if [ -n "$ROOT" ]; then
         echo "firewall: not applied (PI_ROOT is set)"
@@ -1596,6 +1620,7 @@ ensure_firewall() {
     fi
 
     added="$(ufw show added 2>/dev/null || true)"
+    entries="$(firewall_entries)" || exit 1
     while IFS='|' read -r address port proto comment; do
         rule="$(ufw_rule_line "$address" "$port" "$proto" "$comment")"
         if [ -z "$port" ] && ! ufw_names_protocol "$proto"; then
@@ -1613,7 +1638,7 @@ ensure_firewall() {
                 echo "firewall: allowed $port/$proto from $address"
             fi
         fi
-    done < <(firewall_entries)
+    done <<< "$entries"
 
     # The rows ufw has no name for, by number, in the file ufw reads first. It
     # comes after the named rules so both records stay in one place when the
@@ -1640,7 +1665,7 @@ ensure_firewall() {
 # included, which is the form the script applies and the form the operator reads;
 # `status` is what makes it live.
 firewall_drift() {
-    local status added rule expected actual problems=0
+    local status added rule expected actual raw rules problems=0
 
     if [ -n "$ROOT" ]; then
         echo "firewall: not checked (PI_ROOT is set)"
@@ -1656,13 +1681,17 @@ firewall_drift() {
         problems=1
     fi
     added="$(ufw show added 2>/dev/null || true)"
-    while IFS= read -r rule; do
-        if ! grep -qxF "$rule" <<<"$added"; then
-            echo "MISSING $rule"
-            problems=1
-        fi
-    done < <(desired_ufw_commands)
-    if [ -n "$(firewall_raw_entries)" ]; then
+    rules="$(desired_ufw_commands)" || exit 1
+    if [ -n "$rules" ]; then
+        while IFS= read -r rule; do
+            if ! grep -qxF "$rule" <<<"$added"; then
+                echo "MISSING $rule"
+                problems=1
+            fi
+        done <<< "$rules"
+    fi
+    raw="$(firewall_raw_entries)" || exit 1
+    if [ -n "$raw" ]; then
         expected="$(before_rules_block)"
         actual="$(current_before_rules_block)"
         if [ "$expected" != "$actual" ]; then
@@ -2281,7 +2310,8 @@ cmd_render() {
     echo "default: deny incoming, allow outgoing, allow routed (the containers keep egress)"
     desired_firewall_commands
     echo "where ufw has no name for a protocol, by number, in $UFW_BEFORE_RULES:"
-    if [ -n "$(firewall_raw_entries)" ]; then
+    raw="$(firewall_raw_entries)" || exit 1
+    if [ -n "$raw" ]; then
         before_rules_block
     else
         echo "nothing: ufw names every protocol in this set, so setup applies the rules above"

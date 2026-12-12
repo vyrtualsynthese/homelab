@@ -1754,6 +1754,36 @@ def test_the_vrrp_rule_is_declared_without_a_port():
     assert vrrp[0]["source"] == "peer"
 
 
+def test_the_peer_source_refuses_a_run_that_names_no_host():
+    """`peer` is the *other* edge Pi, so it needs a host it can resolve. Both an
+    empty `FIREWALL_HOST` and one `check_host` refuses used to resolve to
+    nothing, and the row then rendered `ufw allow from  proto vrrp`, a rule that
+    names no source and so admits every one. The set fails instead, and no rule
+    reaches the output."""
+    for host, code, named in (("", 1, "FIREWALL_HOST"), ("rbp2", 2, "rbp2")):
+        env = dict(os.environ, FIREWALL_HOST=host)
+
+        out = subprocess.run(
+            ["bash", "-c", f'source "{SCRIPT}"; firewall_source_addresses peer'],
+            capture_output=True,
+            text=True,
+            env=env,
+        )
+        assert out.returncode == code, (host, out.stdout)
+        assert named in out.stderr, (host, out.stderr)
+        assert out.stdout == "", (host, out.stdout)
+
+        out = subprocess.run(
+            ["bash", "-c", f'source "{SCRIPT}"; desired_firewall_commands'],
+            capture_output=True,
+            text=True,
+            env=env,
+        )
+        assert out.returncode != 0, (host, out.stdout)
+        assert "ufw " not in out.stdout, (host, out.stdout)
+        assert "proto vrrp" not in out.stdout, (host, out.stdout)
+
+
 def test_the_edge_rule_set_opens_piholes_https_port():
     """Pi-hole's panel runs with network_mode: host, so its 443 reaches ufw's
     INPUT and a default deny takes it off the LAN — and the parity check with it.
