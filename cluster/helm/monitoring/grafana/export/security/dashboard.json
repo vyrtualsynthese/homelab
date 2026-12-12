@@ -1518,9 +1518,9 @@
             },
             "expr": "sum(homelab_crowdsec_capi_guarded_decisions)",
             "instant": true,
+            "legendFormat": "guarded",
             "range": false,
-            "refId": "A",
-            "legendFormat": "guarded"
+            "refId": "A"
           },
           {
             "datasource": {
@@ -1529,9 +1529,9 @@
             },
             "expr": "sum(homelab_crowdsec_allowlist_items)",
             "instant": true,
+            "legendFormat": "allowlisted",
             "range": false,
-            "refId": "B",
-            "legendFormat": "allowlisted"
+            "refId": "B"
           }
         ],
         "title": "CAPI guard",
@@ -1554,7 +1554,7 @@
     "timezone": "browser",
     "title": "Homelab \u00b7 Security",
     "uid": "homelab-security",
-    "version": 23
+    "version": 24
   },
   "folderUid": "homelab",
   "overwrite": true

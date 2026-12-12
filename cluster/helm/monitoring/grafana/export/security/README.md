@@ -1,7 +1,8 @@
 # Security dashboard: an export, not a source
 
 Grafana's database is the authority for `Homelab · Security`. This file is a **snapshot taken on
-2026-11-25, corrected on 2026-11-27, 2026-12-04, twice on 2026-12-10, and extended on 2026-12-11**,
+2026-11-25, corrected on 2026-11-27, 2026-12-04, twice on 2026-12-10, extended on 2026-12-11 and
+applied with the CAPI guard on 2026-12-12**,
 committed so the panels and their
 expressions can be read in a pull request and restored
 by hand if the database is lost. Nothing in this repository applies it: there is no configmap, no
@@ -10,8 +11,8 @@ export beside it states, for the same reason (two sources of truth in one folder
 
 | File | What it holds |
 |---|---|
-| `dashboard.json` | A direct `POST /api/dashboards/db` body: `{dashboard, folderUid: "homelab", overwrite: true}`. Fifteen panels in five rows, uid `homelab-security`, version 23. |
-| `rules.json` | The nine security rules, as `GET /api/v1/provisioning/alert-rules` returns them, in creation order. Eight are in `homelab-core-fast`, `SecurityExposureDrift` in `homelab-core`. `SecurityAttackSustained` was deleted from the database on 2026-11-26 and is no longer in this copy; `AuthentikSignInSuccessAfterBurst` was added the same day, and `SecurityHeartbeatStalled` on 2026-12-11. |
+| `dashboard.json` | A direct `POST /api/dashboards/db` body: `{dashboard, folderUid: "homelab", overwrite: true}`. Sixteen panels in six rows, uid `homelab-security`, version 24. |
+| `rules.json` | The ten security rules, as `GET /api/v1/provisioning/alert-rules` returns them, in creation order. Nine are in `homelab-core-fast`, `SecurityExposureDrift` in `homelab-core`. `SecurityAttackSustained` was deleted from the database on 2026-11-26 and is no longer in this copy; `AuthentikSignInSuccessAfterBurst` was added the same day, `SecurityHeartbeatStalled` on 2026-12-11, and `SecurityCapiLanBan` on 2026-12-12. |
 
 The 2026-12-04 correction removed one defect and one blind spot. `Bans active` now carries *local
 bans* (`cs_active_decisions{origin="crowdsec"}`) and *blocklist* (`fw_bouncer_banned_ips`) as two
@@ -36,11 +37,17 @@ the first render the decisions table lost its scenario and origin columns to a `
 omission, the per-pod hits legend was clipped, and the two hit rates shared an axis across a 12× range;
 the three passes fixed exactly those.
 
-## What the fifteen panels read
+**2026-12-12, version 24, the CAPI guard (card #1558).** The rule `SecurityCapiLanBan` and the
+`CAPI guard` shape under the CrowdSec row were created through the API after the code merged, and the
+live `SecurityStackBlind` gained `absent(homelab_crowdsec_allowlist_items)` and the sentence naming
+it. This copy is the re-export taken after both were applied, so it matches the database: ten rules,
+`SecurityCapiLanBan` at id 107, and the guard reading 0 guarded and 8 allowlisted on the day.
+
+## What the sixteen panels read
 
 | Panel | Datasource | Reads |
 |---|---|---|
-| Danger state | Prometheus | the three `homelab_security_*` posture gauges, `homelab_security_exporter_last_success_timestamp_seconds`, `cs_active_decisions`, `cs_parser_hits_ok_total`, the `crowdsec-agent` DaemonSet's ready count, `traefik_router_requests_total`, `homelab_authentik_signins_15m` |
+| Danger state | Prometheus | the three `homelab_security_*` posture gauges, `homelab_security_exporter_last_success_timestamp_seconds`, `cs_active_decisions`, `cs_parser_hits_ok_total`, the `crowdsec-agent` DaemonSet's ready count, `traefik_router_requests_total`, `homelab_authentik_signins_15m`, and the CAPI guard's two gauges |
 | Bans active | Prometheus | `cs_active_decisions{origin="crowdsec"}` (*local bans*) and `fw_bouncer_banned_ips` (*blocklist*), the latter scraped from the host bouncer on `streaming:60601` |
 | Posture | Prometheus | `homelab_security_{ingress_routes,ungated_routes,public_hosts,privileged_workloads}`, `homelab_security_exporter_last_success_timestamp_seconds` |
 | Active decisions, by scenario and origin | Prometheus | `sum by (reason, origin) (cs_active_decisions)`, with the `crowdsecurity/` prefix stripped from the scenario — `CAPI` is the blocklist, `crowdsec` this installation's own bans |
@@ -49,6 +56,7 @@ the three passes fixed exactly those.
 | LAPI requests, by route, per minute | Prometheus | `rate(cs_lapi_route_requests_total[5m])`, by `route`; the bouncer's heartbeat is `/v1/decisions/stream` and `/v1/heartbeat` |
 | Heartbeat and pull age, seconds | Prometheus | `time() - cs_machines_last_heartbeat_timestamp`, joined to `kube_pod_info` for live pods, plus the web UI and LAPI entries; `time() - cs_capi_last_pull_timestamp{type="lapi"}` |
 | AppSec: the authentik host's WAF | Prometheus | `cs_appsec_reqs_total`, `cs_appsec_rule_hits` by `type`, `cs_features{feature="waf",type="appsec"}` |
+| CAPI guard | Prometheus | `sum(homelab_crowdsec_capi_guarded_decisions)` (*guarded*, expected 0) and `sum(homelab_crowdsec_allowlist_items)` (*allowlisted*, expected 8, and 0 means the list is gone) |
 | Requests per host, 24 h | Loki | `{job="fluent-bit", source="accesslog"}` with `\| json`, grouped by `RequestHost` |
 | Rejected share | Prometheus | `traefik_router_requests_total`, 4xx over all, 15-minute rate |
 | Top addresses refused | Loki | the same access stream, `DownstreamStatus` 401–499, grouped by `ClientHost` |

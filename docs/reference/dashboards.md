@@ -203,7 +203,8 @@ exported to `cluster/helm/monitoring/grafana/export/traefik/` on 2026-11-21, and
 `cluster/helm/monitoring/grafana/export/security/` on 2026-11-25: each `dashboard.json` is a
 ready-to-post API body and each `rules.json` the rules as the API returns them. Both dashboards were
 re-exported after the second 2026-12-10 pass, and the security one again on 2026-12-11 when the
-CrowdSec row was added, so the copies at versions 18 and 23 match the database. They are a snapshot to
+CrowdSec row was added and on 2026-12-12 with the CAPI guard, so the copies at versions 18 and 24
+match the database. They are a snapshot to
 read in a pull request and to restore after a wipe. Nothing applies either copy, no
 sidecar or configmap reads them, and editing them changes nothing in Grafana — the database stays
 authoritative for every dashboard and every rule, including these.
