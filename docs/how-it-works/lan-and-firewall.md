@@ -70,7 +70,7 @@ turns each set into addresses before anything touches `ufw`, and writes one rule
 | `servers` | the three control-plane nodes: `nuc0`, `streaming`, `rbp2` | the `servers` group |
 | `vpn` | `10.8.0.0/24` | `vpn_cidrs` in `ansible/inventory/group_vars/edge.yml`, the subnet inside each wg-easy container's `wg0` |
 | `panel` | `172.30.0.0/24` | `panel_cidrs`, the compose network on each Pi |
-| `peer` | the other edge Pi's address | computed at render time, so a host never admits itself |
+| `peer` | the other edge Pi's address | computed at render time, so a host never admits itself; `hosts-pi.sh` refuses the set when `FIREWALL_HOST` is empty or names no edge host, because the rule would then carry no source at all |
 
 `vpn` and `panel` are both about a WireGuard client, and they are not the same source. A peer's
 traffic is masqueraded (rewritten to the container's own address) before it leaves wg-easy, so `ufw`
