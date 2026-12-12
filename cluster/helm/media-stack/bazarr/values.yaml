@@ -56,6 +56,12 @@ podLabels: {}
 podSecurityContext:
   seccompProfile:
     type: RuntimeDefault
+  # Ubuntu 26.04's container profile refuses s6's stop signal to the service it
+  # dropped to, so a stop waits out the grace period and ends in SIGKILL
+  # (kernel audit, 2026-12-12; card #752). Card #750 removes this when the
+  # profile is fixed.
+  appArmorProfile:
+    type: Unconfined
 
 securityContext:
   allowPrivilegeEscalation: false
