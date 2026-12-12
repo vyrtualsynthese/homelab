@@ -9,8 +9,9 @@
 # top-level common schema and win. Keep every override in the inner block.
 #
 # The chart's hardcoded base (not ours to set) already provides the Service on
-# port 3456, the config mounted at /etc/vikunja/config.yml, liveness and readiness
-# probes on /api/v1/info (startup off) and podSecurityContext.fsGroup 1000.
+# port 3456, the config mounted at /etc/vikunja/config.yml and
+# podSecurityContext.fsGroup 1000. Its default probes (liveness and readiness on
+# /api/v1/info, startup off) are all overridden below.
 # `ingressRoute:` is our own template, so it stays outside `vikunja:`.
 vikunja:
   vikunja:
@@ -81,20 +82,41 @@ vikunja:
 
     # The app connects to PostgreSQL before it opens its listener on :3456, and
     # the upstream chart points liveness and readiness at the same /api/v1/info
-    # endpoint and leaves the startup probe off. `/api/v1/info` reads no
-    # database, but it cannot answer before the listener exists, so when the
-    # database is still starting — a `nas` reboot, or this pod starting before
-    # `postgres` — liveness killed the container every ~30 s and it never
-    # recovered on its own (measured 2026-12-10, exit 143 / five restarts).
+    # endpoint and leaves the startup probe off. Two failures come from that:
     #
-    # The split is requirement 13 of docs/charts/README.md:
-    #  - startup on /api/v1/info gives the database up to 10 minutes to arrive
-    #    while liveness is suspended, so a slow start is waited out, not killed;
-    #  - liveness stays on /api/v1/info, which reports the process and never a
-    #    dependency, so a database blip cannot restart the container;
+    #  1. A rebooting database. While `postgres` is still starting the container
+    #     answers nothing, liveness fails and the kubelet restarts it — a loop
+    #     it never leaves on its own (measured 2026-12-10, exit 143).
+    #  2. An unreachable identity provider. `/api/v1/info` reads no database,
+    #     but on a cold cache it rebuilds the OIDC provider list by dialling
+    #     authentik: `openid.GetAllProviders` -> `setOicdProvider` ->
+    #     `utils.RetryWithBackoff` (3 attempts, 1 s + 2 s sleeps) over an HTTP
+    #     client with a 30 s timeout. One request can take seconds — or far
+    #     longer if authentik hangs rather than refuses. On 2026-12-12 the
+    #     upstream 1 s timeout + 3 failures killed a healthy container seven
+    #     times (Liveness probe failed: context deadline exceeded, exit 143).
+    #
+    # The split below is requirement 13 of docs/charts/README.md: readiness
+    # follows the dependency, liveness never does.
+    #  - liveness stays on /api/v1/info because it is the only endpoint that
+    #    reports the process and never the database. Its timeout is raised past
+    #    a refused discovery retry: the three attempts cost ~3 s of backoff plus
+    #    an instant refusal, so `timeoutSeconds: 5` lets the request finish and
+    #    the probe pass during the observed outage; `failureThreshold: 6` adds
+    #    ~60 s of margin. (A TCP probe would be immune, but the upstream chart
+    #    anchors liveness and readiness to one spec, so a tcpSocket cannot be
+    #    expressed without dragging the inherited httpGet along — an invalid
+    #    probe. A sustained hang, where authentik accepts but never answers,
+    #    would still burn the 30 s outbound timeout per attempt; bounding that
+    #    belongs to the app's config, not this chart.)
+    #  - startup keeps /api/v1/info with the same 5 s timeout, so a cold boot
+    #    under an authentik outage is waited out (up to 10 minutes) rather than
+    #    failed by a 1 s probe.
     #  - readiness moves to /api/v2/health, which pings the database and answers
     #    500 while it is unreachable — the pod leaves the Service until it is
-    #    back, which is what a dependency failure should do.
+    #    back, which is what a dependency failure should do. It reports OIDC
+    #    providers from cached state and never dials them, so a degraded
+    #    authentik keeps it at 200 and does not remove the pod.
     probes:
       readiness:
         enabled: true
@@ -104,7 +126,7 @@ vikunja:
             path: /api/v2/health
             port: http
           periodSeconds: 10
-          timeoutSeconds: 1
+          timeoutSeconds: 5
           failureThreshold: 3
       startup:
         enabled: true
@@ -114,8 +136,18 @@ vikunja:
             path: /api/v1/info
             port: http
           periodSeconds: 10
-          timeoutSeconds: 1
+          timeoutSeconds: 5
           failureThreshold: 60
+      liveness:
+        enabled: true
+        custom: true
+        spec:
+          httpGet:
+            path: /api/v1/info
+            port: http
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 6
 
     # The upstream ingress is a networking.k8s.io/v1 Ingress; this cluster only
     # speaks Traefik CRDs, so the route lives in templates/ingressroute.yaml.
