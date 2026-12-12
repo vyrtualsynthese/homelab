@@ -1236,6 +1236,14 @@ reports `firing` on the Health dashboard.
   `dnsPolicy: None`, so `hostAliases` maps `cross-seed` to `crossSeedServiceIP`
   in the chart. If that Service is recreated with a new IP, the completion hook
   fails silently; re-check the value.
+- **`RestartStorm` counts container restarts, so a process restarting inside its container is
+  invisible.** The kubelet restarts the container; a supervisor inside it (`s6`, `tini`, a shell
+  loop) restarts the process, and `kube_pod_container_status_restarts_total` never moves. On
+  2026-12-12 Sonarr's process was restarted every few seconds for hours — 708 `Bootstrap: Starting`
+  lines in 89 minutes — while the pod read `2/2 Running, 0 restarts` and no rule fired; the only
+  visible symptom was the exportarr sidecar answering HTTP 500 (card #753, and the trap row in
+  [`runbooks/ubuntu-upgrade.md`](../runbooks/ubuntu-upgrade.md)). No generic signal exists for it:
+  the detection is the application's own start line in Loki (see that row), one expression per app.
 - **Alerting is a single point of failure**: Grafana evaluates and delivers. If
   Grafana, Prometheus or `nas` goes down, no message is sent. The operator
   accepts this risk (watchdog declined on 2026-11-12).

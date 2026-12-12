@@ -56,6 +56,20 @@ podLabels: {}
 podSecurityContext:
   seccompProfile:
     type: RuntimeDefault
+  # Ubuntu 26.04's container AppArmor profile denies a signal between two
+  # processes of the same pod when their UIDs differ: `s6` runs as root and
+  # supervises Sonarr as UID 1100. The kernel audit names every denial with
+  # `peer="cri-containerd.apparmor.d//&unconfined"` — `Sonarr`'s `abrt`/`rtmin`
+  # and `s6-notifyoncheck`'s `term` — and the app then exits with no log line,
+  # so s6 restarts it every few seconds and the exportarr sidecar answers HTTP
+  # 500 (2026-12-12, card #753; the trap is in docs/runbooks/ubuntu-upgrade.md).
+  # Unconfined is the workaround already carried by authentik, Tautulli and
+  # CrowdSec. Seccomp and `allowPrivilegeEscalation: false` stay, and the image's
+  # own init still drops the app to UID 1100 — but the pod spec does not enforce
+  # that, and the root s6 keeps the runtime's default capabilities. Card #750
+  # restores confinement once Ubuntu's profile allows the signal.
+  appArmorProfile:
+    type: Unconfined
 
 securityContext:
   allowPrivilegeEscalation: false
