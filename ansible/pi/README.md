@@ -212,8 +212,9 @@ prints `changed=0` on a host that already matches.
   the source of truth for them: an edit made to a managed entry in the panel is reverted on the next
   run. Change the list configuration in the conf file, and `setup` writes it to both hosts.
 - **The blocklist set is pinned in `pihole-blocklists.txt`**, beside the updater's config and named by
-  its `BLOCKLISTS_URL`. Nothing runs the updater on these hosts, so `gravity.db` is the live record and
-  those two files are the recipe a hand run follows. The set is firebog's tick list minus urlhaus: the
+  its `BLOCKLISTS_URL`. The weekly run above reads that pair on both hosts, and its `UPDATE_GRAVITY`
+  is unset, so it defaults to `true` and runs gravity every time: `gravity.db` is rebuilt from these
+  two files each week. The set is firebog's tick list minus urlhaus: the
   updater has no way to exclude one adlist, firebog still serves that URL, and its hostfile answers
   HTTP 410, so gravity marked the adlist unavailable on every run and FTL warned at start. Pinning is
   also what stops a firebog addition from arriving on one host and not the other.
