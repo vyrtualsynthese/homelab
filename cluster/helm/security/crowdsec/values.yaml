@@ -308,6 +308,14 @@ crowdsec:
     # after itself (`USERNAME` is `metadata.name`), so two pods are two machines
     # and the registration does not collide.
     isDeployment: false
+    # Ubuntu 26.04's container AppArmor profile denies a signal between two UIDs
+    # of the same pod, and this image's `docker_start.sh` signals the processes
+    # it dropped to; the agent hung in its startup rsync and was killed by its
+    # probe on every start (2026-12-12, card #691). Same workaround as the AppSec
+    # pod above.
+    podSecurityContext:
+      appArmorProfile:
+        type: Unconfined
     affinity:
       nodeAffinity:
         # `requiredDuringScheduling`, not `preferred`: a typo in a hostname should
