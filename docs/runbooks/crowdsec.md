@@ -9,8 +9,8 @@
 > page is being hammered, a WAF alert needs reading, or the `SecurityStackBlind` alert says the stack
 > has stopped seeing anything · **Verified** partly: proof 5 ran on 2026-11-27 and was re-checked on
 > 2026-12-08, then migrated to the centralized allowlist on 2026-12-11, proofs 8 and 9 on 2026-12-10,
-> the reboot recovery on 2026-12-05, the `firewall` key rotation on 2026-12-10; proofs 1–4, 6, 7 and 10
-> have not · **Kind:** how-to
+> the reboot recovery on 2026-12-05, the `firewall` key rotation on 2026-12-10, and the non-HTTP
+> coverage below on 2026-12-12; proofs 1–4, 6, 7 and 10 have not · **Kind:** how-to
 >
 > **Sources** `cluster/helm/security/crowdsec/values.yaml`, `cluster/helm/authentik/values.yaml`
 > (the server's log level), `cluster/helm/platform/traefik/values.yaml` and
@@ -44,6 +44,7 @@ AppSec run on `nas` because the LAPI's SQLite is state, and `nas` is where state
 | AppSec (the WAF) | Deployment `crowdsec-appsec`, node `nas`, Service `crowdsec-appsec-service:7422` | `kubectl -n security logs deploy/crowdsec-appsec`; `cs_features{feature="waf"}` reads `1` on the pod's `/metrics` while it runs |
 | What the WAF has seen | the LAPI's alert list: scenario `crowdsec-appsec-outofband` for CRS, `crowdsec/appsec-vpatch` for an in-band block | `kubectl -n security exec deploy/crowdsec-lapi -- cscli alerts list`; the web UI's Alerts tab reads the same list |
 | What the agent reads | `/var/log/traefik/access.log` on `streaming`, and the authentik pods' CRI files under `/var/log/pods` on `nuc0` | `kubectl -n security exec ds/crowdsec-agent -- cat /etc/crowdsec/acquis.yaml`; `cscli metrics` on the same pod lists the sources it parsed |
+| What it does **not** read | the router's non-HTTP entry points: Minecraft `25565/TCP`, Syncthing `22000` TCP and UDP and `21027/UDP` | `kubectl -n security get configmap acquis-configmap -o yaml` names two file sources and no port; see [the section below](#what-the-agent-does-not-see-the-non-http-ports) |
 | Decisions | LAPI's SQLite, `local-path` claim on `nas` | `kubectl -n security exec deploy/crowdsec-lapi -- cscli decisions list` |
 | Whether CAPI is registered, and when it last pulled | the LAPI | `kubectl -n security exec deploy/crowdsec-lapi -- cscli capi status` for the registration; `cs_capi_last_pull_timestamp` in Prometheus for the pull, which reads `0` on a new pod until its first pull — a restart does not cost the identity, only that reading |
 | What the blocklist may never insert | the centralized allowlist `homelab-lan`, in the LAPI database | `kubectl -n security exec deploy/crowdsec-lapi -- cscli allowlists inspect homelab-lan`; the eight values are recorded under proof 5 below and pinned by a test |
@@ -75,6 +76,39 @@ forgets either leaves no error on the page and no gap in a scrape.
 commands run on `streaming`, not on a laptop; the `kubectl` ones run from a laptop with the admin
 kubeconfig. The burst in proof 1 comes from a phone on mobile data; the LAN-side check in proof 2 and
 the burst in proof 3 come from a LAN machine.
+
+## What the agent does not see: the non-HTTP ports
+
+The Livebox forwards four more ports to `192.168.1.46` (`streaming`) beside 80 and 443: `25565/TCP`
+for Minecraft, `22000/TCP` and `22000/UDP` for Syncthing, and `21027/UDP` for Syncthing's local
+discovery. They are enabled, and they reach Traefik as its `mc`, `sttcp`, `studp` and `stdiscovery`
+entry points. Minecraft's Deployment is scaled to `0/0` today (`kubectl -n minecraft get deploy`), so
+its forwarded port reaches Traefik and stops there; Syncthing runs. The router rule exists either way,
+which is why the boundary is worth stating. The agent does not parse any of them, and this is the
+measured boundary, not an oversight to assume:
+
+- **The acquisition names two files.** `/var/log/traefik/access.log` and the authentik pod logs under
+  `/var/log/pods`; there is no port, socket or eBPF source. Read it with
+  `kubectl -n security get configmap acquis-configmap -o jsonpath='{.data.acquis\.yaml}'` — the same
+  two `source: file` blocks the chart's `agent.additionalAcquisition` renders.
+- **The router's access log is an HTTP log.** Its JSON fields describe a request (`RequestMethod`,
+  `RequestPath`, `DownstreamStatus`, `RouterName`), which is what `crowdsecurity/traefik-logs` parses.
+  Over 2026-12-10T23:00Z to 2026-12-12T22:02Z the live file held only `entryPointName` values `web`
+  and `websecure`; `grep -o '"entryPointName":"[^"]*"' /var/log/traefik/access.log | sort -u` on
+  `streaming` is the check. A Minecraft or Syncthing connection has no HTTP request to describe.
+- **Enforcement still covers them.** The nftables bouncer on `streaming` hooks `input` and `forward`,
+  so a decision from any source — the access log, the authentik log, or the CAPI blocklist — is
+  dropped on `25565`, `22000` and `21027` too. That is why "a ban covers every forwarded port"
+  (above, and in [the security page](../security/README.md)) is true: it describes the enforcer, not
+  the detector.
+
+What this means for those protocols: a visitor who misbehaves **inside** a Minecraft or Syncthing
+connection is never turned into a decision, because nothing reads the connection. Their protection
+is protocol-native — Minecraft's `online-mode` and whitelist, Syncthing's device IDs and its own
+authentication — plus the shared CAPI blocklist, which drops an address already reported elsewhere
+before it reaches them. A public Minecraft client with no HTTP behaviour to judge is therefore
+outside this detector's reach; if local detection for those ports is wanted, it is a new parser and
+acquisition, and a design of its own.
 
 ## The proofs, run once when each piece was built, and re-run when its config moves
 
