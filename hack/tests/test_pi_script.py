@@ -3130,6 +3130,10 @@ case "$*" in
   *".backup"*)
     out="${2#*.backup }"; out="${out#\\'}"; out="${out%\\'}"
     if [ -f "$1" ]; then cp "$1" "$out"; else : > "$out"; fi
+    # The mode the copy is created with, before the script's own chmod runs:
+    # a key-bearing file another account can read while it is being written is
+    # the leak the script's umask is there to prevent.
+    printf 'mode %s\\n' "$(stat -c %a "$out")" >> "$SQLITE_LOG"
     if [ -n "${SQLITE_BACKUP_FAIL:-}" ]; then printf 'half a copy' > "$out"; exit 1; fi
     ;;
 esac
@@ -3150,6 +3154,10 @@ def _snapshot_fixture(tmp_path, integrity=None, backup_fails=False):
     db = wg_root / SNAPSHOT_DB
     db.parent.mkdir(parents=True)
     db.write_bytes(b"SQLite format 3\x00the live database")
+    # Written out rather than inherited from the test runner's umask: the mode
+    # the copy is created with is the subject of one test, and a source database
+    # the caller happened to leave at 0600 would mask it.
+    db.chmod(0o644)
     bindir = tmp_path / "bin"
     bindir.mkdir()
     stub = bindir / "sqlite3"
@@ -3181,6 +3189,22 @@ def test_the_snapshot_uses_sqlite_backup_and_renames_atomically(tmp_path):
     prom = wg_root / SNAPSHOT_PROM
     assert "wg_vpn_snapshot_ok 1" in prom.read_text()
     assert "wg_vpn_snapshot_timestamp_seconds" in prom.read_text()
+
+
+def test_the_snapshot_copy_is_owner_only_from_its_first_byte(tmp_path):
+    """The copy holds every peer's private key and its 0640 lands only after the
+    integrity check, so the file sqlite3 creates must not be readable by another
+    account in the meantime. The run is started under a permissive umask, which
+    is what a host with no setting would hand it."""
+    script, wg_root, log, env = _snapshot_fixture(tmp_path)
+    out = subprocess.run(
+        ["bash", "-c", 'umask 022; exec "$@"', "bash", str(script)],
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    assert out.returncode == 0, out.stderr
+    assert "mode 600" in log.read_text(), log.read_text()
 
 
 def test_a_missing_database_publishes_ok_zero_and_writes_no_snapshot(tmp_path):
@@ -3269,6 +3293,215 @@ def test_setup_places_the_snapshot_script_its_units_and_its_directory(tmp_path):
     timer = root / "etc/systemd/system/wg-vpn-snapshot.timer"
     assert "OnCalendar=*:0/1" in timer.read_text()
     assert "Persistent=true" in timer.read_text()
+
+
+def test_the_snapshot_makes_its_directories_at_the_modes_setup_declares(tmp_path):
+    """`umask 077` is what keeps the copy unreadable while it is written, and it
+    also governs every directory the script creates. A directory made 0700 leaves
+    node-exporter unable to read the textfile it is waiting for, which is the
+    silent metric the alert watches; the two directories therefore name their
+    modes instead of taking the umask."""
+    script, wg_root, _log, env = _snapshot_fixture(tmp_path)
+    textfile = wg_root / "var/lib/node-exporter/textfile"
+    sync_dir = wg_root / "var/lib/wg-easy-sync"
+    assert not textfile.exists() and not sync_dir.exists()
+
+    out = subprocess.run([str(script)], capture_output=True, text=True, env=env)
+
+    assert out.returncode == 0, out.stderr
+    assert sync_dir.stat().st_mode & 0o777 == 0o750
+    assert textfile.stat().st_mode & 0o777 == 0o755
+    assert textfile.parent.stat().st_mode & 0o777 == 0o755
+
+
+def test_the_sync_makes_its_directories_at_the_modes_setup_declares(tmp_path):
+    script, root, _logs, env = _sync_fixture(tmp_path, snapshot="b", force=True)
+    sync_dir = root / "var/lib/wg-easy-sync"
+    textfile = root / "var/lib/node-exporter/textfile"
+    shutil.rmtree(sync_dir)
+
+    out = subprocess.run([str(script)], capture_output=True, text=True, env=env)
+
+    assert out.returncode == 0, out.stderr
+    assert sync_dir.stat().st_mode & 0o777 == 0o750
+    assert textfile.stat().st_mode & 0o777 == 0o755
+    assert textfile.parent.stat().st_mode & 0o777 == 0o755
+
+
+def test_a_snapshot_copy_owned_by_another_account_is_named(tmp_path):
+    """The copy is 0640 root:wg-sync on the host. A test that is not root cannot
+    hand its own file to another account, so the expected owner is what moves:
+    `verify` compares what stat reads with the one declared and names the
+    difference, on the directory and on the copy."""
+    root = tmp_path / "pi"
+    _pi_fixture(root)
+    assert run("setup", "rbp1", root=root).returncode == 0
+    directory = root / "var/lib/wg-easy-sync"
+    copy = directory / "wg-easy.db"
+    copy.write_bytes(b"SQLite format 3\x00")
+    copy.chmod(0o640)
+    directory.chmod(0o750)
+    owner = f"{copy.owner()}:{copy.group()}"
+
+    out = run(
+        "verify",
+        "rbp1",
+        root=root,
+        env=unit_state(tmp_path) | {"PI_WG_SYNC_OWNER": "root:root"},
+    )
+
+    assert out.returncode == 1
+    for path in (directory, copy):
+        assert f"DIFFERS {path} is owned by {owner}, expected root:root" in out.stdout
+
+
+def test_the_two_vpn_scripts_read_the_stack_path_from_one_place():
+    """Both templates typed the stack directory as a literal while hosts-pi.sh
+    derives it from HUMAN_USER, so a moved stack would have left one of them
+    reading a database that is not there. The database comes from WG_DB and the
+    compose file from STACK_DIR, so changing STACK_DIR moves both scripts."""
+    out = subprocess.run(
+        [
+            "bash",
+            "-c",
+            'source "$1"; STACK_DIR=/srv/elsewhere/dockers; WG_DB="$STACK_DIR/db/x.db"; '
+            "desired_snapshot; desired_sync",
+            "bash",
+            str(SCRIPT),
+        ],
+        capture_output=True,
+        text=True,
+    )
+
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.count('DB="$WG_ROOT/srv/elsewhere/dockers/db/x.db"') == 2
+    assert 'STACK_DIR="/srv/elsewhere/dockers"' in out.stdout
+    assert '"$STACK_DIR/docker-compose.yml"' in out.stdout
+    assert "/home/vronteix/dockers" not in out.stdout
+
+
+SYSTEMCTL_STUB = """#!/bin/bash
+printf '%s\\n' "$*" >> "$SYSTEMCTL_LOG"
+case "$1" in
+  is-enabled) exit 0 ;;
+  is-active)
+    for unit in ${UNITS_INACTIVE:-}; do
+      [ "$unit" = "$3" ] && exit 3
+    done
+    exit 0
+    ;;
+esac
+exit 0
+"""
+
+
+def unit_state(tmp_path, *, inactive=()):
+    """The environment that stands a recorder in for systemctl, the seam
+    PI_SYSTEMCTL gives the unit checks. Every unit answers enabled; the ones
+    named in `inactive` answer the way a stopped unit does, exit 3."""
+    bindir = tmp_path / "unit-bin"
+    bindir.mkdir(exist_ok=True)
+    stub = bindir / "systemctl"
+    stub.write_text(SYSTEMCTL_STUB)
+    stub.chmod(0o755)
+    return {
+        "PI_SYSTEMCTL": str(stub),
+        "SYSTEMCTL_LOG": str(tmp_path / "systemctl.log"),
+        "UNITS_INACTIVE": " ".join(inactive),
+    }
+
+
+def test_an_enabled_but_stopped_snapshot_timer_is_named(tmp_path):
+    """`is-enabled` is the half a stopped unit passes: the timer starts at the
+    next boot and never in this one, so the copy stops advancing in silence."""
+    root = tmp_path / "pi"
+    _pi_fixture(root)
+    assert run("setup", "rbp0", root=root).returncode == 0
+    out = run(
+        "verify", "rbp0", root=root, env=unit_state(tmp_path, inactive=["wg-vpn-snapshot.timer"])
+    )
+    assert out.returncode == 1
+    assert "DIFFERS the snapshot timer is not active" in out.stdout
+    assert "DIFFERS the snapshot timer is not enabled" not in out.stdout
+
+
+def test_an_enabled_but_stopped_sync_timer_is_named(tmp_path):
+    root = tmp_path / "pi"
+    _pi_fixture(root)
+    assert run("setup", "rbp1", root=root).returncode == 0
+    out = run(
+        "verify", "rbp1", root=root, env=unit_state(tmp_path, inactive=["wg-vpn-sync.timer"])
+    )
+    assert out.returncode == 1
+    assert "DIFFERS the sync timer is not active" in out.stdout
+    assert "DIFFERS the sync timer is not enabled" not in out.stdout
+
+
+def test_an_enabled_but_stopped_keepalived_is_named(tmp_path):
+    root = tmp_path / "pi"
+    _pi_fixture(root)
+    assert run("setup", "rbp0", root=root).returncode == 0
+    out = run(
+        "verify", "rbp0", root=root, env=unit_state(tmp_path, inactive=["keepalived"])
+    )
+    assert out.returncode == 1
+    assert "DIFFERS the keepalived unit is not active" in out.stdout
+    assert "DIFFERS the keepalived unit is not enabled" not in out.stdout
+
+
+def test_an_enabled_but_stopped_backup_timer_is_named(tmp_path):
+    root = tmp_path / "pi"
+    _pi_fixture(root)
+    assert run("setup", "rbp0", root=root).returncode == 0
+    out = run(
+        "verify", "rbp0", root=root, env=unit_state(tmp_path, inactive=["pi-backup.timer"])
+    )
+    assert out.returncode == 1
+    assert "DIFFERS the pi-backup.timer is not active" in out.stdout
+    assert "DIFFERS the pi-backup.timer is not enabled" not in out.stdout
+
+
+def test_a_snapshot_copy_another_account_can_read_is_named_and_repaired(tmp_path):
+    """The copy holds every peer's private key. 0640 root:wg-sync is what the
+    snapshot publishes, and a run that finds 0644 is a local account that can
+    own every tunnel."""
+    root = tmp_path / "pi"
+    _pi_fixture(root)
+    assert run("setup", "rbp0", root=root).returncode == 0
+    copy = root / "var/lib/wg-easy-sync/wg-easy.db"
+    copy.write_bytes(b"SQLite format 3\x00")
+    copy.chmod(0o644)
+
+    out = run("verify", "rbp0", root=root)
+
+    assert out.returncode == 1
+    assert f"DIFFERS {copy} mode 644, expected 640" in out.stdout
+
+    repaired = run("setup", "rbp0", root=root)
+
+    assert repaired.returncode == 0, repaired.stderr
+    assert copy.stat().st_mode & 0o777 == 0o640
+    assert f"snapshot: {copy} mode -> 640" in repaired.stdout
+
+
+def test_a_sync_directory_another_account_can_read_is_named_and_repaired(tmp_path):
+    root = tmp_path / "pi"
+    _pi_fixture(root)
+    assert run("setup", "rbp0", root=root).returncode == 0
+    directory = root / "var/lib/wg-easy-sync"
+    assert directory.stat().st_mode & 0o777 == 0o750
+    directory.chmod(0o755)
+
+    out = run("verify", "rbp0", root=root)
+
+    assert out.returncode == 1
+    assert f"DIFFERS {directory} mode 755, expected 750" in out.stdout
+
+    repaired = run("setup", "rbp0", root=root)
+
+    assert repaired.returncode == 0, repaired.stderr
+    assert directory.stat().st_mode & 0o777 == 0o750
+    assert f"snapshot: {directory} mode -> 750" in repaired.stdout
 
 
 SYNC_HEADER = "--- /usr/local/lib/wg-vpn/wg-sync.sh\n"

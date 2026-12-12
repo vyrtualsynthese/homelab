@@ -30,8 +30,8 @@ set -euo pipefail
 
 WG_ROOT="${WG_ROOT:-}"
 WG_ROOT="${WG_ROOT%/}"
-STACK_DIR="/home/vronteix/dockers"
-DB="$WG_ROOT$STACK_DIR/config/wg-easy.db"
+STACK_DIR="@STACK_DIR@"
+DB="$WG_ROOT@WG_DB@"
 KEY="$WG_ROOT/etc/wg-sync/id_ed25519"
 STAMP="$WG_ROOT@WG_SYNC_DIR@/last-installed"
 # The copy lives beside the snapshot and is removed on every exit that did not
@@ -104,7 +104,7 @@ name_differences() {
 # hide a sync that has been failing all along.
 publish() {
     local ok="$1" diverged="$2" timestamp=""
-    mkdir -p "$(dirname "$PROM")"
+    ( umask 022; mkdir -p -m 0755 "$(dirname "$PROM")" )
     if [ "$ok" = 1 ]; then
         timestamp="$(date +%s)"
     elif [ -f "$PROM" ]; then
@@ -147,10 +147,14 @@ ensure_panel_running() {
     fi
 }
 
-# Both directories are this script's to create. The timer runs it as root on a
-# host where the sync has not run yet, and a series that silently never appears
-# is the failure the alert is watching.
-mkdir -p "$(dirname "$DL")" "$(dirname "$PROM")"
+# Both directories are this script's to create, and they are made under a umask
+# of their own: the run's 077 would leave a directory 0700, which node-exporter
+# cannot read and the `wg-sync` account cannot traverse. Each names the mode
+# `setup` declares for it, and the owner is set the way the copy's own `chown`
+# sets it — on the host itself, best effort, and never under WG_ROOT.
+( umask 022; mkdir -p -m 0750 "$(dirname "$DL")" )
+( umask 022; mkdir -p -m 0755 "$(dirname "$PROM")" )
+[ -z "$WG_ROOT" ] && chown root:wg-sync "$(dirname "$DL")" || true
 
 # One run at a time. systemd starts no second copy of a oneshot, but a by-hand
 # `vpn-sync` overlaps the tick, and both write the same $DL: on rbp1's first

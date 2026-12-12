@@ -229,6 +229,13 @@ INTERNAL_CA="/usr/local/share/ca-certificates/ashulab-internal-ca.crt"
 # units that keep it a minute old. The copy is root:wg-sync 0640: the sync runs
 # as wg-sync and no other local account may read the peers' private keys.
 WG_SYNC_DIR="/var/lib/wg-easy-sync"
+# The directory and the copy inside it are the sync account's, read as `wg-sync`
+# and by nobody else: the copy is every peer's private key. `setup` puts both
+# back and `verify` reads them, so their modes live here once and the two verbs
+# cannot disagree about them.
+WG_SYNC_OWNER="root:wg-sync"
+WG_SYNC_DIR_MODE="750"
+WG_SNAPSHOT_MODE="640"
 WG_SNAPSHOT_SCRIPT="$WG_LIB/wg-snapshot.sh"
 WG_SNAPSHOT_SERVICE="/etc/systemd/system/wg-vpn-snapshot.service"
 WG_SNAPSHOT_TIMER="/etc/systemd/system/wg-vpn-snapshot.timer"
@@ -251,6 +258,29 @@ WG_SYNC_STANDBY="192.168.1.38"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="${PI_ROOT:-}"
 ROOT="${ROOT%/}"
+# The unit state `verify` reads is systemd's, and a fixture has no systemd. On a
+# real host the checks run against `systemctl` and nothing else; PI_SYSTEMCTL is
+# honoured only under PI_ROOT, where a test stands a recorder in for the binary,
+# the seam PI_RESTIC gives restic. Read here rather than with the other seams
+# because ROOT is what decides whether either may be used: a variable that could
+# name the binary of a run on the host itself would be a root command from the
+# environment. The owner the snapshot pair must carry is the same shape — a test
+# that is not root cannot hand its own file to another account, so under PI_ROOT
+# the expected owner is what it moves.
+SYSTEMCTL="systemctl"
+UNIT_CHECKS=0
+OWNER_CHECKS=0
+if [ -z "$ROOT" ]; then
+    UNIT_CHECKS=1
+    OWNER_CHECKS=1
+elif [ -n "${PI_SYSTEMCTL:-}" ]; then
+    SYSTEMCTL="$PI_SYSTEMCTL"
+    UNIT_CHECKS=1
+fi
+if [ -n "$ROOT" ] && [ -n "${PI_WG_SYNC_OWNER:-}" ]; then
+    WG_SYNC_OWNER="$PI_WG_SYNC_OWNER"
+    OWNER_CHECKS=1
+fi
 # Two places, because the script is run from both: the ansible tree, which is the
 # only copy a fresh host has, and /usr/local/sbin, where `setup` installs it as the
 # systemd timers' entry point and where `verify` is run on a host that has no tree.
@@ -461,10 +491,13 @@ desired_vrrp_notify() {
         "$TEMPLATES/wg-vrrp-notify.sh"
 }
 
-# The snapshot script, the same bytes on both hosts: its two paths are the only
-# values and they are shared, so `verify` compares the same file either way.
+# The snapshot script, the same bytes on both hosts: its paths are the only
+# values and they are shared, so `verify` compares the same file either way. The
+# database is filled in from WG_DB, which `setup` narrows and `verify` reads, so
+# the script cannot look for a different file under the stack directory.
 desired_snapshot() {
-    sed -e "s|@WG_SYNC_DIR@|$WG_SYNC_DIR|g" \
+    sed -e "s|@WG_DB@|$WG_DB|g" \
+        -e "s|@WG_SYNC_DIR@|$WG_SYNC_DIR|g" \
         -e "s|@TEXTFILE_DIR@|$TEXTFILE_DIR|g" \
         "$TEMPLATES/wg-snapshot.sh"
 }
@@ -480,7 +513,9 @@ desired_snapshot_service() {
 # address are the only values; both are shared, so `verify` compares the same file
 # either way and a host that swapped roles needs no new render.
 desired_sync() {
-    sed -e "s|@WG_SYNC_DIR@|$WG_SYNC_DIR|g" \
+    sed -e "s|@STACK_DIR@|$STACK_DIR|g" \
+        -e "s|@WG_DB@|$WG_DB|g" \
+        -e "s|@WG_SYNC_DIR@|$WG_SYNC_DIR|g" \
         -e "s|@VRRP_STATE_FILE@|$VRRP_STATE_FILE|g" \
         -e "s|@TEXTFILE_DIR@|$TEXTFILE_DIR|g" \
         -e "s|@WG_SYNC_AUTHORITY@|$WG_SYNC_AUTHORITY|g" \
@@ -1791,6 +1826,8 @@ ensure_snapshot() {
         echo "snapshot: created $WG_SYNC_DIR"
     fi
 
+    ensure_snapshot_modes
+
     write_abs "$ROOT$WG_SNAPSHOT_SCRIPT" "$(desired_snapshot)"
     if [ "$CHANGED_THIS_WRITE" -eq 1 ]; then
         chmod 0755 "$ROOT$WG_SNAPSHOT_SCRIPT"
@@ -1853,10 +1890,12 @@ ensure_sync_account() {
         echo "sync: created the wg-sync account on $host"
     fi
 
+    # $WG_SYNC_DIR is not in this list: `ensure_snapshot` runs first, makes it,
+    # and owns its mode and owner, so a second entry here would repair the same
+    # directory twice in one run and report neither.
     for entry in \
         "$WG_SYNC_ACCOUNT_HOME/.ssh:0700:wg-sync:wg-sync" \
         "/etc/wg-sync:0700:root:root" \
-        "$WG_SYNC_DIR:0750:root:wg-sync" \
         "$TEXTFILE_DIR:0755:root:root"; do
         IFS=: read -r path mode user group <<<"$entry"
         if [ ! -d "$ROOT$path" ]; then
@@ -1950,6 +1989,88 @@ ensure_sync() {
     fi
 }
 
+# The directory the copy lives in, and the copy itself: 0750 root:wg-sync and
+# 0640 root:wg-sync, the two modes `verify` reads back. `ensure_sync_account`
+# leaves this directory alone for that reason: one verb, one owner, one line when
+# it moves. A reflash, a `config` directory the stack recreated, or a copy
+# another account chmodded is what brings a readable one back. Under PI_ROOT the
+# owner is left as it is — a fixture cannot hand its file to another account —
+# so the mode is the half a fixture repairs; `verify` names the owner as well
+# when it is told which one to expect.
+ensure_snapshot_modes() {
+    local entry target mode before
+
+    for entry in "$ROOT$WG_SYNC_DIR:$WG_SYNC_DIR_MODE" \
+        "$ROOT$WG_SYNC_DIR/wg-easy.db:$WG_SNAPSHOT_MODE"; do
+        target="${entry%:*}"
+        mode="${entry##*:}"
+        [ -e "$target" ] || continue
+        before="$(stat -c '%U:%G %a' "$target")"
+        if [ -z "$ROOT" ] && [ "$before" != "$WG_SYNC_OWNER $mode" ]; then
+            chown "$WG_SYNC_OWNER" "$target"
+            chmod "0$mode" "$target"
+            CHANGED=$((CHANGED + 1))
+            echo "snapshot: $target $before -> $WG_SYNC_OWNER $mode"
+        elif [ -n "$ROOT" ] && [ "$(stat -c %a "$target")" != "$mode" ]; then
+            chmod "0$mode" "$target"
+            CHANGED=$((CHANGED + 1))
+            echo "snapshot: $target mode -> $mode"
+        fi
+    done
+}
+
+# What `verify` reads: the two modes above, and on a real host the owner as well.
+# A copy another local account can read is every peer's private key. A host
+# where neither has been published yet is not a finding: the timer writes the
+# directory and the copy on its first tick.
+snapshot_mode_drift() {
+    local entry target mode got problems=0
+
+    for entry in "$ROOT$WG_SYNC_DIR:$WG_SYNC_DIR_MODE" \
+        "$ROOT$WG_SYNC_DIR/wg-easy.db:$WG_SNAPSHOT_MODE"; do
+        target="${entry%:*}"
+        mode="${entry##*:}"
+        [ -e "$target" ] || continue
+        got="$(stat -c %a "$target")"
+        if [ "$got" != "$mode" ]; then
+            echo "DIFFERS $target mode $got, expected $mode"
+            problems=1
+        fi
+        if [ "$OWNER_CHECKS" -eq 1 ]; then
+            got="$(stat -c '%U:%G' "$target")"
+            if [ "$got" != "$WG_SYNC_OWNER" ]; then
+                echo "DIFFERS $target is owned by $got, expected $WG_SYNC_OWNER"
+                problems=1
+            fi
+        fi
+    done
+    return "$problems"
+}
+
+# Whether the unit checks may ask systemd: on the host itself, or in a fixture
+# that stands a recorder in for the binary. Set once above, with the seams.
+unit_checks_on() {
+    [ "$UNIT_CHECKS" -eq 1 ]
+}
+
+# One unit's state, as `verify` reads it. `is-enabled` alone is the half that
+# reads clean: the unit starts at the next boot and never in this one, which on
+# a timer is every minute it should have fired. Both are asked, and each answer
+# names the unit it is about.
+unit_state_drift() {
+    local unit="$1" label="$2" problems=0
+
+    if ! "$SYSTEMCTL" is-enabled --quiet "$unit"; then
+        echo "DIFFERS $label is not enabled"
+        problems=1
+    fi
+    if ! "$SYSTEMCTL" is-active --quiet "$unit"; then
+        echo "DIFFERS $label is not active"
+        problems=1
+    fi
+    return "$problems"
+}
+
 # What `verify` reads: both files byte for byte, and on a real host the unit that
 # runs them. A unit that is not enabled is the failure a file comparison cannot
 # see: the instance is correct and nothing starts it after a reboot.
@@ -1966,8 +2087,7 @@ keepalived_drift() {
     if ! check_text "$ROOT$running" "$(desired_wg_easy_running)"; then
         problems=1
     fi
-    if [ -z "$ROOT" ] && ! systemctl is-enabled --quiet keepalived; then
-        echo "DIFFERS the keepalived unit is not enabled"
+    if unit_checks_on && ! unit_state_drift keepalived "the keepalived unit"; then
         problems=1
     fi
     return "$problems"
@@ -1989,8 +2109,8 @@ snapshot_drift() {
         "$(cat "$TEMPLATES/systemd/wg-vpn-snapshot.timer")"; then
         problems=1
     fi
-    if [ -z "$ROOT" ] && ! systemctl is-enabled --quiet wg-vpn-snapshot.timer; then
-        echo "DIFFERS the snapshot timer is not enabled"
+    if unit_checks_on &&
+        ! unit_state_drift wg-vpn-snapshot.timer "the snapshot timer"; then
         problems=1
     fi
     # The timer being enabled is not the timer running: the design's point is that
@@ -2036,8 +2156,7 @@ sync_drift() {
         "$(cat "$TEMPLATES/systemd/wg-vpn-sync.timer")"; then
         problems=1
     fi
-    if [ -z "$ROOT" ] && ! systemctl is-enabled --quiet wg-vpn-sync.timer; then
-        echo "DIFFERS the sync timer is not enabled"
+    if unit_checks_on && ! unit_state_drift wg-vpn-sync.timer "the sync timer"; then
         problems=1
     fi
     return "$problems"
@@ -3198,15 +3317,12 @@ cmd_verify() {
         echo "DIFFERS $ROOT/etc/environment still carries the dead RESTIC/AWS keys"
         problems=1
     fi
-    if [ -z "$ROOT" ]; then
+    if unit_checks_on; then
         for timer in pi-backup.timer pi-backup-prune.timer pi-backup-state.timer pihole-client-rate.timer; do
-            if ! systemctl is-enabled --quiet "$timer"; then
-                echo "DIFFERS $timer is not enabled"
-                problems=1
-            fi
+            unit_state_drift "$timer" "the $timer" || problems=1
         done
     else
-        echo "systemd: the timers are not checked under PI_ROOT"
+        echo "systemd: the units are not checked under PI_ROOT"
     fi
 
     echo "root device: $(root_device)"
@@ -3218,6 +3334,8 @@ cmd_verify() {
     keepalived_drift "$host" || problems=1
 
     snapshot_drift || problems=1
+
+    snapshot_mode_drift || problems=1
 
     sync_drift "$host" || problems=1
 
