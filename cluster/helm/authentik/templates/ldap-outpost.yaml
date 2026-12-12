@@ -51,15 +51,38 @@ spec:
             - name: ldap
               containerPort: 3389
               protocol: TCP
-          # The listener opens once the outpost has fetched its configuration,
-          # so a TCP connect is the honest signal.
+          # The listener opens once the outpost has fetched its configuration
+          # from authentik-server, so a TCP connect is the honest signal — but
+          # it is a dependency's signal, not the process's. The three probes
+          # are told apart by how long each tolerates that dependency:
+          #
+          # - startup holds liveness off until the listener first opens, with a
+          #   ten-minute budget: on 2026-12-12 the outpost was killed every two
+          #   minutes while the server was down and never got that far.
+          # - readiness reports the pod NotReady as soon as the listener is
+          #   gone, so the Service stops sending binds to an outpost that cannot
+          #   answer them.
+          # - liveness tolerates ten minutes of that outage before it decides
+          #   the process is dead, because a server outage is not a dead
+          #   process.
+          startupProbe:
+            tcpSocket:
+              port: ldap
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            tcpSocket:
+              port: ldap
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 2
           livenessProbe:
             tcpSocket:
               port: ldap
-            initialDelaySeconds: 10
             periodSeconds: 30
             timeoutSeconds: 5
-            failureThreshold: 3
+            failureThreshold: 20
           resources:
             requests:
               cpu: 10m
