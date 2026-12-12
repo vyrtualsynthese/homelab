@@ -75,7 +75,12 @@ spec:
                 - 127.0.0.1
             periodSeconds: 5
             timeoutSeconds: 5
-            failureThreshold: 12
+            # Ten minutes, not one. After an unclean shutdown PostgreSQL replays
+            # WAL and then checkpoints before it accepts connections; on 2026-12-12
+            # a node reboot left it longer than the old 60 s, the probe killed it
+            # mid-recovery, and every restart began the recovery again. The card is
+            # #691 and the trap is in docs/runbooks/ubuntu-upgrade.md.
+            failureThreshold: 120
           readinessProbe:
             exec:
               command:
