@@ -7,7 +7,7 @@
 > **Use it when** you are about to place an application, want to know what a machine is for, or need
 > to know what a dead node would take with it · **Verified** 2026-12-12 · **Kind:** explanation
 >
-> **Sources** `ansible/`, `AGENTS.md` §1 and §4, the live cluster on 2026-11-22
+> **Sources** `ansible/`, `AGENTS.md` §1 and §4, the live cluster on 2026-12-12
 
 ## The machines
 
@@ -89,4 +89,4 @@ accepted](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2
 - [ansible.md](ansible.md) — the layer that prepares each host, its two-step first run and what it omits.
 - [applications.md](applications.md) — every application with its node, route, protection and chart.
 - [observability.md](observability.md) — what watches these machines, and the known holes.
-- [the six hosts, measured](../audit/hosts-2026-11-24.md) — kernel, packages, runtime and exports as the machines report them.
+- [the six hosts, measured on 2026-11-24](../audit/hosts-2026-11-24.md) — kernel, packages, runtime and exports as the machines reported them before the upgrade.
