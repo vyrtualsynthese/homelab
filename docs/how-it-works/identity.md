@@ -102,10 +102,18 @@ password here.
 
 ## MFA
 
-Optional. TOTP (a code from an authenticator app) and WebAuthn (a YubiKey) are enrolled from **MFA
-Devices** in the person's settings, and the check applies to the source flows too, so Discord and Plex
-sign-ins are covered. Two YubiKeys are two devices on one account and either satisfies the prompt;
+Optional by default. TOTP (a code from an authenticator app) and WebAuthn (a YubiKey) are enrolled from
+**MFA Devices** in the person's settings, and the check applies to the source flows too, so Discord and
+Plex sign-ins are covered. Two YubiKeys are two devices on one account and either satisfies the prompt;
 recovery is deleting the lost device and enrolling again.
+
+A person can be made to enrol, and to change a first password, with two attributes on the account
+rather than a change in git: `reset_password: true` shows the new-password prompt before anything else,
+and `mfa_required: true` sends them to TOTP enrolment on first sign-in and asks for the code at every
+later one. The stages and the policies that read those attributes are
+`cluster/helm/authentik/files/first-login.yaml`. The shared
+`default-authentication-mfa-validation` stage stays `skip`, so nobody without the attribute is forced;
+the flagged account runs a separate, dedicated stage at order 35.
 
 ## Where the per-app detail is
 
