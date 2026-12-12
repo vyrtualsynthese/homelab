@@ -182,6 +182,17 @@ def test_the_new_internal_zone_answers_with_the_cluster_address():
     assert "address=/kub.local/192.168.1.46" in dns
 
 
+def test_the_local_answers_are_cached_for_minutes_not_a_day():
+    """A local answer is cached by every client, so a day-long TTL stranded them on
+    the old address across a node move or a failover. `verify` compares the file
+    the host carries with this template, and nothing else pins the value."""
+    dns = (
+        REPO / "ansible/playbooks/templates/runners/02-my-wildcard-dns.conf"
+    ).read_text()
+    assert "local-ttl=300" in dns
+    assert "local-ttl=86400" not in dns
+
+
 def test_renovate_may_bump_wg_easy_again():
     """The hold at <15 existed only until the v14 config was migrated. Leaving
     it behind freezes the image on the release that carried the migration."""
