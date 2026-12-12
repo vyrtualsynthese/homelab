@@ -166,7 +166,7 @@ it was written with, confirmed by the first read-back):**
 | `DiskWillFill` | predicted full in 24 h above 80 % used | 30m | warning | inactive |
 | `PVCFillingUp` | claim >85 % (NFS claims only) | 30m | warning | inactive |
 | `DiskReallocatingSectors` | any new sector in 1 h | 5m | warning | inactive |
-| `RestartStorm` | 5+ restarts in an hour | 5m | warning | **firing, silenced** (the three long-broken apps) |
+| `RestartStorm` | 5+ restarts in an hour on a pod that still exists — the alert clears when the pod is replaced, instead of holding for the hour its dead series spends in the window (2026-12-12) | 5m | warning | inactive |
 | `OOMKilled` | terminated by OOM in the last hour | 5m | warning | inactive |
 | `JobFailed` | any Job with a failed pod, no success, and younger than 2 h | 5m | warning | inactive |
 | `DocsSiteRemovalBurst` | the docs builder printed its `removal burst:` line — one run forgot more than one repository, 404s that are more likely a narrowed token than several deletions (Loki, `{namespace="docs", container="builder"}`) | 0s | warning, `board: card` | inactive |
