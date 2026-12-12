@@ -1,0 +1,183 @@
+version: 1
+metadata:
+  name: ashulab-first-login
+entries:
+  - model: authentik_blueprints.metaapplyblueprint
+    attrs:
+      identifiers:
+        name: ashulab-groups
+      required: true
+
+  # A per-account requirement, not a global one. Two attributes decide it, and
+  # they are set on the account (an access decision, never in git):
+  #
+  #   reset_password: true  — the next sign-in must set a new password first
+  #   mfa_required:   true  — the account must enrol TOTP, then present it at
+  #                           every later sign-in
+  #
+  # Both attributes are on `pending_user`, which only exists after the password
+  # stage; that is why every binding below re-evaluates its policy on run
+  # (`re_evaluate_policies`) instead of when the flow plan is built.
+  #
+  # The shared `default-authentication-mfa-validation` stage stays `skip` for
+  # everyone else: it is also bound to the Discord/Plex source flow, and
+  # changing it would force enrolment on every source login. A flagged account
+  # skips that stage and runs the dedicated one below instead.
+
+  - model: authentik_policies_expression.expressionpolicy
+    id: reset-password-check
+    identifiers:
+      name: homelab-reset-password-check
+    attrs:
+      name: homelab-reset-password-check
+      expression: |
+        return request.context["pending_user"].attributes.get("reset_password") is True
+
+  - model: authentik_policies_expression.expressionpolicy
+    id: reset-password-update
+    identifiers:
+      name: homelab-reset-password-update
+    attrs:
+      name: homelab-reset-password-update
+      # The user write stage saves `pending_user`, but the expression sandbox
+      # hands it a copy, so the attribute is written to the row explicitly.
+      # Otherwise the flag stays true and the person is asked again every login.
+      expression: |
+        from authentik.core.models import User
+        pending = request.context["pending_user"]
+        if pending.attributes.get("reset_password") is True:
+            pending.attributes["reset_password"] = False
+            User.objects.filter(pk=pending.pk).update(attributes=pending.attributes)
+            return True
+        return False
+
+  - model: authentik_policies_expression.expressionpolicy
+    id: mfa-required-check
+    identifiers:
+      name: homelab-mfa-required-check
+    attrs:
+      name: homelab-mfa-required-check
+      expression: |
+        return request.context["pending_user"].attributes.get("mfa_required") is True
+
+  - model: authentik_policies_expression.expressionpolicy
+    id: mfa-optional-check
+    identifiers:
+      name: homelab-mfa-optional-check
+    attrs:
+      name: homelab-mfa-optional-check
+      # Keeps the existing optional stage off for a flagged account, so that
+      # person is prompted by the dedicated stage once and not twice.
+      expression: |
+        return not bool(request.context["pending_user"].attributes.get("mfa_required"))
+
+  - model: authentik_stages_prompt.promptstage
+    id: force-password-reset
+    identifiers:
+      name: homelab-force-password-reset
+    attrs:
+      name: homelab-force-password-reset
+      fields:
+        - !Find [authentik_stages_prompt.prompt, [name, default-password-change-field-password]]
+        - !Find [authentik_stages_prompt.prompt, [name, default-password-change-field-password-repeat]]
+      validation_policies:
+        - !Find [authentik_policies_password.passwordpolicy, [name, default-password-change-password-policy]]
+
+  - model: authentik_stages_user_write.userwritestage
+    id: force-password-reset-write
+    identifiers:
+      name: homelab-force-password-reset-write
+    attrs:
+      name: homelab-force-password-reset-write
+      user_creation_mode: never_create
+
+  - model: authentik_flows.flowstagebinding
+    id: force-password-reset-binding
+    identifiers:
+      target: !Find [authentik_flows.flow, [slug, default-authentication-flow]]
+      stage: !KeyOf force-password-reset
+      order: 25
+    attrs:
+      evaluate_on_plan: false
+      re_evaluate_policies: true
+      policy_engine_mode: any
+      invalid_response_action: retry
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf force-password-reset-binding
+      order: 0
+    attrs:
+      policy: !KeyOf reset-password-check
+
+  - model: authentik_flows.flowstagebinding
+    id: force-password-reset-write-binding
+    identifiers:
+      target: !Find [authentik_flows.flow, [slug, default-authentication-flow]]
+      stage: !KeyOf force-password-reset-write
+      order: 26
+    attrs:
+      evaluate_on_plan: false
+      re_evaluate_policies: true
+      policy_engine_mode: any
+      invalid_response_action: retry
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf force-password-reset-write-binding
+      order: 0
+    attrs:
+      policy: !KeyOf reset-password-update
+
+  - model: authentik_stages_authenticator_validate.authenticatorvalidatestage
+    id: mfa-required
+    identifiers:
+      name: homelab-mfa-required
+    attrs:
+      name: homelab-mfa-required
+      device_classes:
+        - totp
+        - webauthn
+      not_configured_action: configure
+      configuration_stages:
+        - !Find [authentik_stages_authenticator_totp.authenticatortotpstage, [name, default-authenticator-totp-setup]]
+
+  # The existing optional stage at order 30, declared so its binding can carry
+  # the mfa-optional-check policy. One stage, unchanged.
+  - model: authentik_flows.flowstagebinding
+    id: optional-mfa-binding
+    identifiers:
+      target: !Find [authentik_flows.flow, [slug, default-authentication-flow]]
+      stage: !Find [authentik_stages_authenticator_validate.authenticatorvalidatestage, [name, default-authentication-mfa-validation]]
+      order: 30
+    attrs:
+      evaluate_on_plan: false
+      re_evaluate_policies: true
+      policy_engine_mode: any
+      invalid_response_action: retry
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf optional-mfa-binding
+      order: 0
+    attrs:
+      policy: !KeyOf mfa-optional-check
+
+  - model: authentik_flows.flowstagebinding
+    id: required-mfa-binding
+    identifiers:
+      target: !Find [authentik_flows.flow, [slug, default-authentication-flow]]
+      stage: !KeyOf mfa-required
+      order: 35
+    attrs:
+      evaluate_on_plan: false
+      re_evaluate_policies: true
+      policy_engine_mode: any
+      invalid_response_action: retry
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf required-mfa-binding
+      order: 0
+    attrs:
+      policy: !KeyOf mfa-required-check
