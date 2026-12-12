@@ -16,7 +16,9 @@ sudo ./hosts-pi.sh restore /mnt/usb/pi rbp1  # copy it back, then verify
 ```
 
 `render` is what to read before a change. `verify` is what to run after one: a host that matches the
-repository prints one line and exits 0.
+repository prints one line and exits 0. Its unit checks ask both `is-enabled` and `is-active`: an
+enabled timer that is stopped starts at the next boot and never in this one, and that half is named
+on its own line.
 
 `setup`, `restore` and a by-hand `vpn-sync` take one lock per host
 (`/run/hosts-pi/apply.lock`) for the whole run: a second session is refused with the holder's pid,
@@ -70,7 +72,7 @@ PI_ROOT=/tmp/fake-pi ./hosts-pi.sh setup rbp0
 | `/etc/systemd/system/wg-vpn-{snapshot,sync}.{service,timer}` | yes | the snapshot timer on `rbp0` and the pull timer on `rbp1`. The authority carries no sync unit: `verify` names one left there as drift |
 | `/etc/systemd/system/pihole-client-rate.{service,timer}` | yes | the minute oneshot that counts each Pi-hole client's queries into the textfile collector. The unit runs the installed `/usr/local/sbin/hosts-pi.sh rate`; `setup` writes and enables it |
 | `/var/lib/node-exporter/textfile/pihole_client_rate.prom` | yes | the producer's output, rewritten whole every minute and served by the Pi's node-exporter on the existing `rbp0`/`rbp1` Prometheus jobs |
-| `/var/lib/wg-easy-sync/` | **no** | the authority's snapshot `wg-easy.db` (`0640 root:wg-sync`), the standby's `last-installed` stamp, its transient `incoming.db` and the `sync.lock` the two runs share. `setup` makes the directory and the `wg-sync` group; the scripts write inside it |
+| `/var/lib/wg-easy-sync/` | **no** | the authority's snapshot `wg-easy.db` (`0640 root:wg-sync`), the standby's `last-installed` stamp, its transient `incoming.db` and the `sync.lock` the two runs share. `setup` makes the directory `0750 root:wg-sync` and the `wg-sync` group, and puts the directory and the copy back to those modes when a reflash or another account widened them; `verify` reads the modes back, and the owner as well on the host itself. The scripts write inside it |
 | `/etc/wg-sync/id_ed25519` | **no** | the private half of the pair's sync key, on `rbp1` only, `0600 root:root`. The operator mints it; `setup` fixes its mode and names it when it is missing, and `verify` reads it back |
 | `/var/lib/wg-sync/.ssh/authorized_keys` | **no** | the public half, on `rbp0` only: one line restricted to `from="192.168.1.38"` and a forced `cat` of `/var/lib/wg-easy-sync/wg-easy.db`. Operator-supplied; `backup` and `restore` carry both halves |
 | `/boot/firmware/config.txt`, `cmdline.txt` | **no** | see below |

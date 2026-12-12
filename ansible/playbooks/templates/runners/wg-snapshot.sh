@@ -11,10 +11,28 @@ set -euo pipefail
 
 WG_ROOT="${WG_ROOT:-}"
 WG_ROOT="${WG_ROOT%/}"
-STACK_DIR="/home/vronteix/dockers"
-DB="$WG_ROOT$STACK_DIR/config/wg-easy.db"
+DB="$WG_ROOT@WG_DB@"
 OUT="$WG_ROOT@WG_SYNC_DIR@/wg-easy.db"
 PROM="$WG_ROOT@TEXTFILE_DIR@/wg-vpn-snapshot.prom"
+
+# Both directories are this script's to create, and they are made under a umask
+# of their own: the timer runs it as root on a host where the sync has not yet
+# run, and a metric that silently never appears is the failure the alert is
+# watching. Each names the mode `setup` declares for it, because a directory made
+# under a 077 umask is 0700 — unreadable to node-exporter, and untraversable for
+# the `wg-sync` account whose `cat` is the whole of the pull. The owner is set
+# the way the copy's own `chown` below sets it: on the host itself, best effort,
+# and never under WG_ROOT.
+( umask 022; mkdir -p -m 0750 "$(dirname "$OUT")" )
+( umask 022; mkdir -p -m 0755 "$(dirname "$PROM")" )
+[ -z "$WG_ROOT" ] && chown root:wg-sync "$(dirname "$OUT")" || true
+
+# The copy this script makes holds every peer's private key, and its 0640 lands
+# only once the copy has been written and checked. A file sqlite3 creates under
+# the host's default umask is 0644 until then, readable by every local account,
+# so the whole run is owner-only from its first byte — the same rule the sync
+# half sets and for the same reason.
+umask 077
 
 # The series go out both when the snapshot worked and when it did not: a run that
 # stayed silent would look exactly like a run that never happened. On a failure
@@ -23,7 +41,6 @@ PROM="$WG_ROOT@TEXTFILE_DIR@/wg-vpn-snapshot.prom"
 # has been failing all along.
 publish() {
     local ok="$1" timestamp=""
-    mkdir -p "$(dirname "$PROM")"
     if [ "$ok" = 1 ]; then
         timestamp="$(date +%s)"
     elif [ -f "$PROM" ]; then
@@ -37,11 +54,6 @@ publish() {
     chmod 0644 "$PROM.tmp"
     mv -f "$PROM.tmp" "$PROM"
 }
-
-# Both directories are this script's to create. The timer runs it as root on a
-# host where the sync has not yet run, and a metric that silently never appears
-# is the failure the alert is watching.
-mkdir -p "$(dirname "$OUT")" "$(dirname "$PROM")"
 
 # A missing database is the first tick on a fresh host, and sqlite3 answers one
 # by creating an empty file and exiting 0, while an integrity check on nothing
