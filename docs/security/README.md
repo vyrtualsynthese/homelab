@@ -2,7 +2,7 @@
 
 > **In one line.** Five things keep this homelab closed: only a named list of hostnames answers the
 > internet, every other route is gated to the LAN, one identity provider decides who a person is,
-> no secret value is ever written into git, and one detector watches the traffic that reaches the
+> no secret value is ever written into git, and one detector watches the web traffic that reaches the
 > door.
 >
 > **Use it when** you are opening a route, wiring an app to sign-in, or working out whether something
@@ -40,7 +40,11 @@ cluster and in the password manager, never in a file here.
 **One detector.** CrowdSec reads the router's access log on `streaming` and authentik's sign-in log on
 `nuc0`; a pattern it recognises becomes a decision (its instruction to refuse one address for a
 while), and the firewall bouncer on `streaming` writes that decision into `nftables`, so a ban covers
-every forwarded port rather than HTTP alone. Nine Grafana rules read that traffic, the sign-in
+every forwarded port rather than HTTP alone. It reads web requests only: the router's Minecraft
+(`25565/TCP`) and Syncthing (`22000` TCP and UDP, `21027/UDP`) connections are enforced against but
+never inspected, and their protection is protocol-native — the runbook's
+[non-HTTP section](../runbooks/crowdsec.md#what-the-agent-does-not-see-the-non-http-ports) is the
+measurement. Nine Grafana rules read that traffic, the sign-in
 counts, the hosts' own logs and the door's posture; a critical one becomes a card on the board
 through [the alert relay](../runbooks/alert-relay.md). [The CrowdSec
 runbook](../runbooks/crowdsec.md) is how to read a ban and undo one.
