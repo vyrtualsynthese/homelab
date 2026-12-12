@@ -47,6 +47,12 @@ podLabels: {}
 podSecurityContext:
   seccompProfile:
     type: RuntimeDefault
+  # Ubuntu 26.04's container AppArmor profile denies a signal from one process to
+  # another in the same pod when their UIDs differ, and this image's `start.sh`
+  # signals the `tautulli` processes it dropped to. Without this the container
+  # exits 2 before writing a log line (2026-12-12, card #691).
+  appArmorProfile:
+    type: Unconfined
 
 # Container-level security.
 #
