@@ -45,6 +45,16 @@ authentik:
       kubernetes.io/hostname: nuc0
 
   server:
+    # Ubuntu 26.04's AppArmor profile for containers denies a signal from one
+    # process to another in the same pod when their UIDs differ, and authentik's
+    # gunicorn sends SIGUSR1 to the Rust supervisor that started it. The server
+    # then exits with "the server has exited unexpectedly" and crash-loops;
+    # Unconfined is the workaround upstream records for 26.04, and the profile
+    # protects nothing here that the pod's own UID split does not.
+    # https://github.com/goauthentik/authentik/issues/27401
+    securityContext:
+      appArmorProfile:
+        type: Unconfined
     env:
       # `info`, against the chart contract's "warnings and errors" (docs/charts/README.md,
       # Logs), and for one line: a failed sign-in writes `Created Event` with
