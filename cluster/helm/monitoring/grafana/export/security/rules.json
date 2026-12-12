@@ -547,7 +547,7 @@
         }
       }
     ],
-    "updated": "2026-12-10T00:43:18Z",
+    "updated": "2026-12-12T00:24:44Z",
     "noDataState": "Alerting",
     "execErrState": "Alerting",
     "annotations": {
@@ -826,7 +826,7 @@
     "keep_firing_for": "0s"
   },
   {
-    "id": 104,
+    "id": 107,
     "uid": "ag6z8capi1lan",
     "orgID": 1,
     "folderUID": "homelab",
@@ -895,7 +895,7 @@
         }
       }
     ],
-    "updated": "2026-12-12T12:00:00Z",
+    "updated": "2026-12-12T00:22:15Z",
     "noDataState": "OK",
     "execErrState": "OK",
     "annotations": {
