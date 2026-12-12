@@ -237,10 +237,13 @@ What answers with its data, measured on 2026-12-10: `Firewall/getPortForwarding`
 rules), `Firewall/getDMZ` (empty here), `Devices/get`, `Time/getTime`, `NMC/getWANStatus` and
 `DeviceInfo/get`. A write goes the same way (measured on 2026-11-26): `setPortForwarding` and
 `deletePortForwarding` (which needs `id` and `origin`). What does not, with or without the cookie: the
-object-path calls (`{"object":"Firewall.","method":"get"}` and every other `{"object":…}` form) answer
-a 504 Gateway Timeout on this firmware (`SG60-fr-G07.R05.C01_38`), as do the DHCP pool objects
-(`DHCPv4.Server.Pool.*`), so the pool's bounds and its reservations cannot be read back — say so
-instead of guessing them.
+object-path form, where every `{"object":…,"method":"get"}` call answers a 504 Gateway Timeout on this
+firmware (`SG60-fr-G07.R05.C01_38`).
+
+The DHCP pools are read by their service name instead, measured on 2026-12-13:
+`DHCPv4.Server.Pool.get` answers every pool's bounds, lease time, router, domain and `DNSServers`, and
+`DHCPv4.Server.Pool.<name>.StaticAddress.get` its reservations — so both are readable, just not
+through an object path. `docs/audit/livebox-2026-11-26.md` records what the pools hold.
 
 The application name is not what grants the rights: `webui` and the web UI's own `so_sdkut` both
 answer `groups: "http,admin"`. Without the cookie the same calls answer

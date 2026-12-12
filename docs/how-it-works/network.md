@@ -81,7 +81,9 @@ the internet the moment its route exists, so DNS cannot be the fence, hence the 
 
 ## Who answers for a name
 
-Every client on the LAN asks `192.168.1.22` and then `192.168.1.38`, the two edge Pi-holes. Pi-hole
+Every client on the LAN asks `192.168.1.22` and then `192.168.1.38`, the two edge Pi-holes: that is
+the pair the Livebox's DHCP lease hands out, in that order, measured in
+[the Livebox record](../audit/livebox-2026-11-26.md#the-dns-the-box-hands-its-clients). Pi-hole
 holds the local records and the blocklist, and it forwards everything it does not know to Unbound, the
 recursor in the same stack on that host's own loopback (`127.0.0.1#5335`). Unbound walks from the root
 servers and validates DNSSEC itself, so no query leaves the house for a public resolver and the
