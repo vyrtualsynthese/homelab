@@ -2056,12 +2056,15 @@ unit_checks_on() {
 # One unit's state, as `verify` reads it. `is-enabled` alone is the half that
 # reads clean: the unit starts at the next boot and never in this one, which on
 # a timer is every minute it should have fired. Both are asked, and each answer
-# names the unit it is about.
+# names the unit it is about. The enablement is read as the printed state, not as
+# an exit code: `is-enabled --quiet` also answers 0 for `enabled-runtime`, and a
+# unit armed only until the next boot starts nothing after it either.
 unit_state_drift() {
-    local unit="$1" label="$2" problems=0
+    local unit="$1" label="$2" problems=0 enabled
 
-    if ! "$SYSTEMCTL" is-enabled --quiet "$unit"; then
-        echo "DIFFERS $label is not enabled"
+    enabled="$("$SYSTEMCTL" is-enabled "$unit" 2>/dev/null || true)"
+    if [ "$enabled" != "enabled" ]; then
+        echo "DIFFERS $label is not enabled${enabled:+ (systemd says '$enabled')}"
         problems=1
     fi
     if ! "$SYSTEMCTL" is-active --quiet "$unit"; then
