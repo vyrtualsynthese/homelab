@@ -2,18 +2,24 @@
 # Every chart must pass `helm lint` and `helm template`: requirement 11 of
 # docs/charts/README.md. No CI runs either, so this is the bulk gate.
 #
-# A chart whose dependencies are not vendored is copied to a temporary directory
-# and `helm dependency build` runs there against a private repo config, so the
-# operator's helm settings stay untouched.
+# The lint and the template go through `hack/route_inventory.py check`, the same
+# renderer the exposure check and the routes page use. It builds a chart's
+# dependencies once in a cache (`~/.cache/homelab/chart-render`) against a private
+# repo config, so the operator's helm settings stay untouched and the other two
+# checks reuse the build.
 #
 #   hack/check-charts.sh                 # every chart
 #   hack/check-charts.sh --only media    # charts whose path contains "media"
+#   HOMELAB_RENDER_CACHE=off ...         # build and render every time
 #
 # Exit: 0 clean, 1 a chart failed, 2 a dependency build failed.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 HELM="${HELM:-helm}"
+PYTHON="${PYTHON:-python3}"
+RENDERER="$ROOT/hack/route_inventory.py"
+export HELM
 ONLY=""
 
 while [ $# -gt 0 ]; do
@@ -48,32 +54,25 @@ while IFS= read -r chart_yaml; do
     continue
   fi
 
-  work="$chart"
-  if grep -q '^dependencies:' "$chart/Chart.yaml" 2>/dev/null && [ ! -d "$chart/charts" ]; then
-    work="$(mktemp -d)"
-    tmpdirs+=("$work")
-    cp -R "$chart/." "$work/"
-    repoconfig="$work/.repositories.yaml"
-    usercache="$("$HELM" env HELM_REPOSITORY_CACHE 2>/dev/null || true)"
-    if ! HELM_REPOSITORY_CONFIG="$repoconfig" HELM_REPOSITORY_CACHE="$usercache" \
-      "$HELM" dependency build "$work" >/dev/null 2>&1; then
+  errfile="$(mktemp)"
+  tmpdirs+=("$errfile")
+  "$PYTHON" "$RENDERER" check "$chart" --release test >/dev/null 2>"$errfile"
+  status=$?
+  case "$status" in
+    0)
+      checked=$((checked + 1))
+      continue
+      ;;
+    3)
       echo "SKIP $rel (helm dependency build failed)" >&2
       unbuilt=1
       continue
-    fi
-  fi
-
-  errfile="$(mktemp)"
-  tmpdirs+=("$errfile")
-  if ! "$HELM" lint "$work" -f "$chart/values.yaml" >"$errfile" 2>&1; then
-    fail "$rel" "helm lint" "$errfile"
-    continue
-  fi
-  if ! "$HELM" template test "$work" -f "$chart/values.yaml" >"$errfile" 2>&1; then
-    fail "$rel" "helm template" "$errfile"
-    continue
-  fi
-  checked=$((checked + 1))
+      ;;
+    *)
+      fail "$rel" "$(head -n1 "$errfile")" "$errfile"
+      continue
+      ;;
+  esac
 done < <(find "$ROOT/cluster/helm" -name Chart.yaml | sort)
 
 echo "checked: $checked charts"
