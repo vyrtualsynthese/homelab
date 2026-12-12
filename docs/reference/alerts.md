@@ -218,7 +218,7 @@ it was written with, confirmed by the first read-back):**
 | `SecurityStackBlind` | the exporter stale or a family gone, the AppSec scrape gone, an agent pod not ready, or no access-log line in 10 minutes (`noDataState: Alerting`) | 5m | critical | inactive |
 | `SecurityBouncerStalled` | the bouncer's decision-stream requests flat for 10 minutes | 5m | critical | inactive |
 | `SecurityCapiLanBan` | a CAPI decision overlaps an entry in the `homelab-lan` allowlist, or the list is not 8 entries | 5m | critical | inactive |
-| `SecurityHeartbeatStalled` | a machine's heartbeat older than 5 minutes (live pods only), or no CAPI pull for 2.5 h | 5m | critical | inactive |
+| `SecurityHeartbeatStalled` | a machine's heartbeat older than 5 minutes (live pods only), or no CAPI pull for 2.5 h once the LAPI pod is that old | 5m | critical | inactive |
 | `PiholeRateLimitSustained` | a client rate-limited by an edge Pi for at least 10 s in the last 5 min (Loki, `{job="pihole-ftl"}`) | 1m | warning | inactive |
 | `PiholeRateLimitRepeated` | the same stream, at least three rate-limit lines for one client in 5 min | 1m | warning | inactive |
 | `PiholeClientRateHigh` | a client averaging more than 5000 queries/min on one edge Pi — half the 10000 limit — from the Pi's FTL database through the node-exporter textfile (`pihole_client_queries_per_minute`, 2026-12-11, card #1450) | 2m | warning | inactive |
@@ -888,7 +888,7 @@ check.
 | `SecurityExposureDrift` | the exporter's three posture gauges | expected 0 ungated, 9 public hosts, 7 privileged controllers. Those two numbers are literals in the rule, in Grafana's database, and the readable copy is `cluster/helm/monitoring/grafana/export/security/rules.json`; the route count is published but not compared |
 | `SecurityStackBlind` | the exporter's age, four families, the AppSec component's scrape, the `crowdsec-agent` DaemonSet's ready count, and the access-log count | ten minutes — no ten-minute window has ever held zero lines |
 | `SecurityBouncerStalled` | `rate(cs_lapi_bouncer_requests_total[10m])`, Prometheus | 0.1 req/s is the normal poll, one every 10 s; zero across ten minutes is a dead stream, not a quiet one |
-| `SecurityHeartbeatStalled` | `time() - cs_machines_last_heartbeat_timestamp` for machines whose pod is running, or `time() - cs_capi_last_pull_timestamp{type="lapi"}` | agents heartbeat every few seconds, so five minutes is a stopped process, not a slow one; the CAPI pull runs every 2 h, so 2.5 h is a missed one |
+| `SecurityHeartbeatStalled` | `time() - cs_machines_last_heartbeat_timestamp` for machines whose pod is running, or `time() - cs_capi_last_pull_timestamp{type="lapi"}`, gated by the LAPI pod's age | agents heartbeat every few seconds, so five minutes is a stopped process, not a slow one; the CAPI pull runs every 2 h, so 2.5 h is a missed one, and a restarted LAPI reports `0` until its first pull |
 | `SecurityCapiLanBan` | `homelab_crowdsec_capi_guarded_decisions`, or `homelab_crowdsec_allowlist_items{allowlist="homelab-lan"}`, both from the security exporter's LAPI read | the count is compared with 0 and the size with 8 — the list's measured size on 2026-12-11; both comparisons are `bool` so a missing list (0) fires instead of returning 0 |
 
 **`SecurityBouncerStalled`** (2026-11-26) is the half `SecurityStackBlind` cannot see. The bouncer's
@@ -914,7 +914,13 @@ counts only machines whose pod is actually running, with the web UI's and the LA
 by name because their machine names are not their pod names; a leftover entry therefore cannot page
 once per deploy. The second half is `time() - cs_capi_last_pull_timestamp{type="lapi"} > 9000`: the
 pull runs on a fixed two-hour cycle, measured at nine pulls over three days between 7199.8 and 7200.3
-seconds, so 2.5 h is a missed pull rather than a slow one. Both halves keep a `machine` label — the
+seconds, so 2.5 h is a missed pull rather than a slow one. A freshly started LAPI reports `0` for
+that timestamp, not the database's real last pull: on 2026-12-12 a restart at 21:36 skipped the pull
+(its last one was 20:38, under the 1h30 skip) and scheduled the next for 23:33, and the rule fired at
+21:42 because `time() - 0` is never small. The term therefore keeps a zero sample only while the pod
+is under 2.5 h old — `time() - kube_pod_start_time{pod=~"crowdsec-lapi.*"} > 9000` — and reads a set
+timestamp unguarded; a process that still has not pulled after 2.5 h is the missed pull this half
+exists for. Both halves keep a `machine` label — the
 CAPI term is relabelled `CAPI pull` — so the message names which one stopped. `for: 5m` and
 `noDataState: OK`: a family that disappears is `SecurityStackBlind`'s case, and the runbook is
 [`runbooks/crowdsec.md`](../runbooks/crowdsec.md).
