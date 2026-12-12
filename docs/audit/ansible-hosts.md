@@ -107,7 +107,8 @@ never prunes. The numbers and the procedure are in
 
 Wildcard DNS is in code: `templates/runners/02-my-wildcard-dns.conf` maps `livebox.local`,
 `kub.local` → 192.168.1.46, `rbp0.local` → .22, `rbp1.local` → .38,
-`kub.home.ashudev.com` → 192.168.1.46, `local-ttl=86400`.
+`kub.home.ashudev.com` → 192.168.1.46, `local-ttl=86400` (lowered to `300` on
+2026-12-12, card #613: a day-long cache stranded clients across a move).
 
 **Not in code**: DNS upstreams, WireGuard peers and keys, Pi-hole admin password. They live in
 gitignored `.env` files and host-local `./config` directories.
