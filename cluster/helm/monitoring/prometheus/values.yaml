@@ -84,7 +84,7 @@ prometheus:
         memory: 2Gi
     image:
       repository: quay.io/prometheus/prometheus
-      tag: v3.16.0
+      tag: v3.17.0
     # The query API authenticates callers itself, through Prometheus's own
     # `--web.config.file`. A Traefik gate would not do: `lan-only` admits the
     # pod network, so a credential on the route leaves `/api/v1/*` open to every
