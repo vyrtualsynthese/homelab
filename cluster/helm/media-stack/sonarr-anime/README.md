@@ -76,9 +76,13 @@ The `exportarr` sidecar listens on 9707 and is scraped by pod annotation
 drift from the port Sonarr listens on. The metrics port is deliberately not on the Service:
 Prometheus scrapes the pod IP.
 
-If the target answers HTTP 500, exportarr is passing Sonarr's 401 through: the `secret` key in the
-`sonarr-anime` Secret is stale, not the chart. Replace it with the API key from Sonarr's settings; a
-missing or wrong key is the one failure this sidecar cannot report any other way.
+A target that answers HTTP 500 is exportarr relaying a failed call to Sonarr, and there are two
+causes. `401` in the log means the `secret` key in the `sonarr-anime` Secret is stale: replace it with the
+API key from Sonarr's settings. `dial tcp …:8989: connect: connection refused` means Sonarr itself is
+not listening, which in this cluster usually means its process is being restarted under `s6`; the
+form that bit here was Ubuntu 26.04's AppArmor denial (see [the upgrade
+runbook](../../../../docs/runbooks/ubuntu-upgrade.md)). Check `/api/v1/targets` for `lastError`, then
+`kubectl -n media-stack logs <pod> -c sonarr`.
 
 ## Upgrading and rolling back
 
