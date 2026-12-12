@@ -116,14 +116,17 @@ the same four commands have to run from a shell whose key the nodes accept.
 ## What this decides
 
 - Phone resolver is a Pi-hole, Private DNS off or automatic → the phone is fixed by this change.
-- Phone resolver is the Livebox → the rename still ships (decided 2026-11-27); the phone stays
-  unverified until card 894 hands out the Pi-holes, or the operator sets a static DNS on the phone.
+- Phone resolver is the Livebox → the phone is fixed once the lease reaches it, and it does: the
+  Livebox's `default` pool hands `192.168.1.22` and `192.168.1.38` (read 2026-12-13, in
+  [the Livebox record](livebox-2026-11-26.md#the-dns-the-box-hands-its-clients)), so a house client
+  reaches a Pi-hole without a static setting.
 - Private DNS names a hostname → it overrides the network and must be turned off for the gate to
   pass.
 - A node still names a public resolver → `ansible/roles/resolver` runs against it in Task 10.
 
 The first branch is the one that holds: the phone resolves through a Pi-hole with Private DNS off, so
-the rename fixes it, and card 894 is about handing out both Pi-holes rather than about this device.
+the rename fixes it. Card 894 read the pool on 2026-12-13 and it names both Pis, `.22` first and `.38`
+second, so the lease option is no longer a guess.
 
 ## What this record does not cover
 
@@ -131,10 +134,11 @@ the rename fixes it, and card 894 is about handing out both Pi-holes rather than
   2026-11-27; a third device repeats the same decisions, and every app that ships its own trust
   store needs its own copy of the root. Neither phone's static-or-DHCP lease was read.
 - **The four nodes' resolvers.** `ssh` was refused; the files were not read.
-- **What the DHCP lease hands out.** That the Livebox's own resolver has no internal names does not
-  say which DNS server it puts in the lease. The phone resolving `kub.internal` is evidence that the
-  lease or that client's static setting reaches a Pi-hole, but the lease option itself was not read
-  on 2026-11-27.
+- **What the DHCP lease hands out at the read.** That the Livebox's own resolver has no internal names
+  does not say which DNS server it puts in a lease, and the option was not read on 2026-11-27. It was
+  read on 2026-12-13 — both Pi-holes, `.22` then `.38` — in
+  [the Livebox record](livebox-2026-11-26.md#the-dns-the-box-hands-its-clients), which is later than
+  this record's own date.
 - **Any other name.** `grafana.kub.local` and the bare `kub.internal` are the two that were asked;
   the rest of the zone is assumed to behave alike because it is written the same way, not because
   it was queried.
