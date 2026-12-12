@@ -196,6 +196,11 @@ before it passes on a tree the pull request will not carry. That is how a `docs/
 `decisions/README.md` outlived the move to the handbook by one handover. The procedure is
 [`docs/running-it/ship-a-change.md`](docs/running-it/ship-a-change.md#branch-then-the-local-checks).
 
+`hack/check-all.sh` is the gate in one command: it runs the steps below concurrently and prints one
+line per step, so a run costs its slowest step rather than their sum (about a minute on a 28-core box,
+against seven serially). The individual commands are kept below because each is also run alone while
+working on its own subject.
+
 Render every self-contained chart:
 
 ```bash
@@ -252,6 +257,10 @@ Run the `hack/` checker suite (its dependencies are declared in `hack/tests/requ
 ```bash
 uv run --with-requirements hack/tests/requirements.txt python -m pytest -q hack/tests
 ```
+
+`hack/tests/pytest.ini` runs it on every core through `pytest-xdist`, which is why that dependency is
+declared. The docs-builder module is pinned to one worker with `xdist_group`: its class builds one
+served tree in `setUpClass` and its tests add pages to it, so they cannot be split.
 
 ## 7. Known issues
 

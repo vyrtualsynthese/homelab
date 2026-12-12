@@ -1,4 +1,7 @@
+import os
 import pathlib
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -16,7 +19,7 @@ FIXTURE_CHART = (
 
 class RenderChartTests(unittest.TestCase):
     def test_a_fixture_chart_renders_the_route_it_declares(self):
-        manifest = route_inventory.render_chart(FIXTURE_CHART)
+        manifest = route_inventory.render_chart(FIXTURE_CHART, cache=False)
         self.assertIn("Host(`fixture.kub.local`)", manifest)
 
     def test_a_missing_dependency_is_a_build_failure(self):
@@ -28,7 +31,7 @@ class RenderChartTests(unittest.TestCase):
                 encoding="utf-8",
             )
             with self.assertRaises(route_inventory.RenderError) as caught:
-                route_inventory.render_chart(chart)
+                route_inventory.render_chart(chart, cache=False)
         finally:
             import shutil
 
@@ -49,13 +52,69 @@ class RenderChartTests(unittest.TestCase):
                 route_inventory, "_private_repo_env", side_effect=RuntimeError("setup failed")
             ):
                 with self.assertRaises(RuntimeError):
-                    route_inventory.render_chart(chart)
+                    route_inventory.render_chart(chart, cache=False)
             after = set(pathlib.Path(tempfile.gettempdir()).glob("route-inventory-*"))
         finally:
             import shutil
 
             shutil.rmtree(chart, ignore_errors=True)
         self.assertEqual(after - before, set())
+
+
+class RenderCacheTests(unittest.TestCase):
+    """The cache is what lets three checks share one render; it must not outlive its input."""
+
+    def setUp(self):
+        self.cache = pathlib.Path(tempfile.mkdtemp(prefix="render-cache-"))
+        self.addCleanup(shutil.rmtree, self.cache, True)
+        self.env = mock.patch.dict(
+            os.environ, {route_inventory.CACHE_ENV: str(self.cache)}
+        )
+        self.env.start()
+        self.addCleanup(self.env.stop)
+        route_inventory._helm_version.cache_clear()
+        self.addCleanup(route_inventory._helm_version.cache_clear)
+        self.templates: list[list[str]] = []
+        self.run = mock.patch.object(
+            route_inventory.subprocess, "run", side_effect=self.fake_run
+        )
+        self.run.start()
+        self.addCleanup(self.run.stop)
+
+    def fake_run(self, argv, **kwargs):
+        if argv[1:3] == ["version", "--short"]:
+            return subprocess.CompletedProcess(argv, 0, "v3.7.19", "")
+        if len(argv) > 1 and argv[1] == "template":
+            self.templates.append(list(argv))
+            return subprocess.CompletedProcess(
+                argv, 0, f"kind: ConfigMap # render {len(self.templates)}\n", ""
+            )
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    def test_a_second_render_is_answered_from_the_cache(self):
+        first = route_inventory.render_chart(FIXTURE_CHART)
+        second = route_inventory.render_chart(FIXTURE_CHART)
+        self.assertEqual(first, second)
+        self.assertEqual(len(self.templates), 1)
+        self.assertEqual(
+            len(list((self.cache / "manifests").glob("*.yaml"))), 1
+        )
+
+    def test_editing_a_chart_file_renders_again(self):
+        chart = self.cache / "chart"
+        shutil.copytree(FIXTURE_CHART, chart)
+        route_inventory.render_chart(chart)
+        with (chart / "values.yaml").open("a", encoding="utf-8") as values:
+            values.write("\n# a change the cache must notice\n")
+        route_inventory.render_chart(chart)
+        self.assertEqual(len(self.templates), 2)
+
+    def test_the_cache_can_be_turned_off(self):
+        os.environ[route_inventory.CACHE_ENV] = "off"
+        route_inventory.render_chart(FIXTURE_CHART)
+        route_inventory.render_chart(FIXTURE_CHART)
+        self.assertEqual(len(self.templates), 2)
+        self.assertFalse((self.cache / "manifests").exists())
 
 
 if __name__ == "__main__":

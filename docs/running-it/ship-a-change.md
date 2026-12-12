@@ -7,7 +7,7 @@
 > **Use it when** you are changing a chart, a value, a route or a secret and want it on the cluster ·
 > **Verified** 2026-12-12 · **Kind:** how-to
 >
-> **Sources** `AGENTS.md` §2 and §6, `hack/check-charts.sh`, `cluster/argocd/projects/`
+> **Sources** `AGENTS.md` §2 and §6, `hack/check-all.sh`, `hack/check-charts.sh`, `cluster/argocd/projects/`
 
 The commit's journey is [gitops.md](../how-it-works/gitops.md); this page is the doing.
 
@@ -71,18 +71,33 @@ treat `lint` and `template` as the gate, or fetch it from
 `github.com/yannh/kubeconform/releases`. A chart with `dependencies:` and no `charts/` needs
 `helm dependency build` first.
 
-Then, from the repo root:
+Then, from the repo root, run the gate. It is one command, and the steps run side by side:
+
+```bash
+hack/check-all.sh               # every step below, concurrently
+```
 
 ```bash
 hack/check-charts.sh            # helm lint and helm template on every chart
 hack/check-exposure.sh          # a non-public route must keep its LAN gate
+hack/check-docs.sh              # generated pages, links, nav, banners, secrets
 hack/check-config-keys.sh       # a config key must exist in the pinned chart's schema
-python3 hack/check_docs_links.py   # when docs change
 uv run --with-requirements hack/tests/requirements.txt python -m pytest -q hack/tests
 ```
 
+`check-all.sh` prints one line per step and quotes the log of any that failed; a run costs its
+slowest step, about a minute on this box against seven serially. The individual commands are here
+because each is also run alone while working on its own subject, and `--only <step>` limits
+`check-all.sh` to one of them.
+
+Two things make the steps cheap. The chart renderers share one cache
+(`~/.cache/homelab/chart-render`, keyed by a digest of the chart and the Helm version, disabled with
+`HOMELAB_RENDER_CACHE=off`), so a dependency build and a render are done once per change rather than
+once per check. The checker suite runs on every core (`hack/tests/pytest.ini`, through
+`pytest-xdist`); its dependencies are declared beside it in `hack/tests/requirements.txt`.
+
 The exposure check is the gate. The last command runs the checker suite against the fixtures under
-`hack/tests/`; its dependencies are declared in `hack/tests/requirements.txt`.
+`hack/tests/`.
 
 The chart contract is [charts/README.md](../charts/README.md#checking-a-chart-against-this-list).
 

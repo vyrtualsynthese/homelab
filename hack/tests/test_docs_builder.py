@@ -31,6 +31,14 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import pytest
+
+# `DocsBuilderTest` builds one served tree in `setUpClass` and its tests add pages
+# to it, so they must run in order and in one worker. Without this the marker-less
+# distribution splits the class across processes and a test reads a tree another
+# test built.
+pytestmark = pytest.mark.xdist_group("docs-builder")
+
 ROOT = Path(__file__).resolve().parents[2]
 BUILDER = ROOT / "cluster/helm/docs-site/files/build.py"
 

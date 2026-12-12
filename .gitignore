@@ -68,6 +68,9 @@ cluster/helm/security/*/Chart.lock
 __pycache__/
 *.pyc
 
+# pytest's own cache, written beside the suite's config
+.pytest_cache/
+
 # Superpowers execution workspace (ledger, briefs, review packages)
 .superpowers/
 
