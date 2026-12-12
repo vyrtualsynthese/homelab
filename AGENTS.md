@@ -285,7 +285,9 @@ are in `docs/superpowers/plans/`.
    `docs/runbooks/restore.md` holds four read-only restores: the PostgreSQL dumps, Sonarr's database
    and a Syncthing file on 2026-11-21, and all four repositories read from a laptop with no cluster at
    all on 2026-11-22. On 2026-11-22 Sonarr's claim was also put back onto its live volume and served
-   from the restored database, 32 seconds down. The etcd rehearsal is still untried.
+   from the restored database, 32 seconds down. An etcd snapshot has also been restored into a
+   throwaway cluster — on `v1.31.14` on 2026-11-22, and twice on `v1.36.6` on 2026-11-26 — but only
+   as a single member; rejoining the other control-plane servers has not been rehearsed.
    The old paths remain broken and are not used: the k3s script dumps a SQLite file on an etcd cluster,
    the NAS script backs up a MinIO path deleted in July 2024. See `docs/audit/ansible-hosts.md`.
 4. **Longhorn is gone, and its dead are buried (resolved 2026-11-19).** The driver, its
@@ -324,8 +326,10 @@ are in `docs/superpowers/plans/`.
 
 **Chart defects**
 
-8. `media-stack/sonarr/templates/deployment.yaml:77`: exportarr `URL` uses port `7878`; Sonarr listens
-   on `8989` (`sonarr-anime` has it right).
+8. **Resolved 2026-11-19:** the Sonarr exportarr sidecar's `URL` is built, not typed — a loopback
+   address and the container port the app listens on (`app.containerPort`, which follows
+   `service.port`, 8989) — so it cannot name a port Sonarr does not serve. The old chart typed
+   `7878`; `sonarr-anime` was always right. Both `*arr` sidecars moved onto loopback on 2026-12-11.
 9. **Resolved 2026-11-21, applied:** `infrastructure/traefik/traefik-config.yaml` parses again and
    the release moved off it: it is on chart `42.4.1` / Traefik `3.7.19` since the same day, with the
    v3 procedure in [`docs/runbooks/traefik-release.md`](docs/runbooks/traefik-release.md). The
