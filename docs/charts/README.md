@@ -85,7 +85,10 @@ A chart that pins no versioned tag states why on an `# appVersion-check: exempt 
 | `platform/traefik-gate` | runs no image; its `appVersion` names the Traefik release the middlewares target |
 
 `hack/check-app-version.sh` enforces all of this, and it is the check to run after an image bump:
-Renovate moves `image.tag` and cannot move `appVersion`.
+Renovate moves `image.tag` and cannot move `appVersion`. The table above is read back by
+`hack/check_docs.py` (`--only appversion`), in both directions: an annotated chart with no row, and a
+row whose chart no longer carries the line, both fail `hack/check-docs.sh`. The count word in the
+sentence above the table is compared with the rows for the same reason — it drifted with them once.
 
 ### How configuration reaches the app
 

@@ -5,6 +5,7 @@ Each check returns a list of `"<path>: <message>"` problems:
     references   every `docs/*.md` path cited anywhere in the repository exists
     nav          every page under `docs/` is in `mkdocs.yml`, and every entry resolves
     catalogue    the applications table names exactly the live Applications
+    appversion   the appVersion exemption table names exactly the annotated charts
     secrets      no page holds a secret value
     banner       a page this change touches opens with its five-line banner
     tls-http     no recipe calls a host the routes page serves over TLS as `http://`
@@ -157,6 +158,76 @@ def catalogue_problems(root: pathlib.Path) -> list[str]:
     applications = _application_names(root)
     problems = [f"{CATALOGUE}: row `{name}` has no Application" for name in sorted(rows - applications)]
     problems += [f"{CATALOGUE}: Application `{name}` has no row" for name in sorted(applications - rows)]
+    return problems
+
+
+CHARTS_PAGE = "docs/charts/README.md"
+EXEMPTION_HEADER = "| Chart | Why the check does not read it |"
+EXEMPTION_RE = re.compile(r"(?m)^[ \t]*#[ \t]*appVersion-check:[ \t]*exempt[ \t]*[—-]")
+COUNT_RE = re.compile(r"\b([A-Za-z]+) do:\s*$")
+NUMBER_WORDS = {
+    word: number
+    for number, word in enumerate(
+        "zero one two three four five six seven eight nine ten eleven twelve "
+        "thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty".split()
+    )
+}
+
+
+def _annotated_charts(root: pathlib.Path) -> set[str]:
+    """The charts that carry the exemption line, as paths relative to `cluster/helm`."""
+    charts = root / "cluster" / "helm"
+    found: set[str] = set()
+    for path in sorted(charts.rglob("Chart.yaml")):
+        try:
+            text = path.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        if EXEMPTION_RE.search(text):
+            found.add(path.parent.relative_to(charts).as_posix())
+    return found
+
+
+def appversion_problems(root: pathlib.Path) -> list[str]:
+    """The exemption table and the charts carrying the annotation name the same set, in both directions.
+
+    The table is a reference a reader acts on, and it drifted for two weeks: `platform/network-policy`
+    gained the line and the table kept its old row count. `hack/check-app-version.sh` knows the true
+    set on every run, but nothing read the page back; this check does. The count word in the sentence
+    above the table is read too, because it is derived from the rows and drifted with them.
+    """
+    page = root / CHARTS_PAGE
+    if not page.is_file():
+        return []
+    lines = page.read_text(encoding="utf-8").splitlines()
+    header = next((index for index, line in enumerate(lines) if line.strip() == EXEMPTION_HEADER), None)
+    if header is None:
+        return [f"{CHARTS_PAGE}: no `{EXEMPTION_HEADER}` table"]
+
+    rows: set[str] = set()
+    for line in lines[header + 1 :]:
+        if not line.startswith("|"):
+            break
+        match = ROW_RE.match(line)
+        if match:
+            rows.add(match.group(1))
+
+    annotated = _annotated_charts(root)
+    problems = [
+        f"{CHARTS_PAGE}: chart `{chart}` carries the annotation and has no row"
+        for chart in sorted(annotated - rows)
+    ]
+    problems += [
+        f"{CHARTS_PAGE}: row `{row}` names a chart with no annotation"
+        for row in sorted(rows - annotated)
+    ]
+
+    sentence = next((line for line in reversed(lines[:header]) if line.strip()), "")
+    match = COUNT_RE.search(sentence)
+    if match and match.group(1).lower() in NUMBER_WORDS:
+        stated = match.group(1)
+        if NUMBER_WORDS[stated.lower()] != len(rows):
+            problems.append(f"{CHARTS_PAGE}: `{stated} do` against {len(rows)} rows")
     return problems
 
 
@@ -341,6 +412,7 @@ CHECKS = {
     "references": reference_problems,
     "nav": nav_problems,
     "catalogue": catalogue_problems,
+    "appversion": appversion_problems,
     "secrets": secret_problems,
     "tls-http": tls_http_problems,
 }

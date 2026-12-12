@@ -120,6 +120,86 @@ class CatalogueTests(unittest.TestCase):
             )
 
 
+EXEMPTION_PAGE = """# Charts
+
+A chart that pins no versioned tag states why on a line in `Chart.yaml`. Two do:
+
+| Chart | Why the check does not read it |
+|---|---|
+| `argocd` | the controller image belongs to a dependency |
+| `platform/network-policy` | renders `NetworkPolicy` objects only |
+
+`hack/check-app-version.sh` enforces this.
+"""
+
+ANNOTATED = "appVersion: 0.0.0\n# appVersion-check: exempt — a reason\n"
+
+
+class AppVersionTableTests(unittest.TestCase):
+    def test_a_table_that_agrees_with_the_charts_passes(self):
+        with temp_tree(
+            {
+                "cluster/helm/argocd/Chart.yaml": ANNOTATED,
+                "cluster/helm/platform/network-policy/Chart.yaml": ANNOTATED,
+                "docs/charts/README.md": EXEMPTION_PAGE,
+            }
+        ) as root:
+            self.assertEqual(check_docs.appversion_problems(root), [])
+
+    def test_an_annotated_chart_with_no_row_is_reported(self):
+        with temp_tree(
+            {
+                "cluster/helm/argocd/Chart.yaml": ANNOTATED,
+                "cluster/helm/platform/network-policy/Chart.yaml": ANNOTATED,
+                "cluster/helm/docs-site/Chart.yaml": ANNOTATED,
+                "docs/charts/README.md": EXEMPTION_PAGE,
+            }
+        ) as root:
+            self.assertEqual(
+                check_docs.appversion_problems(root),
+                ["docs/charts/README.md: chart `docs-site` carries the annotation and has no row"],
+            )
+
+    def test_a_row_with_no_annotation_is_reported(self):
+        page = EXEMPTION_PAGE.replace("Two do:", "Three do:").replace(
+            "| `platform/network-policy` | renders `NetworkPolicy` objects only |\n",
+            "| `platform/network-policy` | renders `NetworkPolicy` objects only |\n"
+            "| `docs-site` | gone |\n",
+        )
+        with temp_tree(
+            {
+                "cluster/helm/argocd/Chart.yaml": ANNOTATED,
+                "cluster/helm/platform/network-policy/Chart.yaml": ANNOTATED,
+                "docs/charts/README.md": page,
+            }
+        ) as root:
+            self.assertEqual(
+                check_docs.appversion_problems(root),
+                ["docs/charts/README.md: row `docs-site` names a chart with no annotation"],
+            )
+
+    def test_a_count_word_that_disagrees_is_reported(self):
+        page = EXEMPTION_PAGE.replace("Two do:", "Five do:")
+        with temp_tree(
+            {
+                "cluster/helm/argocd/Chart.yaml": ANNOTATED,
+                "cluster/helm/platform/network-policy/Chart.yaml": ANNOTATED,
+                "docs/charts/README.md": page,
+            }
+        ) as root:
+            self.assertEqual(
+                check_docs.appversion_problems(root),
+                ["docs/charts/README.md: `Five do` against 2 rows"],
+            )
+
+    def test_a_page_with_no_exemption_table_is_reported(self):
+        with temp_tree({"docs/charts/README.md": "# Charts\n\nNothing here.\n"}) as root:
+            self.assertEqual(
+                check_docs.appversion_problems(root),
+                ["docs/charts/README.md: no `| Chart | Why the check does not read it |` table"],
+            )
+
+
 class SecretsTests(unittest.TestCase):
     def test_a_private_key_block_is_reported(self):
         with temp_tree({"docs/a.md": "-----BEGIN OPENSSH PRIVATE KEY-----\n"}) as root:
