@@ -214,6 +214,15 @@ stopped at switch-root and never restarted. `hosts-pi.sh verify` now names the s
 
 **6. Put the stack back, then let the script install the engine and own its files.**
 
+**The first `sudo` below has no password to give.** Step 4's `user-data` sets `lock_passwd: true`, so a
+fresh image answers `passwd -S vronteix` with `L` and `sudo` refuses before the first line runs.
+`verify` names the same state from now on — `DIFFERS the vronteix account has no usable password` —
+where every earlier run passed; that is the 2026-07-27 → 2026-12-12 state both Pis were in. Get a root
+shell first by one of the three routes in step 8 (the shared copy's `ansible` grant, the offline disk,
+or the console), then set the vault's `sudo <host>` entry — one per host, card #1588 — with
+`sudo passwd vronteix`, and keep it: `%admins` is gone, so `sudo` asks for it from then on. It is set
+by hand because the boot partition is plain FAT. `verify` reads the status only, never a value.
+
 ```bash
 scp -r ansible vronteix@<host>:~/hosts          # a fresh image has no checkout
 sudo mkdir -p /home/vronteix/dockers
@@ -312,14 +321,8 @@ names any of it that comes back. `setup` also writes `/etc/sudoers.d/00-homelab-
 grant is absent, and `verify` names that file and the missing `ansible` account. **After `setup`,
 `sudo` on a Pi asks for `vronteix`'s password**: the `%admins` grant is gone and the `ansible` account
 does not exist until step 8 creates it — the `verify` after step 8 is the one whose exit code counts.
-
-That prompt has nothing to satisfy on a fresh image: step 4's `user-data` sets `lock_passwd: true`, so
-`passwd -S vronteix` answers `L` and `verify` now names it — `DIFFERS the vronteix account has no usable
-password` — where every earlier run passed. That is the 2026-07-27 → 2026-12-12 state both Pis were in.
-The value is the vault's `sudo <host>` entry (one per host, card #1588), and it is
-set by hand because the boot partition is plain FAT: one route from step 8 — the offline disk's
-`ansible` grant, or the console — is what gets a root shell first, then `sudo passwd vronteix`. `verify`
-reads the status only, never a value.
+That account's password is the one this step's opening note sets, so the run that follows answers the
+prompt.
 
 A fresh image also has no container runtime, and `setup` installs that too: `docker-ce`, `docker-ce-cli`,
 `containerd.io` and `docker-compose-plugin` from Docker's own repository, then `vronteix` into the `docker`
@@ -381,8 +384,8 @@ says so. Three routes, in the order to try them:
    `ansible ALL=(ALL) NOPASSWD: ALL` line at `/etc/sudoers.d/00-homelab-automation` mode `0440`. The layer
    then reports no drift for the account, because the content is the role's own.
 3. **The console**, for a host with no route at all: set `vronteix` the password its vault entry holds —
-   `sudo <host>`, the same value `verify` expects to see — and keep it, because `sudo` needs it from
-   then on. The first playbook then runs with `-K`.
+   `sudo <host>`, the account `verify` expects to find usable — and keep it, because `sudo` needs it
+   from then on. The first playbook then runs with `-K`.
 
 ```bash
 cd ansible
