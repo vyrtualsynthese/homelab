@@ -3383,7 +3383,13 @@ def test_the_two_vpn_scripts_read_the_stack_path_from_one_place():
 SYSTEMCTL_STUB = """#!/bin/bash
 printf '%s\\n' "$*" >> "$SYSTEMCTL_LOG"
 case "$1" in
-  is-enabled) exit 0 ;;
+  is-enabled)
+    for unit in ${UNITS_RUNTIME:-}; do
+      [ "$unit" = "$2" ] && { echo enabled-runtime; exit 0; }
+    done
+    echo enabled
+    exit 0
+    ;;
   is-active)
     for unit in ${UNITS_INACTIVE:-}; do
       [ "$unit" = "$3" ] && exit 3
@@ -3395,10 +3401,11 @@ exit 0
 """
 
 
-def unit_state(tmp_path, *, inactive=()):
+def unit_state(tmp_path, *, inactive=(), runtime=()):
     """The environment that stands a recorder in for systemctl, the seam
     PI_SYSTEMCTL gives the unit checks. Every unit answers enabled; the ones
-    named in `inactive` answer the way a stopped unit does, exit 3."""
+    named in `inactive` answer the way a stopped unit does, exit 3, and the ones
+    in `runtime` answer `enabled-runtime`, which is enabled only until a reboot."""
     bindir = tmp_path / "unit-bin"
     bindir.mkdir(exist_ok=True)
     stub = bindir / "systemctl"
@@ -3408,7 +3415,28 @@ def unit_state(tmp_path, *, inactive=()):
         "PI_SYSTEMCTL": str(stub),
         "SYSTEMCTL_LOG": str(tmp_path / "systemctl.log"),
         "UNITS_INACTIVE": " ".join(inactive),
+        "UNITS_RUNTIME": " ".join(runtime),
     }
+
+
+def test_a_timer_enabled_only_until_the_next_boot_is_named(tmp_path):
+    """`is-enabled` exits 0 for `enabled-runtime` too: the unit was armed by
+    `enable --now --runtime` and is gone after a reboot, which is the failure the
+    check exists for. The printed state decides, not the exit code."""
+    root = tmp_path / "pi"
+    _pi_fixture(root)
+    assert run("setup", "rbp1", root=root).returncode == 0
+    out = run(
+        "verify",
+        "rbp1",
+        root=root,
+        env=unit_state(tmp_path, runtime=["wg-vpn-sync.timer"]),
+    )
+    assert out.returncode == 1
+    assert (
+        "DIFFERS the sync timer is not enabled (systemd says 'enabled-runtime')"
+        in out.stdout
+    ), out.stdout
 
 
 def test_an_enabled_but_stopped_snapshot_timer_is_named(tmp_path):
