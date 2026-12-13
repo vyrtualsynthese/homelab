@@ -115,7 +115,7 @@ if [ "${1:-}" = "--redact" ]; then
 fi
 
 if [ "${1:-}" = "--help" ] || [ "${1:-}" = "-h" ]; then
-  sed -n '2,17p' "${BASH_SOURCE[0]}"
+  awk 'NR > 1 && /^#/ { print; next } NR > 1 { exit }' "${BASH_SOURCE[0]}"
   exit 0
 fi
 
