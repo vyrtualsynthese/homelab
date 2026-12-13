@@ -6,10 +6,10 @@
 #   hack/check-all.sh --base main      # if the branch was cut from main
 #   hack/check-all.sh --only docs      # one step (repeatable)
 #
-# Steps: charts, docs, exposure, app-version, config-keys, private-keys,
+# Steps: charts, pod-labels, docs, exposure, app-version, config-keys, private-keys,
 # api-removals, pytest. Each keeps its own exit status; a failing step's log is
 # printed in full after the summary. The steps only read the tree, so they share
-# it safely; the two chart renderers also share `hack/route_inventory.py`'s cache.
+# it safely; the three chart renderers also share `hack/route_inventory.py`'s cache.
 #
 # Exit: 0 every step passed, 1 a step failed, 2 a name given to --only is not a step.
 set -uo pipefail
@@ -30,6 +30,7 @@ done
 cd "$ROOT"
 
 run_charts() { hack/check-charts.sh; }
+run_pod_labels() { hack/check-pod-labels.sh; }
 run_docs() { hack/check-docs.sh --base "$BASE"; }
 run_exposure() { hack/check-exposure.sh; }
 run_app_version() { hack/check-app-version.sh; }
@@ -40,7 +41,7 @@ run_pytest() {
   uv run --with-requirements hack/tests/requirements.txt python -m pytest -q hack/tests
 }
 
-STEPS=(charts docs exposure app-version config-keys private-keys api-removals pytest)
+STEPS=(charts pod-labels docs exposure app-version config-keys private-keys api-removals pytest)
 
 selected() {
   [ ${#ONLY[@]} -eq 0 ] && return 0

@@ -54,6 +54,10 @@ metadata:
 spec:
   backoffLimit: 1
   template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: authentik
+        app.kubernetes.io/instance: {{ .Release.Name }}
     spec:
       serviceAccountName: authentik-worker-reload
       restartPolicy: Never
