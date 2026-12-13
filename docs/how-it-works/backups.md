@@ -323,7 +323,7 @@ gigabytes over it is a directory that should not be in a row.
    drill, not a job. The log and its machine-readable copy are named in
    [`runbooks/restore.md`](../runbooks/restore.md#the-drill-log).
 
-## The two warnings, and why they do not fail a night
+## The three warnings, and why they do not fail a night
 
 A `sqlite` row whose claim holds no database yet prints `row-warning` and the job carries on
 (case 1), and a row's `exclude` entry that matches nothing prints `exclude-unused` and the job
@@ -331,6 +331,18 @@ carries on as well. Both answer the same question — is this application instal
 this row describing a tree that is no longer there — and both are deliberately not failures: a
 working night must not read as a broken backup, which is what an empty `cache/` on a first night
 would look like.
+
+The third is the `nfs` job's `unreadable path=<tag>` line. `restic` exits 3 when it saved its
+snapshot and some source could not be read, and on those exports that is a permission the job cannot
+fix: every export carries `root_squash` with the application's uid as anonuid (the same line in
+`ansible/roles/nfs/templates/exports.j2` for each), so the
+server checks each read with that uid — a file owned by another uid is unreadable whatever
+capabilities the container holds, because `DAC_OVERRIDE` does not cross NFS. The Syncthing export is
+also a live folder, where a file can vanish between restic's scan and its read. restic names every
+file it could not read in the job's log; failing the night instead would leave the whole stream stale
+over a file it was never going to carry. Every other non-zero exit still fails the job. It is how the
+`nfs` stream stayed stale for a day over two files in the Syncthing `Scans` folder that the export's
+uid could not read, on 2026-12-13.
 
 The unused exclusion is the one that leaves nothing to spot in the snapshot: an excluded path is
 absent whether or not it exists, so the verifier cannot see it. The node job therefore writes the

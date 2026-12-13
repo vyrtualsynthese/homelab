@@ -16,7 +16,13 @@ the four the cluster writes; the two edge repositories are their hosts' to copy.
    an application installed and never started prints `row-warning` and the job carries on, with the
    claim still backed up whole. A database that is present and cannot be staged is the opposite and
    still fails the job, because that is data going unbacked. Decided 2026-11-22 for Plex and Kavita,
-   after the `first-streaming` job of 2026-11-20 failed on exactly those two shapes.
+   after the `first-streaming` job of 2026-11-20 failed on exactly those two shapes. The `nfs` stream
+   tolerates a third, as a warning: `restic` exit 3 means the snapshot was saved and a source could
+   not be read, and on those exports that is a permission the job cannot fix — every one carries
+   `root_squash`, so the server checks each read with the export's anonuid and a file owned by
+   another uid is unreadable whatever capabilities the container holds — with the Syncthing export a
+   live folder besides. The job prints `unreadable path=<tag>` and backs up the rest; every other
+   non-zero exit still fails the night.
 2. **No job initialises a repository.** `restic init` is run once by hand, four times, and never by a
    CronJob: a job that could create a repository could also create an empty one where a lost one used
    to be, and the next night's backup would look healthy. The four mirrors are the same: each is
@@ -60,7 +66,8 @@ the four the cluster writes; the two edge repositories are their hosts' to copy.
    read-only and is what the backup is made of, so a report the verifier could see would have to be
    written into the thing being backed up. The morning check is therefore the log of the previous
    night's job, `kubectl -n backup logs job/<name>`, or the same lines in Loki with
-   `{namespace="backup"} |= "exclude-unused"`.
+   `{namespace="backup"} |= "exclude-unused"` — and `|= "unreadable"` finds the export whose restic
+   run saved a snapshot with a source it could not read.
 6. **`pv:` pins a row that would otherwise be ambiguous.** The local-path provisioner names a directory
    `<pvName>_<namespace>_<claimName>`, and a deleted claim leaves its directory behind. Two rows today
    match two directories for that reason (`pgadmin-config`, `calibre-web-automated-config`); the pin
