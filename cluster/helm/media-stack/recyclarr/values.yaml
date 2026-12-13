@@ -27,7 +27,7 @@ recyclarr:
   image:
     repository: ghcr.io/recyclarr/recyclarr
     # renovate: datasource=docker depName=recyclarr/recyclarr
-    tag: "9.0.0"
+    tag: "9.1.0"
     pullPolicy: IfNotPresent
 
   # The server refuses to start without a key of at least 32 characters. It is
