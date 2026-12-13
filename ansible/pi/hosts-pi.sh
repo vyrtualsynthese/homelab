@@ -2165,6 +2165,75 @@ sync_drift() {
     return "$problems"
 }
 
+# The authority's authorized_keys line is the whole of what the standby may do:
+# one forced `cat` of the snapshot, from the standby's address, with every other
+# option the `restrict` set closes. The line is operator-written, so a host whose
+# line lost one of the three is a shell on the machine that holds every peer's
+# key — and until this check existed, `verify` read only that the file had bytes.
+# It is also the only line that file may hold: `sshd` applies the first one that
+# matches, so a second one is a key the account accepts without saying so.
+sync_auth_keys_drift() {
+    local file="$ROOT$WG_SYNC_AUTH_KEYS" line count opts option problems=0
+    local want_command want_from restrict=0 forced=0 source=0
+    want_command="command=\"/bin/cat $WG_SYNC_DIR/wg-easy.db\""
+    want_from="from=\"$WG_SYNC_STANDBY\""
+
+    line="$(awk 'NF && $1 !~ /^#/ { print; exit }' "$file" 2>/dev/null || true)"
+    # sshd applies the first line that matches the key, so a second line is not
+    # inert: one appended bare line takes over the moment the first stops
+    # matching, or names another key the account never meant to accept.
+    count="$(awk 'NF && $1 !~ /^#/' "$file" 2>/dev/null | wc -l)"
+    if [ "$count" -gt 1 ]; then
+        echo "DIFFERS $file: holds $count key lines, expected the one restricted line"
+        problems=1
+    fi
+    # The options are compared as whole tokens, not as substrings: a `from=`
+    # written in the trailing comment, or a second `command=` earlier on the line
+    # (sshd takes the first one it parses), would satisfy a substring test while
+    # sshd enforced something else. Commas and spaces inside a quoted value are
+    # part of the value, so the cut tracks the quotes.
+    opts="$(awk '
+        {
+            quoted = 0; token = ""
+            for (i = 1; i <= length($0); i++) {
+                c = substr($0, i, 1)
+                if (c == "\"") { quoted = !quoted; token = token c; continue }
+                if (!quoted && (c == "," || c == " ")) {
+                    if (token != "") print token
+                    token = ""
+                    if (c == " ") exit
+                    continue
+                }
+                token = token c
+            }
+        }' <<<"$line")"
+    while IFS= read -r option; do
+        [ -n "$option" ] || continue
+        case "$option" in
+            restrict) restrict=$((restrict + 1)) ;;
+            "$want_command") forced=$((forced + 1)) ;;
+            "$want_from") source=$((source + 1)) ;;
+            *)
+                echo "DIFFERS $file: carries an option the restricted line does not use ($option)"
+                problems=1
+                ;;
+        esac
+    done <<<"$opts"
+    if [ "$restrict" -ne 1 ]; then
+        echo "DIFFERS $file: expected exactly one restrict option, found $restrict"
+        problems=1
+    fi
+    if [ "$forced" -ne 1 ]; then
+        echo "DIFFERS $file: expected exactly one forced command ($want_command), found $forced"
+        problems=1
+    fi
+    if [ "$source" -ne 1 ]; then
+        echo "DIFFERS $file: expected exactly one $want_from, found $source"
+        problems=1
+    fi
+    return "$problems"
+}
+
 # One key pair, two halves, and each host needs one of them: only the standby
 # dials the authority, so only it holds the private key; only the authority
 # accepts that connection, so only it holds the authorized_keys line. Asking a
@@ -2186,6 +2255,8 @@ sync_key_drift() {
     if [ ! -s "$ROOT$file" ]; then
         echo "MISSING $ROOT$file: $what"
         problems=1
+    elif [ "$address" = "$WG_SYNC_AUTHORITY" ]; then
+        sync_auth_keys_drift || problems=1
     fi
     return "$problems"
 }

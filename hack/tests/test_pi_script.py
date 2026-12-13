@@ -770,6 +770,15 @@ def _pi_fixture(root):
     return stack
 
 
+# The line the authority's `wg-sync` account accepts and nothing else: every
+# option `restrict` closes, one forced `cat` of the snapshot, and the standby's
+# address. It is operator-written, which is why `verify` reads it back.
+SYNC_AUTH_LINE = (
+    'restrict,command="/bin/cat /var/lib/wg-easy-sync/wg-easy.db",'
+    'from="192.168.1.38" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5 wg-sync@rbp1\n'
+)
+
+
 def _plant_sync_keys(root):
     """Both halves of the pair, where the operator puts them: the private key the
     standby dials with, and the authorized_keys line the authority accepts. `setup`
@@ -781,7 +790,7 @@ def _plant_sync_keys(root):
     key.write_text("-----BEGIN OPENSSH PRIVATE KEY-----\n")
     keys = root / "var/lib/wg-sync/.ssh/authorized_keys"
     keys.parent.mkdir(parents=True, exist_ok=True)
-    keys.write_text("restrict ssh-ed25519 AAAAC3NzaC1lZDI1NTE5 wg-sync@rbp1\n")
+    keys.write_text(SYNC_AUTH_LINE)
 
 
 CONFIG_FILES = (
@@ -3943,6 +3952,70 @@ def test_the_key_drift_names_the_half_each_host_needs(tmp_path):
         assert out.returncode == 1
         assert f"MISSING {root / missing}" in out.stdout, out.stdout
         assert str(root / present) not in out.stdout
+
+
+def test_verify_names_each_option_an_authorized_keys_line_has_lost(tmp_path):
+    """The line is operator-written and it is the whole of what `wg-sync` may do:
+    one forced `cat`, from the standby, with `restrict` closing the rest. A line
+    that lost one option is a shell on the host that holds every peer's key, and
+    only the option that is gone should be named. The options are read as tokens,
+    so one written into the trailing comment does not stand in for a missing one,
+    and a second line is a key the account accepts without saying so."""
+    root = tmp_path / "rbp0"
+    _pi_fixture(root)
+    assert run("setup", "rbp0", root=root).returncode == 0
+    keys = root / "var/lib/wg-sync/.ssh/authorized_keys"
+    assert keys.read_text() == SYNC_AUTH_LINE
+    assert run("verify", "rbp0", root=root).returncode == 0
+
+    for broken, message in (
+        (
+            SYNC_AUTH_LINE.replace("restrict,", ""),
+            "expected exactly one restrict option, found 0",
+        ),
+        (
+            SYNC_AUTH_LINE.replace(
+                'command="/bin/cat /var/lib/wg-easy-sync/wg-easy.db",', ""
+            ),
+            'expected exactly one forced command '
+            '(command="/bin/cat /var/lib/wg-easy-sync/wg-easy.db"), found 0',
+        ),
+        (
+            SYNC_AUTH_LINE.replace('from="192.168.1.38"', 'from="192.168.1.99"'),
+            'expected exactly one from="192.168.1.38", found 0',
+        ),
+        (
+            SYNC_AUTH_LINE.replace(',from="192.168.1.38"', ""),
+            'expected exactly one from="192.168.1.38", found 0',
+        ),
+        (
+            SYNC_AUTH_LINE + "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5 second@key\n",
+            "holds 2 key lines, expected the one restricted line",
+        ),
+        # The options moved into the trailing comment: a substring test reads
+        # them, sshd does not, so the bare line has to be named as bare.
+        (
+            'restrict ssh-ed25519 AAAAC3NzaC1lZDI1NTE5 wg-sync@rbp1 '
+            'from="192.168.1.38" command="/bin/cat /var/lib/wg-easy-sync/wg-easy.db"\n',
+            "expected exactly one forced command",
+        ),
+        # sshd runs the first `command=` it parses, so a second one is a forced
+        # command that is not the snapshot's, whatever else the line carries.
+        (
+            'command="/bin/cat /etc/passwd",restrict,'
+            'command="/bin/cat /var/lib/wg-easy-sync/wg-easy.db",'
+            'from="192.168.1.38" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5 wg-sync@rbp1\n',
+            'carries an option the restricted line does not use '
+            '(command="/bin/cat /etc/passwd")',
+        ),
+    ):
+        keys.write_text(broken)
+        out = run("verify", "rbp0", root=root)
+        assert out.returncode == 1, broken
+        assert f"DIFFERS {keys}: {message}" in out.stdout, out.stdout
+
+    keys.write_text(SYNC_AUTH_LINE)
+    assert run("verify", "rbp0", root=root).returncode == 0
 
 
 def test_the_authority_carries_no_sync_timer(tmp_path):
