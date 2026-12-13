@@ -1,5 +1,14 @@
 # authentik's worker stalls when two tasks touch the permission tables at once
 
+> **In one line.** Two tasks writing authentik's `guardian` permission tables at once deadlock and
+> retry into each other, so the task queue grows; the deployed fix makes the worker the only writer.
+>
+> **Use it when** blueprint applies stop finishing or the task queue grows · **Verified** 2026-11-20 ·
+> **Kind:** explanation
+>
+> **Sources** the Prometheus and Loki reads of 2026-11-19 recorded here,
+> `cluster/helm/authentik/values.yaml`, and [PR #1287](https://github.com/vyrtualsynthese/homelab/pull/1287)
+
 Status: **fixed in `cluster/helm/authentik/values.yaml` on 2026-11-20**, not yet re-observed under a
 rollout. Recorded from the incident of 2026-11-19 20:53–21:28 UTC, during the FreshRSS sign-in
 cutover ([PR #1287](https://github.com/vyrtualsynthese/homelab/pull/1287)).

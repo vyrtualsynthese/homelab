@@ -1,4 +1,5 @@
 import contextlib
+import io
 import pathlib
 import shutil
 import sys
@@ -265,6 +266,32 @@ class BannerTests(unittest.TestCase):
     def test_a_page_outside_docs_is_ignored(self):
         with temp_tree({"AGENTS.md": "# No banner here\n"}) as root:
             self.assertEqual(check_docs.banner_problems([root / "AGENTS.md"], root), [])
+
+    def test_every_page_under_docs_is_checked_not_only_a_changed_one(self):
+        with temp_tree(
+            {
+                "docs/a.md": "# A\n",
+                "docs/sub/b.md": "# B\n",
+                "docs/superpowers/c.md": "# C\n",
+                "README.md": "# R\n",
+            }
+        ) as root:
+            pages = [p.relative_to(root).as_posix() for p in check_docs.banner_pages(root)]
+            self.assertEqual(pages, ["docs/a.md", "docs/sub/b.md", "docs/superpowers/c.md"])
+
+    def test_banner_only_names_an_untouched_page(self):
+        with temp_tree(
+            {
+                "docs/old.md": "# Old\n\nNo banner.\n",
+                "docs/superpowers/c.md": "# C\n\nNo banner, and not read.\n",
+            }
+        ) as root:
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                status = check_docs.main(["--only", "banner", "--root", str(root)])
+            self.assertEqual(status, 1)
+            self.assertIn("docs/old.md: missing In one line", output.getvalue())
+            self.assertNotIn("docs/superpowers/c.md", output.getvalue())
 
 
 ROUTES = """# Routes

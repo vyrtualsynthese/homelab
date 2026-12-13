@@ -27,7 +27,7 @@ Each one prints nothing, or a short list, when the guarantee holds.
 | No private key enters the tree | `TEXT_PATTERNS` and `looks_like_der_private_key` in `hack/check_private_keys.py` over every file git tracks — PEM and PGP blocks, RFC 4716 SSH2, PuTTY `.ppk`, and the DER prefix — with the secret scan's exemptions | `hack/check-private-keys.sh` |
 | Every image is pinned to a version — `mktxp` excepted | the `image.tag` in each chart, and the `appVersion` beside it; `mktxp` is the one exception, explained below | `hack/check-app-version.sh` |
 | Agents read the cluster and cannot write it | the `view` role plus read-only objects, bound to `kube-system/opencode-mcp`, **and** the `opencode` wrapper's `KUBECONFIG` default that makes a tool shell use that account — the RBAC alone cannot make a shell use it | `kubectl auth whoami` in a session shell, then `kubectl auth can-i --list --as=system:serviceaccount:kube-system:opencode-mcp -n kube-system` |
-| The docs cannot drift from their sources | `hack/check-docs.sh` | `hack/check-docs.sh --base origin/develop` |
+| The docs cannot drift from their sources | `hack/check-docs.sh` | `hack/check-docs.sh` |
 | A recipe never calls a TLS route over `http://` | `tls_http_problems` in `hack/check_docs.py`: the hosts come from the generated [routes table](../reference/routes.md), and a request for the status or headers alone (a redirect probe) is allowed | `python3 hack/check_docs.py --only tls-http` |
 
 The image-pinning row is narrower than it reads. `hack/check-app-version.sh` exempts a chart that

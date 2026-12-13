@@ -36,7 +36,7 @@ Run the checks on the tree that is about to ship, at the `develop` tip:
 
 ```bash
 uv run --with-requirements hack/tests/requirements.txt python -m pytest -q hack/tests
-./hack/check-docs.sh --base origin/main
+./hack/check-docs.sh
 ./hack/check-exposure.sh
 ./hack/check-charts.sh
 ./hack/check-app-version.sh
