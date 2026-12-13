@@ -21,7 +21,7 @@ case "${1:-}" in
   --self-test)
     exec python3 -m unittest discover -s "$ROOT/hack/tests" -p 'test_check_private_keys.py' -v ;;
   -h|--help)
-    sed -n '2,13p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    awk 'NR > 1 && /^#/ { print; next } NR > 1 { exit }' "${BASH_SOURCE[0]}"; exit 0 ;;
 esac
 
 exec python3 "$ROOT/hack/check_private_keys.py" "$@"

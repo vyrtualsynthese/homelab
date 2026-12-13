@@ -37,7 +37,7 @@ NET_AUDIT_CONNECT_TIMEOUT="${NET_AUDIT_CONNECT_TIMEOUT:-5}"
 NET_AUDIT_CMD_TIMEOUT="${NET_AUDIT_CMD_TIMEOUT:-20}"
 LIVEBOX_HOST="${LIVEBOX_HOST:-192.168.1.1}"
 
-usage() { sed -n '2,27p' "${BASH_SOURCE[0]}"; exit 0; }
+usage() { awk 'NR > 1 && /^#/ { print; next } NR > 1 { exit }' "${BASH_SOURCE[0]}"; exit 0; }
 die() { printf 'network-audit.sh: %s\n' "$1" >&2; exit 2; }
 
 # Die on a list that is not "name=host", before any pair is printed or fetched: a malformed list

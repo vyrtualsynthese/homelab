@@ -57,7 +57,7 @@ while [ $# -gt 0 ]; do
     --force-ca) FORCE_CA=1; shift ;;
     --host) HOST_NAME="${2:?--host needs a name}"; shift 2 ;;
     --alt) ALT_NAMES+=("${2:?--alt needs a name}"); shift 2 ;;
-    -h|--help) sed -n '2,40p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done

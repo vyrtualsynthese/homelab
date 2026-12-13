@@ -24,7 +24,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --self-test) exec python3 -m unittest discover -s "$ROOT/hack/tests" -p 'test_check_app_version.py' -v ;;
     --only) ONLY="${2:-}"; shift ;;
-    -h|--help) sed -n '2,16p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    -h|--help) awk 'NR > 1 && /^#/ { print; next } NR > 1 { exit }' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
   shift
