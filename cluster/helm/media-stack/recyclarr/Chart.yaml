@@ -5,7 +5,7 @@ type: application
 # Chart version. It moves independently of the image.
 version: 2.0.0
 # Must equal image.tag in values.yaml.
-appVersion: "9.0.0"
+appVersion: "9.1.0"
 icon: https://recyclarr.dev/img/recyclarr.png
 home: https://recyclarr.dev/
 sources:
