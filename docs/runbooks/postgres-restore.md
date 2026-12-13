@@ -9,10 +9,11 @@
 > **Sources** `cluster/helm/backup/values.yaml`, `docs/how-it-works/backups.md`,
 > `docs/backup/postgresql.md`, the drill log in `docs/runbooks/restore.md`
 
-**Destructive.** Restoring replaces the target database: every table, row and index in `<db>` ends
-up as the dump has it, and anything written after the dump is gone. The drill path below restores
-into a throwaway instance and only *reads* production. The same `pg_restore`, pointed at the live
-database, destroys what is in it.
+**Destructive.** A restore decides what the target database holds, and it does not ask. Pointed at
+a rebuilt database it fills it; pointed at one that still has its own data, it stops at the first
+object that already exists and leaves the restored objects mixed into that database. Anything
+written after the dump is gone once the restore completes. The drill path below restores into a
+throwaway instance and only *reads* production.
 
 This runbook has two uses. The first is the **drill**, run before anything goes wrong: it proves the
 dumps restore and that the person doing it knows the steps. The second is the **real restore**, after
@@ -345,21 +346,22 @@ after `nas` survives but the database pod or its claim did not.
    `CREATE DATABASE … OWNER`, `REVOKE ALL ON DATABASE … FROM PUBLIC` and both `GRANT CONNECT`
    statements. The database must exist and be empty; the restore fills it.
 
-4. Before step 5 overwrites it, check whether the target database still holds data, and dump it if
-   it does. The restore replaces every table, row and index in `<db>` and does not ask twice; this
-   dump is the only way back when the restore was aimed at the wrong database, or when the chosen
-   dump turns out to be older than the data it replaces.
+4. Before step 5 touches it, check whether the target database still holds data, and dump it if it
+   does. Step 5 does not ask twice, and both of its failures are quiet about what they cost:
+   against an empty database it simply fills it — including the wrong one — and against a database
+   that still holds its data it stops at the first object that already exists, leaving the restored
+   objects mixed into the old database with nothing left to separate them.
 
    Step 3 recreates the database, so a restore that followed it finds nothing here. The listing is
    what proves that — any table it prints means the database survived with its data:
 
    ```bash
-   kubectl -n databases exec -it statefulset/postgres -c postgres -- \
+   kubectl -n databases exec statefulset/postgres -c postgres -- \
      psql -U postgres -d "<db>" -c '\dt'
    ```
 
-   Dump it to the pod's `/tmp`, copy the file off the pod, then delete it there: `/tmp` is the
-   pod's writable layer and goes with the pod when the claim is rebuilt.
+   Dump it to the pod's `/tmp`, copy the file off before the pod is recreated — the writable layer
+   goes with it — then delete the copy on the pod, so no export of production data stays there:
 
    ```bash
    kubectl -n databases exec -it statefulset/postgres -c postgres -- bash
@@ -368,9 +370,11 @@ after `nas` survives but the database pod or its claim did not.
    kubectl -n databases exec postgres-0 -c postgres -- rm /tmp/<db>-pre-restore-<UTC>.dump
    ```
 
-   The dump is custom-format (`-Fc`), so `pg_restore -l` reads it and `pg_restore` restores it with
-   the flags of step 5. It holds the database only: the roles and their passwords come from the
-   Secrets, not from a dump.
+   The dump is custom-format (`-Fc`), so `pg_restore --list` reads it and `pg_restore` restores it
+   with the flags of step 5. It holds the database only: the roles and their passwords come from the
+   Secrets, not from a dump. Put it back into a database emptied first (step 3), because a dump
+   carries no `DROP` statements; against the database it came from, `pg_restore --clean --if-exists`
+   is what removes the objects it replaces.
 
 5. Get the chosen dump onto the database pod and restore it. The database pod does not mount the
    dumps claim, so the file is copied over first.
