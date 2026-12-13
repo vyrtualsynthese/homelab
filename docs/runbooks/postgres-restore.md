@@ -345,8 +345,35 @@ after `nas` survives but the database pod or its claim did not.
    `CREATE DATABASE … OWNER`, `REVOKE ALL ON DATABASE … FROM PUBLIC` and both `GRANT CONNECT`
    statements. The database must exist and be empty; the restore fills it.
 
-4. Get the dump onto the database pod and restore it. The database pod does not mount the dumps
-   claim, so the file is copied over first.
+4. Before step 5 overwrites it, check whether the target database still holds data, and dump it if
+   it does. The restore replaces every table, row and index in `<db>` and does not ask twice; this
+   dump is the only way back when the restore was aimed at the wrong database, or when the chosen
+   dump turns out to be older than the data it replaces.
+
+   Step 3 recreates the database, so a restore that followed it finds nothing here. The listing is
+   what proves that — any table it prints means the database survived with its data:
+
+   ```bash
+   kubectl -n databases exec -it statefulset/postgres -c postgres -- \
+     psql -U postgres -d "<db>" -c '\dt'
+   ```
+
+   Dump it to the pod's `/tmp`, copy the file off the pod, then delete it there: `/tmp` is the
+   pod's writable layer and goes with the pod when the claim is rebuilt.
+
+   ```bash
+   kubectl -n databases exec -it statefulset/postgres -c postgres -- bash
+   # inside: pg_dump -U postgres -Fc -d "<db>" -f /tmp/<db>-pre-restore-<UTC>.dump
+   kubectl -n databases cp postgres-0:/tmp/<db>-pre-restore-<UTC>.dump ./
+   kubectl -n databases exec postgres-0 -c postgres -- rm /tmp/<db>-pre-restore-<UTC>.dump
+   ```
+
+   The dump is custom-format (`-Fc`), so `pg_restore -l` reads it and `pg_restore` restores it with
+   the flags of step 5. It holds the database only: the roles and their passwords come from the
+   Secrets, not from a dump.
+
+5. Get the chosen dump onto the database pod and restore it. The database pod does not mount the
+   dumps claim, so the file is copied over first.
 
    The restore reads `postgres-dumps`. That claim survives losing the pod or the StatefulSet, but
    **not** deleting the claim or the `databases` namespace: `helm.sh/resource-policy: keep` only
@@ -379,9 +406,6 @@ after `nas` survives but the database pod or its claim did not.
 
    The restore must finish **before** the application pod starts, otherwise it writes into a
    database that is still being filled and the row counts never match again.
-
-5. If the target database still holds data that matters, dump it before overwriting it — the restore
-   in step 4 does not ask twice.
 
 The case this runbook does not cover alone: **`nas`'s disk is lost.** The dumps are not lost with
 it — they are in the `nodes-nas` stream in the OVH bucket, mirrored at Scaleway, and
