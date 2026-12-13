@@ -2,8 +2,7 @@
 # Run every local check at once, so the gate costs its slowest step instead of
 # their sum.
 #
-#   hack/check-all.sh                  # against origin/develop
-#   hack/check-all.sh --base main      # if the branch was cut from main
+#   hack/check-all.sh                  # every step
 #   hack/check-all.sh --only docs      # one step (repeatable)
 #
 # Steps: charts, pod-labels, docs, exposure, app-version, config-keys, private-keys,
@@ -15,12 +14,10 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-BASE="origin/develop"
 ONLY=()
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --base) BASE="${2:-}"; shift 2 ;;
     --only) ONLY+=("${2:-}"); shift 2 ;;
     -h|--help) awk 'NR > 1 && /^#/ { print; next } NR > 1 { exit }' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
@@ -31,7 +28,7 @@ cd "$ROOT"
 
 run_charts() { hack/check-charts.sh; }
 run_pod_labels() { hack/check-pod-labels.sh; }
-run_docs() { hack/check-docs.sh --base "$BASE"; }
+run_docs() { hack/check-docs.sh; }
 run_exposure() { hack/check-exposure.sh; }
 run_app_version() { hack/check-app-version.sh; }
 run_config_keys() { hack/check-config-keys.sh; }

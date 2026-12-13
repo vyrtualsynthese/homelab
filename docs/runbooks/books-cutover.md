@@ -4,8 +4,10 @@
 > Calibre-Web Automated as its single writer, with Kavita reading the same share.
 >
 > **Use it when** the books stack is rebuilt from nothing, or you need the record of what that move
-> did and the `metadata.db` copy it left · **Kind:** completed record 2026-11-13, step 11 closed
-> 2026-11-20
+> did and the `metadata.db` copy it left · **Verified** 2026-11-20 (step 11 closed) · **Kind:** record
+>
+> **Sources** `cluster/helm/media-stack/calibre-web-automated/`, `cluster/helm/media-stack/kavita/`,
+> `docs/charts/README.md`, and the design under `docs/superpowers/specs/2026-11-13-books-library-design.md`
 
 > **Destructive.** This deletes the running Calibre Deployment and every other object its
 > Application created, and it is the moment the library's single writer changes hands. The books

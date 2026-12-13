@@ -1,8 +1,15 @@
 # News feeds
 
-FreshRSS at `https://freshrss.kub.home.ashudev.com` is the main news intake. This page describes the
-feed set, the sources that have no feed, how much of each article you get, and how to replay the
-list onto a rebuilt instance.
+> **In one line.** The FreshRSS feed set, the sources that have no feed, how much of each article you
+> get, and how to replay the list onto a rebuilt instance.
+>
+> **Use it when** you add or audit a feed, or rebuild FreshRSS · **Verified** 2026-11-20 ·
+> **Kind:** reference
+>
+> **Sources** `hack/freshrss/feeds.opml`, `hack/freshrss_sync.py`, and the live FreshRSS instance at
+> `https://freshrss.kub.home.ashudev.com`
+
+FreshRSS at `https://freshrss.kub.home.ashudev.com` is the main news intake.
 
 Two rules decide what is in the set:
 

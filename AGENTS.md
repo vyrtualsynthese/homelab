@@ -238,10 +238,9 @@ Requirement 9 of [`docs/charts/README.md`](docs/charts/README.md).
 
 `hack/check-docs.sh` runs the documentation checks: the generated pages still match their sources,
 every relative link between pages resolves, every cited `docs/` path exists and every page is in the
-nav, the pages this branch touched carry their banner, the application catalogue names exactly the
+nav, every page under `docs/` carries its banner, the application catalogue names exactly the
 Applications that exist, no page holds a secret-shaped value, and no recipe calls a host the routes
-page serves over TLS as `http://`. It takes `--base <ref>` (default
-`origin/develop`) and ends with the staleness report, which prints and never fails.
+page serves over TLS as `http://`. It ends with the staleness report, which prints and never fails.
 
 `hack/check-private-keys.sh` fails when a tracked file carries a private key block, with the
 exemptions the documentation secret scan already has (`docs/superpowers/`, `hack/fixtures/` and
