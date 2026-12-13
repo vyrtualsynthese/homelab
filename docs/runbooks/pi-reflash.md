@@ -262,7 +262,10 @@ restrict,command="/bin/cat /var/lib/wg-easy-sync/wg-easy.db",from="192.168.1.38"
 ```
 
 A bare key is not enough, and worse than none: it hands that account a shell, and since the pull runs
-`ssh` with no remote command, it receives a login instead of a database. Replace the file rather than
+`ssh` with no remote command, it receives a login instead of a database. `verify` reads the line back
+and names the option that is gone — `restrict`, the forced `command=`, or the `from=` address — and
+`setup` refuses to run without all three. A second key line is refused too, for the reason below.
+Replace the file rather than
 appending to it — `sshd` applies the first line that matches the key, so an earlier bare line keeps
 winning:
 
