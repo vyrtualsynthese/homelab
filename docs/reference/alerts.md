@@ -5,11 +5,11 @@
 > nobody watches.
 >
 > **Use it when** an alert fired and you want to know what it means, you are writing or editing a
-> rule, or you are asking whether something is monitored at all · **Verified** 2026-12-12 · **Kind:** reference
+> rule, or you are asking whether something is monitored at all · **Verified** 2026-12-14 · **Kind:** reference
 >
 > **Sources** the live rules and the two contact points, read from Grafana's API on 2026-11-26,
-> 2026-11-27, 2026-11-28, 2026-11-29, 2026-12-05, 2026-12-08, 2026-12-09, 2026-12-10, 2026-12-11 and
-> 2026-12-12 ·
+> 2026-11-27, 2026-11-28, 2026-11-29, 2026-12-05, 2026-12-08, 2026-12-09, 2026-12-10, 2026-12-11,
+> 2026-12-12 and 2026-12-14 ·
 > `cluster/helm/monitoring/grafana/values.yaml`, `cluster/helm/renovate/`,
 > `docs/observability-conventions.md`, and the two
 > exports under `cluster/helm/monitoring/grafana/export/{traefik,security}/rules.json`
@@ -213,7 +213,7 @@ it was written with, confirmed by the first read-back):**
 | `AuthentikSignInSuccessAfterBurst` | a sign-in that worked, from a source with more than 20 failures in the same 15 minutes | 5m | critical | inactive |
 | `HostSshBruteForce` | more than 10 failed SSH passwords on one host in 10 minutes | 5m | warning | inactive |
 | `HostFirewallBlockBurst` | more than 200 `UFW BLOCK` lines on one host in 5 minutes | 5m | warning | inactive |
-| `HostMachineCheck` | a kernel `Machine check events logged` line on any host, in the last 15 min (2026-12-05) | 0s | critical | inactive |
+| `HostMachineCheck` | a kernel `mce: [Hardware Error]:` line on any host, in the last 15 min — both the 6.8 `Machine check events logged` and the 7.0 `CPU N: Machine Check` shapes since 2026-12-14 (2026-12-05) | 0s | critical | inactive |
 | `SecurityExposureDrift` | an ungated route, or the public-host or privileged-controller count off its expected value | 10m | critical | inactive |
 | `SecurityStackBlind` | the exporter stale or a family gone, the AppSec scrape gone, an agent pod not ready, or no access-log line in 10 minutes (`noDataState: Alerting`) | 5m | critical | inactive |
 | `SecurityBouncerStalled` | the bouncer's decision-stream requests flat for 10 minutes | 5m | critical | inactive |
@@ -689,8 +689,12 @@ rule.
 
 **`HostMachineCheck` (2026-12-05) reads the same journal for a fault no metric can see.** A machine
 check is the processor reporting an error it found in itself; an uncorrectable one resets the
-machine, and the kernel's error registers survive that reset, so the line
-`mce: [Hardware Error]: Machine check events logged` appears at the head of the boot that follows.
+machine, and the kernel's error registers survive that reset, so an `mce: [Hardware Error]:` line
+appears at the head of the boot that follows. The kernel's wording changed at 26.04: 6.8 writes
+`Machine check events logged`, while 7.0 writes `CPU N: Machine Check: 0 Bank 5: …` instead. The
+rule matches the shared prefix `mce: [Hardware Error]:` rather than either sentence, a correction
+made on 2026-12-14 after the narrow rule missed `streaming`'s reset at 03:36:38Z that day: its boot
+logged three kernel lines in the 7.0 shape and no `Machine check events logged` at all.
 `streaming` did this at every reset between 2026-11-06 and 2026-12-03 — 11-06, 11-16, 11-17, 11-22,
 12-01 and 12-03 — and each time the stack saw only `NodeDown` five minutes later. `node_edac_*`
 cannot report it (it reads the memory controllers, not the processor's error banks), and `rasdaemon`
@@ -707,7 +711,10 @@ It has since fired for real: at `2026-12-08T01:37:30Z`, 30 s after `streaming` r
 `A=1` and `host=streaming`, and it returned to normal at `01:52:30Z` when the fifteen-minute window
 closed. The whole boot was in Loki that time — 1624 kernel lines for `streaming` in
 01:37:01–01:40:00Z, the same count `journalctl -k -b 0` gives on the host, the machine check
-included.
+included. It fired again for the runtime machine check at `2026-12-13T12:04:17Z` (`MC17_STATUS …
+Bank 17 is reserved`), then missed the reset at `2026-12-14T03:36:38Z`: the widened expression
+replayed over that boot's fifteen-minute window reads `3` for `streaming`, and the old expression
+read nothing.
 
 **The drive rules split on 2026-11-25: one asks, one pages.** `DriveWorn` reads
 life under 10 % or smartctl's exit bit 32 — a history of errors, with SMART still passing and no
