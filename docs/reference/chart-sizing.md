@@ -4,7 +4,7 @@
 > confirmed adequate; anything absent sets a request and a limit nobody has checked.
 >
 > **Use it when** you are setting a memory request or limit, or an audit asks which numbers are
-> evidence and which are guesses · **Verified** 2026-12-12 · **Kind:** reference
+> evidence and which are guesses · **Verified** 2026-12-14 · **Kind:** reference
 >
 > **Sources** the Prometheus samples named under each table, read from the cluster
 > `container_memory_working_set_bytes` on the dates in the headings, and the values file of each
@@ -67,10 +67,15 @@ protection ceiling only, with the reason next to the values.
 
 | Chart | Request / limit | Why it did not move |
 |---|---|---|
-| `media-stack/plex` | 2Gi / 4Gi | A 30-day sample on the same workload is better evidence than this 5-day window: p95 2.19GiB, peak 2.37GiB. The recent window reads lower because the current pod's file cache is still filling |
 | `media-stack/qbittorrent` | 6Gi / 12Gi | 9.5Gi p95 is download page cache; RSS was 0.24Gi on 2026-11-13. The request stays at RSS, the limit at 12Gi |
 | `media-stack/qbittorrent-exporter` | 32Mi / 128Mi | 86Mi peak sits inside the 128Mi limit; re-measure after the next image bump |
 | `media-stack/recyclarr` | 256Mi / 512Mi | Recyclarr 9 is a resident server, so the old 128Mi request no longer fits. Upstream measured one server syncing a Sonarr and a Radarr at ~280Mi peak (~150Mi reclaimable file cache); this is its starting point, not a cluster measurement yet. Re-measure from Prometheus after the first week |
+
+## Adjusted on 2026-12-14
+
+| Chart | p95 / peak | Request was → now | Limit was → now | Why |
+|---|---|---|---|---|
+| `media-stack/plex` | 2.19GiB / 3.90GiB | 2Gi (unchanged) | 4Gi → **6Gi** | Three pods reached 3.71–3.90GiB in 30 days, and on 2026-12-14 a replacement pod's cgroup hit the 4GiB limit and the kernel killed its transcoder processes. 6Gi is the peak × 1.5 rule; the request stays at the measured steady state. The transcode emptyDir moved 10Gi → 20Gi in the same change after its old limit evicted a pod on the same night. |
 
 ## Measured on 2026-11-19
 
