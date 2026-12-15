@@ -263,6 +263,17 @@ argo-cd:
         memory: 80Mi
       limits:
         memory: 128Mi
+    # The chart ships these disabled. When authentik is unavailable at startup
+    # Dex stops listening on 5556 while the container still reports Running, so
+    # argocd-server answers 502 on /api/dex. The probes make kubelet fail the
+    # pod instead of leaving an unlistening Dex in service; probes hit the
+    # metrics listener on 5558 (/healthz/live and /healthz/ready).
+    livenessProbe:
+      enabled: true
+    readinessProbe:
+      enabled: true
+    startupProbe:
+      enabled: true
   redis:
     image:
       repository: docker.io/library/redis
