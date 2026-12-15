@@ -7,10 +7,11 @@
 Give the CrowdSec LAPI and both agent pods the official hub data files they
 already expect: `GeoLite2-City.mmdb`, `GeoLite2-ASN.mmdb`, the crawler/SEO bot
 lists and the Cloudflare CDN lists. Today the hub items that read them
-(`crowdsecurity/geoip-enrich`, `crowdsecurity/whitelist-good-actors`) are
-installed, but the files are missing under `/var/lib/crowdsec/data`, so the
-LAPI logs missing-file errors at every start and alerts carry no country, ASN or
-coordinates.
+(`crowdsecurity/geoip-enrich` and `crowdsecurity/whitelist-good-actors`, which
+pulls the `cdn-whitelist`, `seo-bots-whitelist` and
+`google-special-crawlers-whitelist` postoverflows) are installed, but the files
+are missing under `/var/lib/crowdsec/data`, so the LAPI logs missing-file errors
+at every start and alerts carry no country, ASN or coordinates.
 
 The official downloader is CrowdSec's own `cscli hub upgrade`; it is the
 mechanism upstream provides for hub data and needs no new script or image.

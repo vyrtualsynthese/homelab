@@ -92,8 +92,11 @@ class ChartTests(unittest.TestCase):
         script = " ".join(init["command"] + init.get("args", []))
         self.assertIn("cscli hub update", script)
         self.assertIn("cscli hub upgrade", script)
-        self.assertIn("|| true", script)
-        self.assertIn("timeout", script)
+        self.assertIn("timeout 120", script)
+        self.assertEqual(script.count("timeout 120"), 2)
+        self.assertGreaterEqual(script.count("|| true"), 3)
+        self.assertIn("/staging/etc/crowdsec/.", script)
+        self.assertNotIn("cp -nR", script)
         self.assertIn("memory", init["resources"]["requests"])
         self.assertIn("memory", init["resources"]["limits"])
 
@@ -239,13 +242,16 @@ class ChartTests(unittest.TestCase):
         config = yaml.safe_load(self.crowdsec["config"]["config.yaml.local"])
         self.assertIs(config["db_config"]["use_wal"], True)
 
-    def test_the_runbook_records_the_accepted_geoip_and_bot_detection_gap(self):
-        # The image ships no GeoLite2 database or crawler lists; the startup
-        # errors and bot_detection=0 are accepted unless someone installs them.
-        # The runbook is the record, so it has to say so and name the check.
+    def test_the_runbook_records_the_hub_data_and_the_bot_detection_flag(self):
+        # The hub data now installs at start on the LAPI and agents through
+        # `hub-data` / the agent entrypoint; bot_detection stays an AppSec
+        # challenge-runtime flag in v1.8.3. The runbook is the record.
         text = (ROOT / "docs/runbooks/crowdsec.md").read_text()
         self.assertIn("GeoLite2-City.mmdb", text)
         self.assertIn('cs_features{feature="bot_detection"}', text)
+        self.assertIn("hub-data", text)
+        self.assertIn("cscli hub upgrade", text)
+        self.assertIn("get pods -l type=agent", text)
 
     def test_the_whitelist_covers_every_range_a_ban_must_never_reach(self):
         files = self.crowdsec["config"]["postoverflows"]["s01-whitelist"]
@@ -498,6 +504,31 @@ class CapiRenderTests(unittest.TestCase):
         # directly, the LAPI does — so this reads the LAPI's container alone.
         env = {e["name"] for e in lapi_pod_spec().get("env") or []}
         self.assertNotIn("DISABLE_ONLINE_API", env)
+
+    def test_the_rendered_lapi_runs_the_hub_data_init_container(self):
+        deployments = [d for d in render() if d["kind"] == "Deployment"]
+        lapi = next(d for d in deployments if d["metadata"]["name"].endswith("-lapi"))
+        spec = lapi["spec"]["template"]["spec"]
+        init = next(c for c in spec.get("initContainers") or [] if c["name"] == "hub-data")
+        volume_names = {v["name"] for v in spec["volumes"]}
+        mounts = {m["name"]: m["mountPath"] for m in init["volumeMounts"]}
+        self.assertEqual(set(mounts), {"crowdsec-config", "crowdsec-db"})
+        self.assertLessEqual(set(mounts), volume_names)
+        self.assertEqual(mounts["crowdsec-config"], "/etc/crowdsec")
+        self.assertEqual(mounts["crowdsec-db"], "/var/lib/crowdsec/data")
+
+    def test_the_rendered_agent_mounts_the_hub_data_empty_dir(self):
+        daemonsets = [d for d in render() if d["kind"] == "DaemonSet"]
+        agent_ds = next(
+            d for d in daemonsets if d["metadata"]["name"].endswith("-agent")
+        )
+        spec = agent_ds["spec"]["template"]["spec"]
+        volumes = {v["name"]: v for v in spec["volumes"]}
+        self.assertIn("emptyDir", volumes["crowdsec-data"])
+        agent = next(c for c in spec["containers"] if c["name"] == "crowdsec-agent")
+        mounts = {m["name"]: m for m in agent["volumeMounts"]}
+        self.assertEqual(mounts["crowdsec-data"]["mountPath"], "/var/lib/crowdsec/data")
+        self.assertFalse(mounts["crowdsec-data"].get("readOnly", False))
 
 
 class AuthentikLogLevelTests(unittest.TestCase):
