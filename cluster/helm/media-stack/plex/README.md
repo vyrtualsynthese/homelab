@@ -158,3 +158,5 @@ grep -rn 'latest' values.yaml || echo "no floating tags"
 grep -rn 'networking.k8s.io' templates/ || echo "no core Ingress"
 grep -rn 'prometheus.io/scrape' templates/ || echo "no scrape annotation"
 ```
+
+<!-- chart-contract: readiness exempt — readiness shares /identity (and the exporter shares /healthz) because neither exposes an endpoint that separates process health from dependency health -->

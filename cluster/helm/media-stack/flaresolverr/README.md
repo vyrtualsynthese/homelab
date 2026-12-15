@@ -166,3 +166,5 @@ the reference chart has both.
 ## Uninstalling
 
 Nothing is created outside the namespace and nothing holds data, so deleting the release is enough.
+
+<!-- chart-contract: readiness exempt — readiness shares /health with liveness because flaresolverr has no dependency that can fail while the process stays up -->

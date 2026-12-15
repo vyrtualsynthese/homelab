@@ -132,3 +132,5 @@ startup failures still land at `warning` or `error`.
 `config.yaml` is a ConfigMap mounted with `subPath`, which does not update when the ConfigMap changes.
 The `checksum/config` pod annotation rolls the pod on the next sync; a manual edit to the mounted file
 needs a restart to take effect.
+
+<!-- chart-contract: readiness exempt — readiness shares /health because the only dependency is the local SQLite database, which fails with the process -->

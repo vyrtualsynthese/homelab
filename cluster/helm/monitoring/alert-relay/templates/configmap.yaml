@@ -4,6 +4,7 @@ metadata:
   name: {{ .Release.Name }}-relay
   labels:
     app.kubernetes.io/name: {{ .Release.Name }}
+    app.kubernetes.io/instance: {{ .Release.Name }}
 data:
   # The code lives in the repository under files/, not in an image: a stock
   # python image plus this ConfigMap is the whole build.

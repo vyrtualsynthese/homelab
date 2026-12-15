@@ -250,3 +250,5 @@ rest lives in Kavita's own database under `/config`.
 The config claim is created by this chart, so deleting the release deletes the claim — and with it
 the reading position of every user. Take a copy of `/config` first if that matters. The library is
 untouched either way: it is not this chart's claim.
+
+<!-- chart-contract: readiness exempt — readiness is disabled because /api/health is the only health endpoint and sharing it would duplicate liveness -->

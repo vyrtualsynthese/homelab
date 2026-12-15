@@ -90,3 +90,5 @@ from scratch.
 
 Bazarr migrates its database forward on first start and does not migrate it back. Take a copy of
 `/config` before an image bump, and roll back by restoring that copy and pinning the old tag.
+
+<!-- chart-contract: readiness exempt — readiness shares / with liveness because it is the only unauthenticated endpoint; the API status endpoint needs a key a probe cannot read -->

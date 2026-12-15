@@ -127,3 +127,5 @@ empty library, not restoring a schema. Take a copy of `/config` before a version
 # resolve lidarr-config to its hostPath on the streaming node first
 sudo cp -a /mnt/ssd0/<pv-name>_media-stack_lidarr-config /mnt/ssd0/lidarr-config-backup
 ```
+
+<!-- chart-contract: readiness exempt — readiness shares /ping with liveness because a database failure stops the process and no separate dependency endpoint exists -->

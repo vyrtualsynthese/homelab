@@ -25,3 +25,5 @@ its own JSON, the board wants a task, and neither speaks the other's shape.
   backwards, and never closes one.
 
 Procedure: [`docs/runbooks/alert-relay.md`](../../../../docs/runbooks/alert-relay.md).
+
+<!-- chart-contract: readiness exempt — readiness shares /healthz with liveness because the relay has no dependency that can fail while the process stays up -->

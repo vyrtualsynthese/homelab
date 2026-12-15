@@ -93,6 +93,7 @@ Call: include "backup.labels" (dict "root" $ "stream" "nodes-nas")
 */}}
 {{- define "backup.labels" -}}
 app.kubernetes.io/name: backup
+app.kubernetes.io/instance: {{ .root.Release.Name }}
 app.kubernetes.io/managed-by: {{ .root.Release.Service }}
 homelab.io/backup-stream: {{ .stream }}
 {{- end -}}

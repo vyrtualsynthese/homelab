@@ -246,6 +246,13 @@ object is not defined in the repository. Definitions come from the rendered char
 `traefik-gate`, and from `cluster/infrastructure/traefik/`, where a namespace-less file counts as
 `kube-system`.
 
+`hack/check-chart-contract.sh` renders every chart and checks requirements 9 and 13 on the
+repository chart's own templates: every object and pod template carries `app.kubernetes.io/name` and
+`app.kubernetes.io/instance`, and a long-running container with a liveness probe has a readiness
+probe on a different handler. A documented readiness exception is recorded in the chart README as
+`<!-- chart-contract: readiness exempt — <reason> -->`; objects rendered by a pinned dependency chart
+are left to that dependency.
+
 `hack/check-docs.sh` runs the documentation checks: the generated pages still match their sources,
 every relative link between pages resolves, every cited `docs/` path exists and every page is in the
 nav, every page under `docs/` carries its banner, the application catalogue names exactly the

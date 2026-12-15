@@ -98,3 +98,5 @@ goes away.
 aggregates) and `cache.db` (rebuildable). The claim is `1Gi` rather than the house `128Mi` because it
 mirrors a 168h alert lookback. It is a `sqlite` row on `nuc0` in the backup matrix; `cache.db` is
 excluded there.
+
+<!-- chart-contract: readiness exempt — readiness shares /api/health with liveness because it reports the HTTP listener, not a dependency that can fail while the process stays up -->

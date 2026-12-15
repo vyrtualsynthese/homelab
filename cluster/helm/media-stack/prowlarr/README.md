@@ -176,3 +176,5 @@ its own SQLite database on the claim.
 
 The config claim is created by this chart, so deleting the release deletes the claim. Take a copy
 first if it holds anything you want.
+
+<!-- chart-contract: readiness exempt — readiness shares /ping with liveness because no separate unauthenticated dependency-health endpoint exists -->

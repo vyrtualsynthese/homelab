@@ -7,8 +7,8 @@
 > looking for the reason a rule exists · **Verified** 2026-12-15 · **Kind:** reference
 >
 > **Sources** `cluster/helm/media-stack/autobrr` (the reference chart), `hack/check-charts.sh`,
-> `hack/check-app-version.sh`, `hack/config-key-checks.yaml`, `hack/check-docs.sh`,
-> `.github/renovate.json`
+> `hack/check-pod-labels.sh`, `hack/check-chart-contract.sh`, `hack/check-app-version.sh`,
+> `hack/config-key-checks.yaml`, `hack/check-docs.sh`, `.github/renovate.json`
 
 Most charts in `cluster/helm/` are written here rather than vendored. This page is the checklist
 every one of them is expected to satisfy. [`cluster/helm/media-stack/autobrr`](../../cluster/helm/media-stack/autobrr)
@@ -140,7 +140,7 @@ that are not valid environment-variable names. If a rollout is only correct beca
 | # | Requirement | Why |
 |---|---|---|
 | 12 | A liveness probe on the app's own health endpoint, not on `/` | `/` often returns 200 with a broken backend |
-| 13 | A readiness probe that fails when a dependency is down, and **not** the same endpoint as liveness | Sharing them turns a database blip into a restart loop. If the app has no dependency that can fail while the process stays up, sharing the endpoint is fine — record why in the chart README |
+| 13 | A readiness probe that fails when a dependency is down, and **not** the same endpoint as liveness | Sharing them turns a database blip into a restart loop. If the app has no dependency that can fail while the process stays up, sharing the endpoint is fine — record why in the chart README on a `<!-- chart-contract: readiness exempt — <reason> -->` line |
 | 14 | `resources.requests.memory` and `limits.memory` on every container | Without a limit one app can evict a node |
 | 15 | `allowPrivilegeEscalation: false`, `capabilities.drop: [ALL]`, `seccompProfile: RuntimeDefault` | Free, and breaks nothing that does not need privileges |
 | 16 | Extra volumes with an explicit `mountPath` under `/srv/` or the app's own path | Keeps the NFS-media convention readable |
@@ -329,6 +329,7 @@ hack/check-exposure.sh --only cluster/helm/<area>/<app>   # non-public routes ca
 hack/check-traefik-refs.sh --only cluster/helm/<area>/<app> # every kube-system middleware/TLSOption reference exists
 hack/check-charts.sh --only cluster/helm/<area>/<app>      # requirement 11: helm lint and helm template
 hack/check-pod-labels.sh --only cluster/helm/<area>/<app>  # requirement 9: pod template labels, under metadata
+hack/check-chart-contract.sh --only cluster/helm/<area>/<app> # requirements 9 and 13: standard labels and readiness probes
 hack/check-app-version.sh --only cluster/helm/<area>/<app> # appVersion names the version in image.tag
 hack/check-config-keys.sh --only cluster/helm/<area>/<app> # every config key exists in the pinned chart's schema
 

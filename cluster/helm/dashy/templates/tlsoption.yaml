@@ -9,6 +9,9 @@ kind: TLSOption
 metadata:
   name: dashy-tlsoption
   namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: dashy
+    app.kubernetes.io/instance: {{ .Release.Name }}
 spec:
   minVersion: VersionTLS12
   sniStrict: true

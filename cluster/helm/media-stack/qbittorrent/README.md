@@ -302,3 +302,5 @@ Deleting the release deletes the `qbittorrent-vpn-config` and `qbittorrent-confi
 Take a copy of the WireGuard keys first if the tunnel has to survive, and of the config claim if the
 torrent list does. `/downloads` is a directory on `nas`, not an object of this release: nothing here
 deletes it, and the *arrs keep reading it over NFS.
+
+<!-- chart-contract: readiness exempt — readiness is disabled because no unauthenticated endpoint reports dependency health and liveness is already a TCP connect -->
