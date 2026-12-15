@@ -4,9 +4,9 @@
 > shows whether it still holds — and the three that have no command say so.
 >
 > **Use it when** you want to check a claim rather than trust it, or you are changing something a
-> guarantee rests on · **Verified** 2026-12-12 · **Kind:** reference
+> guarantee rests on · **Verified** 2026-12-15 · **Kind:** reference
 >
-> **Sources** `hack/check_exposure.py`, `hack/check-exposure.sh`, `hack/check-app-version.sh`,
+> **Sources** `hack/check_exposure.py`, `hack/check-exposure.sh`, `hack/check_traefik_refs.py`, `hack/check-app-version.sh`,
 > `hack/check_docs.py`, `hack/check_private_keys.py`, `kubectl/mcp-readonly-rbac.yaml`,
 > `docs/how-it-works/network.md`,
 > `docs/reference/sso-applications.md`, `https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-21-sovereign-eu-providers-only.md`
@@ -19,6 +19,7 @@ Each one prints nothing, or a short list, when the guarantee holds.
 | Only the allowlist answers the internet | `PUBLIC_HOSTS` in `hack/check_exposure.py`, checked against every chart's rendered routes | `hack/check-exposure.sh` |
 | Every non-public route is gated to the LAN | the same checker: a non-public host must carry `kube-system-lan-only` | `hack/check-exposure.sh` |
 | Only the forwarded layer-4 ports answer the internet | `PUBLIC_L4_ENTRY_POINTS` in the same checker: a TCP/UDP route passes on a listed entry point only, and one naming no entry point fails | `hack/check-exposure.sh` |
+| Every referenced Traefik middleware and TLSOption exists in the repository | `hack/check_traefik_refs.py` over every chart's rendered routes and the hand-applied manifests under `cluster/infrastructure/traefik/`, with definitions from both | `hack/check-traefik-refs.sh` |
 | The public list is the one we think it is | the same file, one list, and the generated [routes table](../reference/routes.md) | `grep -n "PUBLIC_HOSTS" -A 25 hack/check_exposure.py` |
 | One gate, and it is authentik | `kube-system-authentik-forwardauth`, applied by the `traefik-gate` chart | `kubectl get middleware -n kube-system` |
 | Internal names carry the internal CA | the default `kube-system/local-cert` and the `internal-tls` TLSOption | `kubectl get tlsstore,tlsoption -n kube-system` |

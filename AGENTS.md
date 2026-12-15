@@ -236,6 +236,14 @@ and `kubectl --dry-run=client --validate=strict` both accept that object, the AP
 stray keys, and the Application stays `OutOfSync` for good; that is what held `renovate` unsynced.
 Requirement 9 of [`docs/charts/README.md`](docs/charts/README.md).
 
+`hack/check-traefik-refs.sh` renders every chart, reads the hand-applied manifests under
+`cluster/infrastructure/` (excluding the historical snapshot), and fails any `Middleware` or
+`TLSOption` reference in `kube-system` — a `kube-system-<name>@kubernetescrd` name, a plain name with
+`namespace: kube-system`, or a `traefik.ingress.kubernetes.io/router.middlewares` annotation — whose
+object is not defined in the repository. Definitions come from the rendered charts, such as
+`traefik-gate`, and from `cluster/infrastructure/traefik/`, where a namespace-less file counts as
+`kube-system`.
+
 `hack/check-docs.sh` runs the documentation checks: the generated pages still match their sources,
 every relative link between pages resolves, every cited `docs/` path exists and every page is in the
 nav, every page under `docs/` carries its banner, the application catalogue names exactly the
