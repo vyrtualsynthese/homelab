@@ -43,9 +43,21 @@ n8n:
     prometheus.io/scheme: "http"
     prometheus.io/port: "5678"
 
-  podSecurityContext: {}
+  # Seccomp is enforced at pod level; the container below drops every capability,
+  # cannot gain privileges and runs as the image's own node user (uid 1000), so
+  # the existing local-path claim keeps the owner that already writes it.
+  podSecurityContext:
+    seccompProfile:
+      type: RuntimeDefault
 
-  securityContext: {}
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+        - ALL
 
   service:
     type: ClusterIP
@@ -70,7 +82,8 @@ n8n:
 
   # n8n answers /healthz once it is up and its database is loaded. The startup
   # probe holds the other two through a first start on an empty claim, when the
-  # database is migrated from scratch.
+  # database is migrated from scratch. Readiness shares the endpoint because the
+  # only dependency is the local SQLite database, which fails with the process.
   probes:
     startup:
       enabled: true
