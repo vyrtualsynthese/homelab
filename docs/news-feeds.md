@@ -24,12 +24,12 @@ Two rules decide what is in the set:
 rebuilt instance gets the same set by replaying the file.
 
 ```bash
-python3 hack/freshrss_sync.py apply --dry-run   # show what would change
-python3 hack/freshrss_sync.py apply             # subscribe what the file lists
-python3 hack/freshrss_sync.py check             # exit 1 when a listed feed is missing
-python3 hack/freshrss_sync.py verify            # fetch every URL, check each full-content selector
-python3 hack/freshrss_sync.py state             # what the instance holds, per feed; fetches nothing
-python3 hack/freshrss_sync.py drop <url>…       # unsubscribe, so an import can re-create with settings
+uv run hack/freshrss_sync.py apply --dry-run   # show what would change
+uv run hack/freshrss_sync.py apply             # subscribe what the file lists
+uv run hack/freshrss_sync.py check             # exit 1 when a listed feed is missing
+uv run hack/freshrss_sync.py verify            # fetch every URL, check each full-content selector
+uv run hack/freshrss_sync.py state             # what the instance holds, per feed; fetches nothing
+uv run hack/freshrss_sync.py drop <url>…       # unsubscribe, so an import can re-create with settings
 ```
 
 `state` reads the instance and nobody else: one line per feed, either the date the instance last
@@ -37,18 +37,15 @@ stored an item and that item's title, or `never` when every poll has failed. It 
 reach for while a publisher refuses the pod's fetches, because `verify` fetches from the runner and
 spends the same address's budget — see "KBDfans: dropped, the shop refuses the pod's client".
 
-`apply` and `check` also cover the per-feed settings the file carries: the CSS selector that pulls
-the whole article, an XPath feed's selectors and kind, and a poll interval (`frss:ttl`, in seconds)
-where a host must not be asked often; no feed in the file carries one today, because the only host
-that needed it refused every fetch rather than answering too many. Those settings live behind the
-web login, so they are only checked when `FRESHRSS_WEB_PASSWORD` is set; without it the run prints
-`settings: not checked` and does the rest.
-An instance that signs in through OIDC has no form login to open at all, and its settings half is
-skipped the same way, with the reason printed. See "The settings the API cannot reach" below.
+`apply` and `check` cover subscriptions and categories only. The per-feed settings the file
+carries — the CSS selector that pulls the whole article, an XPath feed's selectors and kind, and a
+poll interval (`frss:ttl`, in seconds) — travel in the OPML and reach the instance through a
+FreshRSS OPML import (see "Re-applying a setting after the OIDC switch" below); the GReader API
+does not expose them. `verify` is what checks a selector still extracts text.
 
-`check` fails on three things: a feed the file lists and the instance lacks, a listed feed sitting in
-another category, and a listed feed whose content selectors differ from the file. A feed the instance
-holds and the file does not is printed with a `-` and does not fail the run: `apply` never removes
+`check` fails on two things: a feed the file lists and the instance lacks, and a listed feed sitting
+in another category. A feed the instance holds and the file does not is printed with a `-` and does
+not fail the run: `apply` never removes
 one without `--prune`, so an extra is not drift. A second row for an address the file already lists
 is an extra too — the instance can hold one feed twice, once with `#force_feed` and once without,
 and only the row that spells the file's address exactly is kept. A label counts as in place when it
@@ -57,17 +54,17 @@ drift either. Two things are left out of the comparison: an address is compared 
 fragment, so the `#force_feed` marker is not a different feed, and the instance's own release feed
 (`https://github.com/FreshRSS/FreshRSS/releases.atom`), which FreshRSS subscribes itself to and the
 file can never list.
-Exit codes are `0` clean, `1` any of the above, `2` credentials missing or refused — which includes
-the web login.
+Exit codes are `0` clean, `1` any of the above, `2` credentials missing or refused.
 
 `verify` fetches every URL and exits 1 when a feed does not answer, or when a full-content selector
 picks nothing out of the newest article.
 
 A feed whose items come from an XPath expression is printed `OK` with no item count: its raw URL is
 a page, not a feed. When such a feed carries a full-content selector, `verify` follows the first link
-its item expression picks and reads that page. An item expression is read when it tests `@href` with
-`contains` or `starts-with`, optionally narrowed to a container class and to links that must not
-carry a fragment; any other expression prints `sel … unchecked` rather than being guessed at.
+its item expression picks and reads that page. `soupsieve` evaluates the CSS selector and `lxml`
+evaluates the XPath item expression, so both use the full grammar FreshRSS accepts. An item
+expression that picks no link prints `sel … unchecked`; a selector that does not parse, or a
+selector that picks no text, fails the run.
 
 `FRESHRSS_BASE` overrides the instance URL, which is how a scratch instance gets tested.
 
@@ -79,8 +76,8 @@ category, leaves the feed with the one label the file gives it; a feed the file 
 never touched that way. A feed that has just been subscribed with a different category gets its stale
 labels cleared on the next run, not the same one.
 Credentials are `FRESHRSS_USER` and `FRESHRSS_API_PASSWORD` from
-`~/.config/secrets/homelab.env`, plus `FRESHRSS_WEB_PASSWORD` for the settings half — which an
-OIDC-signed-in instance does not have, so there the run covers subscriptions only.
+`~/.config/secrets/homelab.env`. The script declares its libraries in PEP 723 metadata, which
+`uv run` installs from `hack/freshrss_sync.py`.
 
 `FRESHRSS_USER` is the username FreshRSS holds, which after the move to OIDC is the identity
 provider's claim (`vyrtualsynthese`), not the local account name it replaced. A stale value answers
@@ -188,17 +185,10 @@ the format FreshRSS writes on export and reads on import.
 Importing the file is how the feeds are *created*: *Subscription management* → *Import / export* →
 *OPML* → choose `hack/freshrss/feeds.opml` → *Upload*. That route skips a feed the instance already
 holds, so it cannot change one that exists, and the API refuses to subscribe a page that is not a
-feed. A selector edited in the file therefore reaches the instance through the sync:
-
-```bash
-python3 hack/freshrss_sync.py check    # exit 1 when a feed's selectors differ from the file
-python3 hack/freshrss_sync.py apply    # write the file's values onto the feeds
-```
-
-`apply` reads each feed's settings page, resubmits that same form with the file's values, and reads
-it again to confirm; `check` does the read without the write. A feed whose kind is wrong for the
-file — created as RSS when the file says XPath — is repaired in the same pass, because the kind and
-the XPath fields are submitted together.
+feed. A selector edited in the file therefore reaches the instance through a delete and an OPML
+import (see "Re-applying a setting after the OIDC switch" below). `verify` fetches each feed's
+newest article and reads it through the selector, so a dead one shows up; `check` does not compare
+selectors because the GReader API does not carry them.
 
 | Feed | Item | Title | Link |
 |---|---|---|---|
@@ -225,18 +215,15 @@ looks like an article":
   one `<li data-listing-row>`, and its title link is the only `_title-link` inside it: 24 stories,
   all of them, once each.
 
-`verify` reads Elite Dangerous' expression: a container class (`//*[contains(@class,'…')]//`) and
-an exclusion (`and not(contains(@href,'…'))`) are the two extensions it understands on top of the
-plain `contains`/`starts-with` test. Anthropic's expression tests an attribute on the `<li>` instead,
-which it does not, so that line still ends `sel … unchecked` and the folder needs a look after a
-redesign.
+`verify` reads every one of those expressions with `lxml`, including Elite Dangerous' container and
+exclusion and Anthropic's attribute predicate on the `<li>`. A line that still ends `sel … unchecked`
+means the item expression picked no link, so the folder needs a look after a redesign.
 
 These are the brittle part of the set: a redesign empties them quietly, and `check` cannot see that —
 the selector still matches the file. `verify` follows the first link the item expression picks and
 reads that page through the full-content selector, so a dead selector shows as `sel … empty (path)`.
-When the expression stops matching links, or is one this reader does not understand, the same check
-prints `sel … unchecked` instead of failing, so the item list itself still needs a look in the web UI
-after a redesign.
+When the expression stops matching links, the same check prints `sel … unchecked` instead of
+failing, so the item list itself still needs a look in the web UI after a redesign.
 
 ## Images and full articles
 
@@ -256,8 +243,8 @@ selector travels in the OPML as `frss:cssFullContent`, so a rebuilt instance get
 Eleven feeds carry a selector. The column is what `verify` printed on 2026-11-19, read from the
 newest article of each feed; Elite Dangerous and Anthropic were the exceptions, read by hand the same
 way, because `verify` could not evaluate their item expressions then (see "XPath selectors"). Since
-2026-11-20 `verify` reads Elite Dangerous' expression and prints `sel main 2348 chars`; Anthropic's
-line still says `sel article unchecked`.
+2026-11-20 `verify` reads Elite Dangerous' expression and prints `sel main 2348 chars`, and since
+2026-12-15 it reads Anthropic's too instead of printing `unchecked`.
 
 | Feed | Selector | Text taken from one article (characters) |
 |---|---|---|
@@ -281,10 +268,9 @@ exactly that: 48 such lines in one refresh, because its article pages have no `#
 `verify` is what catches it: it reads the newest article through the selector and exits 1 when the
 extraction is empty, naming the page it read.
 
-`verify` understands one tag with an id and/or classes (`article`, `#content`, `.entry-content`,
-`div#main.box`) or a comma list of those. A selector built from a descendant combinator, an
-attribute test or a pseudo-class is outside what it reads, so it reports `unsupported` instead of
-passing silently — extend the reader before using one.
+`verify` understands any CSS selector FreshRSS accepts — tags, ids, classes, descendant
+combinators, attribute tests and pseudo-classes — through `soupsieve`. A selector `soupsieve`
+cannot parse reports `unsupported` and fails the run.
 
 On 2026-11-19 every one of the eleven reads a body: the smallest is Rise of Gunpla at 461
 characters (the newest kit is a short description), the largest Docker blog at 20013.
@@ -306,30 +292,17 @@ Three get nothing, and the reason is the source rather than a missing setting:
 On the instance the eleven feeds carry these selectors, and its copy of them came from the
 LinuxServer data root rather than from the file. `apply` used to be what wrote them — it put the
 file's `frss:cssFullContent` into the feed's *Retrieve full content* field — but it cannot since the
-app moved behind OIDC: that form sits behind a login the script no longer has, and an OPML import
-skips a feed it already holds. A selector edited in the file now reaches the instance through a
+app moved behind OIDC: that form sits behind a login the instance no longer serves, and an OPML
+import skips a feed it already holds. A selector edited in the file reaches the instance through a
 delete and an import; see "Re-applying a setting after the OIDC switch" below.
 
 ## The settings the API cannot reach
 
 The GReader API carries no feed attributes, so nothing in it sets an XPath selector or the CSS
-selector of the article body. The web form that does is a plain POST at
-`?c=subscription&a=feed&id=<feed>`, and the only thing in front of it is the form login: a bcrypt
-challenge, where the browser hashes the password against the salt half of the stored hash and then
-hashes that plus a one-time nonce from the session. The API password does not pass it, and nor does
-a bearer token.
-
-`hack/freshrss_sync.py` repeats that challenge, which needs the `bcrypt` package —
-`pip install bcrypt`, the one dependency the script does not get from the standard library. It
-reads the feed id from the subscription list, opens the feed's settings page, resubmits the form
-with the file's values, and reads the page back to confirm; a field that still differs is printed
-and the run exits 1. Without `FRESHRSS_WEB_PASSWORD` the settings half is skipped and the
-subscription half behaves as before.
-
-Under OIDC the form login is not there to open: `auth_type` is `http_auth` and the app trusts the
-identity its proxy hands it, so `?c=auth&a=formLogin` answers a redirect or a refusal rather than the
-form. The script treats that as a normal state, prints `settings: not checked` with the reason, and
-carries on with the subscriptions.
+selector of the article body. The web form that could is a plain POST at
+`?c=subscription&a=feed&id=<feed>` behind a form login; under OIDC the app has no form login at all:
+`auth_type` is `http_auth` and the app trusts the identity its proxy hands it. The sync script
+therefore makes no web login attempt and covers subscriptions, labels, verification and state only.
 
 ### Re-applying a setting after the OIDC switch
 
@@ -342,7 +315,7 @@ So a setting that changes in the file reaches an existing feed by neither route.
 The way through is to remove the row and let an import create it again:
 
 ```bash
-python3 hack/freshrss_sync.py drop https://www.elitedangerous.com/news
+uv run hack/freshrss_sync.py drop https://www.elitedangerous.com/news
 kubectl -n news exec -i deploy/news-freshrss -- sh -c 'cat > /tmp/feeds.opml' < hack/freshrss/feeds.opml
 kubectl -n news exec deploy/news-freshrss -- su www-data -s /bin/sh -c \
   'php /var/www/FreshRSS/cli/import-for-user.php --user vyrtualsynthese --filename /tmp/feeds.opml'
