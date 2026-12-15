@@ -398,9 +398,17 @@ class SelectorTests(unittest.TestCase):
                 '<div id="content">later but shallower</div>')
         self.assertEqual(mod.select_text(page, "#content"), 4)
 
-    def test_a_descendant_selector_is_reported_as_unsupported(self):
+    def test_a_descendant_selector_matches_through_the_document(self):
+        self.assertEqual(
+            mod.select_text("<main><article>hi</article></main>", "main article"), 2)
+
+    def test_an_attribute_selector_is_supported(self):
+        self.assertEqual(
+            mod.select_text('<a data-row="1">hello</a>', 'a[data-row="1"]'), 5)
+
+    def test_an_invalid_selector_raises_value_error(self):
         with self.assertRaises(ValueError):
-            mod.select_text("<main><article>hi</article></main>", "main article")
+            mod.select_text("<main></main>", "main[")
 
 
 class StateTests(unittest.TestCase):
@@ -645,13 +653,43 @@ class CliTests(unittest.TestCase):
 
     def test_verify_reports_a_selector_it_cannot_evaluate(self):
         feed = mod.Feed(category="Dev", title="Docker", url="https://a.test/feed",
-                        settings=(("path_entries", "main .entry-content"),))
+                        settings=(("path_entries", "main["),))
 
         def transport(method, url, headers=None, data=None):
             return (200, RSS) if url == feed.url else (200, ARTICLE)
         rows = mod.verify([feed], transport)
-        self.assertEqual(rows[0].note, "sel main .entry-content unsupported")
+        self.assertEqual(rows[0].note, "sel main[ unsupported")
         self.assertTrue(rows[0].bad)
+
+    def test_verify_reports_malformed_xml_as_not_xml(self):
+        def transport(method, url, headers=None, data=None):
+            return 200, "not xml at all"
+        rows = mod.verify([mod.Feed(category="Dev", title="Broken",
+                                    url="https://a.test/feed")], transport)
+        self.assertEqual(rows, [("NOT-XML", "Broken", 0, "", "", True)])
+
+    def test_verify_reports_a_valid_feed_with_no_items_as_empty(self):
+        empty = '<?xml version="1.0"?><rss><channel><title>t</title></channel></rss>'
+
+        def transport(method, url, headers=None, data=None):
+            return 200, empty
+        rows = mod.verify([mod.Feed(category="Dev", title="Empty",
+                                    url="https://a.test/feed")], transport)
+        self.assertEqual(rows, [("EMPTY", "Empty", 0, "", "", True)])
+
+    def test_verify_uses_the_first_linked_entry_when_no_entry_has_a_date(self):
+        rss = ('<?xml version="1.0"?><rss><channel><title>t</title>'
+               '<item><title>a</title><link>https://a.test/one</link></item>'
+               '<item><title>b</title><link>https://a.test/two</link></item></channel></rss>')
+        feed = mod.Feed(category="Dev", title="Docker", url="https://a.test/feed",
+                        settings=(("path_entries", "article"),))
+        fetched = []
+
+        def transport(method, url, headers=None, data=None):
+            fetched.append(url)
+            return (200, rss) if url == feed.url else (200, ARTICLE)
+        mod.verify([feed], transport)
+        self.assertEqual(fetched, [feed.url, "https://a.test/one"])
 
     def test_verify_reads_an_xpath_feed_selector_on_the_article_its_listing_links_to(self):
         feed = mod.Feed(category="Jeux", title="Final Fantasy XIV", url="https://a.test/news/",
@@ -709,15 +747,15 @@ class CliTests(unittest.TestCase):
         self.assertEqual(rows, [("OK", "Elite Dangerous", 0, "",
                                  "sel main 23 chars", False)])
 
-    def test_an_item_expression_richer_than_container_and_exclusion_is_still_refused(self):
-        """Anthropic tests an attribute on the container, which this reader does not do."""
+    def test_an_item_expression_with_an_attribute_predicate_is_read(self):
         feed = mod.Feed(category="IA", title="Anthropic / Claude",
                         url="https://www.anthropic.com/news", kind="xpath", settings=(
                             ("xPathItem",
                              "//li[@data-listing-row]//a[contains(@class,'_title-link')]"),
                             ("xPathItemUri", "@href")))
         listing = '<li data-listing-row><a class="_title-link" href="/news/real">t</a></li>'
-        self.assertEqual(mod._linked_article(listing, feed), "")
+        self.assertEqual(mod._linked_article(listing, feed),
+                         "https://www.anthropic.com/news/real")
 
     def test_verify_says_an_xpath_selector_was_not_checked_when_no_item_links(self):
         feed = mod.Feed(category="Jeux", title="Elite Dangerous", url="https://a.test/news",
