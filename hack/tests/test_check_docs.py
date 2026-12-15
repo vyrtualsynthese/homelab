@@ -120,6 +120,15 @@ class CatalogueTests(unittest.TestCase):
                 ["docs/how-it-works/applications.md: Application `new` has no row"],
             )
 
+    def test_an_application_without_a_name_is_named_by_its_file_stem(self):
+        with temp_tree(
+            {
+                "cluster/argocd/projects/a/real.yaml": "kind: Application\nmetadata: {}\nspec: {}\n",
+                "docs/how-it-works/applications.md": "| `real` | x |\n",
+            }
+        ) as root:
+            self.assertEqual(check_docs.catalogue_problems(root), [])
+
 
 EXEMPTION_PAGE = """# Charts
 

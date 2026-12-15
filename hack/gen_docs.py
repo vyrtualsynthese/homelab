@@ -135,8 +135,7 @@ def applications(root: pathlib.Path) -> dict[str, tuple[str, pathlib.Path]]:
     for name, doc in argo_applications.iter_applications(root):
         spec = doc.get("spec") or {}
         namespace = (spec.get("destination") or {}).get("namespace") or "-"
-        paths = argo_applications.source_paths(doc)
-        chart = next((p for p in paths if str(p).startswith("cluster/helm/")), None)
+        chart = argo_applications.chart_path(doc)
         if chart is None:
             continue
         found[name] = (namespace, pathlib.Path(chart))
@@ -147,7 +146,7 @@ def applications_without_a_chart(root: pathlib.Path) -> list[str]:
     """Applications whose source is not a chart in `cluster/helm/`, named so the page can say so."""
     missing: list[str] = []
     for name, doc in argo_applications.iter_applications(root):
-        if not any(str(p).startswith("cluster/helm/") for p in argo_applications.source_paths(doc)):
+        if argo_applications.chart_path(doc) is None:
             missing.append(name)
     return missing
 
