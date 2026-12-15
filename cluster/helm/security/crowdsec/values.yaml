@@ -223,6 +223,37 @@ crowdsec:
         enabled: true
         storageClassName: local-path
         size: 100Mi
+    # The image ships the parser and postoverflow YAMLs but no data files, and
+    # the LAPI's start script skips the image entrypoint's hub setup. This init
+    # container downloads the official hub data (`GeoLite2-City.mmdb`,
+    # `GeoLite2-ASN.mmdb`, crawler and CDN lists) onto the persistent data claim
+    # before the LAPI starts. The config claim is seeded first so a fresh claim
+    # works on the very first boot. Every command is bounded by a timeout and
+    # ends in `|| true`: a hub outage leaves the LAPI running without the data
+    # instead of blocking startup. The hub downloader refreshes files older than
+    # its 7-day shelf life on later starts.
+    extraInitContainers:
+      - name: hub-data
+        image: crowdsecurity/crowdsec:v1.8.3
+        imagePullPolicy: IfNotPresent
+        command:
+          - sh
+          - -c
+          - |
+            cp -nR /staging/etc/crowdsec/* /etc/crowdsec/ 2>/dev/null || true
+            timeout 120 cscli hub update --with-content || true
+            timeout 120 cscli hub upgrade || true
+        volumeMounts:
+          - name: crowdsec-config
+            mountPath: /etc/crowdsec
+          - name: crowdsec-db
+            mountPath: /var/lib/crowdsec/data
+        resources:
+          requests:
+            cpu: 10m
+            memory: 64Mi
+          limits:
+            memory: 256Mi
     podAnnotations:
       prometheus.io/scrape: "true"
       prometheus.io/port: "6060"
@@ -375,6 +406,13 @@ crowdsec:
         hostPath:
           path: /var/log/pods
           type: Directory
+      # The agent's own writable data directory. The image entrypoint runs
+      # `cscli hub upgrade || true` at start when this directory is a mounted
+      # volume, downloading the GeoIP and crawler/CDN files before the agent
+      # starts; emptyDir is re-populated on each pod start and adds no host
+      # state or claim.
+      - name: crowdsec-data
+        emptyDir: {}
     extraVolumeMounts:
       # Two paths, not the machine: the image's own /var/log mount stays off, so
       # the agent reads these two directories and nothing else on the host.
@@ -384,6 +422,8 @@ crowdsec:
       - name: pod-logs
         mountPath: /var/log/pods
         readOnly: true
+      - name: crowdsec-data
+        mountPath: /var/lib/crowdsec/data
     # No mount of the host's whole /var/log: this agent reads two directories,
     # and the default `true` would hand it every log on the machine for nothing.
     hostVarLog: false

@@ -65,8 +65,9 @@ class ChartTests(unittest.TestCase):
         self.assertEqual(volumes["traefik-logs"]["hostPath"]["type"], "DirectoryOrCreate")
         self.assertEqual(volumes["pod-logs"]["hostPath"]["path"], "/var/log/pods")
         mounts = {m["name"]: m for m in agent["extraVolumeMounts"]}
-        self.assertEqual(set(mounts), {"traefik-logs", "pod-logs"})
-        self.assertTrue(all(m["readOnly"] for m in mounts.values()))
+        self.assertEqual(set(mounts), {"traefik-logs", "pod-logs", "crowdsec-data"})
+        self.assertTrue(mounts["traefik-logs"]["readOnly"])
+        self.assertTrue(mounts["pod-logs"]["readOnly"])
         # The mount path is what the acquisition's `filenames` resolve against: a
         # typo here leaves the parser watching an empty directory while every
         # other assertion passes.
@@ -74,6 +75,35 @@ class ChartTests(unittest.TestCase):
         self.assertEqual(mounts["pod-logs"]["mountPath"], "/var/log/pods")
         # Two files, not the machine: the image's own /var/log mount is off.
         self.assertFalse(agent["hostVarLog"])
+
+    def test_the_lapi_init_container_downloads_hub_data_without_blocking_startup(self):
+        inits = self.crowdsec["lapi"]["extraInitContainers"]
+        self.assertEqual([c["name"] for c in inits], ["hub-data"])
+        init = inits[0]
+        self.assertEqual(
+            init["image"],
+            f"{self.crowdsec['image']['repository']}:{self.crowdsec['image']['tag']}",
+        )
+        mounts = {m["name"]: m["mountPath"] for m in init["volumeMounts"]}
+        self.assertEqual(
+            mounts,
+            {"crowdsec-config": "/etc/crowdsec", "crowdsec-db": "/var/lib/crowdsec/data"},
+        )
+        script = " ".join(init["command"] + init.get("args", []))
+        self.assertIn("cscli hub update", script)
+        self.assertIn("cscli hub upgrade", script)
+        self.assertIn("|| true", script)
+        self.assertIn("timeout", script)
+        self.assertIn("memory", init["resources"]["requests"])
+        self.assertIn("memory", init["resources"]["limits"])
+
+    def test_the_agent_mounts_a_writable_data_volume(self):
+        agent = self.crowdsec["agent"]
+        volumes = {v["name"]: v for v in agent["extraVolumes"]}
+        self.assertEqual(volumes["crowdsec-data"], {"name": "crowdsec-data", "emptyDir": {}})
+        mounts = {m["name"]: m for m in agent["extraVolumeMounts"]}
+        self.assertEqual(mounts["crowdsec-data"]["mountPath"], "/var/lib/crowdsec/data")
+        self.assertFalse(mounts["crowdsec-data"].get("readOnly", False))
 
     def test_the_acquisitions_name_the_files_and_the_parsers(self):
         acquisition = {
