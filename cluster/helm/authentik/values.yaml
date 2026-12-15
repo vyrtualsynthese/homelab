@@ -55,6 +55,42 @@ authentik:
     securityContext:
       appArmorProfile:
         type: Unconfined
+      seccompProfile:
+        type: RuntimeDefault
+      # The image runs as UID/GID 1000. fsGroup makes the writable emptyDirs
+      # and anything created in them owned by that group, rather than relying on
+      # their default world-writable mode.
+      fsGroup: 1000
+    # The image runs as UID 1000 and writes its media and storage under /data,
+    # /media and /certs. The root filesystem is read-only; those three paths plus
+    # /tmp are mounted as emptyDirs (the chart has no claim for them, so they are
+    # already lost with the pod). runAsNonRoot enforces the image's own user
+    # rather than changing it.
+    containerSecurityContext:
+      runAsNonRoot: true
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities:
+        drop:
+          - ALL
+    volumeMounts:
+      - name: data
+        mountPath: /data
+      - name: media
+        mountPath: /media
+      - name: certs
+        mountPath: /certs
+      - name: tmp
+        mountPath: /tmp
+    volumes:
+      - name: data
+        emptyDir: {}
+      - name: media
+        emptyDir: {}
+      - name: certs
+        emptyDir: {}
+      - name: tmp
+        emptyDir: {}
     env:
       # `info`, against the chart contract's "warnings and errors" (docs/charts/README.md,
       # Logs), and for one line: a failed sign-in writes `Created Event` with
@@ -91,6 +127,37 @@ authentik:
         memory: 1Gi
 
   worker:
+    # Same container hardening as the server, without the AppArmor exception:
+    # the worker does not run the gunicorn signal path that 26.04 blocks.
+    securityContext:
+      seccompProfile:
+        type: RuntimeDefault
+      fsGroup: 1000
+    containerSecurityContext:
+      runAsNonRoot: true
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities:
+        drop:
+          - ALL
+    volumeMounts:
+      - name: data
+        mountPath: /data
+      - name: media
+        mountPath: /media
+      - name: certs
+        mountPath: /certs
+      - name: tmp
+        mountPath: /tmp
+    volumes:
+      - name: data
+        emptyDir: {}
+      - name: media
+        emptyDir: {}
+      - name: certs
+        emptyDir: {}
+      - name: tmp
+        emptyDir: {}
     # One task at a time. Two threads is the upstream default, and two tasks
     # that reconcile the guardian permission tables at the same time deadlock
     # on guardian_roleobjectpermission / guardian_rolemodelpermission: each
