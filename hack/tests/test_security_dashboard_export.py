@@ -199,14 +199,16 @@ class SecurityDashboardExportTests(unittest.TestCase):
     def test_top_cities_and_the_recent_table_read_loki_json_lines(self):
         cities = self.panels["Which cities sent alerts in the last 24 h?"]["targets"][0]
         self.assertEqual(cities["datasource"]["type"], "loki")
-        self.assertIn('container="security-exporter"', cities["expr"])
+        self.assertIn('container="exporter"', cities["expr"])
+        self.assertNotIn('container="security-exporter"', cities["expr"])
         self.assertIn('event="alert"', cities["expr"])
         self.assertIn('city != "unknown"', cities["expr"])
         recent = self.panels["What did local alerts and decisions do recently?"]
         self.assertEqual(recent["type"], "table")
         target = recent["targets"][0]
         self.assertEqual(target["datasource"]["type"], "loki")
-        self.assertIn('container="security-exporter"', target["expr"])
+        self.assertIn('container="exporter"', target["expr"])
+        self.assertNotIn('container="security-exporter"', target["expr"])
         self.assertIn('event=~"alert|decision"', target["expr"])
         transform_ids = [t["id"] for t in recent.get("transformations", [])]
         self.assertIn("extractFields", transform_ids)

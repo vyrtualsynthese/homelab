@@ -2,8 +2,9 @@
 
 Grafana's database is the authority for `Homelab · Security`. This file is a **snapshot taken on
 2026-11-25, corrected on 2026-11-27, 2026-12-04, twice on 2026-12-10, extended on 2026-12-11,
-applied with the CAPI guard on 2026-12-12, extended with the CrowdSec detail row on 2026-12-15 and
-corrected when the CrowdSec web UI was retired on 2026-12-15**,
+applied with the CAPI guard on 2026-12-12, extended with the CrowdSec detail row on 2026-12-15,
+corrected when the CrowdSec web UI was retired on 2026-12-15 and corrected for the exporter
+container label later that day**,
 committed so the panels and their
 expressions can be read in a pull request and restored
 by hand if the database is lost. Nothing in this repository applies it: there is no configmap, no
@@ -12,7 +13,7 @@ export beside it states, for the same reason (two sources of truth in one folder
 
 | File | What it holds |
 |---|---|
-| `dashboard.json` | A direct `POST /api/dashboards/db` body: `{dashboard, folderUid: "homelab", overwrite: true}`. Twenty panels in seven rows, uid `homelab-security`, version 26. |
+| `dashboard.json` | A direct `POST /api/dashboards/db` body: `{dashboard, folderUid: "homelab", overwrite: true}`. Twenty panels in seven rows, uid `homelab-security`, version 27. |
 | `rules.json` | The ten security rules, as `GET /api/v1/provisioning/alert-rules` returns them, in creation order. Nine are in `homelab-core-fast`, `SecurityExposureDrift` in `homelab-core`. `SecurityAttackSustained` was deleted from the database on 2026-11-26 and is no longer in this copy; `AuthentikSignInSuccessAfterBurst` was added the same day, `SecurityHeartbeatStalled` on 2026-12-11, and `SecurityCapiLanBan` on 2026-12-12. |
 
 The 2026-12-04 correction removed one defect and one blind spot. `Bans active` now carries *local
@@ -69,6 +70,11 @@ description and the `SecurityHeartbeatStalled` rule's description no longer name
 the dashboard description now calls the detail row a triage view. The live Grafana database and this
 snapshot were updated together, and the stale `CrowdsecWebUiRefreshStalled` rule was deleted.
 
+**2026-12-15, version 27, the exporter container label.** The two Loki panels queried
+`container="security-exporter"`, but the pod's container is named `exporter`, so both read empty
+while the JSON lines were in Loki under `{namespace="security", container="exporter"}`. Both
+queries now use the real label and return data; the live database and this snapshot match.
+
 ## What the twenty panels read
 
 | Panel | Datasource | Reads |
@@ -91,8 +97,8 @@ snapshot were updated together, and the stale `CrowdsecWebUiRefreshStalled` rule
 | Host firewall blocks | Loki | `{source="journal", unit="kernel"}` filtered to `UFW BLOCK` |
 | Which scenarios and countries are banned now? | Prometheus | `sum by (scenario, origin, country) (homelab_crowdsec_local_decisions_active)`, `crowdsecurity/` stripped from the scenario |
 | Which countries sent alerts in the last 24 h? | Prometheus | `topk(10, sum by (country) (homelab_crowdsec_local_alerts_24h))`; `unknown` is an unplaceable address |
-| Which cities sent alerts in the last 24 h? | Loki | `topk(10, sum by (city) (count_over_time({namespace="security", container="security-exporter"} \| json \| event="alert" \| city != "unknown" [24h])))` |
-| What did local alerts and decisions do recently? | Loki | `{namespace="security", container="security-exporter"} \| json \| event=~"alert\|decision"`, fields extracted from each JSON line |
+| Which cities sent alerts in the last 24 h? | Loki | `topk(10, sum by (city) (count_over_time({namespace="security", container="exporter"} \| json \| event="alert" \| city != "unknown" [24h])))` |
+| What did local alerts and decisions do recently? | Loki | `{namespace="security", container="exporter"} \| json \| event=~"alert\|decision"`, fields extracted from each JSON line |
 
 Every access-log query names `source="accesslog"`. Without it the selector also matches the router's
 own stdout — 28,883 lines against 3,148 access lines in the same 24 hours on 2026-11-25 — and `| json`

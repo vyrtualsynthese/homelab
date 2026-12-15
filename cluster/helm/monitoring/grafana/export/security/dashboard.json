@@ -1665,7 +1665,7 @@
               "type": "loki",
               "uid": "P8E80F9AEF21F6940"
             },
-            "expr": "topk(10, sum by (city) (count_over_time({namespace=\"security\", container=\"security-exporter\"} | json | event=\"alert\" | city != \"unknown\" [24h])))",
+            "expr": "topk(10, sum by (city) (count_over_time({namespace=\"security\", container=\"exporter\"} | json | event=\"alert\" | city != \"unknown\" [24h])))",
             "instant": true,
             "range": false,
             "refId": "A"
@@ -1717,7 +1717,7 @@
               "type": "loki",
               "uid": "P8E80F9AEF21F6940"
             },
-            "expr": "{namespace=\"security\", container=\"security-exporter\"} | json | event=~\"alert|decision\"",
+            "expr": "{namespace=\"security\", container=\"exporter\"} | json | event=~\"alert|decision\"",
             "instant": true,
             "range": false,
             "refId": "A"
@@ -1851,7 +1851,7 @@
     "timezone": "browser",
     "title": "Homelab \u00b7 Security",
     "uid": "homelab-security",
-    "version": 26
+    "version": 27
   },
   "folderUid": "homelab",
   "overwrite": true

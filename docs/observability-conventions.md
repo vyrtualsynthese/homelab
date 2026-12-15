@@ -362,7 +362,7 @@ what lets the MCP service account read them.
   `homelab_crowdsec_local_alerts_24h{country}`, plus the always-present
   `..._total` gauges so a quiet day reads 0 rather than looking unread. The address and the city are not labels; each alert and
   each active decision is printed once as a JSON line, which Fluent Bit ships to the gated Loki store
-  (`{namespace="security", container="security-exporter"}`), where the Security dashboard reads top
+  (`{namespace="security", container="exporter"}`), where the Security dashboard reads top
   cities and the recent table. Loki retains those lines for 30 days and only authentik `Admins` can
   read them; the addresses also remain in the LAPI's database and the router/authentik logs. The city
   name is looked up in the official `GeoLite2-City.mmdb` that
