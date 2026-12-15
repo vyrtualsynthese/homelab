@@ -254,18 +254,12 @@ put_bucket() {
   write_or_plan POST "/projects/$project/views/$view/buckets/$id" "$body"
 }
 
-seed_project() {
+# Find or create the project. The pre-run listing is kept for the front-page
+# comparison.
+ensure_project() {
   local repo="$1"
-  local project_id="" view_id="" done_id="" default_id="" body="" projects_json=""
-  local view_title_current="" view_position_current="" view_kind_current="" default_current=""
-  local views_json="" view_json="" buckets_json="" known_json=""
-  local bid="" btitle="" title="" bucket_id="" position="" current_position="" cards="" counts=""
-  local mode_current="" done_current="" pair old new renamed=0
-  local desired="" current=""
+  local projects_json="" project_id="" body=""
 
-  printf '\n'
-
-  # ---- the project -------------------------------------------------------
   read_endpoint /projects
   projects_json="$API_BODY"
   project_id="$(jq -r --arg t "$repo" '[.[] | select(.title == $t)][0].id // empty' <<<"$API_BODY")"
@@ -273,7 +267,6 @@ seed_project() {
     say project "$repo" existing "id=$project_id"
     C_EXISTING=$((C_EXISTING + 1))
   else
-    p_new=1
     body="$(jq -cn --arg t "$repo" '{title: $t}')"
     write_or_plan PUT /projects "$body"
     if [ "$DRY_RUN" = 1 ]; then
@@ -289,18 +282,18 @@ seed_project() {
     fi
   fi
 
-  # A project created on a planned run has no id to read a view from, and a
-  # project created for real only carries the views Vikunja gives it. Shaping
-  # that board is the next run's job.
-  if ! [[ "$project_id" =~ ^[0-9]+$ ]]; then
-    note "project \"$repo\" would be created here; its board is shaped on the next run"
-    return 0
-  fi
+  SEED_PROJECTS_JSON="$projects_json"
+  SEED_PROJECT_ID="$project_id"
+}
 
-  # ---- the front page ----------------------------------------------------
-  # The description is what a stranger reads first: where the code is, which
-  # branch is the integration branch, where the documentation lives, and what the
-  # three labels mean.
+# ---- the front page --------------------------------------------------------
+# The description is what a stranger reads first: where the code is, which
+# branch is the integration branch, where the documentation lives, and what the
+# three labels mean.
+seed_front_page() {
+  local repo="$1" project_id="$2"
+  local body=""
+
   if [ "$repo" = "alerts" ]; then
     body="$(jq -cn --arg t "$repo" --arg d "Grafana alerts, one card per incident.
 
@@ -320,7 +313,7 @@ Protocol: https://docs.kub.internal/handbook/sessions/board-and-worktrees/
 Kind: label \`feature\` / \`story\` / \`task\`. A subtask is a checklist line inside a task." \
     '{title: $t, description: $d}')"
   fi
-  if [ "$(jq -r --arg t "$repo" '[.[] | select(.title == $t)][0].description // ""' <<<"$projects_json")" = "$(jq -r '.description' <<<"$body")" ]; then
+  if [ "$(jq -r --arg t "$repo" '[.[] | select(.title == $t)][0].description // ""' <<<"$SEED_PROJECTS_JSON")" = "$(jq -r '.description' <<<"$body")" ]; then
     say project "$repo" existing "description already set"
     C_EXISTING=$((C_EXISTING + 1))
   else
@@ -328,12 +321,19 @@ Kind: label \`feature\` / \`story\` / \`task\`. A subtask is a checklist line in
     say project "$repo" described "repository, branches, docs, and the three kinds"
     C_UPDATED=$((C_UPDATED + 1))
   fi
+}
 
-  # ---- the kanban view ---------------------------------------------------
-  # Adopted, never created: Vikunja gives every project a kanban view, and a
-  # second one would hold a second answer to "where is this task". The stock
-  # view is renamed and wired here; its settings are written in one full record
-  # after the columns exist, because two of them are column ids.
+# ---- the kanban view -------------------------------------------------------
+# Adopted, never created: Vikunja gives every project a kanban view, and a
+# second one would hold a second answer to "where is this task". The stock
+# view is renamed and wired here; its settings are written in one full record
+# after the columns exist, because two of them are column ids.
+adopt_kanban_view() {
+  local repo="$1" project_id="$2"
+  local views_json="" view_json="" view_id=""
+  local view_title_current="" view_kind_current="" view_position_current=""
+  local mode_current="" done_current="" default_current=""
+
   read_endpoint "/projects/$project_id/views"
   views_json="$API_BODY"
   view_json="$(jq -c '[.[] | select(.view_kind == "kanban")][0] // empty' <<<"$views_json")"
@@ -357,7 +357,22 @@ Kind: label \`feature\` / \`story\` / \`task\`. A subtask is a checklist line in
     note "$repo carries more than one kanban view; this script drives the first and leaves the rest alone"
   fi
 
-  # ---- the columns -------------------------------------------------------
+  SEED_VIEW_ID="$view_id"
+  SEED_VIEW_TITLE_CURRENT="$view_title_current"
+  SEED_VIEW_KIND_CURRENT="$view_kind_current"
+  SEED_VIEW_POSITION_CURRENT="$view_position_current"
+  SEED_VIEW_MODE_CURRENT="$mode_current"
+  SEED_VIEW_DONE_CURRENT="$done_current"
+  SEED_VIEW_DEFAULT_CURRENT="$default_current"
+}
+
+# ---- the columns -----------------------------------------------------------
+seed_buckets() {
+  local repo="$1" project_id="$2" view_id="$3"
+  local buckets_json="" known_json="" body="" done_id="" default_id=""
+  local bid="" btitle="" title="" bucket_id="" position="" current_position="" cards="" counts=""
+  local pair old new
+
   read_endpoint "/projects/$project_id/views/$view_id/buckets"
   buckets_json="$API_BODY"
 
@@ -441,16 +456,25 @@ Kind: label \`feature\` / \`story\` / \`task\`. A subtask is a checklist line in
   done < <(jq -r --argjson known "$known_json" \
     '.[] | select(.title as $t | $known | index($t) | not) | "\(.id)\t\(.title)"' <<<"$buckets_json")
 
-  # ---- the view's settings, in one full record ----------------------------
-  # The endpoint replaces the view rather than patching it: every field left out
-  # of the body is zeroed. So the body always carries all five — title, reading
-  # position, bucket mode, default column and done column — and it is written
-  # only when at least one of them differs from the live view.
-  #
-  # The done column is what makes the board honest: without it, a card in "Done"
-  # stays open as far as Vikunja and every filter are concerned. "manual" is what
-  # lets a person drag a card between columns; the default, "none", pins every
-  # card to the column it was created in.
+  SEED_DONE_ID="$done_id"
+  SEED_DEFAULT_ID="$default_id"
+}
+
+# ---- the view's settings, in one full record -------------------------------
+# The endpoint replaces the view rather than patching it: every field left out
+# of the body is zeroed. So the body always carries all five — title, reading
+# position, bucket mode, default column and done column — and it is written
+# only when at least one of them differs from the live view.
+#
+# The done column is what makes the board honest: without it, a card in "Done"
+# stays open as far as Vikunja and every filter are concerned. "manual" is what
+# lets a person drag a card between columns; the default, "none", pins every
+# card to the column it was created in.
+seed_view_settings() {
+  local repo="$1" project_id="$2" view_id="$3"
+  local done_id="$SEED_DONE_ID" default_id="$SEED_DEFAULT_ID"
+  local desired="" current=""
+
   if ! [[ "$done_id" =~ ^[0-9]+$ ]] || ! [[ "$default_id" =~ ^[0-9]+$ ]]; then
     if [ "$DRY_RUN" = 1 ]; then
       note "$repo: the done and default columns do not both exist yet; a real run wires them"
@@ -464,8 +488,10 @@ Kind: label \`feature\` / \`story\` / \`task\`. A subtask is a checklist line in
   desired="$(jq -cn --arg t "$VIEW_TITLE" --arg m "$BUCKET_MODE" --arg k "$VIEW_KIND" \
     --argjson d "$done_id" --argjson b "$default_id" \
     '{title: $t, view_kind: $k, position: 1, bucket_configuration_mode: $m, done_bucket_id: $d, default_bucket_id: $b}')"
-  current="$(jq -cn --arg t "$view_title_current" --arg m "$mode_current" --arg k "$view_kind_current" \
-    --argjson pos "$view_position_current" --argjson d "$done_current" --argjson b "$default_current" \
+  current="$(jq -cn --arg t "$SEED_VIEW_TITLE_CURRENT" --arg m "$SEED_VIEW_MODE_CURRENT" \
+    --arg k "$SEED_VIEW_KIND_CURRENT" \
+    --argjson pos "$SEED_VIEW_POSITION_CURRENT" --argjson d "$SEED_VIEW_DONE_CURRENT" \
+    --argjson b "$SEED_VIEW_DEFAULT_CURRENT" \
     '{title: $t, view_kind: $k, position: $pos, bucket_configuration_mode: $m, done_bucket_id: $d, default_bucket_id: $b}')"
 
   if [ "$desired" = "$current" ]; then
@@ -481,6 +507,26 @@ Kind: label \`feature\` / \`story\` / \`task\`. A subtask is a checklist line in
     say view "$repo / $VIEW_TITLE" updated "title, position, mode, default column and done column in one write"
     C_UPDATED=$((C_UPDATED + 1))
   fi
+}
+
+seed_project() {
+  local repo="$1"
+
+  printf '\n'
+  ensure_project "$repo"
+
+  # A project created on a planned run has no id to read a view from, and a
+  # project created for real only carries the views Vikunja gives it. Shaping
+  # that board is the next run's job.
+  if ! [[ "$SEED_PROJECT_ID" =~ ^[0-9]+$ ]]; then
+    note "project \"$repo\" would be created here; its board is shaped on the next run"
+    return 0
+  fi
+
+  seed_front_page "$repo" "$SEED_PROJECT_ID"
+  adopt_kanban_view "$repo" "$SEED_PROJECT_ID"
+  seed_buckets "$repo" "$SEED_PROJECT_ID" "$SEED_VIEW_ID"
+  seed_view_settings "$repo" "$SEED_PROJECT_ID" "$SEED_VIEW_ID"
 }
 
 # ---------------------------------------------------------------------------

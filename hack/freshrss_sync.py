@@ -1036,118 +1036,96 @@ def settings_wanted(feeds: Sequence[Feed]) -> list[tuple[Feed, dict[str, str]]]:
     return wanted
 
 
-def main(argv: list[str] | None = None,
-         transport: Callable[..., tuple[int, str]] = http,
-         env: dict[str, str] | None = None,
-         web_transport: Callable[..., tuple[int, str, dict]] | None = None) -> int:
-    args = list(sys.argv[1:] if argv is None else argv)
-    env = dict(os.environ) if env is None else env
-    if not args or args[0] not in ("apply", "check", "verify", "state", "drop"):
-        print(USAGE, file=sys.stderr)
-        return 2
-    command, flags = args[0], {a for a in args[1:] if a.startswith("-")}
+def _verify_command(feeds: Sequence[Feed],
+                    transport: Callable[..., tuple[int, str]]) -> int:
+    rows = verify(feeds, transport)
+    failed = sum(1 for row in rows if row.bad)
+    for row in rows:
+        print(f"{row.status:9} {row.title:28} {row.items:4} {row.last:10} {row.note}".rstrip())
+    return 1 if failed else 0
 
-    feeds = parse_opml(OPML_PATH.read_text())
 
-    if command == "verify":
-        rows = verify(feeds, transport)
-        failed = sum(1 for row in rows if row.bad)
-        for row in rows:
-            print(f"{row.status:9} {row.title:28} {row.items:4} {row.last:10} {row.note}".rstrip())
-        return 1 if failed else 0
-
-    user = env.get("FRESHRSS_USER", "")
-    password = env.get("FRESHRSS_API_PASSWORD", "")
-    if not user or not password:
-        print("FRESHRSS_USER and FRESHRSS_API_PASSWORD must be set", file=sys.stderr)
-        return 2
-
-    base = env.get("FRESHRSS_BASE", DEFAULT_BASE)
-    client = Client(base, user, password, transport)
-
-    if command == "state":
-        try:
-            rows = state(feeds, client)
-        except AuthError as error:
-            print(str(error), file=sys.stderr)
-            return 2
-        except (RuntimeError, OSError) as error:
-            print(f"the instance did not answer: {error}", file=sys.stderr)
-            return 2
-        for seen, feed, title in rows:
-            print(f"{seen:14} {feed.category}/{feed.title:30} {title}".rstrip())
-        return 0
-
-    if command == "drop":
-        addresses = [a for a in args[1:] if not a.startswith("-")]
-        if not addresses:
-            print("drop needs at least one address", file=sys.stderr)
-            return 2
-        gone = drop(addresses, client)
-        for url, labels in gone:
-            print(f"- {url} ({', '.join(labels)})")
-        print(f"dropped {len(gone)} feed(s); import the OPML to put the file's settings back")
-        return 0
-
-    def settings_pass(apply: bool) -> tuple[int, bool]:
-        """Read every feed's settings page; print what differs, and fix it when apply is set.
-
-        Returns how many feeds still differ, and whether the web UI refused to answer at all.
-        """
-        wanted = settings_wanted(feeds)
-        if not wanted:
-            return 0, False
-        web_password = env.get("FRESHRSS_WEB_PASSWORD", "")
-        if not web_password:
-            print("settings: not checked (set FRESHRSS_WEB_PASSWORD)")
-            return 0, False
-        web = WebClient(base, user, web_password, web_transport)
-        try:
-            web.login()
-            ids = client.feed_ids()
-        except NoFormLogin as error:
-            # OIDC: the instance trusts the proxy identity, so there is no form to read.
-            print(f"settings: not checked ({error})")
-            return 0, False
-        except AuthError as error:
-            print(str(error), file=sys.stderr)
-            return 0, True
-        except (RuntimeError, OSError) as error:
-            print(f"the web UI did not answer: {error}", file=sys.stderr)
-            return 0, True
-        differing = 0
-        for feed, settings in wanted:
-            feed_id = ids.get(normalize_url(feed.url))
-            if feed_id is None:
-                continue  # not subscribed yet; apply converges on a second run
-            try:
-                if apply:
-                    drift = web.set_settings(feed_id, settings)
-                else:
-                    drift = settings_drift(web.feed_form(feed_id), settings)
-            except (RuntimeError, OSError) as error:
-                print(f"! {feed.category}/{feed.title}: {error}", file=sys.stderr)
-                differing += 1
-                continue
-            for field, (shown, value) in sorted(drift.items()):
-                print(f"~ {feed.category}/{feed.title}: {field} {shown or '(empty)'} -> {value}")
-            if drift:
-                differing += 1
-        checked = sum(1 for feed, _ in wanted if ids.get(normalize_url(feed.url)) is not None)
-        missing = len(wanted) - checked
-        note = f", {missing} not on the instance" if missing else ""
-        print(f"settings: {checked - differing} of {checked} feeds match the file{note}")
-        return differing, False
-
+def _state_command(feeds: Sequence[Feed], client: "Client") -> int:
     try:
-        diff = plan(feeds, client.subscriptions())
+        rows = state(feeds, client)
     except AuthError as error:
         print(str(error), file=sys.stderr)
         return 2
     except (RuntimeError, OSError) as error:
         print(f"the instance did not answer: {error}", file=sys.stderr)
         return 2
+    for seen, feed, title in rows:
+        print(f"{seen:14} {feed.category}/{feed.title:30} {title}".rstrip())
+    return 0
 
+
+def _drop_command(args: list[str], client: "Client") -> int:
+    addresses = [a for a in args[1:] if not a.startswith("-")]
+    if not addresses:
+        print("drop needs at least one address", file=sys.stderr)
+        return 2
+    gone = drop(addresses, client)
+    for url, labels in gone:
+        print(f"- {url} ({', '.join(labels)})")
+    print(f"dropped {len(gone)} feed(s); import the OPML to put the file's settings back")
+    return 0
+
+
+def _settings_pass(feeds: Sequence[Feed], client: "Client", base: str, user: str,
+                   env: Mapping[str, str],
+                   web_transport: Callable[..., tuple[int, str, dict]] | None,
+                   apply: bool) -> tuple[int, bool]:
+    """Read every feed's settings page; print what differs, and fix it when apply is set.
+
+    Returns how many feeds still differ, and whether the web UI refused to answer at all.
+    """
+    wanted = settings_wanted(feeds)
+    if not wanted:
+        return 0, False
+    web_password = env.get("FRESHRSS_WEB_PASSWORD", "")
+    if not web_password:
+        print("settings: not checked (set FRESHRSS_WEB_PASSWORD)")
+        return 0, False
+    web = WebClient(base, user, web_password, web_transport)
+    try:
+        web.login()
+        ids = client.feed_ids()
+    except NoFormLogin as error:
+        # OIDC: the instance trusts the proxy identity, so there is no form to read.
+        print(f"settings: not checked ({error})")
+        return 0, False
+    except AuthError as error:
+        print(str(error), file=sys.stderr)
+        return 0, True
+    except (RuntimeError, OSError) as error:
+        print(f"the web UI did not answer: {error}", file=sys.stderr)
+        return 0, True
+    differing = 0
+    for feed, settings in wanted:
+        feed_id = ids.get(normalize_url(feed.url))
+        if feed_id is None:
+            continue  # not subscribed yet; apply converges on a second run
+        try:
+            if apply:
+                drift = web.set_settings(feed_id, settings)
+            else:
+                drift = settings_drift(web.feed_form(feed_id), settings)
+        except (RuntimeError, OSError) as error:
+            print(f"! {feed.category}/{feed.title}: {error}", file=sys.stderr)
+            differing += 1
+            continue
+        for field, (shown, value) in sorted(drift.items()):
+            print(f"~ {feed.category}/{feed.title}: {field} {shown or '(empty)'} -> {value}")
+        if drift:
+            differing += 1
+    checked = sum(1 for feed, _ in wanted if ids.get(normalize_url(feed.url)) is not None)
+    missing = len(wanted) - checked
+    note = f", {missing} not on the instance" if missing else ""
+    print(f"settings: {checked - differing} of {checked} feeds match the file{note}")
+    return differing, False
+
+
+def _report_plan(diff: Plan) -> None:
     for feed in diff.to_subscribe:
         print(f"+ {feed.category}/{feed.title}")
     for url, labels in diff.to_prune:
@@ -1162,18 +1140,29 @@ def main(argv: list[str] | None = None,
         print(f"~ {feed.category}/{feed.title}: subscribe by importing the OPML, "
               f"the API refuses a page that is not a feed")
 
-    if command == "check":
-        differing, refused = settings_pass(apply=False)
-        if refused:
-            return 2
-        return 1 if (diff.to_subscribe or differing) else 0
-    if "--dry-run" in flags:
-        for feed, _, stale in diff.to_clean:
-            for label in stale:
-                print(f"= {feed.category}/{feed.title}: label {label} would be removed")
-        _, refused = settings_pass(apply=False)
-        return 2 if refused else 0
 
+def _check_command(feeds: Sequence[Feed], client: "Client", diff: Plan, base: str,
+                   user: str, env: Mapping[str, str],
+                   web_transport: Callable[..., tuple[int, str, dict]] | None) -> int:
+    differing, refused = _settings_pass(feeds, client, base, user, env, web_transport, apply=False)
+    if refused:
+        return 2
+    return 1 if (diff.to_subscribe or differing) else 0
+
+
+def _dry_run_command(feeds: Sequence[Feed], client: "Client", diff: Plan, base: str,
+                     user: str, env: Mapping[str, str],
+                     web_transport: Callable[..., tuple[int, str, dict]] | None) -> int:
+    for feed, _, stale in diff.to_clean:
+        for label in stale:
+            print(f"= {feed.category}/{feed.title}: label {label} would be removed")
+    _, refused = _settings_pass(feeds, client, base, user, env, web_transport, apply=False)
+    return 2 if refused else 0
+
+
+def _apply_command(feeds: Sequence[Feed], client: "Client", diff: Plan, prune: bool,
+                   base: str, user: str, env: Mapping[str, str],
+                   web_transport: Callable[..., tuple[int, str, dict]] | None) -> int:
     failed = []
     for feed in diff.to_subscribe:
         if feed.kind == "xpath":
@@ -1192,17 +1181,62 @@ def main(argv: list[str] | None = None,
                 print(f"! {feed.category}/{feed.title}: label {label}: {error}",
                       file=sys.stderr)
                 failed.append(feed)
-    if "--prune" in flags:
+    if prune:
         for url, _ in diff.to_prune:
             try:
                 client.unsubscribe(url)
             except (RuntimeError, OSError) as error:
                 print(f"! {url}: {error}", file=sys.stderr)
                 failed.append(url)
-    differing, refused = settings_pass(apply=True)
+    differing, refused = _settings_pass(feeds, client, base, user, env, web_transport, apply=True)
     if refused:
         return 2
     return 1 if (failed or differing) else 0
+
+
+def main(argv: list[str] | None = None,
+         transport: Callable[..., tuple[int, str]] = http,
+         env: dict[str, str] | None = None,
+         web_transport: Callable[..., tuple[int, str, dict]] | None = None) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
+    env = dict(os.environ) if env is None else env
+    if not args or args[0] not in ("apply", "check", "verify", "state", "drop"):
+        print(USAGE, file=sys.stderr)
+        return 2
+
+    feeds = parse_opml(OPML_PATH.read_text())
+    if args[0] == "verify":
+        return _verify_command(feeds, transport)
+
+    user = env.get("FRESHRSS_USER", "")
+    password = env.get("FRESHRSS_API_PASSWORD", "")
+    if not user or not password:
+        print("FRESHRSS_USER and FRESHRSS_API_PASSWORD must be set", file=sys.stderr)
+        return 2
+
+    base = env.get("FRESHRSS_BASE", DEFAULT_BASE)
+    client = Client(base, user, password, transport)
+    if args[0] == "state":
+        return _state_command(feeds, client)
+    if args[0] == "drop":
+        return _drop_command(args, client)
+
+    try:
+        diff = plan(feeds, client.subscriptions())
+    except AuthError as error:
+        print(str(error), file=sys.stderr)
+        return 2
+    except (RuntimeError, OSError) as error:
+        print(f"the instance did not answer: {error}", file=sys.stderr)
+        return 2
+    _report_plan(diff)
+
+    if args[0] == "check":
+        return _check_command(feeds, client, diff, base, user, env, web_transport)
+    if "--dry-run" in {a for a in args[1:] if a.startswith("-")}:
+        return _dry_run_command(feeds, client, diff, base, user, env, web_transport)
+    return _apply_command(feeds, client, diff, "--prune" in args[1:], base, user, env,
+                          web_transport)
 
 
 if __name__ == "__main__":
