@@ -151,6 +151,25 @@ position DB, but this pod was not replaced: it has been `1/1` since `rbp2` reboo
 04:37Z on 2026-12-11, and why the stuck cursor stopped resolving at that boot is not established.
 The restart trap is the probe's, and that is the part this configuration closes.
 
+### Node-exporter restarts are node reboots, not crashes
+
+`prometheus-node-exporter` runs as a DaemonSet, and its pod object survives a node reboot, so
+`kube_pod_container_status_restarts_total` counts boots of the host. Measured 2026-12-15 over 18
+days: `gfntf` (`nuc0`) 7 restarts, `k8jpl` (`streaming`) 19, `p2f4r` (`rbp2`) 6, `vkhz7` (`nas`)
+7 — and every restart lands within seconds of a host boot, never in the middle of an uptime.
+`streaming`'s 19 restarts match its 19 host boots since 1 December; `nuc0` shows fewer restarts
+than boots because the short power cycles of 15 December did not all reach the kubelet.
+
+The evidence is the same on every pod: the last state is `Unknown` with exit code 255 — kubelet
+killing the container as the node goes down, as on the GPU pods in
+[`runbooks/gpu-operator.md`](runbooks/gpu-operator.md#what-a-node-reboot-does-to-these-pods) — the
+container log stops at its startup banner, `container_oom_events_total` is 0, and the working set
+peaks at 35 MiB of the 64 MiB limit. Read the host first: `node_boot_time_seconds` jumps in the
+same minute, and `journalctl --list-boots` on the node shows the new boot ID. The boots seen in
+the 18 days to 2026-12-15 were `streaming`'s bank-5 machine-check resets
+([`runbooks/host-machine-check.md`](runbooks/host-machine-check.md)), the Ubuntu 26.04.1 release
+upgrade on 10–12 December, and maintenance reboots driven by the operator.
+
 ## How to query the stack
 
 Agents do not need cluster access for any of this. Prometheus, Grafana and Loki answer on their
