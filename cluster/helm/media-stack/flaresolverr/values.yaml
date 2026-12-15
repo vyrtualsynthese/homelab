@@ -54,6 +54,13 @@ podSecurityContext:
   fsGroup: 1000
   seccompProfile:
     type: RuntimeDefault
+  # Ubuntu 26.04's container profile denies Chromium's kill signal to the
+  # finished browser during cleanup, so the process leaks after each solve
+  # until the memory limit and the Prowlarr proxy check fail (upstream #1815,
+  # kernel audit 2026-12-15; card #752). Card #750 removes this when the
+  # profile is fixed.
+  appArmorProfile:
+    type: Unconfined
 
 # Container-level security.
 #

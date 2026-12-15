@@ -56,7 +56,7 @@ It renders three objects: the Deployment, a ClusterIP Service on port 8191, and 
 | `resources` | Memory request and limit. | `416Mi` request, `1.5Gi` limit |
 | `probes.{liveness,readiness}` | HTTP probes on `/health`. | enabled |
 | `serviceAccount.{create,automount}` | Dedicated account, no mounted token. | `true`, `false` |
-| `securityContext`, `podSecurityContext` | Non-root UID 1000, capabilities dropped, no privilege escalation, seccomp `RuntimeDefault`, `fsGroup` for the `/tmp` volume. See **Hardening**. | pinned |
+| `securityContext`, `podSecurityContext` | Non-root UID 1000, capabilities dropped, no privilege escalation, seccomp `RuntimeDefault`, AppArmor `Unconfined` under Ubuntu 26.04, `fsGroup` for the `/tmp` volume. See **Hardening**. | pinned |
 | `volumes`, `volumeMounts` | The RAM-backed `/tmp` Chromium writes its profile to. | 256Mi `emptyDir` on memory |
 
 ## Prometheus
@@ -137,6 +137,7 @@ in the Deployment, so changing it rolls the pod.
 | `capabilities.drop` | `[ALL]` | Nothing in the app needs a capability; Chromium is launched with `--no-sandbox` |
 | `allowPrivilegeEscalation` | `false` | No setuid path is used |
 | `seccompProfile` | `RuntimeDefault` | The runtime's syscall filter. Chromium does not need the syscalls its own sandbox would (it is started unsandboxed) |
+| `appArmorProfile` | `Unconfined` | Ubuntu 26.04's container profile denies Chromium's kill signal when Selenium stops a finished browser, so processes leak after each solve until Prowlarr's proxy check fails (upstream #1815, card #752). Card #750 restores confinement when the profile is fixed |
 | `/tmp` | `emptyDir` on memory, 256Mi | Each challenge creates and deletes a temporary Chromium profile there; unmounted it lands on the node's SSD. Upstream recommends `tmpfs` for exactly this |
 | `fsGroup` | `1000` | Makes that `emptyDir` writable for uid 1000. Normally `fsGroup` is a trap in this repo because `local-path` is hostPath-backed and ignores it — this pod has no claim, so it does what the README says it does |
 
