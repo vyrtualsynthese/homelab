@@ -1,8 +1,8 @@
 # Security dashboard: an export, not a source
 
 Grafana's database is the authority for `Homelab · Security`. This file is a **snapshot taken on
-2026-11-25, corrected on 2026-11-27, 2026-12-04, twice on 2026-12-10, extended on 2026-12-11 and
-applied with the CAPI guard on 2026-12-12**,
+2026-11-25, corrected on 2026-11-27, 2026-12-04, twice on 2026-12-10, extended on 2026-12-11,
+applied with the CAPI guard on 2026-12-12 and extended with the CrowdSec detail row on 2026-12-15**,
 committed so the panels and their
 expressions can be read in a pull request and restored
 by hand if the database is lost. Nothing in this repository applies it: there is no configmap, no
@@ -11,7 +11,7 @@ export beside it states, for the same reason (two sources of truth in one folder
 
 | File | What it holds |
 |---|---|
-| `dashboard.json` | A direct `POST /api/dashboards/db` body: `{dashboard, folderUid: "homelab", overwrite: true}`. Sixteen panels in six rows, uid `homelab-security`, version 24. |
+| `dashboard.json` | A direct `POST /api/dashboards/db` body: `{dashboard, folderUid: "homelab", overwrite: true}`. Twenty panels in seven rows, uid `homelab-security`, version 25. |
 | `rules.json` | The ten security rules, as `GET /api/v1/provisioning/alert-rules` returns them, in creation order. Nine are in `homelab-core-fast`, `SecurityExposureDrift` in `homelab-core`. `SecurityAttackSustained` was deleted from the database on 2026-11-26 and is no longer in this copy; `AuthentikSignInSuccessAfterBurst` was added the same day, `SecurityHeartbeatStalled` on 2026-12-11, and `SecurityCapiLanBan` on 2026-12-12. |
 
 The 2026-12-04 correction removed one defect and one blind spot. `Bans active` now carries *local
@@ -50,7 +50,20 @@ the next for 23:33. The expression now reads a zero sample only once the pod is 
 restart is not a missed pull; `rules.json` is the re-export taken after the fix, and the alert
 returned to Normal when the 23:33 pull landed.
 
-## What the sixteen panels read
+**2026-12-15, version 25, the CrowdSec detail row (card #1675).** Four panels and their header
+between the *CrowdSec* row and *Traffic*: *Which scenarios and countries are banned now?* (Prometheus,
+`homelab_crowdsec_local_decisions_active`), *Which countries sent alerts in the last 24 h?*
+(Prometheus, `homelab_crowdsec_local_alerts_24h`), *Which cities sent alerts in the last 24 h?* and
+*What did local alerts and decisions do recently?* (Loki, the exporter's JSON lines, the recent table
+extracts the JSON fields). The exporter half ships in
+`cluster/helm/security/security-exporter/`: it reads the local alerts and active decisions from the
+LAPI with the machine credential it already holds and publishes only bounded labels (scenario, origin,
+ISO country) to Prometheus, keeping the address and the city in the gated Loki store. The city name
+comes from the official `GeoLite2-City.mmdb` copied out of the pinned CrowdSec image by the
+`geoip-data` init container; the reader is the vendored pure-Python `maxminddb` package. Until that
+chart syncs the two new Prometheus families are absent and the Loki stage is empty; no rule was added.
+
+## What the twenty panels read
 
 | Panel | Datasource | Reads |
 |---|---|---|
@@ -70,6 +83,10 @@ returned to Normal when the 23:33 pull landed.
 | Sign-in outcomes | Prometheus | `homelab_authentik_signins_15m` and `_24h`, by `outcome` |
 | Requests by host and status, 15 m | Loki | the access stream, grouped by `RequestHost` and `DownstreamStatus` |
 | Host firewall blocks | Loki | `{source="journal", unit="kernel"}` filtered to `UFW BLOCK` |
+| Which scenarios and countries are banned now? | Prometheus | `sum by (scenario, origin, country) (homelab_crowdsec_local_decisions_active)`, `crowdsecurity/` stripped from the scenario |
+| Which countries sent alerts in the last 24 h? | Prometheus | `topk(10, sum by (country) (homelab_crowdsec_local_alerts_24h))`; `unknown` is an unplaceable address |
+| Which cities sent alerts in the last 24 h? | Loki | `topk(10, sum by (city) (count_over_time({namespace="security", container="security-exporter"} \| json \| event="alert" \| city != "unknown" [24h])))` |
+| What did local alerts and decisions do recently? | Loki | `{namespace="security", container="security-exporter"} \| json \| event=~"alert\|decision"`, fields extracted from each JSON line |
 
 Every access-log query names `source="accesslog"`. Without it the selector also matches the router's
 own stdout — 28,883 lines against 3,148 access lines in the same 24 hours on 2026-11-25 — and `| json`
@@ -112,6 +129,24 @@ heartbeat older than 300 s, or a CAPI pull older than 9000 s, both relabelled wi
 message says which stopped. The CAPI term reads a zero sample only while the LAPI pod is under 2.5 h
 old, so a restart is not a missed pull (2026-12-12). It fires into `homelab-core-fast`, `severity: critical`, `for: 5m`, with
 `noDataState: OK` — a family that disappears is `SecurityStackBlind`'s case.
+
+## The CrowdSec detail row
+
+The four panels answer which scenarios and countries are active, the active addresses, top source
+countries and cities in 24 h, and recent local alerts and decisions with their actions — the view
+the web UI carried. The read path is the exporter and the LAPI, not the web UI: the exporter logs in
+to the same LAPI as `security-exporter`, reads
+`/v1/alerts?since=24h&include_capi=false&limit=1001` and
+`/v1/alerts?include_capi=false&has_active_decision=true&limit=1001` (1,000 rows, refusing past that
+rather than undercounting), and publishes two bounded Prometheus families plus one JSON line per
+alert and active decision for Loki. Measured on
+2026-12-15 against 182 local alerts and 31 active local decisions: 18 scenario/origin/country
+combinations, 14 countries, and 50 MiB max RSS with the city database open, inside the 128 MiB limit.
+The addresses and cities never enter a Prometheus label. The city lookup is by the alert's address in
+the official `GeoLite2-City.mmdb` from the pinned CrowdSec image; the source's own `cn` and
+coordinates are the fallback country and the cross-check. One trap: the exporter logs the 24-hour
+window again when its process starts, so a restart can double a Loki-side count until the old lines
+leave the 24 h window; Prometheus-side counts are recomputed each poll.
 
 ## The danger state
 

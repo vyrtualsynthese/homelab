@@ -13,7 +13,7 @@ import shutil
 import sys
 import unittest
 import unittest.mock
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import yaml
 
@@ -1195,3 +1195,181 @@ class CrowdsecTests(unittest.TestCase):
             exporter.crowdsec_login(
                 "http://crowdsec-service:8080", "security-exporter", "pw", opener=empty
             )
+
+
+class CrowdsecActivityTests(unittest.TestCase):
+    """Alert and decision detail: bounded in Prometheus, per-address in Loki."""
+
+    class Reader:
+        def __init__(self, records):
+            self.records = records
+
+        def get(self, address):
+            return self.records.get(address)
+
+    def load(self):
+        import importlib.util
+
+        path = ROOT / "cluster/helm/security/security-exporter/files/exporter.py"
+        spec = importlib.util.spec_from_file_location("security_exporter", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def now(self):
+        return datetime(2026, 12, 15, 20, 0, tzinfo=timezone.utc)
+
+    def reader(self):
+        return self.Reader({
+            "172.191.52.39": {
+                "country": {"iso_code": "US"},
+                "city": {"names": {"en": "Washington"}},
+            },
+            "35.227.174.76": {
+                "country": {"iso_code": "US"},
+                "city": {"names": {"en": "The Dalles"}},
+            },
+            "157.230.145.187": {
+                "country": {"iso_code": "US"},
+                "city": {"names": {"en": "Santa Clara"}},
+            },
+        })
+
+    def test_geo_lookup_reads_country_and_city_and_ignores_ranges(self):
+        exporter = self.load()
+        reader = self.reader()
+        self.assertEqual(exporter.geo_lookup(reader, "157.230.145.187"),
+                         ("US", "Santa Clara"))
+        self.assertEqual(exporter.geo_lookup(reader, "157.230.0.0/16"), ("", ""))
+        self.assertEqual(exporter.geo_lookup(reader, "not-an-ip"), ("", ""))
+        self.assertEqual(exporter.geo_lookup(None, "157.230.145.187"), ("", ""))
+
+    def test_a_go_duration_becomes_a_timedelta(self):
+        exporter = self.load()
+        self.assertEqual(exporter.parse_duration("3h58m28s"),
+                         timedelta(hours=3, minutes=58, seconds=28))
+        self.assertEqual(exporter.parse_duration("1.5h"), timedelta(hours=1, minutes=30))
+        self.assertEqual(exporter.parse_duration(""), timedelta(0))
+
+    def alerts(self):
+        return [
+            {
+                "id": 3587,
+                "created_at": "2026-12-15T19:47:28Z",
+                "scenario": "crowdsecurity/http-crawl-non_statics",
+                "source": {"ip": "172.191.52.39", "cn": "US", "as_name": "Microsoft"},
+                "decisions": [{"id": 3137645, "origin": "crowdsec", "type": "ban",
+                               "scenario": "crowdsecurity/http-crawl-non_statics",
+                               "value": "172.191.52.39", "duration": "3h58m28s"}],
+            },
+            {
+                "id": 3588,
+                "created_at": "2026-12-15T19:40:00Z",
+                "scenario": "crowdsecurity/http-probing",
+                "source": {"ip": "35.227.174.76", "cn": "US"},
+                "decisions": [{"id": 3137646, "origin": "crowdsec", "type": "ban",
+                               "scenario": "crowdsecurity/http-probing",
+                               "value": "35.227.174.76", "duration": "4h"}],
+            },
+        ]
+
+    def test_activity_aggregates_bounded_labels_and_logs_the_address(self):
+        exporter = self.load()
+        activity = exporter.crowdsec_activity(
+            self.alerts(), self.alerts(), self.reader(), self.now()
+        )
+        self.assertEqual(activity.alerts_24h, {"US": 2})
+        self.assertEqual(
+            activity.active,
+            {("crowdsecurity/http-crawl-non_statics", "crowdsec", "US"): 1,
+             ("crowdsecurity/http-probing", "crowdsec", "US"): 1},
+        )
+        page = exporter.render(exporter.Snapshot(
+            73, 0, 9, 7, 1795000000.0, activity=activity
+        ))
+        self.assertIn('homelab_crowdsec_local_alerts_24h{country="US"} 2', page)
+        self.assertIn('homelab_crowdsec_local_decisions_active{scenario="crowdsecurity/http-probing",'
+                      'origin="crowdsec",country="US"} 1', page)
+        # The address and city are not Prometheus labels, never in the page.
+        self.assertNotIn("172.191.52.39", page)
+        self.assertNotIn("Washington", page)
+        # The JSON lines carry them, with one keyed record per alert and decision.
+        lines = [json.loads(line) for _, line in activity.records]
+        alerts = [line for line in lines if line["event"] == "alert"]
+        decisions = [line for line in lines if line["event"] == "decision"]
+        self.assertEqual(len(alerts), 2)
+        self.assertEqual(len(decisions), 2)
+        self.assertEqual(alerts[0]["address"], "172.191.52.39")
+        self.assertEqual(alerts[0]["city"], "Washington")
+        self.assertEqual(alerts[0]["actions"], "ban (crowdsec)")
+        self.assertIn("2026-12-15T23:58:28+00:00", decisions[0]["actions"])
+
+    def test_an_alert_spray_past_the_cap_raises_instead_of_undercounting(self):
+        exporter = self.load()
+        cap = exporter.CROWDSEC_ACTIVITY_CAP
+        self.assertEqual(exporter.check_activity_cap([{}] * cap, "24h alerts").__len__(), cap)
+        with self.assertRaises(RuntimeError):
+            exporter.check_activity_cap([{}] * (cap + 1), "24h alerts")
+
+    def test_a_decision_without_a_duration_logs_expiry_unknown(self):
+        exporter = self.load()
+        alerts = self.alerts()
+        alerts[0]["decisions"][0].pop("duration")
+        activity = exporter.crowdsec_activity(alerts[:1], alerts[:1], self.reader(), self.now())
+        decision = next(json.loads(line) for _, line in activity.records
+                        if json.loads(line)["event"] == "decision")
+        self.assertEqual(decision["actions"], "ban (expiry unknown)")
+
+    def test_a_poll_logs_only_new_records_and_releases_the_stale_ones(self):
+        exporter = self.load()
+        activity = exporter.crowdsec_activity(
+            self.alerts(), self.alerts(), self.reader(), self.now()
+        )
+        first, seen = exporter.activity_lines(activity.records, set())
+        self.assertEqual(len(first), 4)
+        again, seen = exporter.activity_lines(activity.records, seen)
+        self.assertEqual(again, [])
+        # One alert drops out of the 24-hour window; its key leaves the set so the
+        # set is the current window rather than an ever-growing history.
+        shorter = exporter.crowdsec_activity(
+            self.alerts()[:1], self.alerts()[:1], self.reader(), self.now()
+        )
+        new, seen = exporter.activity_lines(shorter.records, seen)
+        self.assertEqual(new, [])
+        self.assertEqual(len(seen), 2)
+
+    @unittest.skipUnless(shutil.which("helm"), "helm is not installed")
+    def test_the_chart_copies_the_city_database_and_mounts_the_reader(self):
+        import subprocess
+
+        chart = ROOT / "cluster/helm/security/security-exporter"
+        rendered = subprocess.run(
+            ["helm", "template", "test", str(chart), "-f", str(chart / "values.yaml")],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+        docs = [d for d in yaml.safe_load_all(rendered) if d]
+        configmap = next(d for d in docs if d.get("kind") == "ConfigMap")
+        config = configmap["data"]
+        self.assertIn("maxminddb-__init__.py", config)
+        self.assertIn("maxminddb-reader.py", config)
+        self.assertIn("maxminddb-METADATA", config)
+        deployment = next(d for d in docs if d.get("kind") == "Deployment")
+        spec = deployment["spec"]["template"]["spec"]
+        init = spec["initContainers"][0]
+        self.assertEqual(init["name"], "geoip-data")
+        self.assertIn("/staging/var/lib/crowdsec/data/GeoLite2-City.mmdb",
+                      init["command"][2])
+        self.assertEqual(init["securityContext"]["runAsUser"], 0)
+        self.assertFalse(init["securityContext"]["allowPrivilegeEscalation"])
+        container = spec["containers"][0]
+        env = {e["name"]: e for e in container["env"]}
+        self.assertEqual(env["CROWDSEC_GEOIP_DB"]["value"], "/geoip/GeoLite2-City.mmdb")
+        mounts = {m["name"]: m for m in container["volumeMounts"]}
+        self.assertIs(mounts["geoip"].get("readOnly"), True)
+        items = next(v for v in spec["volumes"] if v["name"] == "code")["configMap"]["items"]
+        paths = {item["key"]: item["path"] for item in items}
+        self.assertEqual(paths["maxminddb-__init__.py"], "maxminddb/__init__.py")
+        self.assertEqual(paths["maxminddb-METADATA"],
+                         "maxminddb-3.3.0.dist-info/METADATA")
