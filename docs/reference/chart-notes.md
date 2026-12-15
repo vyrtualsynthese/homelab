@@ -387,8 +387,10 @@ password replaces them. The two chart-local Middlewares (`thelounge-security`,
 per-app, because it belongs to the `*.kub.home.ashudev.com` certificate, not to the internal
 `*.kub.internal` policy.
 
-Sizing came from the pod that had run 98 days: p95 76Mi, peak 81Mi working set, CPU peak 2m. Request
-64Mi → 80Mi, limit 128Mi unchanged. There is no log-level knob — console output follows the `debug`
+Sizing was re-measured on 2026-12-15 on the 4.5.2 pods: p95 112.8Mi, peak 114.0Mi working set, CPU
+peak 2m (the 2026-11-19 sample of p95 76Mi and peak 81Mi came from the 98-day 4.4.3 pod). Request
+80Mi → 128Mi, limit 128Mi → 192Mi; the row is in [`chart-sizing.md`](chart-sizing.md). There is no
+log-level knob — console output follows the `debug`
 object in `config.js`, both keys off — so the chart sets nothing and says so next to `env`.
 
 Debt: no metrics exporter in the image, and the outpost listens on plain LDAP inside the pod network

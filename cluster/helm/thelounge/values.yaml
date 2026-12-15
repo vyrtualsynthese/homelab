@@ -149,18 +149,21 @@ tolerations: []
 
 affinity: {}
 
-# Measured on the pod that ran 98 days on nuc0, from Prometheus
-# (`container_memory_working_set_bytes`, 30 days of samples):
-#   memory   p95 76Mi, peak 81Mi
+# Measured on 2026-12-15 on the 4.5.2 pods, from Prometheus
+# (`container_memory_working_set_bytes`, 30 days of samples; the 90-day
+# window reads the same peak). The 2026-11-19 sample of p95 76Mi and peak
+# 81Mi came from the old 98-day 4.4.3 pod:
+#   memory   p95 112.8Mi, peak 114.0Mi
 #   CPU      peak 2m
-# Request = p95, limit = peak x 1.5, rounded up. No CPU limit: a limit throttles
-# startup and protects nothing (docs/reference/chart-sizing.md).
+# Request = p95, limit = peak x 1.5, rounded up to the next 64Mi. No CPU
+# limit: a limit throttles startup and protects nothing
+# (docs/reference/chart-sizing.md).
 resources:
   requests:
     cpu: 10m
-    memory: 80Mi
-  limits:
     memory: 128Mi
+  limits:
+    memory: 192Mi
 
 # The Lounge has no health endpoint: `/` returns the login page, which is a
 # 200 whether or not an IRC network is reachable. A TCP connect on the web port
