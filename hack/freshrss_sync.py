@@ -50,6 +50,7 @@ from pathlib import Path
 from typing import Callable, Mapping, NamedTuple, Sequence
 
 import feedparser
+import google_reader
 import soupsieve
 from bs4 import BeautifulSoup
 from lxml import etree as lxml_etree
@@ -230,7 +231,7 @@ class AuthError(Exception):
     """The instance refused the credentials in the environment."""
 
 
-def drop(urls: Sequence[str], client: "Client") -> tuple[tuple[str, tuple[str, ...]], ...]:
+def drop(urls: Sequence[str], client: FreshRSS) -> tuple[tuple[str, tuple[str, ...]], ...]:
     """Unsubscribe every row that answers to the given addresses, and say what went.
 
     A per-feed setting is stored with the feed row and applied only when the feed is created, so a
@@ -267,77 +268,61 @@ def http(method: str, url: str, headers: dict[str, str] | None = None,
         return error.code, error.read().decode("utf-8", "replace")
 
 
-class Client:
-    """The GReader API, as much of it as replaying a feed list needs."""
+class FreshRSS:
+    """FreshRSS's GReader API through the maintained google-reader client."""
 
     def __init__(self, base: str = DEFAULT_BASE, user: str = "", password: str = "",
-                 transport: Callable[..., tuple[int, str]] = http):
-        self.base = base.rstrip("/") + API
+                 session: object | None = None):
         self.user = user
         self.password = password
-        self.transport = transport
-        self.auth = ""
+        self._client = google_reader.Client(
+            base.rstrip("/") + API, session=session, user_agent=USER_AGENT)
+        self._auth = None
+        self._token_value = ""
 
-    def _form(self, pairs: dict[str, str]) -> bytes:
-        return urllib.parse.urlencode(pairs).encode()
+    def _call(self, operation: str, fn):
+        try:
+            return fn()
+        except google_reader.AuthenticationError as error:
+            raise AuthError(str(error)) from error
+        except google_reader.ClientError as error:
+            raise RuntimeError(f"{operation}: {error}") from error
 
-    def _post(self, path: str, pairs: dict[str, str]) -> str:
-        status, body = self.transport(
-            "POST", self.base + path, {"Authorization": f"GoogleLogin auth={self.auth}"},
-            self._form(pairs))
-        if status != 200:
-            raise RuntimeError(f"{path} answered {status}: {body[:200]}")
-        return body
+    def _auth_token(self):
+        if self._auth is None:
+            self._auth = self._call(
+                "login", lambda: self._client.login(self.user, self.password))
+        return self._auth
 
-    def login(self) -> None:
-        status, body = self.transport(
-            "POST", self.base + "/accounts/ClientLogin", {},
-            self._form({"Email": self.user, "Passwd": self.password}))
-        auth = ""
-        for line in body.splitlines():
-            if line.startswith("Auth="):
-                auth = line[len("Auth="):].strip()
-        if status != 200 or not auth:
-            raise AuthError(f"login refused ({status}): {body.strip()[:120]}")
-        self.auth = auth
-
-    def token(self) -> str:
-        if not self.auth:
-            self.login()
-        status, body = self.transport(
-            "GET", self.base + "/reader/api/0/token",
-            {"Authorization": f"GoogleLogin auth={self.auth}"}, None)
-        if status != 200:
-            raise RuntimeError(f"token answered {status}")
-        return body.strip()
+    def _token(self) -> str:
+        if not self._token_value:
+            self._token_value = self._call(
+                "token", lambda: self._client.get_token(self._auth_token()))
+        return self._token_value
 
     def subscriptions(self) -> list[tuple[str, tuple[str, ...]]]:
         """Every subscription as (url, labels); a feed can carry more than one label."""
-        if not self.auth:
-            self.login()
-        status, body = self.transport(
-            "GET", self.base + "/reader/api/0/subscription/list?output=json",
-            {"Authorization": f"GoogleLogin auth={self.auth}"}, None)
-        if status != 200:
-            raise RuntimeError(f"subscription/list answered {status}")
+        subs = self._call(
+            "subscription/list", lambda: self._client.list_subscriptions(self._auth_token()))
         pairs = []
-        for sub in json.loads(body).get("subscriptions", []):
-            # 1.30 answers a numeric id ("feed/5") and puts the address in url.
-            url = sub.get("url") or sub.get("id", "").removeprefix("feed/")
-            reported = sub.get("categories") or [{"label": "Uncategorized"}]
+        for sub in subs:
+            # FreshRSS 1.30 answers a numeric id ("feed/5") and puts the address in url.
+            url = sub.url or sub.id.removeprefix("feed/")
             labels = tuple(
-                label.get("label") or "Uncategorized" for label in reported) or ("Uncategorized",)
+                cat.label or "Uncategorized" for cat in sub.categories) or ("Uncategorized",)
             pairs.append((url, labels))
         return pairs
 
+    def _edit(self, **fields) -> None:
+        self._call(
+            "subscription/edit",
+            lambda: self._client.edit_subscription(
+                self._auth_token(), self._token(), **fields))
+
     def subscribe(self, feed: Feed) -> None:
         try:
-            self._post("/reader/api/0/subscription/edit", {
-                "ac": "subscribe",
-                "s": "feed/" + feed.url,
-                "a": "user/-/label/" + feed.category,
-                "T": self.token(),
-            })
+            self._edit(subscription_id="feed/" + feed.url, action="subscribe",
+                       add_label_id="user/-/label/" + feed.category)
         except RuntimeError:
             # The instance answers 500 for a feed it already holds, and a second subscribe does
             # not move it between categories. Look at what it actually holds before giving up.
@@ -346,21 +331,13 @@ class Client:
             if current is not None and feed.category in current:
                 return
             if current is not None:
-                self._post("/reader/api/0/subscription/edit", {
-                    "ac": "edit",
-                    "s": "feed/" + feed.url,
-                    "a": "user/-/label/" + feed.category,
-                    "T": self.token(),
-                })
+                self._edit(subscription_id="feed/" + feed.url, action="edit",
+                           add_label_id="user/-/label/" + feed.category)
                 return
             raise
 
     def unsubscribe(self, url: str) -> None:
-        self._post("/reader/api/0/subscription/edit", {
-            "ac": "unsubscribe",
-            "s": "feed/" + url,
-            "T": self.token(),
-        })
+        self._edit(subscription_id="feed/" + url, action="unsubscribe")
 
     def relabel(self, url: str, category: str, stale: str) -> None:
         """Take one label off a feed the instance holds, naming the category the file wants.
@@ -370,57 +347,33 @@ class Client:
         labels leave more than one, so `r=` names the label to drop and the outcome does not rest on
         which of the two the instance does.
         """
-        self._post("/reader/api/0/subscription/edit", {
-            "ac": "edit",
-            "s": "feed/" + url,
-            "a": "user/-/label/" + category,
-            "r": "user/-/label/" + stale,
-            "T": self.token(),
-        })
+        self._edit(subscription_id="feed/" + url, action="edit",
+                   remove_label_id="user/-/label/" + stale,
+                   add_label_id="user/-/label/" + category)
 
     def newest(self, url: str) -> tuple[str, str] | None:
-        """When the instance last stored an item of this feed, and that item's title.
-
-        `crawlTimeMsec` is FreshRSS's own clock for storing an item, which is the only proof that
-        a poll reached the publisher and came back with something. Reading it asks the instance
-        and nobody else, so it can be repeated while a feed's limiter counts every request the
-        address makes.
-        """
-        if not self.auth:
-            self.login()
-        path = "/reader/api/0/stream/contents/feed/" + urllib.parse.quote(url, safe="")
-        status, body = self.transport(
-            "GET", self.base + path + "?n=25&output=json",
-            {"Authorization": f"GoogleLogin auth={self.auth}"}, None)
-        if status != 200:
-            raise RuntimeError(f"stream/contents for {url} answered {status}")
+        """When the instance last stored an item of this feed, and that item's title."""
+        auth = self._auth_token()
+        refs = self._call(
+            "stream/items/ids",
+            lambda: self._client.get_stream_items_ids(
+                auth, "feed/" + url, limit=25)).item_refs
+        if not refs:
+            return None
+        contents = self._call(
+            "stream/items/contents",
+            lambda: self._client.get_stream_items_contents(
+                auth, self._token(), [ref.id for ref in refs]))
         stamps = []
-        for item in json.loads(body).get("items") or []:
-            millis = int(item.get("crawlTimeMsec") or 0)
+        for item in contents.items:
+            millis = int(item.crawl_time_msec or 0)
             if millis:
-                stamps.append((millis, item.get("title") or ""))
+                stamps.append((millis, item.title or ""))
         if not stamps:
             return None
         millis, title = max(stamps)
         seen = datetime.datetime.fromtimestamp(millis / 1000, datetime.timezone.utc)
         return seen.strftime("%Y-%m-%dT%H:%MZ"), title
-
-    def feed_ids(self) -> dict[str, int]:
-        """Feed address to its FreshRSS id, which the web UI addresses each settings page by."""
-        if not self.auth:
-            self.login()
-        status, body = self.transport(
-            "GET", self.base + "/reader/api/0/subscription/list?output=json",
-            {"Authorization": f"GoogleLogin auth={self.auth}"}, None)
-        if status != 200:
-            raise RuntimeError(f"subscription/list answered {status}")
-        ids: dict[str, int] = {}
-        for sub in json.loads(body).get("subscriptions", []):
-            url = sub.get("url") or sub.get("id", "").removeprefix("feed/")
-            ident = sub.get("id", "")
-            if ident.startswith("feed/") and ident[len("feed/"):].isdigit():
-                ids[normalize_url(url)] = int(ident[len("feed/"):])
-        return ids
 
 
 class Form:
@@ -775,7 +728,7 @@ def _setting(feed: Feed, attribute: str) -> str:
     return dict(feed.settings).get(SETTING_FIELDS[attribute], "")
 
 
-def state(feeds: Sequence[Feed], client: "Client") -> list[tuple[str, Feed, str]]:
+def state(feeds: Sequence[Feed], client: FreshRSS) -> list[tuple[str, Feed, str]]:
     """What the instance holds for each feed the file lists: when an item last arrived, and which.
 
     The answer to "has a poll landed?" without asking the publisher, which matters for a feed whose
@@ -886,96 +839,119 @@ def settings_wanted(feeds: Sequence[Feed]) -> list[tuple[Feed, dict[str, str]]]:
     return wanted
 
 
-def _verify_command(feeds: Sequence[Feed],
-                    transport: Callable[..., tuple[int, str]]) -> int:
-    rows = verify(feeds, transport)
-    failed = sum(1 for row in rows if row.bad)
-    for row in rows:
-        print(f"{row.status:9} {row.title:28} {row.items:4} {row.last:10} {row.note}".rstrip())
-    return 1 if failed else 0
+def main(argv: list[str] | None = None,
+         transport: Callable[..., tuple[int, str]] = http,
+         env: dict[str, str] | None = None,
+         session: object | None = None,
+         web_transport: Callable[..., tuple[int, str, dict]] | None = None) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
+    env = dict(os.environ) if env is None else env
+    if not args or args[0] not in ("apply", "check", "verify", "state", "drop"):
+        print(USAGE, file=sys.stderr)
+        return 2
+    command, flags = args[0], {a for a in args[1:] if a.startswith("-")}
 
+    feeds = parse_opml(OPML_PATH.read_text())
 
-def _state_command(feeds: Sequence[Feed], client: "Client") -> int:
+    if command == "verify":
+        rows = verify(feeds, transport)
+        failed = sum(1 for row in rows if row.bad)
+        for row in rows:
+            print(f"{row.status:9} {row.title:28} {row.items:4} {row.last:10} {row.note}".rstrip())
+        return 1 if failed else 0
+
+    user = env.get("FRESHRSS_USER", "")
+    password = env.get("FRESHRSS_API_PASSWORD", "")
+    if not user or not password:
+        print("FRESHRSS_USER and FRESHRSS_API_PASSWORD must be set", file=sys.stderr)
+        return 2
+
+    base = env.get("FRESHRSS_BASE", DEFAULT_BASE)
+    client = FreshRSS(base, user, password, session)
+
+    if command == "state":
+        try:
+            rows = state(feeds, client)
+        except AuthError as error:
+            print(str(error), file=sys.stderr)
+            return 2
+        except (RuntimeError, OSError) as error:
+            print(f"the instance did not answer: {error}", file=sys.stderr)
+            return 2
+        for seen, feed, title in rows:
+            print(f"{seen:14} {feed.category}/{feed.title:30} {title}".rstrip())
+        return 0
+
+    if command == "drop":
+        addresses = [a for a in args[1:] if not a.startswith("-")]
+        if not addresses:
+            print("drop needs at least one address", file=sys.stderr)
+            return 2
+        gone = drop(addresses, client)
+        for url, labels in gone:
+            print(f"- {url} ({', '.join(labels)})")
+        print(f"dropped {len(gone)} feed(s); import the OPML to put the file's settings back")
+        return 0
+
+    def settings_pass(apply: bool) -> tuple[int, bool]:
+        """Read every feed's settings page; print what differs, and fix it when apply is set.
+
+        Returns how many feeds still differ, and whether the web UI refused to answer at all.
+        """
+        wanted = settings_wanted(feeds)
+        if not wanted:
+            return 0, False
+        web_password = env.get("FRESHRSS_WEB_PASSWORD", "")
+        if not web_password:
+            print("settings: not checked (set FRESHRSS_WEB_PASSWORD)")
+            return 0, False
+        web = WebClient(base, user, web_password, web_transport)
+        try:
+            web.login()
+            ids = client.feed_ids()
+        except NoFormLogin as error:
+            # OIDC: the instance trusts the proxy identity, so there is no form to read.
+            print(f"settings: not checked ({error})")
+            return 0, False
+        except AuthError as error:
+            print(str(error), file=sys.stderr)
+            return 0, True
+        except (RuntimeError, OSError) as error:
+            print(f"the web UI did not answer: {error}", file=sys.stderr)
+            return 0, True
+        differing = 0
+        for feed, settings in wanted:
+            feed_id = ids.get(normalize_url(feed.url))
+            if feed_id is None:
+                continue  # not subscribed yet; apply converges on a second run
+            try:
+                if apply:
+                    drift = web.set_settings(feed_id, settings)
+                else:
+                    drift = settings_drift(web.feed_form(feed_id), settings)
+            except (RuntimeError, OSError) as error:
+                print(f"! {feed.category}/{feed.title}: {error}", file=sys.stderr)
+                differing += 1
+                continue
+            for field, (shown, value) in sorted(drift.items()):
+                print(f"~ {feed.category}/{feed.title}: {field} {shown or '(empty)'} -> {value}")
+            if drift:
+                differing += 1
+        checked = sum(1 for feed, _ in wanted if ids.get(normalize_url(feed.url)) is not None)
+        missing = len(wanted) - checked
+        note = f", {missing} not on the instance" if missing else ""
+        print(f"settings: {checked - differing} of {checked} feeds match the file{note}")
+        return differing, False
+
     try:
-        rows = state(feeds, client)
+        diff = plan(feeds, client.subscriptions())
     except AuthError as error:
         print(str(error), file=sys.stderr)
         return 2
     except (RuntimeError, OSError) as error:
         print(f"the instance did not answer: {error}", file=sys.stderr)
         return 2
-    for seen, feed, title in rows:
-        print(f"{seen:14} {feed.category}/{feed.title:30} {title}".rstrip())
-    return 0
 
-
-def _drop_command(args: list[str], client: "Client") -> int:
-    addresses = [a for a in args[1:] if not a.startswith("-")]
-    if not addresses:
-        print("drop needs at least one address", file=sys.stderr)
-        return 2
-    gone = drop(addresses, client)
-    for url, labels in gone:
-        print(f"- {url} ({', '.join(labels)})")
-    print(f"dropped {len(gone)} feed(s); import the OPML to put the file's settings back")
-    return 0
-
-
-def _settings_pass(feeds: Sequence[Feed], client: "Client", base: str, user: str,
-                   env: Mapping[str, str],
-                   web_transport: Callable[..., tuple[int, str, dict]] | None,
-                   apply: bool) -> tuple[int, bool]:
-    """Read every feed's settings page; print what differs, and fix it when apply is set.
-
-    Returns how many feeds still differ, and whether the web UI refused to answer at all.
-    """
-    wanted = settings_wanted(feeds)
-    if not wanted:
-        return 0, False
-    web_password = env.get("FRESHRSS_WEB_PASSWORD", "")
-    if not web_password:
-        print("settings: not checked (set FRESHRSS_WEB_PASSWORD)")
-        return 0, False
-    web = WebClient(base, user, web_password, web_transport)
-    try:
-        web.login()
-        ids = client.feed_ids()
-    except NoFormLogin as error:
-        # OIDC: the instance trusts the proxy identity, so there is no form to read.
-        print(f"settings: not checked ({error})")
-        return 0, False
-    except AuthError as error:
-        print(str(error), file=sys.stderr)
-        return 0, True
-    except (RuntimeError, OSError) as error:
-        print(f"the web UI did not answer: {error}", file=sys.stderr)
-        return 0, True
-    differing = 0
-    for feed, settings in wanted:
-        feed_id = ids.get(normalize_url(feed.url))
-        if feed_id is None:
-            continue  # not subscribed yet; apply converges on a second run
-        try:
-            if apply:
-                drift = web.set_settings(feed_id, settings)
-            else:
-                drift = settings_drift(web.feed_form(feed_id), settings)
-        except (RuntimeError, OSError) as error:
-            print(f"! {feed.category}/{feed.title}: {error}", file=sys.stderr)
-            differing += 1
-            continue
-        for field, (shown, value) in sorted(drift.items()):
-            print(f"~ {feed.category}/{feed.title}: {field} {shown or '(empty)'} -> {value}")
-        if drift:
-            differing += 1
-    checked = sum(1 for feed, _ in wanted if ids.get(normalize_url(feed.url)) is not None)
-    missing = len(wanted) - checked
-    note = f", {missing} not on the instance" if missing else ""
-    print(f"settings: {checked - differing} of {checked} feeds match the file{note}")
-    return differing, False
-
-
-def _report_plan(diff: Plan) -> None:
     for feed in diff.to_subscribe:
         print(f"+ {feed.category}/{feed.title}")
     for url, labels in diff.to_prune:
@@ -990,29 +966,18 @@ def _report_plan(diff: Plan) -> None:
         print(f"~ {feed.category}/{feed.title}: subscribe by importing the OPML, "
               f"the API refuses a page that is not a feed")
 
+    if command == "check":
+        differing, refused = settings_pass(apply=False)
+        if refused:
+            return 2
+        return 1 if (diff.to_subscribe or differing) else 0
+    if "--dry-run" in flags:
+        for feed, _, stale in diff.to_clean:
+            for label in stale:
+                print(f"= {feed.category}/{feed.title}: label {label} would be removed")
+        _, refused = settings_pass(apply=False)
+        return 2 if refused else 0
 
-def _check_command(feeds: Sequence[Feed], client: "Client", diff: Plan, base: str,
-                   user: str, env: Mapping[str, str],
-                   web_transport: Callable[..., tuple[int, str, dict]] | None) -> int:
-    differing, refused = _settings_pass(feeds, client, base, user, env, web_transport, apply=False)
-    if refused:
-        return 2
-    return 1 if (diff.to_subscribe or differing) else 0
-
-
-def _dry_run_command(feeds: Sequence[Feed], client: "Client", diff: Plan, base: str,
-                     user: str, env: Mapping[str, str],
-                     web_transport: Callable[..., tuple[int, str, dict]] | None) -> int:
-    for feed, _, stale in diff.to_clean:
-        for label in stale:
-            print(f"= {feed.category}/{feed.title}: label {label} would be removed")
-    _, refused = _settings_pass(feeds, client, base, user, env, web_transport, apply=False)
-    return 2 if refused else 0
-
-
-def _apply_command(feeds: Sequence[Feed], client: "Client", diff: Plan, prune: bool,
-                   base: str, user: str, env: Mapping[str, str],
-                   web_transport: Callable[..., tuple[int, str, dict]] | None) -> int:
     failed = []
     for feed in diff.to_subscribe:
         if feed.kind == "xpath":
@@ -1031,62 +996,17 @@ def _apply_command(feeds: Sequence[Feed], client: "Client", diff: Plan, prune: b
                 print(f"! {feed.category}/{feed.title}: label {label}: {error}",
                       file=sys.stderr)
                 failed.append(feed)
-    if prune:
+    if "--prune" in flags:
         for url, _ in diff.to_prune:
             try:
                 client.unsubscribe(url)
             except (RuntimeError, OSError) as error:
                 print(f"! {url}: {error}", file=sys.stderr)
                 failed.append(url)
-    differing, refused = _settings_pass(feeds, client, base, user, env, web_transport, apply=True)
+    differing, refused = settings_pass(apply=True)
     if refused:
         return 2
     return 1 if (failed or differing) else 0
-
-
-def main(argv: list[str] | None = None,
-         transport: Callable[..., tuple[int, str]] = http,
-         env: dict[str, str] | None = None,
-         web_transport: Callable[..., tuple[int, str, dict]] | None = None) -> int:
-    args = list(sys.argv[1:] if argv is None else argv)
-    env = dict(os.environ) if env is None else env
-    if not args or args[0] not in ("apply", "check", "verify", "state", "drop"):
-        print(USAGE, file=sys.stderr)
-        return 2
-
-    feeds = parse_opml(OPML_PATH.read_text())
-    if args[0] == "verify":
-        return _verify_command(feeds, transport)
-
-    user = env.get("FRESHRSS_USER", "")
-    password = env.get("FRESHRSS_API_PASSWORD", "")
-    if not user or not password:
-        print("FRESHRSS_USER and FRESHRSS_API_PASSWORD must be set", file=sys.stderr)
-        return 2
-
-    base = env.get("FRESHRSS_BASE", DEFAULT_BASE)
-    client = Client(base, user, password, transport)
-    if args[0] == "state":
-        return _state_command(feeds, client)
-    if args[0] == "drop":
-        return _drop_command(args, client)
-
-    try:
-        diff = plan(feeds, client.subscriptions())
-    except AuthError as error:
-        print(str(error), file=sys.stderr)
-        return 2
-    except (RuntimeError, OSError) as error:
-        print(f"the instance did not answer: {error}", file=sys.stderr)
-        return 2
-    _report_plan(diff)
-
-    if args[0] == "check":
-        return _check_command(feeds, client, diff, base, user, env, web_transport)
-    if "--dry-run" in {a for a in args[1:] if a.startswith("-")}:
-        return _dry_run_command(feeds, client, diff, base, user, env, web_transport)
-    return _apply_command(feeds, client, diff, "--prune" in args[1:], base, user, env,
-                          web_transport)
 
 
 if __name__ == "__main__":
