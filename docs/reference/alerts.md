@@ -20,14 +20,14 @@ The overview — what runs where, its sizing, and how to query the stack:
 ## Alerting
 
 Grafana unified alerting, folder `Homelab`, **two rule groups split by cadence
-on 2026-11-18**: `homelab-core-fast` at **60 s** (38 rules) and `homelab-core` at
-**300 s** (46 rules). **84 rules**, **two contact points**, and four child routes: two by severity and
+on 2026-11-18**: `homelab-core-fast` at **60 s** (39 rules) and `homelab-core` at
+**300 s** (46 rules). **85 rules**, **two contact points**, and four child routes: two by severity and
 two on `board=card` — one to each contact point.
 
 The split rule is the `for` duration: a rule sits in the fast group when its `for`
 is 5 minutes or less, or when it reports that something is down and its `for` is
 longer — `CoreDeploymentDown`, `CoreStatefulSetDown`, `CoreDaemonSetDown`,
-`MediaDeploymentDown`, `CloudDnsCheckFailing` at ten minutes (since 2026-11-20),
+`MediaDeploymentDown`, `DeploymentDown`, `CloudDnsCheckFailing` at ten minutes (since 2026-11-20),
 `MergerfsBranchMissing` at ten (since 2026-12-10),
 and `ScrapeTargetDown` at fifteen because its whole job is noticing that data
 stopped arriving. Three rules with `for: 0s` stay in the slow group on purpose, because
@@ -40,9 +40,9 @@ checked every five minutes: `CertificateExpiring`, `CloudTlsCertificateExpiring`
 `RestoreDrillOverdue` and `ArgoAppAutoSyncOff` (all `for: 1h`), the three disk-fill predictions (`for: 30m`), the temperature and
 SLO-ish checks (`for: 10m` and above). The slowest ratio is the `for: 10m` rules in
 `homelab-core`: half their own `for` between checks, so an alert is delayed by up to five
-minutes and never by more than that. At 84 rules (measured 2026-12-15 in the live database,
-`CrowdsecWebUiRefreshStalled` and `SecurityCapiLanBan` included) the load is **47.2 evaluations a
-minute** — 38 rules every 60 s plus 46 every 300 s — just above 35.0 when the split was made, with
+minutes and never by more than that. At 85 rules (measured 2026-12-15 in the live database,
+`DeploymentDown`, `CrowdsecWebUiRefreshStalled` and `SecurityCapiLanBan` included) the load is **48.2 evaluations a
+minute** — 39 rules every 60 s plus 46 every 300 s — just above 35.0 when the split was made, with
 all 35 rules of that day on the fast cadence.
 
 **Delivery**: contact point `discord-homelab` (type `discord`).
@@ -147,6 +147,7 @@ it was written with, confirmed by the first read-back):**
 | `CoreStatefulSetDown` | ready < desired in those namespaces | 10m | critical | inactive |
 | `CoreDaemonSetDown` | available < desired in those namespaces | 10m | critical | inactive |
 | `MediaDeploymentDown` | a `media-stack` Deployment at 0 available | 10m | warning | inactive |
+| `DeploymentDown` | any other namespace's Deployment at 0 available, `minecraft` excluded on purpose (its chart sets `replicaCount: 0`) | 10m | warning | inactive |
 | `KubeStateMetricsDown` | `absent(up{service=...} == 1)` | 5m | critical | inactive |
 | `NodeFilesystemReadOnly` | filesystem mounted read-only | 5m | critical | inactive |
 | `MergerfsBranchMissing` | one of `nas`'s six `/mnt/hddN` branches has no filesystem, or the union is smaller than the sum of the branches — the media on it is invisible through `/mnt/storage` | 10m | critical | inactive |
@@ -1241,16 +1242,17 @@ reports `firing` on the Health dashboard.
   it is deferred, not built.
 - **No GPU XID/ECC alert.** The NVIDIA exporter on this cluster does not publish
   those families; only temperature, utilisation and frame-buffer use exist.
-- **Application coverage is limited to pods, restarts, `media-stack` and the
-  core namespaces.** `CoreDeploymentDown` covers kube-system, monitoring and
-  argocd; `MediaDeploymentDown` covers `media-stack` with no exclusions. One
-  exclusion was retired on 2026-11-13 when the app got a real claim and a running
-  pod, and a second was dropped when its abandoned app was deleted instead of
-  rebuilt. A broken app in any other namespace shows up through
-  `PodCrashLooping`, `PodPending`, `PodNotStarting` or `RestartStorm`, not through a replica
-  check. `JobFailed` covers every Job; recyclarr is no longer one, and its
-  staleness rule now reads the server's own counter (2026-12-04). The other
-  CronJobs fail loudly but a run that never starts is silent.
+- **Every Deployment is covered; StatefulSets and DaemonSets outside the core
+  namespaces are not.** `CoreDeploymentDown` covers kube-system, monitoring and
+  argocd; `MediaDeploymentDown` covers `media-stack` with no exclusions; and
+  `DeploymentDown` covers every other namespace except `minecraft`, whose chart
+  sets `replicaCount: 0` on purpose (since 2026-12-15). `CoreStatefulSetDown`
+  and `CoreDaemonSetDown` still read only the core namespaces, so a StatefulSet
+  or DaemonSet that goes down elsewhere shows up only through
+  `PodCrashLooping`, `PodPending`, `PodNotStarting` or `RestartStorm`. `JobFailed`
+  covers every Job; recyclarr is no longer one, and its staleness rule now reads
+  the server's own counter (2026-12-04). The other CronJobs fail loudly but a run
+  that never starts is silent.
 - **A failed Argo CD sync is still unalerted.** `ArgoAppRenderFailing` watches
   comparison: an Application whose manifests cannot be generated. A sync operation that runs and fails
   leaves `operationState.phase: Failed` and is visible on the Applications dashboard, but Argo CD
