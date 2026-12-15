@@ -36,8 +36,8 @@ class ChartTests(unittest.TestCase):
         self.assertEqual(self.chart["name"], "crowdsec-web-ui")
         self.assertNotIn("dependencies", self.chart)
         tag = self.values["image"]["tag"]
-        self.assertEqual(tag, "2026.12.7")
-        self.assertEqual(self.chart["appVersion"], tag)
+        self.assertRegex(tag, r"^2026\.12\.7@sha256:[0-9a-f]{64}$")
+        self.assertEqual(self.chart["appVersion"], tag.split("@", 1)[0])
 
     def test_the_image_is_not_a_floating_tag(self):
         for path in (CHART / "values.yaml", *sorted((CHART / "templates").glob("*.yaml"))):

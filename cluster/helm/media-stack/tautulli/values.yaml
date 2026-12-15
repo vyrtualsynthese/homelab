@@ -21,7 +21,7 @@ image:
   # and the lab's image policy prefers it over Docker Hub, so this is the source.
   repository: ghcr.io/tautulli/tautulli
   # -- Pin the tag. Never `latest`. Renovate manages this.
-  tag: "v2.19.2"
+  tag: "v2.19.2@sha256:ace097d989148687f565cf752fb587fba98e2fdda45448667e8ab3f95322b811"
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []

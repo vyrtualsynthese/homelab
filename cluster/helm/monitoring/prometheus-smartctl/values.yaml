@@ -6,7 +6,7 @@ image:
   repository: matusnovak/prometheus-smartctl
   pullPolicy: IfNotPresent
   # Overrides the image tag whose default is the chart appVersion.
-  tag: v2.5.0
+  tag: v2.5.0@sha256:58cce18e2cfec5766a96a0a7ddc1fa418726d92e38664d23353cca57bea3818a
 
 imagePullSecrets: []
 nameOverride: ""

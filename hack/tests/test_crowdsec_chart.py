@@ -41,7 +41,9 @@ class ChartTests(unittest.TestCase):
         dep = self.chart["dependencies"][0]
         self.assertEqual((dep["name"], dep["version"]), ("crowdsec", "0.24.3"))
         self.assertEqual(self.chart["appVersion"], "1.8.3")
-        self.assertEqual(self.crowdsec["image"]["tag"], "v1.8.3")
+        self.assertRegex(
+            self.crowdsec["image"]["tag"], r"^v1\.8\.3@sha256:[0-9a-f]{64}$"
+        )
 
     def test_the_agent_runs_on_the_two_nodes_that_write_the_logs(self):
         agent = self.crowdsec["agent"]

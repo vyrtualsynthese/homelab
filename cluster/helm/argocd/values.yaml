@@ -12,9 +12,11 @@ argo-cd:
     image:
       # -- If defined, a repository applied to all Argo CD deployments
       repository: quay.io/argoproj/argocd
-      # -- The image tag is the chart's appVersion. Argo CD upgrades itself with
-      # the dependency in Chart.yaml; a tag here would be a second version lever
-      # that can move apart from the chart (card 344, PR #966).
+      # -- The image tag is the chart's appVersion plus the manifest-list digest.
+      # Argo CD upgrades itself with the dependency in Chart.yaml, and Renovate's
+      # `argocd` group rule moves this pin with that dependency so the two stay
+      # together (card 344, PR #966; digest card 1634).
+      tag: "v3.6.6@sha256:f9e5538c04b2939ba54b4b880af4eeefd5cd8a87b4c64c8eb7bafb2e7fa057dc"
       # -- If defined, a imagePullPolicy applied to all Argo CD deployments
       imagePullPolicy: IfNotPresent
 
@@ -256,7 +258,7 @@ argo-cd:
   dex:
     image:
       repository: ghcr.io/dexidp/dex
-      tag: v2.46.1
+      tag: v2.46.1@sha256:65b72ca0f4b0bf6d4ada84ec21da8851782563404ac7b8f926923d27ceced9ab
     resources:
       requests:
         cpu: 10m
@@ -277,7 +279,7 @@ argo-cd:
   redis:
     image:
       repository: docker.io/library/redis
-      tag: 8.12.2-alpine
+      tag: 8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
     resources:
       requests:
         cpu: 10m

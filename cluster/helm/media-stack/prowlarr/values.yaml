@@ -21,7 +21,7 @@ image:
   # runAsNonRoot (see the chart README).
   repository: lscr.io/linuxserver/prowlarr
   # -- Pin the tag. Never `latest`. Renovate manages this.
-  tag: "3.1.0.5799-ls172"
+  tag: "3.1.0.5799-ls172@sha256:425932f2e287921add8ce5378730de5120e4375f697006d948f1cd6abc209f67"
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []
@@ -196,7 +196,7 @@ exportarr:
   image:
     repository: ghcr.io/onedr0p/exportarr
     pullPolicy: IfNotPresent
-    tag: "v2.3.0"
+    tag: "v2.3.0@sha256:af535d94061cf97a52e1661945ffba78c03f9443eae7c0da1a80a5a4be56b520"
   # -- Port exportarr listens on, and the port named in the scrape annotation.
   port: 9707
   apiKey:

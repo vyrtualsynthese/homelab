@@ -19,7 +19,7 @@ image:
   # -- Official image, maintained by the Seerr team.
   repository: ghcr.io/seerr-team/seerr
   # -- Pin the tag. Never `latest`. Renovate manages this.
-  tag: "v3.5.2"
+  tag: "v3.5.2@sha256:aadee014b40e28cf9aa4928bc9d1183a6eb08f8c44d543cddc9efdcb16549be2"
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []

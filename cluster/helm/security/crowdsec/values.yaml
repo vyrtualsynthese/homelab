@@ -8,7 +8,7 @@
 crowdsec:
   image:
     repository: crowdsecurity/crowdsec
-    tag: "v1.8.3"
+    tag: "v1.8.3@sha256:37c8e8120838a18e1e27e1cd175764018143121972f3934ae801129fcc3c3c42"
 
   # The chart mounts `/var/lib/docker/containers` when this says `docker` and
   # nothing when it says `containerd`; the container logs the agent reads are
@@ -234,7 +234,7 @@ crowdsec:
     # its 7-day shelf life on later starts.
     extraInitContainers:
       - name: hub-data
-        image: crowdsecurity/crowdsec:v1.8.3
+        image: crowdsecurity/crowdsec:v1.8.3@sha256:37c8e8120838a18e1e27e1cd175764018143121972f3934ae801129fcc3c3c42
         imagePullPolicy: IfNotPresent
         command:
           - sh
@@ -474,4 +474,4 @@ guard:
     repository: alpine/k8s
     # Matches the cluster's K3s (v1.36.6), so the client is not older than the
     # API server it talks to. The image carries `sh`, `awk` and `kubectl`.
-    tag: "1.37.4"
+    tag: "1.37.4@sha256:cab28545efcaa712d0493994d01040683f625ee4db65aa43c37d8e666a65a887"

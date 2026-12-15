@@ -24,7 +24,7 @@ authentik:
     image:
       repository: ghcr.io/goauthentik/server
       # Pinned with the chart version: chart 2026.11.0 ships image 2026.11.0.
-      tag: "2026.11.0"
+      tag: "2026.11.0@sha256:2621c13c611ef730d1c8bbc807bd4d7e2e786738347352f1c9cc05dcbd005398"
       pullPolicy: IfNotPresent
     envFrom:
       - secretRef:
@@ -139,3 +139,13 @@ authentik:
 
 # 2026.8 dropped Redis: the task broker runs on PostgreSQL and the chart no
 # longer ships a Redis subchart.
+
+# The LDAP outpost runs the same authentik release as the server but is a
+# separate image with its own digest; Renovate bumps both under its `authentik`
+# group rule. Kept outside the `authentik:` subchart scope so the upstream
+# chart's values schema never sees it.
+ldapOutpost:
+  image:
+    repository: ghcr.io/goauthentik/ldap
+    tag: "2026.11.0@sha256:b2232eb6ab89e615348e81d9d39fb972e8e6e898b6c604c3f68f61210caabef0"
+    pullPolicy: IfNotPresent

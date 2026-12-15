@@ -24,7 +24,7 @@ image:
   repository: ghcr.io/crocodilestick/calibre-web-automated
   # -- Pin the full release tag. A moving tag would make every deploy a different
   # app; Renovate manages this.
-  tag: "v4.0.8"
+  tag: "v4.0.8@sha256:5e00373854247750cc3e4479b492ae09293ff5e06ed10177f226634d97888679"
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []
@@ -105,7 +105,7 @@ claimOwnership:
   # -- Run the chown. Off means the pod starts as it did before 2026-11-19.
   enabled: true
   # -- Image for the chown: `sh` and `chown -R`, nothing else.
-  image: busybox:1.38
+  image: busybox:1.38@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5
   # -- Owner and group every path below gets.
   uid: 1100
   gid: 1100

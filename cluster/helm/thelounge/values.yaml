@@ -10,7 +10,7 @@ strategy: Recreate
 image:
   repository: thelounge/thelounge
   # Pinned. Renovate manages this tag and Chart.yaml's appVersion follows it.
-  tag: "4.5.2"
+  tag: "4.5.2@sha256:60d42e314a1d13e37af23f7356e9d1a1aa49aa08a2288161d43fc2dc950b20b2"
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []

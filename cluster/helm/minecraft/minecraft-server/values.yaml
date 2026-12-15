@@ -18,14 +18,14 @@ strategy: Recreate
 image:
   repository: ghcr.io/itzg/minecraft-server
   # -- Pin the tag. Never `latest`. Renovate manages this.
-  tag: "2026.12.0-java25-alpine"
+  tag: "2026.12.0-java25-alpine@sha256:2a03ba5b5a036806378cfda088ddfdddb7420f056ceacfb64c57aafc44ffec7e"
   pullPolicy: IfNotPresent
 
 monitor:
   image:
     repository: itzg/mc-monitor
     # -- Pin the tag. The image does not publish a `v` prefix on its tags.
-    tag: "1.22.0"
+    tag: "1.22.0@sha256:29ddb820b944a606aabc2dc73bcff52e9870c4d245f4ff58448cd4032f1d06dc"
     pullPolicy: IfNotPresent
   # -- The exporter is a static Go binary on `scratch`: no root, no capabilities.
   securityContext:

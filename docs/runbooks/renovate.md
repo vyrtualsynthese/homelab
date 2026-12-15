@@ -5,7 +5,7 @@
 > how to change the schedule.
 >
 > **Use it when** Renovate has not opened its usual pull requests, its token has to be rotated, or
-> the nightly slot has to move · **Verified** 2026-12-12 ·
+> the nightly slot has to move · **Verified** 2026-12-15 ·
 > **Kind:** how-to · **Sources** `.github/renovate.json`, `cluster/helm/renovate/`,
 > `cluster/argocd/projects/`.
 
@@ -22,13 +22,19 @@ different place where a version is written:
 
 | Manager | What it reads | Scope |
 |---|---|---|
-| `helm-values` | every `cluster/helm/**/values.yaml`: an `image:` block, and a single-string `image: repo:tag` | 79 images |
+| `helm-values` | every `cluster/helm/**/values.yaml`: an `image:` block, and a single-string `image: repo:tag` | every image pin |
 | custom regex, values | a `# renovate: datasource=… depName=…` line above a `version`, `appVersion`, `initTag`, `dockerTag` or `tag` key | qBittorrent's VueTorrent release, the Alpine base of its installer, n8n's tag, and the five GPU Operator images |
-| custom regex, templates | a literal `image: repo:tag` under `cluster/helm/**/templates/**` | five init containers and Authentik's kubectl hook |
+| custom regex, templates | a literal `image: repo:tag` under `cluster/helm/**/templates/**` | the mktxp busybox probe and Authentik's kubectl hook |
 | `helmv3` | `dependencies:` in every `Chart.yaml` | 11 chart versions |
 | `argocd` | `targetRevision:` on a `chart:` in the Applications | the NFS provisioner chart, in two Applications |
 | `docker-compose` | the edge Pis' `docker-compose.yml` under `ansible/` | 9 images |
 | `kubernetes` | `image:` in the hand-applied manifests under `kubectl/` and `cluster/infrastructure/` | no image, nothing to update; the Traefik snapshot is excluded |
+
+**Every image also carries its digest.** `pinDigests` is on, so the helm-values manager keeps the
+`@sha256:...` beside the tag and moves it with the tag in the same branch. The two custom regex
+managers capture `currentDigest` and write `newDigest` through their `autoReplaceStringTemplate`;
+a match string that only captured `currentValue` would let a tag bump drop or ignore the digest. The
+contract's rule is in [`docs/charts/README.md`](../charts/README.md#image-digests).
 
 One version in the chart sits deliberately outside every manager: the CrowdSec plugin vendored under
 `cluster/helm/platform/traefik/files/plugins/`. It is module source rather than a pin, so no manager
@@ -65,8 +71,11 @@ Four of the rules in that file exist because of a failure, and they read as arbi
   GitHub release, so the docker datasource treated `3.3.0` as a normal major upgrade (pull request
   #1001). `cluster/helm/n8n/values.yaml` now carries a
   `# renovate: datasource=github-releases depName=n8n-io/n8n` annotation, the docker entry for
-  `n8nio/n8n` is switched off in `packageRules` so the same pin is not read twice, and a second rule
-  strips the `n8n@` prefix off the release tags (`extractVersion`). That last part is not optional:
+  `n8nio/n8n` keeps only digest pinning and digest updates (its major, minor and patch updates are
+  off in `packageRules`) so the same pin is not read twice, and a second rule
+  strips the `n8n@` prefix off the release tags (`extractVersion`). Because GitHub releases carry no
+  digest, a tag bump drops the digest and the next nightly run's docker pin writes the new one. That
+  last part is not optional:
   the default versioning reads the letters in `n8n@2.48.6` as the number 8, then judges every release
   a major jump and hides all of them. The lookup on 2026-11-19 offered `2.48.6`, the newest stable,
   and nothing from the `2.49.x` or `3.x` prerelease lines.
@@ -125,6 +134,11 @@ Three rules narrow that for the packages where it does not fit:
   each chart release carries the image that belongs with it: chart `43.0.0` ships Traefik `3.8.0`. A
   `groupName` puts the two on one branch, so the chart and the image move together instead of
   arriving as two pull requests that can drift apart.
+- **The Argo CD chart and the controller image are one release.** The controller tag in
+  `cluster/helm/argocd/values.yaml` carries the chart's `appVersion` plus its digest, and an
+  `argocd` group puts it and the `argo-cd` dependency on one branch, so the chart bump and the image
+  pin cannot drift apart. Authentik's group covers its server and LDAP outpost pins for the same
+  reason.
 - **The Traefik snapshot is outside Renovate.** `cluster/infrastructure/traefik/snapshot/` is a
   written record of what the old release looked like and nothing applies it, so an image bump there
   rewrites a record instead of changing the cluster. Pull requests #1514 and #1519 were exactly that.
