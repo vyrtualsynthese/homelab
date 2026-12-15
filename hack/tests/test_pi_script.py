@@ -4072,7 +4072,7 @@ def test_the_edge_compose_runs_a_fluent_bit_shipper():
         (REPO / "ansible/playbooks/templates/runners/docker-compose.yml").read_text()
     )
     shipper = compose["services"]["fluent-bit"]
-    assert shipper["image"].endswith("fluent/fluent-bit:5.2.1")
+    assert shipper["image"].endswith("fluent/fluent-bit:5.2.2")
     assert "./logs/pihole:/var/log/pihole:ro" in shipper["volumes"]
     assert (
         "/usr/local/share/ca-certificates:/etc/ssl/internal-ca:ro"
