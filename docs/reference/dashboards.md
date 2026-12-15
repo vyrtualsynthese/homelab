@@ -4,7 +4,7 @@
 > calls that change one.
 >
 > **Use it when** you need to know where to look, are adding or editing a panel, or are explaining why
-> a dashboard is not in git · **Verified** 2026-12-11 · **Kind:** reference
+> a dashboard is not in git · **Verified** 2026-12-15 · **Kind:** reference
 >
 > **Sources** `cluster/helm/monitoring/grafana/export/traefik/` and `cluster/helm/monitoring/grafana/export/security/`,
 > the two snapshots in git and nothing that applies them; the live Grafana instance and its Prometheus

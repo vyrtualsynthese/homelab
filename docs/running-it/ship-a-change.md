@@ -5,7 +5,7 @@
 > with a status and a pod age.
 >
 > **Use it when** you are changing a chart, a value, a route or a secret and want it on the cluster ·
-> **Verified** 2026-12-12 · **Kind:** how-to
+> **Verified** 2026-12-15 · **Kind:** how-to
 >
 > **Sources** `AGENTS.md` §2 and §6, `hack/check-all.sh`, `hack/check-charts.sh`, `cluster/argocd/projects/`
 
@@ -79,9 +79,13 @@ hack/check-all.sh               # every step below, concurrently
 
 ```bash
 hack/check-charts.sh            # helm lint and helm template on every chart
-hack/check-exposure.sh          # a non-public route must keep its LAN gate
+hack/check-pod-labels.sh        # every pod template carries its labels under metadata
 hack/check-docs.sh              # generated pages, links, nav, banners, secrets
+hack/check-exposure.sh          # a non-public route must keep its LAN gate
+hack/check-app-version.sh       # every appVersion names the version in image.tag
 hack/check-config-keys.sh       # a config key must exist in the pinned chart's schema
+hack/check-private-keys.sh      # no tracked file carries a private key block
+hack/check-api-removals.sh      # no removed Kubernetes API is referenced
 uv run --with-requirements hack/tests/requirements.txt python -m pytest -q hack/tests
 ```
 

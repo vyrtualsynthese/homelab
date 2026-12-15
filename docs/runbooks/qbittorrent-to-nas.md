@@ -9,7 +9,7 @@ behind on `streaming`. Read the rollback before starting.
 > claims across with it.
 >
 > **Use it when** the Web UI stall fix ships: the chart now pins the pod to `nas` and mounts the
-> export from the host, and the claims are still bound to `streaming` · **Verified** 2026-12-12, one
+> export from the host, and the claims are still bound to `streaming` · **Verified** 2026-12-15, one
 > run: 5,935 files and 361 torrents copied and restored, 86 seconds from stop to running, and the
 > exporter back at 0.086 s from a pinned 5.00 · **Kind:** how-to
 >

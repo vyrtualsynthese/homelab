@@ -5,7 +5,7 @@
 > pending.
 >
 > **Use it when** a routine operation needs its procedure, or you want to know whether a restore has
-> ever been rehearsed · **Verified** 2026-12-12 · **Kind:** reference
+> ever been rehearsed · **Verified** 2026-12-15 · **Kind:** reference
 >
 > **Sources** `mkdocs.yml`, the files in `docs/runbooks/`, `docs/backup/`, `docs/security/` and
 > `docs/running-it/`

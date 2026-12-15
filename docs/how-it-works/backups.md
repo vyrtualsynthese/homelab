@@ -7,7 +7,7 @@
 > by K3s itself.
 >
 > **Use it when** you are adding a stateful application, a job went red, a stream looks stale, or you
-> are weighing what a loss would cost · **Verified** 2026-12-10: the second copy and its alert read
+> are weighing what a loss would cost · **Verified** 2026-12-15: the second copy and its alert read
 > back from the live cluster; on 2026-11-22 a claim was rebuilt from its snapshot and the application
 > ran from it, and a production etcd snapshot restored into a throwaway cluster · **Kind:** explanation
 >

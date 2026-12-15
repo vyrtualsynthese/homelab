@@ -5,7 +5,7 @@
 > them. None of them puts data back.
 >
 > **Use it when** a change you merged went wrong, a pod is wedged, or you are about to delete a claim
-> to make an application start · **Verified** 2026-12-12 · **Kind:** how-to
+> to make an application start · **Verified** 2026-12-15 · **Kind:** how-to
 >
 > **Sources** `docs/how-it-works/gitops.md`, `docs/how-it-works/storage.md`, `AGENTS.md` §2
 

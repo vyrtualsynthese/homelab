@@ -5,7 +5,7 @@
 > up.
 >
 > **Use it when** you are building or reviewing a chart and want the worked example closest to it ·
-> **Verified** 2026-12-12 · **Kind:** reference
+> **Verified** 2026-12-15 · **Kind:** reference
 >
 > **Sources** `cluster/helm/**/values.yaml`, `docs/charts/README.md`, and each chart's templates
 
@@ -73,7 +73,7 @@ and an API client cannot complete a sign-in redirect. `sonarr-anime` follows the
 The batch case until 2026-12-04, when it became a wrapper over the upstream chart and a server.
 Recyclarr 9 runs a long-lived process: API on 7982, `/livez` and `/readyz` plus Prometheus metrics on
 7983, and the syncs on its own cron schedule. The wrapper (pattern D) pins the upstream chart to
-9.0.0 and adds only what upstream does not: the `recyclarr.yml` Secret mounted over
+9.1.0 and adds only what upstream does not: the `recyclarr.yml` Secret mounted over
 `/config/recyclarr.yml`, the PVC that keeps the old state claim alive, the node pin on `nuc0`, the
 scrape annotations and the resource ceiling. It is the first wrapper whose dependency shares the
 parent's name, so the dependency repository is written one level up (`oci://ghcr.io/recyclarr/charts`)
@@ -95,7 +95,11 @@ Prometheus, which the default-deny otherwise blocks.
 As of 2026-11-19: the second batch-job case, and the first wrapper chart over a chart whose values
 name their own root. Two objects — ConfigMap `renovate-config` and CronJob `renovate` — no listener,
 no probes, no Service, no ingress; the exit status and the run's log are the health signal. The
-wrapper pins upstream `renovate` 47.9.1 and the image at 45.11.2, which is also its `appVersion`.
+wrapper pins upstream `renovate` 47.27.8 and the image at 45.30.11, which is also its `appVersion`.
+On 2026-12-13 a second defect kept it `OutOfSync`: the token-expiry CronJob's pod labels were emitted
+one indent too shallow, beside `metadata` and `spec`, and the API server pruned them. Requirement 9
+now names `hack/check-pod-labels.sh`, which found it and the missing labels on authentik's
+worker-reload Job.
 The chart version now lives in `Chart.yaml`'s dependency and nowhere else; the Application points at
 the directory, so Renovate's `helmv3` manager owns the chart and its `docker` manager owns the tag.
 
@@ -628,7 +632,7 @@ Sizing was measured on 2026-12-11 over the 16 days since its first run: p95 374M
 
 ### backup
 
-As of 2026-11-20: one chart, six CronJobs, no library, and the only chart in the repo whose values
+As of 2026-11-20: one chart, seven CronJobs, no library, and the only chart in the repo whose values
 file is also a document — `values.yaml` is the coverage matrix, so adding a stateful application means
 adding a row in the same change. Three node jobs read their node's `local-path` root as a `hostPath`,
 because the claims they cover live in eleven namespaces and a claim mount per namespace would be

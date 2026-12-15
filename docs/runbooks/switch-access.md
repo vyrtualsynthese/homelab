@@ -6,7 +6,7 @@
 > cannot walk away with the key.
 >
 > **Use it when** you are creating that account, rotating its key, or checking what a switch accepts ·
-> **Verified** 2026-11-25, run end to end on both switches: the group, the disabled-then-enabled user,
+> **Verified** 2026-12-15, run end to end on both switches: the group, the disabled-then-enabled user,
 > the key's own login, `/user add` refused, and the source filter turning another prefix away; both
 > switches moved to RouterOS `7.24.7` on 2026-11-26, and the **ed25519** pair, its import and a gate
 > dry run on 7.24.7 were measured the same day · **Kind:** how-to

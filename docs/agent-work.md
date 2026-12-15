@@ -5,7 +5,7 @@
 > handbook, so this page indexes them by theme and carries nothing else.
 >
 > **Use it when** you are looking for the argument behind a chart that looks odd, or wondering why a
-> past decision was made · **Verified** 2026-12-12 · **Kind:** reference
+> past decision was made · **Verified** 2026-12-15 · **Kind:** reference
 >
 > **Sources** `docs/superpowers/` in this repository
 
@@ -166,6 +166,11 @@ land at the host firewall, and one screen and one set of alerts report what it s
 | [CrowdSec CAPI](superpowers/plans/2026-11-27-crowdsec-capi.md) | the community blocklist in front of a request, without a decision ever reaching a LAN or WireGuard address | 2026-11-27 |
 | [CrowdSec AppSec](superpowers/plans/2026-12-02-crowdsec-appsec.md) | the application firewall out of band, only on the sign-in route, a benign sign-in unchanged and a probe alerting without blocking | 2026-12-02 |
 | [CrowdSec and authentik brute force](superpowers/plans/2026-12-02-crowdsec-authentik-brute-force.md) | a failed sign-in from a public address becomes a decision, read on the node that writes the line | 2026-12-02 |
+| [CrowdSec centralized allowlists design](superpowers/specs/2026-12-11-crowdsec-centralized-allowlists-design.md) | the deprecated CAPI whitelist file replaced by a database allowlist, with the address list still recorded in git | 2026-12-11 |
+| [CrowdSec centralized allowlists](superpowers/plans/2026-12-11-crowdsec-centralized-allowlists.md) | the `homelab-lan` allowlist created through `cscli`, the chart file and key gone, and a test pinning the eight values | 2026-12-11 |
+| [CrowdSec CAPI LAN guard](superpowers/plans/2026-12-12-crowdsec-capi-lan-guard.md) | a Prometheus gauge for guarded decisions and the allowlist count, and a critical rule when the guard is wrong or the list is gone | 2026-12-12 |
+| [CrowdSec hub data design](superpowers/specs/2026-12-15-crowdsec-hub-data-design.md) | GeoIP and bot-list files the hub items already expect, fetched by `cscli hub upgrade` instead of a new script or image | 2026-12-15 |
+| [CrowdSec hub data](superpowers/plans/2026-12-15-crowdsec-hub-data.md) | a non-blocking LAPI init container and an agent `emptyDir` so the official hub data lands on both | 2026-12-15 |
 
 ## Platform, GitOps and Traefik
 
@@ -184,6 +189,8 @@ operator, the router, and the checks that keep a chart honest.
 | Config-key check | a checker that fails a rendered config key the pinned dependency's own `values.yaml` does not declare | [Plan](superpowers/plans/2026-11-20-config-key-check.md) | [Design](superpowers/specs/2026-11-20-config-key-check-design.md) |
 | NFS provisioner | nine uneven chart directories for eight exports replaced by one wrapper chart, eight values files and every live name kept | [Plan](superpowers/plans/2026-11-19-nfs-provisioner-refactor.md) | [Design](superpowers/specs/2026-11-19-nfs-provisioner-refactor-design.md) |
 | `node-type` label | the label off the nodes, no chart asking for it, and the pages describing what actually happened | [Plan](superpowers/plans/2026-11-22-node-type-label-removal.md) | [Design](superpowers/specs/2026-11-22-node-type-label-removal-design.md) |
+| Chart contract check | requirements 9 and 13 enforced on every rendered chart's own templates: standard labels, and a readiness probe on a different handler | [Plan](superpowers/plans/2026-12-15-chart-contract-check.md) | [Design](superpowers/specs/2026-12-15-chart-contract-check-design.md) |
+| Traefik provider watch | a synthetic reload canary and one rule that names a router whose provider has stopped delivering | [Plan](superpowers/plans/2026-12-11-traefik-provider-watch.md) | [Design](superpowers/specs/2026-12-11-traefik-provider-watch-design.md) |
 
 ## Hosts, network and edge
 
@@ -275,5 +282,5 @@ Plans that are neither a programme nor a chart refactor.
 
 ## The count
 
-**181 documents** — 98 plans and 83 designs — each linked exactly once. Counted against
-`docs/superpowers/` on 2026-12-11.
+**190 documents** — 103 plans and 87 designs — each linked exactly once. Counted against
+`docs/superpowers/` on 2026-12-15.

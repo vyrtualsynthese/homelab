@@ -9,7 +9,7 @@ Section 2's put-back was drilled on 2026-11-22; section 4 was rehearsed the same
 > the drill log that says which of these has actually been tried.
 >
 > **Use it when** something was deleted, a claim is gone, a database has to be rebuilt, or the
-> monthly restore drill is due · **Verified** 2026-12-12: sections 1–3 restored and read back, Sonarr
+> monthly restore drill is due · **Verified** 2026-12-15: sections 1–3 restored and read back, Sonarr
 > stopped and restarted from a snapshot put back onto its live claim (32 s of downtime), the etcd
 > snapshot restored into a throwaway single-node K3s, all four repositories read from a laptop
 > outside the cluster · **Kind:** how-to

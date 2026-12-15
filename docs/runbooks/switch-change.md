@@ -10,7 +10,7 @@ SSH on `crs326` and put it back
 > **Use it when** a switch's configuration has to change and a mistake would cut the way in — a
 > bridge port's VLAN, an address, a route, a port that must be disabled and enabled again — and you
 > want the way back to be on the device rather than in your session.
-> · **Verified** 2026-11-26: the undo renderer, the refusals and the run loop are green against
+> · **Verified** 2026-12-15: the undo renderer, the refusals and the run loop are green against
 > `hack/fixtures/switch-change/`, a fake switch that answers `ssh` and `scp` from a state directory;
 > the gate and the installer are green against their own stubs, in `hack/tests/test_switch_apply.py`
 > and `hack/tests/test_switch_install.py`. Four runs then went through the gate onto the two real

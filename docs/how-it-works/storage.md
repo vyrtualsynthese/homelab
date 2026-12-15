@@ -5,7 +5,7 @@
 > not.
 >
 > **Use it when** you are adding a claim, a pod will not start because of one, or you want to know what
-> a backup would save · **Verified** 2026-12-12 · **Kind:** explanation
+> a backup would save · **Verified** 2026-12-15 · **Kind:** explanation
 >
 > **Sources** `cluster/helm/media-stack/qbittorrent/values.yaml`,
 > `cluster/helm/backup/values.yaml`, `ansible/roles/nfs/templates/exports.j2`,
