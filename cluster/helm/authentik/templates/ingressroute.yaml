@@ -48,4 +48,4 @@ spec:
         - name: authentik-server
           port: http
       middlewares:
-        - name: kube-system-redirect-https@kubernetescrd
+        - name: kube-system-redirect-to-https@kubernetescrd

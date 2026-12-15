@@ -65,7 +65,7 @@ Three routers:
 | Router | Entry point | What it does |
 |---|---|---|
 | `ashuvidz` | `websecure` | the site, TLS from the certificate `ovhresolver` orders for this pair |
-| `ashuvidz-redirect` | `web` | 301 to HTTPS through `kube-system/redirect-https` |
+| `ashuvidz-redirect` | `web` | 301 to HTTPS through `kube-system/redirect-to-https` |
 | `ashuvidz-www` | `web`, `websecure` | 301 `www.ashuvidz.com/<path>` → `ashuvidz.com/<path>`, with its own `tls` |
 
 The `www` router is not decoration. Traefik only asks the resolver for a certificate for a name some
@@ -74,7 +74,7 @@ what `www.ashuvidz.com` did until this block existed. Its `tls` block is what ma
 `https://www.ashuvidz.com` work at all; the redirect is only what it does once the certificate exists.
 
 The apex routes are unchanged from what the cluster already ran — same names (`ashuvidz`,
-`ashuvidz-redirect`), same `websecure`/`web` pair, the `security` headers and the `redirect-https`
+`ashuvidz-redirect`), same `websecure`/`web` pair, the `security` headers and the `redirect-to-https`
 middleware on Traefik's no-op service. `hack/check-exposure.sh --only ashuvidz` passes because a
 public host is allowed to be ungated.
 

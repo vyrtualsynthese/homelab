@@ -44,7 +44,7 @@ spec:
 {{- if .Values.ingressRoute.redirectToHttps }}
 ---
 {{- /* Plain-HTTP router, kept as the cluster already ran it: Traefik's no-op
-service sends the answer back as a redirect from the `redirect-https`
+service sends the answer back as a redirect from the `redirect-to-https`
 middleware, so nothing is proxied and no backend has to be up. */}}
 apiVersion: {{ .Values.ingressRoute.apiVersion }}
 kind: IngressRoute

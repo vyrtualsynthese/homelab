@@ -11,7 +11,7 @@ entries:
   # Forward auth: no internal host and no client secret. The outpost checks the
   # request and answers Traefik, which does pass the X-authentik-* headers on,
   # since its middleware lists them in `authResponseHeaders`. There is no
-  # strip-authentik-header step because it would buy nothing: Sonarr does not
+  # header-stripping step because it would buy nothing: Sonarr does not
   # trust those headers. It keeps its own login until that is switched off, and
   # from then on trusts nothing arriving from the network.
   - model: authentik_providers_proxy.proxyprovider

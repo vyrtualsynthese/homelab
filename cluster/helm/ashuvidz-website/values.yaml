@@ -128,7 +128,7 @@ ingressRoute:
   redirectToHttps: true
   redirect:
     middlewares:
-      - name: redirect-https
+      - name: redirect-to-https
         namespace: kube-system
 
 nodeSelector:
