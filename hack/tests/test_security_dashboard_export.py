@@ -104,7 +104,7 @@ class SecurityDashboardExportTests(unittest.TestCase):
         # The LAPI keeps a machine entry after its pod is removed; two sat 16 h
         # stale on 2026-12-11. A raw age would draw permanent red lines and a
         # rule on it would page once per rollout, so the query joins the running
-        # pods. The web UI and the LAPI keep their own entry by name.
+        # pods. The LAPI keeps its own entry by name; the retired web UI does not.
         targets = self.panels["Heartbeat and pull age, seconds"]["targets"]
         expressions = [target["expr"] for target in targets]
         agent = expressions[0]
@@ -112,6 +112,7 @@ class SecurityDashboardExportTests(unittest.TestCase):
         self.assertIn('on(machine)', agent)
         self.assertIn('created_by_name=~"crowdsec-agent|crowdsec-appsec-.*"', agent)
         self.assertIn("time() - cs_machines_last_heartbeat_timestamp", expressions[1])
+        self.assertNotIn("crowdsec-web-ui", expressions[1])
         # The CAPI pull runs on an exact two-hour cycle; 9000 s is a missed one.
         self.assertIn('time() - cs_capi_last_pull_timestamp{type="lapi"}', expressions[2])
 
@@ -157,7 +158,7 @@ class SecurityDashboardExportTests(unittest.TestCase):
         expression = self.panels["Danger state"]["targets"][0]["expr"]
         self.assertIn("absent(homelab_crowdsec_allowlist_items)", expression)
 
-    def test_the_detail_row_answers_the_web_ui_questions_before_it_retires(self):
+    def test_the_detail_row_answers_the_retired_web_ui_questions(self):
         # One named row carrying the four answers the card names: active
         # decisions by scenario/origin/country, top countries and cities in
         # 24 h, and the recent local alerts/decisions with their addresses.
