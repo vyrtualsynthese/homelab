@@ -26,6 +26,8 @@ import sys
 
 import yaml
 
+import argo_applications
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 REFERENCE_RE = re.compile(r"(?<![\w/.-])docs/[A-Za-z0-9_./-]+\.md")
 SKIP_DIRS = {".git", "node_modules", ".venv", ".superpowers", "site"}
@@ -131,17 +133,7 @@ PLACEHOLDER_STARTS = ("<", "`<", "{{", "$", "/", "…", "...", "REDACTED", "reda
 
 
 def _application_names(root: pathlib.Path) -> set[str]:
-    names: set[str] = set()
-    for path in sorted((root / "cluster" / "argocd" / "projects").rglob("*.yaml")):
-        try:
-            doc = yaml.safe_load(path.read_text(encoding="utf-8"))
-        except yaml.YAMLError:
-            continue
-        if isinstance(doc, dict) and doc.get("kind") == "Application":
-            name = (doc.get("metadata") or {}).get("name")
-            if name:
-                names.add(str(name))
-    return names
+    return {name for name, _ in argo_applications.iter_applications(root)}
 
 
 def catalogue_problems(root: pathlib.Path) -> list[str]:
