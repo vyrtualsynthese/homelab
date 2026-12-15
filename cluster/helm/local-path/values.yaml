@@ -6,7 +6,7 @@ namespaceOverride: ""
 
 image:
   repository: docker.io/rancher/local-path-provisioner
-  tag: v0.0.39
+  tag: v0.0.39@sha256:1032cd465cdc5be1a30ac0516d19faa853effcb8affba6b5a3d9c71779dc54a7
   pullPolicy: IfNotPresent
 
 helperImage:
@@ -16,7 +16,7 @@ helperImage:
   # storage stack: a new `latest` would be root code on whichever node provisions
   # next, unreviewed. Pin a version, and let Renovate move it.
   # renovate: datasource=docker depName=busybox
-  tag: 1.38.0
+  tag: 1.38.0@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5
 
 defaultSettings:
   registrySecret: ~

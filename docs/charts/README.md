@@ -4,10 +4,11 @@
 > `autobrr` is the worked example of what meeting it looks like.
 >
 > **Use it when** you are writing a chart, reviewing one against the list it has to satisfy, or
-> looking for the reason a rule exists · **Verified** 2026-12-12 · **Kind:** reference
+> looking for the reason a rule exists · **Verified** 2026-12-15 · **Kind:** reference
 >
 > **Sources** `cluster/helm/media-stack/autobrr` (the reference chart), `hack/check-charts.sh`,
-> `hack/check-app-version.sh`, `hack/config-key-checks.yaml`, `hack/check-docs.sh`
+> `hack/check-app-version.sh`, `hack/config-key-checks.yaml`, `hack/check-docs.sh`,
+> `.github/renovate.json`
 
 Most charts in `cluster/helm/` are written here rather than vendored. This page is the checklist
 every one of them is expected to satisfy. [`cluster/helm/media-stack/autobrr`](../../cluster/helm/media-stack/autobrr)
@@ -35,7 +36,7 @@ templates where the image demands it; it is not allowed to diverge from the cont
 | # | Requirement | Why |
 |---|---|---|
 | 1 | `Chart.yaml` has `name`, `description`, `version` and `appVersion`, and `appVersion` is the version of the image in `image.tag` | Three numbers that disagree are worse than one number that is wrong |
-| 2 | `image.tag` is pinned to an explicit version. Never `latest`, never empty | A rolling tag makes every deploy a different app |
+| 2 | `image.tag`, or a full `image:` string, is pinned to an explicit version and its digest, written `<tag>@sha256:<digest>`. Never empty, and never a tag without a digest | A rolling or re-pushed tag changes what runs with no diff; the digest fixes the bytes and Renovate moves both |
 | 3 | `strategy: Recreate` whenever the app has a config volume | A `ReadWriteOnce` claim cannot attach to two pods. Deployments only: a `CronJob` has no strategy field |
 | 4 | `nodeSelector` pins the pod to one node, and the `local-path` claim lands there | There is no failover; pretending otherwise hides it |
 | 5 | Config claim named `<fullname>-config`, `storageClassName: local-path`, `128Mi` unless there is a reason | Config is small; sizes in the GiB range are a guess |
@@ -71,13 +72,15 @@ claim a build that is no longer the one running.
 
 The image a chart runs, and therefore the tag `appVersion` follows, is **the first `tag:` in
 `values.yaml`**: the app's own image goes first, sidecars, exporters and init images after it.
+The `@sha256:...` digest beside the tag is not part of the version: `v4.0.8@sha256:...` is still
+version `4.0.8`.
 
 A chart that pins no versioned tag states why on an `# appVersion-check: exempt — <reason>` line in
 `Chart.yaml`, next to the `appVersion` it would otherwise carry. Six do:
 
 | Chart | Why the check does not read it |
 |---|---|
-| `argocd` | the controller image belongs to the `argo-cd` dependency; only the sidecars are pinned here |
+| `argocd` | the controller image belongs to the `argo-cd` dependency; its tag and digest are pinned in `values.yaml` and moved with the dependency by Renovate's `argocd` group |
 | `docs-site` | two images pinned as full strings, zensical builds and nginx serves; neither owns the version |
 | `monitoring/mktxp` | upstream publishes no semver tag, only `latest` |
 | `platform/gpu-operator` | upstream pins every image with its own `version:` key, so the only `tag:` is the node-feature-discovery operand, not the operator this chart deploys |
@@ -89,6 +92,33 @@ Renovate moves `image.tag` and cannot move `appVersion`. The table above is read
 `hack/check_docs.py` (`--only appversion`), in both directions: an annotated chart with no row, and a
 row whose chart no longer carries the line, both fail `hack/check-docs.sh`. The count word in the
 sentence above the table is compared with the rows for the same reason — it drifted with them once.
+
+### Image digests
+
+Every container image this repository pins carries the digest of its registry manifest list
+beside the tag, written `<tag>@sha256:<digest>`:
+
+- an `image:` block puts it in `tag:` (or `version:` where an upstream chart builds the reference
+  from `repository` + `image` + `version`, as GPU Operator does);
+- a full image string in a value, such as docs-site's `builder.image`, carries it in the same
+  string;
+- a literal `image:` in a template carries it on that line.
+
+The digest is the multi-arch index digest the registry answers for the tag, not one architecture's
+manifest, so the same pin runs on the amd64 nodes and the arm64 Pi.
+
+Renovate owns both halves. `.github/renovate.json` sets `pinDigests: true`, and the two regex
+custom managers capture `currentDigest` and write `newDigest` in their
+`autoReplaceStringTemplate`, so a tag bump and its new digest arrive in one branch. Images whose
+tag comes from another image or from the chart dependency keep their own pinned value so each
+repository carries its own digest: the `authentik` LDAP outpost has its own `ldapOutpost.image`
+block, and the `argocd` controller pin sits beside the chart's values; Renovate's `authentik` and
+`argocd` group rules move them with their releases. `n8n` is the one two-step case: its tag
+version comes from GitHub releases because Docker Hub tags prereleases as ordinary versions, so a
+version bump drops the digest and the next run's Docker pin writes the new one.
+
+Two kinds of image stay upstream's: a Helm test-hook image, which ArgoCD never syncs, and a GPU
+Operator operand this wrapper does not override, which moves with the chart dependency.
 
 ### How configuration reaches the app
 

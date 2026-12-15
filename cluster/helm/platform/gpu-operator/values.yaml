@@ -33,7 +33,7 @@ gpu-operator:
     # bare lookup off. `image:` is still read for the sibling version, so a bump
     # below has to move every `image: gpu-operator` twin with it.
     # renovate: datasource=docker depName=nvcr.io/nvidia/gpu-operator
-    version: v26.7.3
+    version: v26.7.3@sha256:18883be4960102f24997273572015fb380801d1c791bbe6f8a599cc67e180c29
     # The operator keeps its CRDs on uninstall. The cutover uninstalls the
     # hand-installed release before ArgoCD syncs this chart, and the existing
     # ClusterPolicy and operand objects have to survive that uninstall: with the
@@ -66,7 +66,7 @@ gpu-operator:
     repository: nvcr.io/nvidia
     image: gpu-operator
     # renovate: datasource=docker depName=nvcr.io/nvidia/gpu-operator
-    version: v26.7.3
+    version: v26.7.3@sha256:18883be4960102f24997273572015fb380801d1c791bbe6f8a599cc67e180c29
     # The validator runs to completion per rollout; its memory is a transient.
     resources:
       requests:
@@ -79,7 +79,7 @@ gpu-operator:
     repository: nvcr.io/nvidia/k8s
     image: container-toolkit
     # renovate: datasource=docker depName=nvcr.io/nvidia/k8s/container-toolkit
-    version: v1.20.3
+    version: v1.20.3@sha256:468eab5c31e3ba0b3dbc16f194dd76da99289e1586b4e78a0fbad27ee52bfb5e
     # K3s keeps containerd under /var/lib/rancher/k3s and listens on its own
     # socket. These four values are the whole reason this file exists: without
     # them the toolkit container rewrites /etc/containerd/config.toml, which K3s
@@ -104,7 +104,7 @@ gpu-operator:
     repository: nvcr.io/nvidia
     image: k8s-device-plugin
     # renovate: datasource=docker depName=nvcr.io/nvidia/k8s-device-plugin
-    version: v0.20.2
+    version: v0.20.2@sha256:7673383d44a84bece724d9ca8feeadf4eee69cd46475fdff614cbbca6732d463
     resources:
       requests:
         cpu: 10m
@@ -116,7 +116,7 @@ gpu-operator:
     repository: nvcr.io/nvidia
     image: k8s-device-plugin
     # renovate: datasource=docker depName=nvcr.io/nvidia/k8s-device-plugin
-    version: v0.20.2
+    version: v0.20.2@sha256:7673383d44a84bece724d9ca8feeadf4eee69cd46475fdff614cbbca6732d463
     resources:
       requests:
         cpu: 10m
@@ -128,7 +128,7 @@ gpu-operator:
     repository: nvcr.io/nvidia/k8s
     image: dcgm-exporter
     # renovate: datasource=docker depName=nvcr.io/nvidia/k8s/dcgm-exporter
-    version: 4.5.1-4.8.0-distroless
+    version: 4.5.1-4.8.0-distroless@sha256:b5d8813707469c5717ce27a5fefb933a29e8ba6cd2fd7d93ad3dcd6ae18579ef
     # This container holds ~530 MiB for its whole life: it embeds nv-hostengine
     # rather than talking to a standalone DCGM, which is why the limits sit far
     # above what an exporter usually needs.
@@ -146,7 +146,7 @@ gpu-operator:
     repository: nvcr.io/nvidia/cloud-native
     image: k8s-mig-manager
     # renovate: datasource=docker depName=nvcr.io/nvidia/cloud-native/k8s-mig-manager
-    version: v0.15.2
+    version: v0.15.2@sha256:b621f8257993e36c6bfa2c55810b17ede2101ba8db3a7f5fef05979fbe73e0c9
     resources:
       requests:
         cpu: 10m
@@ -157,7 +157,7 @@ gpu-operator:
   node-feature-discovery:
     image:
       repository: registry.k8s.io/nfd/node-feature-discovery
-      tag: v0.20.1
+      tag: v0.20.1@sha256:6fc5c9af9176e1acb5ce57a4a1d0c0d3eb25cd34f5bdd0efefebf0efe45a8379
     # Only `streaming` has a GPU, and nothing in this repo reads NFD labels.
     # Four workers for one node was three pods of waste.
     worker:

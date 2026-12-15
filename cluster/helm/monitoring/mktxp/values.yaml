@@ -12,7 +12,7 @@ image:
   # when digest pinning was dropped repo-wide: this image can change under the
   # cluster and nothing here will notice.
   pullPolicy: Always
-  tag: latest
+  tag: latest@sha256:3da9ea92b17f33ee596aaa382bc810ebb18a53db5001377e1e039126e4ae8707
 
 imagePullSecrets: []
 nameOverride: ""

@@ -16,7 +16,7 @@ strategy: Recreate
 image:
   repository: ghcr.io/autobrr/autobrr
   # -- Pin the tag. Never `latest`. Renovate manages this.
-  tag: "v1.92.0"
+  tag: "v1.92.0@sha256:31e3bddf14c9e9ade98610b3f105626dbc67e99b9574e03f3c3866dac01f5fb4"
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []

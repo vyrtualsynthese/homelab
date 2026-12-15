@@ -24,7 +24,7 @@ image:
   # -- Pin the tag; a rolling tag makes every deploy a different app. Upstream
   # tags carry no `v` prefix.
   # Bumps are manual and move this tag, `appVersion` and the chart `version` together.
-  tag: "3.34.0"
+  tag: "3.34.0@sha256:89dc965ed21a531b30580219ba3b9903bcc201427f8abf2efc5ff2b2ffec4e2f"
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []

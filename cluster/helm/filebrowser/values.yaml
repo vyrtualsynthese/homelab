@@ -33,7 +33,7 @@ strategy: Recreate
 image:
   repository: ghcr.io/gtsteffaniak/filebrowser
   # renovate: datasource=docker depName=ghcr.io/gtsteffaniak/filebrowser
-  tag: 2.1.0-stable
+  tag: 2.1.0-stable@sha256:17de8d0ac6a6bcfd5ef9aca43d6c0aa2fd031a07d6ee9b8a3b7c6c646efe35bf
   pullPolicy: IfNotPresent
 
 # The one port value: the container port, the Service, every probe and
@@ -153,7 +153,7 @@ extraEnv:
 # — not an app in `CrashLoopBackOff` with a stack trace.
 waitForOidc:
   enabled: true
-  image: curlimages/curl:8.24.0
+  image: curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c
   url: https://authentik.kub.home.ashudev.com/application/o/filebrowser/.well-known/openid-configuration
   resources:
     requests:

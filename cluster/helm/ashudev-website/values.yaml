@@ -21,7 +21,7 @@ image:
   # -- The nginx team's non-root build: the master runs as UID 101, so no process
   # in this pod is ever root. Pin the tag; never `latest`. Renovate reads the
   # `image.repository`/`tag` pair itself, so this needs no annotation.
-  tag: "1.31.7-alpine"
+  tag: "1.31.7-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e"
   pullPolicy: IfNotPresent
 
 content:
@@ -34,7 +34,7 @@ content:
   intervalSeconds: 60
   image:
     repository: alpine/git
-    tag: "v2.56.1"
+    tag: "v2.56.1@sha256:af4922c521d27bb75cb34e3c88c763134fec1d454a8e1f857a17558f5ea52fb1"
     pullPolicy: IfNotPresent
 
 serviceAccount:

@@ -122,7 +122,7 @@ traefik:
 
   image:
     repository: traefik
-    tag: "v3.8.2"
+    tag: "v3.8.2@sha256:2726607832a1f9475c4b011547ccc27bba3d29bca70841696e46fd3f3cdaf267"
 
   priorityClassName: system-cluster-critical
 
@@ -426,4 +426,4 @@ providerCanary:
   image:
     repository: registry.k8s.io/kubectl
     # renovate: datasource=docker depName=registry.k8s.io/kubectl
-    tag: v1.37.4
+    tag: v1.37.4@sha256:ffa73f706fa1bd37dee6b5300670334b0275a8754ac263f7623b1ff51e219c21

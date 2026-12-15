@@ -25,7 +25,7 @@ image:
   repository: lscr.io/linuxserver/lidarr
   # -- Pin the full release tag. `3.1.6` is the series tag and moves; this one
   # does not. Must equal Chart.yaml's appVersion.
-  tag: "3.1.6.5079-ls52"
+  tag: "3.1.6.5079-ls52@sha256:d5d36bde027db0f0a220998405133b91f2e0bb72126a581677457c05a251d6e4"
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []
@@ -207,7 +207,7 @@ exportarr:
     repository: ghcr.io/onedr0p/exportarr
     pullPolicy: IfNotPresent
     # v2.3.0 is the newest release (12 Aug 2025).
-    tag: "v2.3.0"
+    tag: "v2.3.0@sha256:af535d94061cf97a52e1661945ffba78c03f9443eae7c0da1a80a5a4be56b520"
   # -- Port exportarr listens on, and the port named in the scrape annotation.
   port: 9707
   apiKey:

@@ -7,7 +7,7 @@ image:
   # password to /api/auth for a session id and reads /api/stats/summary. The
   # chart runs the same tag as the image it was already on; the defect was in
   # the environment, not the version.
-  tag: v1.4.0
+  tag: v1.4.0@sha256:bd849cd5e0f7f89bf38943d7988c5facfd603d9813c4c089fcff8ed121f718bb
 
 imagePullSecrets: []
 nameOverride: ""

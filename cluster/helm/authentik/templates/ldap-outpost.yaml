@@ -28,7 +28,7 @@ spec:
       containers:
         - name: ldap
           # Pinned with the server: both are the same authentik release.
-          image: "ghcr.io/goauthentik/ldap:{{ .Values.authentik.global.image.tag }}"
+          image: "{{ .Values.ldapOutpost.image.repository }}:{{ .Values.ldapOutpost.image.tag }}"
           imagePullPolicy: IfNotPresent
           securityContext:
             allowPrivilegeEscalation: false

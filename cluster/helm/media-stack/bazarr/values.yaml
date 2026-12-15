@@ -22,7 +22,7 @@ image:
   # (see the chart README).
   repository: ghcr.io/linuxserver/bazarr
   # -- Pin the full release tag.
-  tag: "v1.6.3-ls377"
+  tag: "v1.6.3-ls377@sha256:eadd15749fabef3d6a8e4c65488bf71ee4df82e16c8bc7a030abedb0078d3fdb"
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []
@@ -190,7 +190,7 @@ exportarr:
     repository: ghcr.io/onedr0p/exportarr
     pullPolicy: IfNotPresent
     # v2.3.0 is the newest release (12 Aug 2025).
-    tag: "v2.3.0"
+    tag: "v2.3.0@sha256:af535d94061cf97a52e1661945ffba78c03f9443eae7c0da1a80a5a4be56b520"
   # -- Port exportarr listens on, and the port named in the scrape annotation.
   port: 9707
   apiKey:
