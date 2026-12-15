@@ -183,13 +183,22 @@ without one.
 | Account | `vyrtualsynthese`; every pull request Renovate opens is authored by that account, not by a bot |
 | Type | fine-grained personal access token, created 2026-11-26 |
 | Repositories | all repositories the account can see — Renovate autodiscovers 15, so a token limited to fewer would stop updating the others |
-| Permissions | `Contents`, `Pull requests`, `Issues` and `Commit statuses`: read and write; `Metadata`: read. `Workflows` is absent: Renovate cannot update `.github/workflows/codeql.yml`, whose action references move with their major tags and take a new major by hand until the token is granted that permission (the classic token could not edit one either) |
+| Permissions | `Contents`, `Pull requests`, `Issues` and `Commit statuses`: read and write; `Dependabot alerts`: read-only; `Metadata`: read. `Workflows` is absent: Renovate cannot update `.github/workflows/codeql.yml`, whose action references move with their major tags and take a new major by hand until the token is granted that permission (the classic token could not edit one either) |
 | Expiry | one year, the maximum a fine-grained token allows: `2027-11-25 23:00:00 UTC`, which is midnight on 2027-11-26 in Paris |
 | Renewal date | 2027-10-26, one month before |
 
 The classic token it replaced carried the whole `repo` scope — every branch of every visible
 repository — with no expiry. The permissions above are the ones Renovate's own platform page lists,
-minus `Workflows` and `Dependabot alerts`, which this repository does not use.
+minus `Workflows`, which this repository is not ready to grant.
+
+**`Dependabot alerts: read-only` was added on 2026-12-15.** The GitHub REST permission is
+`vulnerability-alerts`, and Renovate reads a repository's vulnerability alerts by default: its
+`vulnerabilityAlerts` configuration object is built in with default values, so `.github/renovate.json`
+sets no block for it. The repository must also have Dependency graph and Dependabot alerts enabled
+under Settings → Security. Without the token permission, every run logged `Cannot access vulnerability
+alerts. Please ensure permissions have been granted.` and the dependency dashboard (issue #135)
+carried the warning. A manual run on 2026-12-15 (`renovate-manual-20261215-2304`, Complete, 1/1, 14
+minutes, exit 0) refreshed the dashboard without the warning.
 
 The value is only ever seen by the operator. GitHub's API reports the expiry on every authenticated
 call, in the `github-authentication-token-expiration` response header — measured on 2026-11-26, it
@@ -328,7 +337,7 @@ no running one.
 1. On GitHub: Settings → Developer settings → Personal access tokens → **Fine-grained tokens** → the
    token → **Regenerate**, and copy the value. A permission or repository change is made on the same
    page; a fine-grained token cannot be created or edited through the API. If a new token replaces
-   this one, give it the four permissions and the repository access in the table above, and set the
+   this one, give it the permissions and the repository access in the table above, and set the
    expiry to one year.
 2. Replace the Secret; `create` fails if it exists, so go through `apply`:
 
