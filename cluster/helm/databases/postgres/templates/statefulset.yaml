@@ -33,6 +33,12 @@ spec:
         fsGroup: 999
         seccompProfile:
           type: RuntimeDefault
+        # Ubuntu 26.04's container AppArmor profile denies PostgreSQL's
+        # SIGURG wakeups within the pod, so a restart hangs in recovery with
+        # "the database system is starting up". The trap is in
+        # docs/runbooks/ubuntu-upgrade.md.
+        appArmorProfile:
+          type: Unconfined
       containers:
         - name: postgres
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
