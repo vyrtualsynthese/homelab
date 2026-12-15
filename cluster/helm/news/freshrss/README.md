@@ -165,7 +165,7 @@ kubectl -n news rollout restart deploy/news-freshrss
   for its own password *after* authentik — two logins, only one of them OIDC.
 
 Finish with an API password (Settings → Profile), `FRESHRSS_USER` / `FRESHRSS_API_PASSWORD` in
-`~/.config/secrets/homelab.env`, then `python3 hack/freshrss_sync.py apply --prune` to make the
+`~/.config/secrets/homelab.env`, then `uv run hack/freshrss_sync.py apply --prune` to make the
 instance match the file (see `docs/news-feeds.md`). Delete `/config/data.fresh-before-restore` once
 the restored root is proven.
 
@@ -190,7 +190,7 @@ The alternative, when there is nothing to carry over. Order matters:
 
 4. Set an API password in Settings, then update `FRESHRSS_USER` and `FRESHRSS_API_PASSWORD` in
    `~/.config/secrets/homelab.env`.
-5. Replay the feed list: `python3 hack/freshrss_sync.py apply` (see `docs/news-feeds.md`).
+5. Replay the feed list: `uv run hack/freshrss_sync.py apply` (see `docs/news-feeds.md`).
 
 ## Known debt
 
