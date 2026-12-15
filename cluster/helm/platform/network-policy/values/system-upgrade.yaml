@@ -1,0 +1,25 @@
+# system-upgrade — the controller and the per-node upgrade Jobs it starts.
+#
+# The controller watches Plans, Nodes, Jobs and Secrets through the API and
+# fetches the release channel from update.k3s.io; the privileged Jobs it
+# creates download the k3s release and run kubectl. Both shapes need the API
+# server and HTTPS 443 on the internet, short of the cluster and the LAN.
+egress:
+  defaultDeny: true
+  allow:
+    - name: system-upgrade
+      to:
+        - cidr: 10.43.0.1/32
+          ports: [443]
+        - cidr: 192.168.1.46/32
+          ports: [6443]
+        - cidr: 192.168.1.27/32
+          ports: [6443]
+        - cidr: 192.168.1.48/32
+          ports: [6443]
+        - cidr: 0.0.0.0/0
+          except:
+            - 10.42.0.0/16
+            - 10.43.0.0/16
+            - 192.168.1.0/24
+          ports: [443]

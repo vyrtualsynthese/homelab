@@ -1,0 +1,19 @@
+# koillection — the catalogue.
+#
+# Its records live in the shared PostgreSQL in `databases` (DB_HOST in its
+# Deployment; the ingress allow is `values/databases.yaml`). Its uploads claim
+# is on the `stash-nfs` class, so the pod also needs the NFS server, the same
+# peer `filebrowser` has. It has no OIDC of its own: the gate is Traefik's.
+egress:
+  defaultDeny: true
+  allow:
+    - name: koillection
+      podSelector:
+        app.kubernetes.io/name: koillection-app
+      to:
+        - namespace: databases
+          podSelector:
+            app: postgres
+          ports: [5432]
+        - cidr: 192.168.1.41/32
+          ports: [2049]

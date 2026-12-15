@@ -1,0 +1,21 @@
+# docs — the docs site and its builder CronJob.
+#
+# The nginx pod serves files from its local-path claim and needs no egress
+# beyond DNS. The builder pod talks to api.github.com and codeload.github.com
+# over HTTPS 443 to discover repositories and download their archives; it is
+# selected by the component label the CronJob's pod template carries, so the
+# web server does not inherit its internet rule.
+egress:
+  defaultDeny: true
+  allow:
+    - name: docs-builder
+      podSelector:
+        app.kubernetes.io/name: docs-site
+        app.kubernetes.io/component: builder
+      to:
+        - cidr: 0.0.0.0/0
+          except:
+            - 10.42.0.0/16
+            - 10.43.0.0/16
+            - 192.168.1.0/24
+          ports: [443]

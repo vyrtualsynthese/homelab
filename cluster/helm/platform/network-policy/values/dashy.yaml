@@ -1,0 +1,9 @@
+# dashy — the start page.
+#
+# A static page served by nginx. `statusCheck` is off in files/conf.yml and
+# `faviconApi` is local; the icon URLs in the configuration are fetched by the
+# visitor's browser, not by this pod. The pod initiates nothing, so it keeps
+# DNS alone.
+egress:
+  defaultDeny: true
+  allow: []

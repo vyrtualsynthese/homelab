@@ -1,0 +1,6 @@
+# kube-public — no workload runs here today; the namespace holds the cluster
+# info ConfigMap for unauthenticated readers. The egress floor selects every
+# pod so a pod added later is fenced from its first second and keeps DNS alone.
+egress:
+  defaultDeny: true
+  allow: []

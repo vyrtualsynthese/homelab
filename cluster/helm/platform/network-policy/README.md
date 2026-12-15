@@ -28,15 +28,39 @@ can be rolled back by one value without touching an ingress floor that is alread
 ## One Application per namespace
 
 The chart is rendered once per namespace, each time with its own file under `values/`, so a rollout
-is one namespace at a time and a rollback is one Application deleted:
+is one namespace at a time and a rollback is one Application deleted. The first five values files
+carry both floors; the nineteen added on 2026-12-15 carry the egress fence only (their ingress
+`defaultDeny` is unset) until card #1618 adds their ingress floor. The two other workload namespaces,
+`authentik` and `argocd`, keep the NetworkPolicies their own charts render and are not in this table:
+`authentik` already carries an ingress and egress policy, while `argocd` carries ingress-only
+policies and no egress fence.
 
 | Application | Namespace | Values file |
 |---|---|---|
-| `network-policy-vikunja` | `vikunja` | `values/vikunja.yaml` |
-| `network-policy-filebrowser` | `filebrowser` | `values/filebrowser.yaml` |
+| `network-policy-ashudev` | `ashudev` | `values/ashudev.yaml` |
+| `network-policy-ashuvidz` | `ashuvidz` | `values/ashuvidz.yaml` |
+| `network-policy-backup` | `backup` | `values/backup.yaml` |
+| `network-policy-dashy` | `dashy` | `values/dashy.yaml` |
 | `network-policy-databases` | `databases` | `values/databases.yaml` |
+| `network-policy-default` | `default` | `values/default.yaml` |
+| `network-policy-docs` | `docs` | `values/docs.yaml` |
+| `network-policy-filebrowser` | `filebrowser` | `values/filebrowser.yaml` |
+| `network-policy-gpu-operator` | `gpu-operator` | `values/gpu-operator.yaml` |
+| `network-policy-koillection` | `koillection` | `values/koillection.yaml` |
+| `network-policy-kube-node-lease` | `kube-node-lease` | `values/kube-node-lease.yaml` |
+| `network-policy-kube-public` | `kube-public` | `values/kube-public.yaml` |
+| `network-policy-kube-system` | `kube-system` | `values/kube-system.yaml` |
 | `network-policy-media-stack` | `media-stack` | `values/media-stack.yaml` |
+| `network-policy-minecraft` | `minecraft` | `values/minecraft.yaml` |
+| `network-policy-monitoring` | `monitoring` | `values/monitoring.yaml` |
+| `network-policy-n8n` | `n8n` | `values/n8n.yaml` |
+| `network-policy-news` | `news` | `values/news.yaml` |
+| `network-policy-renovate` | `renovate` | `values/renovate.yaml` |
 | `network-policy-security` | `security` | `values/security.yaml` |
+| `network-policy-syncthing` | `syncthing` | `values/syncthing.yaml` |
+| `network-policy-system-upgrade` | `system-upgrade` | `values/system-upgrade.yaml` |
+| `network-policy-thelounge` | `thelounge` | `values/thelounge.yaml` |
+| `network-policy-vikunja` | `vikunja` | `values/vikunja.yaml` |
 
 `security` is the namespace where a missing allow is quiet. Its AppSec listener on `7422` is called
 by the Traefik plugin alone, and that plugin is fail-open on every error path: a floor that forgets
@@ -81,7 +105,8 @@ The egress side is the same file, under `egress:`, and the same three peer shape
 own: a `cidr` may be any range (the internet is one, so the ingress side's `/32`-only rule does not
 apply), and a `cidr` peer takes `except` — the ranges inside it to refuse, which is how "the internet
 but not the cluster and not the LAN" is written. `ports` are TCP and `udpPorts` are UDP; a peer that
-names neither opens every port, which only the internet rule does.
+names neither opens every port, which the internet rule and the two cluster-wide readers (Traefik and
+Prometheus) use.
 
 `egress.allow[].to[]` takes:
 
@@ -98,11 +123,30 @@ What each namespace allows outbound, and why:
 
 | Namespace | Egress allows |
 |---|---|
+| `ashudev` | HTTPS 443 to GitHub for the git sidecar's clone and refresh; the nginx container shares the pod. |
+| `ashuvidz` | HTTPS 443 to GitHub for the git sidecar's clone and refresh; the nginx container shares the pod. |
+| `backup` | HTTPS 443 to the OVH and Scaleway object stores for every restic job; the NFS server on `192.168.1.41:2049` for the nfs stream's mounts; and the API server in both shapes for `backup-verify`, which reads Nodes and ETCDSnapshotFile objects. |
+| `dashy` | nothing beyond DNS: `statusCheck` is off and the icons are fetched by the visitor's browser. |
 | `databases` | the three pods that speak to PostgreSQL — `pgadmin`, the bootstrap Job, the nightly dump. The instance initiates nothing, so it has no entry. |
+| `default` | the API server in both shapes for the local-path provisioner, which watches PVCs and creates PVs; helper pods keep DNS alone. |
+| `docs` | HTTPS 443 to GitHub for the builder CronJob, selected by its `app.kubernetes.io/component: builder` label; the nginx pod keeps DNS alone. |
 | `filebrowser` | the NFS server on `192.168.1.41:2049` (every claim is mounted with `nfsvers=4.2`, so there is no portmapper), and the OIDC provider on Traefik's LAN address — OIDC is the only login, so the provider is load-bearing. |
-| `vikunja` | PostgreSQL, and the OIDC provider on Traefik's LAN address — that is where `authentik.kub.home.ashudev.com` resolves. |
-| `security` | the LAPI clients in the namespace — the agents and AppSec on the API, the web UI on the API and its Metrics tab, and on AppSec's engine metrics and the OIDC provider; the agents and AppSec out to the CrowdSec hub on 443, which the image's entrypoint fetches on every start; the LAPI out to CAPI and the hub on 443, short of the cluster and the LAN; the exporter and the guard CronJob to the API server; the exporter also to authentik. The card that added the fence (#700) names this namespace first: it holds the bouncer key and the LAPI's machine identity. |
+| `gpu-operator` | the API server in both shapes for every pod in the namespace: the operator, NFD, GFD, mig-manager, the validator and the toolkit/DCGM/device-plugin readers all reconcile against it. Device and kubelet traffic use host-mounted Unix sockets, not the network. |
+| `koillection` | PostgreSQL in `databases`, and the NFS server on `192.168.1.41:2049` for its `stash-nfs` uploads claim. Its gate is Traefik's, not an app-level OIDC hop. |
+| `kube-node-lease` | nothing beyond DNS; no workload runs here today and the floor is in place for one added later. |
+| `kube-public` | nothing beyond DNS; no workload runs here today and the floor is in place for one added later. |
+| `kube-system` | per pod: CoreDNS to the API server and the two edge Pi-holes on 53; metrics-server to the API server and every kubelet on 10250; Traefik to the API server, the pod and Service ranges it routes to, the NFS server holding `acme.json`, and the internet on 53/443 for OVH, ACME and DNS-01 propagation; `svclb-traefik` to the four node addresses on its six NodePorts; the traefik-nfs provisioner to the API and the NFS server; the provider canary to the API server. |
 | `media-stack` | the reverse of the ingress matrix, so each consumer may open the peer it calls; DNS; NFS; Traefik's LAN address for OIDC; the API for the five NFS provisioners; and one internet rule `0.0.0.0/0` with the pod CIDR, the Service CIDR and `192.168.1.0/24` in `except`. The internet rule is broad because the torrent client needs arbitrary ports and no file in git can enumerate every indexer and metadata provider; it stops short of the API server and every pod the namespace did not name. |
+| `minecraft` | HTTPS 443 to Mojang's session servers, Paper and the pinned plugin URLs, short of the cluster and the LAN. |
+| `monitoring` | per pod: Prometheus to the pod and Service ranges it scrapes, the node addresses on kubelet/API/node-exporter ports and the static edge targets; blackbox to DNS4EU and Pi-hole on 53 and the public internet on 53/80/443; Grafana to Prometheus, Loki, alert-relay, the OIDC provider and the internet on 443 for Discord; alert-relay and its lifecycle job to Vikunja on 3456; Fluent Bit to the API and Loki; Loki to its own memberlist and gRPC; kube-state-metrics to the API; mktxp to the two switches on 8728; pihole-exporter to the two Pi-holes on 443. Node-exporter, smartctl and snapraid-exporter keep DNS alone. |
+| `n8n` | HTTP and HTTPS on the internet (80/443) for workflow nodes, short of the cluster and the LAN; its SQLite database is local. |
+| `news` | HTTP and HTTPS on the internet (80/443) for feed fetching, plus the OIDC provider through Traefik's three shapes. |
+| `renovate` | HTTPS 443 to GitHub, package registries and container registries for the nightly run and the token-expiry check, short of the cluster and the LAN. |
+| `security` | the LAPI clients in the namespace — the agents and AppSec on the API, the web UI on the API and its Metrics tab, and on AppSec's engine metrics and the OIDC provider; the agents and AppSec out to the CrowdSec hub on 443, which the image's entrypoint fetches on every start; the LAPI out to CAPI and the hub on 443, short of the cluster and the LAN; the exporter and the guard CronJob to the API server; the exporter also to authentik. The card that added the fence (#700) names this namespace first: it holds the bouncer key and the LAPI's machine identity. |
+| `syncthing` | Syncthing to devices on 22000 TCP/UDP and local discovery on 21027 UDP (the LAN is allowed, the cluster is not), global discovery and relays on HTTPS 443 (cluster and LAN excluded), the NFS server on `192.168.1.41:2049`; the nfs-syncthing provisioner to the API server and the NFS server. |
+| `system-upgrade` | the API server in both shapes and HTTPS 443 to `update.k3s.io`, GitHub and the k3s release endpoints for the controller and its per-node Jobs, short of the cluster and the LAN. |
+| `thelounge` | the authentik LDAP outpost on 3389, and IRC networks on the internet on 443, 6667, 6697, 7000 and 9999, short of the cluster and the LAN. |
+| `vikunja` | PostgreSQL, and the OIDC provider on Traefik's LAN address — that is where `authentik.kub.home.ashudev.com` resolves. |
 
 The provisioners are the egress entry most likely to be forgotten: they watch PVCs through the API and
 create PVs, so a fence without the API stops provisioning quietly and leaves a new claim `Pending`.

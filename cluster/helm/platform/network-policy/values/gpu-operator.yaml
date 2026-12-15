@@ -1,0 +1,23 @@
+# gpu-operator — the NVIDIA operator, NFD and the GPU device stack.
+#
+# Every workload in this namespace holds or needs API access: the operator
+# watches and creates operands, NFD master/gc/worker read and write
+# NodeFeature objects and node labels, GFD and mig-manager update node state
+# when present, the validator reads pods and nodes, and the toolkit, DCGM and
+# device-plugin service accounts hold API reads too. The namespace is dedicated
+# to that stack, so one rule selects every pod in it and opens the API server
+# alone; the device plugin and kubelet talk over their host-mounted Unix
+# sockets.
+egress:
+  defaultDeny: true
+  allow:
+    - name: gpu-operator-api
+      to:
+        - cidr: 10.43.0.1/32
+          ports: [443]
+        - cidr: 192.168.1.46/32
+          ports: [6443]
+        - cidr: 192.168.1.27/32
+          ports: [6443]
+        - cidr: 192.168.1.48/32
+          ports: [6443]

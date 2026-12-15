@@ -23,7 +23,8 @@ A peer is one of three shapes, never two:
 
 `ports` are TCP and `udpPorts` are UDP, because DNS is the one peer here that
 needs both and a torrent client needs neither narrowed. A peer with no ports
-opening is every port, which is only for the internet rule.
+opening is every port, which the internet rule and the two cluster-wide readers
+(Traefik and Prometheus, over the pod and Service CIDRs) use.
 */}}
 {{- $egress := .Values.egress | default dict }}
 {{- if $egress.defaultDeny }}
