@@ -210,7 +210,9 @@ nodes:
       # The PostgreSQL backup, deduped. A dump still being written is not a dump, so the
       # partial files are skipped. `mustMatch` is what catches the dump CronJob stopping: the
       # claim directory stays, the stream keeps succeeding on it, and the verifier is the only
-      # thing that would notice it holds no dump.
+      # thing that would notice it holds no dump. The dump script enumerates every database
+      # except `postgres` and templates, so an application with no claim of its own — litellm's
+      # gateway, whose state is the `litellm` database — is covered here without a row.
       - {claim: postgres-dumps, namespace: databases, kind: files, exclude: ["*.partial"], mustMatch: ["*.dump"]}
       # 58.4 MB, every dashboard and alert rule in the cluster.
       - {claim: grafana, namespace: monitoring, kind: sqlite}

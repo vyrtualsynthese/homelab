@@ -13,6 +13,7 @@
 #   authentik      cluster/helm/authentik/values.yaml, postgres.databases...:5432
 #   koillection    DB_HOST/DB_PORT in its Deployment; the instance is the only
 #                  PostgreSQL in the cluster
+#   litellm        cluster/helm/llm/litellm/values.yaml, DATABASE_HOST
 #   vikunja        cluster/helm/vikunja/values.yaml, VIKUNJA_DATABASE_HOST
 #   pgadmin        the operator's front end, same namespace
 #   postgres-bootstrap / postgres-dump   the chart's own Job and CronJob
@@ -32,6 +33,8 @@ accept:
       - namespace: authentik
         ports: [5432]
       - namespace: koillection
+        ports: [5432]
+      - namespace: litellm
         ports: [5432]
       - namespace: vikunja
         ports: [5432]

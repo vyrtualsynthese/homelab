@@ -1,0 +1,314 @@
+# LiteLLM gateway — one OpenAI-compatible endpoint in front of three wallets.
+#
+# Order per lane: the free TWIN of the lane's model first (opencode/<model>-free,
+# the same weights at no charge), then a paid wallet, and the metered DeepSeek
+# key strictly last. The writers go Go then CommandCode; the reader lanes start
+# on CommandCode and fall back to Go (card #1537: on 2026-12-11 Go was at 46 %
+# of its monthly pool on day 8 while GOAT had spent $0.13 of its hundred, because
+# a wallet reached only after an error is a fallback, never a share).
+# Lanes with no free twin (MiMo Pro) are paid-only, which is also the audit rule:
+# no free model ever reads an audit.
+#
+# Keys are read from the pod's environment (the `litellm` Secret) through
+# `os.environ/`; no secret is written here.
+
+model_list:
+  # ---- free twins: the same model at $0 ---------------------------------
+  # Console free pool: one shared cap of roughly 110 assistant turns per
+  # account, then 429 FreeUsageLimitError for every free model until it resets.
+  # When that happens the fallback takes over, which is the whole point.
+  - model_name: ds-flash-free
+    litellm_params: &ds_flash_free
+      model: openai/deepseek-v4.1-flash-free
+      api_base: https://opencode.ai/inference/openai/v1
+      api_key: os.environ/OPENCODE_GO_KEY
+    model_info: &ds_flash_free_info
+      max_input_tokens: 200000
+      max_output_tokens: 32000
+      # The free pool advertises its reset (next UTC midnight) as retry-after.
+      # LiteLLM would store that as a ~24 h cooldown and hand the same hint to
+      # OpenCode, which then sleeps until the reset. Cap it so the client is
+      # asked to wait a minute at most; the paid fallback serves the request.
+      cooldown_time: 60
+
+  - model_name: mimo-flash-free
+    litellm_params: &mimo_flash_free
+      model: openai/mimo-v2.6-flash-free
+      api_base: https://opencode.ai/inference/openai/v1
+      api_key: os.environ/OPENCODE_GO_KEY
+    model_info: &mimo_flash_free_info
+      max_input_tokens: 200000
+      max_output_tokens: 32000
+      cooldown_time: 60  # same free-pool reset hint as ds_flash_free_info
+
+  # ---- wallet deployments: the paid fallback targets --------------------
+  - model_name: go-flash
+    litellm_params: &go_flash
+      model: openai/deepseek-v4.1-flash
+      api_base: https://opencode.ai/inference/go/openai/v1
+      api_key: os.environ/OPENCODE_GO_KEY
+    model_info: &go_flash_info
+      max_input_tokens: 1000000
+      max_output_tokens: 384000
+      input_cost_per_token: 3e-07
+      output_cost_per_token: 1.2e-06
+      cache_read_input_token_cost: 6e-09
+
+  - model_name: cc-flash
+    litellm_params: &cc_flash
+      model: openai/deepseek/deepseek-v4.1-flash
+      api_base: https://api.commandcode.ai/provider/v1
+      api_key: os.environ/COMMANDCODE_KEY
+    model_info: &cc_flash_info
+      max_input_tokens: 1000000
+      max_output_tokens: 384000
+      input_cost_per_token: 1.5e-07
+      output_cost_per_token: 6e-07
+      cache_read_input_token_cost: 3e-09
+
+  # Metered: the operator's own DeepSeek balance. Last hop on every chain.
+  - model_name: ds-flash
+    litellm_params: &ds_flash
+      # `deepseek/` (not `openai/`) so LiteLLM's DeepSeek adapter runs: it
+      # replays `reasoning_content` on assistant messages, which api.deepseek.com
+      # requires in thinking mode and answers 400 without.
+      model: deepseek/deepseek-flash
+      api_base: https://api.deepseek.com
+      api_key: os.environ/DEEPSEEK_KEY
+    model_info: &ds_flash_info
+      max_input_tokens: 1048576
+      max_output_tokens: 393216
+
+  - model_name: go-mimo-pro
+    litellm_params: &go_mimo_pro
+      model: openai/mimo-v2.6-pro
+      api_base: https://opencode.ai/inference/go/openai/v1
+      api_key: os.environ/OPENCODE_GO_KEY
+    model_info: &go_mimo_pro_info
+      max_input_tokens: 1048576
+      max_output_tokens: 131072
+      input_cost_per_token: 2.9e-06
+      output_cost_per_token: 5.8e-06
+      cache_read_input_token_cost: 2.416667e-08
+
+  - model_name: cc-mimo-pro
+    litellm_params: &cc_mimo_pro
+      model: openai/xiaomi/mimo-v2.6-pro
+      api_base: https://api.commandcode.ai/provider/v1
+      api_key: os.environ/COMMANDCODE_KEY
+    model_info: &cc_mimo_pro_info
+      max_input_tokens: 1048576
+      max_output_tokens: 131072
+      input_cost_per_token: 2.175e-06
+      output_cost_per_token: 4.35e-06
+      cache_read_input_token_cost: 1.8e-08
+
+  - model_name: cc-mimo-flash
+    litellm_params: &cc_mimo_flash
+      model: openai/xiaomi/mimo-v2.6-flash
+      api_base: https://api.commandcode.ai/provider/v1
+      api_key: os.environ/COMMANDCODE_KEY
+    model_info: &cc_mimo_flash_info
+      max_input_tokens: 1048576
+      max_output_tokens: 131072
+      input_cost_per_token: 7e-07
+      output_cost_per_token: 1.4e-06
+      cache_read_input_token_cost: 1.4e-08
+
+  - model_name: ds-pro
+    litellm_params: &ds_pro
+      model: deepseek/deepseek-v4-pro
+      api_base: https://api.deepseek.com
+      api_key: os.environ/DEEPSEEK_KEY
+    model_info: &ds_pro_info
+      max_input_tokens: 1048576
+      max_output_tokens: 131072
+
+  - model_name: go-mimo-flash
+    litellm_params: &go_mimo_flash
+      model: openai/mimo-v2.6-flash
+      api_base: https://opencode.ai/inference/go/openai/v1
+      api_key: os.environ/OPENCODE_GO_KEY
+    model_info: &go_mimo_flash_info
+      max_input_tokens: 1048576
+      max_output_tokens: 131072
+      input_cost_per_token: 2.333333e-07
+      output_cost_per_token: 4.666667e-07
+      cache_read_input_token_cost: 4.666667e-09
+
+  # ---- Opus: the critic and the fix-loop escalation --------------------
+  # Same model on two wallets; the fallback never changes model family, so a
+  # critic is either Console Opus or CommandCode Opus, never a DeepSeek.
+  - model_name: console-opus
+    litellm_params: &console_opus
+      model: openai/claude-opus-5-5
+      api_base: https://opencode.ai/inference/openai/v1
+      api_key: os.environ/OPENCODE_GO_KEY
+    model_info: &console_opus_info
+      max_input_tokens: 1000000
+      max_output_tokens: 128000
+
+  - model_name: cc-opus
+    litellm_params: &cc_opus
+      model: openai/claude-opus-5-5
+      api_base: https://api.commandcode.ai/provider/v1
+      api_key: os.environ/COMMANDCODE_KEY
+    model_info: &cc_opus_info
+      max_input_tokens: 1000000
+      max_output_tokens: 128000
+
+  # ---- generic free hops: zero-cost safety nets, not twins --------------
+  # Reached only when a lane's twin and its paid wallets both refuse.
+  - model_name: free-go
+    litellm_params: &free_go
+      model: openai/iceman-contributor-free
+      api_base: https://opencode.ai/inference/go/openai/v1
+      api_key: os.environ/OPENCODE_GO_KEY
+    model_info: &free_go_info
+      max_input_tokens: 262144
+      max_output_tokens: 131072
+      cooldown_time: 60  # a free pool can advertise a ~24 h reset as retry-after
+
+  - model_name: free-cc
+    litellm_params: &free_cc
+      model: openai/stealth/glyph-cluster:free
+      api_base: https://api.commandcode.ai/provider/v1
+      api_key: os.environ/COMMANDCODE_KEY
+    model_info: &free_cc_info
+      max_input_tokens: 256000
+      max_output_tokens: 65536
+      cooldown_time: 60
+
+  - model_name: free-kilo
+    litellm_params: &free_kilo
+      model: openai/kilo-auto/free
+      api_base: https://api.kilo.ai/api/gateway
+      api_key: os.environ/KILO_KEY
+    model_info: &free_kilo_info
+      max_input_tokens: 256000
+      max_output_tokens: 65536
+      cooldown_time: 60
+
+  # ---- lane groups: what OpenCode names ---------------------------------
+  # Twin first (free), then paid, then metered.
+  - model_name: build
+    litellm_params: *ds_flash_free
+    model_info: *ds_flash_free_info
+  - model_name: general
+    litellm_params: *mimo_flash_free
+    model_info: *mimo_flash_free_info
+  - model_name: summary
+    litellm_params: *mimo_flash_free
+    model_info: *mimo_flash_free_info
+  - model_name: search
+    litellm_params: *ds_flash_free
+    model_info: *ds_flash_free_info
+  - model_name: title
+    litellm_params: *ds_flash_free
+    model_info: *ds_flash_free_info
+
+  # Paid-first twins of those lanes: use these when the free pool is known to
+  # be spent and the extra 429 hop per cooldown is not wanted.
+  - model_name: build-paid
+    litellm_params: *go_flash
+    model_info: *go_flash_info
+  - model_name: general-paid
+    litellm_params: *go_mimo_flash
+    model_info: *go_mimo_flash_info
+  - model_name: summary-paid
+    litellm_params: *go_mimo_flash
+    model_info: *go_mimo_flash_info
+
+  # Opus is paid on both hops; there is no free Opus twin.
+  - model_name: opus
+    litellm_params: *console_opus
+    model_info: *console_opus_info
+
+  # The reader lanes are not here: `review`, `deep` and `audit` live in the
+  # gateway's database, one deployment per wallet, so `pace.py` can block the
+  # wallet that is over its line and the other one answers (card #1539).
+  # `seed_reader_models.py` creates them after a volume reset; a deployment in
+  # this file cannot be blocked. Their fallbacks stay below.
+  - model_name: search-private
+    litellm_params: *go_mimo_flash
+    model_info: *go_mimo_flash_info
+
+router_settings:
+  routing_strategy: simple-shuffle
+  # A quota error is terminal for that wallet; retrying only adds latency.
+  num_retries: 0
+  allowed_fails: 0
+  # After a 429/402, skip that deployment for a while instead of paying the
+  # failed hop on every request.
+  #
+  # 30 minutes (2026-12-03, operator's call): the walls this exists for are
+  # monthly (Go's pool), weekly (CommandCode) or a spent free pool, none of
+  # which clears in a minute. At 60 s an exhausted hop was re-tested once a
+  # minute per lane, which is a wasted round trip on every burst. The cost runs
+  # the other way too: a hop that failed for a transient reason is also out for
+  # 30 minutes. A single hop that has to come back sooner can carry
+  # `cooldown_time` in its own `litellm_params`, which this build honours per
+  # deployment; set it there rather than lowering this for every wallet.
+  cooldown_time: 1800
+  # Check max_input_tokens before dispatch, so a 1M session never starts on a
+  # 200k free twin.
+  enable_pre_call_checks: true
+
+  fallbacks:
+    - build: [go-flash, cc-flash, ds-flash]
+    - build-paid: [cc-flash, ds-flash]
+    - general: [go-mimo-flash, cc-mimo-flash, ds-flash]
+    - general-paid: [cc-mimo-flash, ds-flash]
+    - summary: [go-mimo-flash, cc-mimo-flash, ds-flash]
+    - summary-paid: [cc-mimo-flash, ds-flash]
+    - search: [free-go, go-mimo-flash, ds-flash]
+    - search-private: [cc-mimo-flash, ds-flash]
+    - title: [free-go, go-mimo-flash, ds-flash]
+    - review: [go-mimo-pro, ds-pro]
+    - deep: [go-mimo-pro, ds-pro]
+    - audit: [go-mimo-pro, ds-pro]
+    - opus: [cc-opus]
+
+  context_window_fallbacks:
+    - build: [build-paid]
+    - general: [general-paid]
+    - summary: [summary-paid]
+    - search: [search-private]
+    - title: [general-paid]
+    - ds-flash-free: [go-flash]
+    - mimo-flash-free: [go-mimo-flash]
+    - cc-mimo-flash: [go-mimo-flash]
+    - free-go: [go-flash]
+    - free-cc: [cc-flash]
+    - free-kilo: [go-flash]
+
+general_settings:
+  # The reader lanes (`review`, `deep`, `audit`) are DB-stored deployments, so
+  # the pacing job can block one wallet's copy at its calendar line and let the
+  # other answer (card #1539). Everything else stays in this file: a config
+  # deployment is not blockable, and `store_model_in_db` does not import it.
+  store_model_in_db: true
+  # Empty list: the gateway sits behind Traefik's LAN-only route, and the UI
+  # sign-in limiter still counts failed attempts per username as well.
+  trusted_proxy_ranges: []
+  # Go requires the client's session header ("Where can I use it?"). OpenCode
+  # sends x-opencode-session on every request; this forwards x-* headers to the
+  # upstream so the Go endpoint can route and cache per conversation.
+  forward_client_headers_to_llm_api: true
+
+litellm_settings:
+  # Do not strip reasoning_effort / thinking: OpenCode's #low/#high/#max
+  # variants travel in the request body and must survive the proxy.
+  drop_params: false
+  # 180 s, not 900: at 15 minutes a stalled hop and the client waited on each
+  # other, and a spent-wallet session hung for about an hour (2026-12-03).
+  # A silent upstream now fails inside the request and the router moves to the
+  # next wallet instead of holding the step.
+  request_timeout: 180
+  num_retries: 0
+  # The image ships the Prometheus integration; enabling it mounts /metrics on
+  # the gateway port. Prometheus scrapes by pod annotation without a bearer
+  # token, so the endpoint is unauthenticated on the LAN-only route; it carries
+  # hashed key ids and model labels, never a key value.
+  callbacks: ["prometheus"]
+  require_auth_for_metrics_endpoint: false
