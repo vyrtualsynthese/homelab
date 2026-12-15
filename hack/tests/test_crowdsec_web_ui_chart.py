@@ -90,6 +90,13 @@ class ChartTests(unittest.TestCase):
             "6060",
         )
 
+    def test_the_update_check_is_off(self):
+        # The check calls GitHub every minute; the namespace ingress floor
+        # refuses it, so it only fills the logs with `Update check failed` and
+        # makes an outbound attempt from a security component.
+        values = env(self.values["env"])
+        self.assertEqual(values["CONFIG_UPDATES_ENABLED"], "false")
+
     def test_the_two_secrets_come_from_a_secret_and_never_from_values(self):
         references = {
             entry["name"]: entry["valueFrom"]["secretKeyRef"]

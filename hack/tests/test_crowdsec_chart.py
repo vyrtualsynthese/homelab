@@ -202,6 +202,21 @@ class ChartTests(unittest.TestCase):
         self.assertIn("listen_port: 6060", lapi)
         self.assertIn("auto_registration", lapi)
 
+    def test_the_lapi_uses_sqlite_wal_mode(self):
+        # Without WAL the LAPI logs "sqlite is not using WAL mode, LAPI might
+        # become unresponsive when inserting the community blocklist" on every
+        # 2-hour CAPI pull, when it inserts ~15,000 decisions in one transaction.
+        config = yaml.safe_load(self.crowdsec["config"]["config.yaml.local"])
+        self.assertIs(config["db_config"]["use_wal"], True)
+
+    def test_the_runbook_records_the_accepted_geoip_and_bot_detection_gap(self):
+        # The image ships no GeoLite2 database or crawler lists; the startup
+        # errors and bot_detection=0 are accepted unless someone installs them.
+        # The runbook is the record, so it has to say so and name the check.
+        text = (ROOT / "docs/runbooks/crowdsec.md").read_text()
+        self.assertIn("GeoLite2-City.mmdb", text)
+        self.assertIn('cs_features{feature="bot_detection"}', text)
+
     def test_the_whitelist_covers_every_range_a_ban_must_never_reach(self):
         files = self.crowdsec["config"]["postoverflows"]["s01-whitelist"]
         self.assertEqual(len(files), 1)

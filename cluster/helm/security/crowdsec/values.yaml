@@ -141,6 +141,12 @@ crowdsec:
         # on the pod address.
         listen_addr: 0.0.0.0
         listen_port: 6060
+      # Without WAL the LAPI warns at every 2-hour CAPI pull that it "might
+      # become unresponsive when inserting the community blocklist" (~15,000
+      # entries in one transaction). The SQLite database sits on local-path on
+      # nas, not a network share, so write-ahead logging is safe here.
+      db_config:
+        use_wal: true
 
   # The two values the chart would otherwise mint — the LAPI's own secret
   # (`csLapiSecret`) and the registration token the agent registers with — come

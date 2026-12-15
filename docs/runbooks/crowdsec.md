@@ -66,6 +66,11 @@ talked into minting a machine. A ClusterIP answers a cluster node's own network 
 bouncer's, on `streaming` — and no host on the LAN. To read the address the bouncer was configured
 with: `sudo grep '^api_url' /etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml`.
 
+The LAPI's SQLite runs with write-ahead logging (`db_config.use_wal: true` in its
+`config.yaml.local`), so the 2-hour CAPI pull does not block the decision stream while it replaces
+about 15,000 blocklist entries. The web UI's own update check is off (`CONFIG_UPDATES_ENABLED:
+"false"`): Renovate owns the image tag, and the namespace has no outbound route to GitHub.
+
 `security` carries an ingress floor since 2026-12-10, applied by the `network-policy-security`
 Application; the peers are in `cluster/helm/platform/network-policy/values/security.yaml`. Read that
 file first when the WAF stops seeing traffic while every route still answers: the Traefik call to
@@ -109,6 +114,18 @@ authentication — plus the shared CAPI blocklist, which drops an address alread
 before it reaches them. A public Minecraft client with no HTTP behaviour to judge is therefore
 outside this detector's reach; if local detection for those ports is wanted, it is a new parser and
 acquisition, and a design of its own.
+
+## GeoIP enrichment and bot detection are off
+
+The image ships no GeoIP database and no crawler or CDN lists under `/var/lib/crowdsec/data`, and
+the chart downloads none. On every LAPI start the log therefore names the missing files —
+`GeoLite2-City.mmdb`, `cloudflare_ips.txt`, `google_special_crawlers_ipv4.txt` and their siblings —
+and `cs_features{feature="bot_detection"}` reads `0` on the LAPI, both agents and AppSec. This is
+accepted as of 2026-12-15, not a fault to investigate: alerts carry no country or ASN, bot detection
+is off, and the `cdn-whitelist` and crawler postoverflows have no data to match. Bans, AppSec, the
+postoverflow LAN whitelist and the `homelab-lan` allowlist do not depend on those files. Installing
+them would mean running `cscli hub upgrade` against the LAPI data claim (and giving the agents a
+data volume), which is a change of its own; until then the startup errors are expected.
 
 ## The proofs, run once when each piece was built, and re-run when its config moves
 
