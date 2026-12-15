@@ -125,7 +125,7 @@ prometheus:
     prometheus:
       image:
         repository: quay.io/prometheus-operator/prometheus-config-reloader
-        tag: v0.95.2
+        tag: v0.96.0
       # Measured 9.9 MiB peak over 15 h.
       resources:
         requests:
