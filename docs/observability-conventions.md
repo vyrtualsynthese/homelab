@@ -375,7 +375,8 @@ what lets the MCP service account read them.
   metric on its age is the tighter signal; today it serves none.
 - **The security exporter carries the CrowdSec detail without an unbounded label.** Its `security-exporter` process reads the LAPI's local alerts (last 24 h) and active local decisions with the same watcher machine that reads the CAPI guard, and publishes only bounded aggregates to Prometheus:
   `homelab_crowdsec_local_decisions_active{scenario,origin,country}` and
-  `homelab_crowdsec_local_alerts_24h{country}`. The address and the city are not labels; each alert and
+  `homelab_crowdsec_local_alerts_24h{country}`, plus the always-present
+  `..._total` gauges so a quiet day reads 0 rather than looking unread. The address and the city are not labels; each alert and
   each active decision is printed once as a JSON line, which Fluent Bit ships to the gated Loki store
   (`{namespace="security", container="security-exporter"}`), where the Security dashboard reads top
   cities and the recent table. Loki retains those lines for 30 days and only authentik `Admins` can
@@ -386,9 +387,9 @@ what lets the MCP service account read them.
   `cluster/helm/security/security-exporter/files/maxminddb/` (Apache-2.0), and a missing file logs once
   and reads `unknown`. No new egress was added. The two new families are bounded: on 2026-12-15 the
   live LAPI held 18 scenario/origin/country combinations and 14 countries (including `unknown`).
-  Both alert reads request 1,001 rows and raise past 1,000 rather than undercount a spray; a pod
-  restart re-emits the 24-hour alerts, which can double a Loki count until the old lines age out
-  of the 24 h window.
+  Both alert reads request 1,001 rows and past 1,000 keep the previous detail snapshot rather than
+  undercount a spray or blind the posture and CAPI gauges; a pod restart re-emits the 24-hour
+  alerts, which can double a Loki count until the old lines age out of the 24 h window.
 - **Argo CD's three components are annotation discovery since 2026-11-22**, on their **metrics
   Services** — controller 8082, repo-server 8084, server 8083 — not on the pods.
   `global.addPrometheusAnnotations` stamps the annotation; `controller.metrics` and

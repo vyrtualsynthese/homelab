@@ -1288,8 +1288,10 @@ class CrowdsecActivityTests(unittest.TestCase):
             73, 0, 9, 7, 1795000000.0, activity=activity
         ))
         self.assertIn('homelab_crowdsec_local_alerts_24h{country="US"} 2', page)
+        self.assertIn("homelab_crowdsec_local_alerts_24h_total 2", page)
         self.assertIn('homelab_crowdsec_local_decisions_active{scenario="crowdsecurity/http-probing",'
                       'origin="crowdsec",country="US"} 1', page)
+        self.assertIn("homelab_crowdsec_local_decisions_active_total 2", page)
         # The address and city are not Prometheus labels, never in the page.
         self.assertNotIn("172.191.52.39", page)
         self.assertNotIn("Washington", page)
@@ -1308,8 +1310,30 @@ class CrowdsecActivityTests(unittest.TestCase):
         exporter = self.load()
         cap = exporter.CROWDSEC_ACTIVITY_CAP
         self.assertEqual(exporter.check_activity_cap([{}] * cap, "24h alerts").__len__(), cap)
-        with self.assertRaises(RuntimeError):
+        with self.assertRaises(exporter.ActivityCapError):
             exporter.check_activity_cap([{}] * (cap + 1), "24h alerts")
+
+    def test_a_quiet_day_publishes_zero_totals_and_not_a_missing_family(self):
+        exporter = self.load()
+        page = exporter.render(exporter.Snapshot(
+            73, 0, 9, 7, 1795000000.0,
+            activity=exporter.CrowdsecActivity({}, {}, ()),
+        ))
+        self.assertIn("homelab_crowdsec_local_decisions_active_total 0", page)
+        self.assertIn("homelab_crowdsec_local_alerts_24h_total 0", page)
+        self.assertNotIn("homelab_crowdsec_local_decisions_active{", page)
+
+    def test_the_until_field_wins_and_a_zero_until_is_permanent(self):
+        exporter = self.load()
+        alerts = self.alerts()
+        alerts[0]["decisions"][0]["until"] = "0001-01-01T00:00:00Z"
+        alerts[0]["decisions"][0].pop("duration")
+        alerts[1]["decisions"][0]["until"] = "2026-12-15T21:30:00Z"
+        activity = exporter.crowdsec_activity(alerts, alerts, self.reader(), self.now())
+        decisions = [json.loads(line) for _, line in activity.records
+                     if json.loads(line)["event"] == "decision"]
+        self.assertEqual(decisions[0]["actions"], "ban permanent")
+        self.assertEqual(decisions[1]["actions"], "ban until 2026-12-15T21:30:00+00:00")
 
     def test_a_decision_without_a_duration_logs_expiry_unknown(self):
         exporter = self.load()

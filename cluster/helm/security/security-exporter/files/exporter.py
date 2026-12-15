@@ -648,10 +648,14 @@ def _activity_record(event, when, address, scenario, country, city, actions):
     return json.dumps(payload, sort_keys=True)
 
 
+class ActivityCapError(RuntimeError):
+    """An alert read went past the cap; the detail snapshot keeps its last value."""
+
+
 def check_activity_cap(alerts, name):
     """Refuse an alert read past the cap instead of silently undercounting."""
     if len(alerts) > CROWDSEC_ACTIVITY_CAP:
-        raise RuntimeError(
+        raise ActivityCapError(
             f"crowdsec {name}: more than {CROWDSEC_ACTIVITY_CAP} alerts; "
             "refusing a partial count"
         )
@@ -680,7 +684,8 @@ def crowdsec_activity(local_alerts, active_alerts, reader, now):
             for decision in alert.get("decisions") or []
             if not decision.get("simulated")
         ) or "alert only"
-        key = f"alert:{alert.get('id') or alert.get('uuid') or address + alert.get('created_at', '')}"
+        key = (f"alert:{alert.get('id') or alert.get('uuid') or address}"
+               f"{alert.get('created_at') or ''}")
         line = _activity_record(
             "alert", alert.get("created_at") or alert.get("start_at"),
             address, alert.get("scenario"), country, city, actions,
@@ -696,14 +701,23 @@ def crowdsec_activity(local_alerts, active_alerts, reader, now):
             origin = str(decision.get("origin") or "crowdsec")
             country, city = geo_lookup(reader, value)
             if not country:
-                country = str(source.get("cn") or "") if value == source.get("ip") else ""
+                country = str(source.get("cn") or "")
             country = country or "unknown"
             city = city or "unknown"
             active[(scenario, origin, country)] = active.get((scenario, origin, country), 0) + 1
-            span = parse_duration(decision.get("duration"))
             action = decision.get("type") or "ban"
-            if span:
+            until = _timestamp(decision.get("until"))
+            span = parse_duration(decision.get("duration"))
+            raw_duration = str(decision.get("duration") or "").strip()
+            if until is not None:
+                if until.year <= 1:
+                    actions = f"{action} permanent"
+                else:
+                    actions = f"{action} until {until.isoformat(timespec='seconds')}"
+            elif span:
                 actions = f"{action} until {(now + span).isoformat(timespec='seconds')}"
+            elif raw_duration in ("0", "0s"):
+                actions = f"{action} permanent"
             else:
                 actions = f"{action} (expiry unknown)"
             key = f"decision:{decision.get('id') or value + scenario + origin}"
@@ -731,6 +745,15 @@ def activity_lines(records, seen):
         emitted.add(key)
         lines.append(line)
     return lines, current
+
+
+def log_activity(activity, seen, write=print):
+    """Write the poll's new activity lines and return the keys now in force."""
+    records = activity.records if activity is not None else ()
+    lines, current = activity_lines(records, seen)
+    for line in lines:
+        write(line, flush=True)
+    return current
 
 
 def measure(public: set[str], now: datetime | None = None, previous: Snapshot | None = None,
@@ -810,26 +833,36 @@ def measure(public: set[str], now: datetime | None = None, previous: Snapshot | 
         crowdsec = Crowdsec(
             guarded_decisions(alerts, entries, now), len(entries), CROWDSEC_ALLOWLIST
         )
-        local_alerts = check_activity_cap(
-            crowdsec_get(
-                CROWDSEC_URL,
-                f"/v1/alerts?since=24h&include_capi=false&limit={CROWDSEC_ACTIVITY_CAP + 1}",
-                token,
-                opener=opener,
-            ),
-            "24h alerts",
-        )
-        active_alerts = check_activity_cap(
-            crowdsec_get(
-                CROWDSEC_URL,
-                "/v1/alerts?include_capi=false&has_active_decision=true"
-                f"&limit={CROWDSEC_ACTIVITY_CAP + 1}",
-                token,
-                opener=opener,
-            ),
-            "active alerts",
-        )
-        activity = crowdsec_activity(local_alerts, active_alerts, geo_reader(), now)
+        try:
+            local_alerts = check_activity_cap(
+                crowdsec_get(
+                    CROWDSEC_URL,
+                    "/v1/alerts?since=24h&include_capi=false"
+                    f"&limit={CROWDSEC_ACTIVITY_CAP + 1}",
+                    token,
+                    opener=opener,
+                ),
+                "24h alerts",
+            )
+            active_alerts = check_activity_cap(
+                crowdsec_get(
+                    CROWDSEC_URL,
+                    "/v1/alerts?include_capi=false&has_active_decision=true"
+                    f"&limit={CROWDSEC_ACTIVITY_CAP + 1}",
+                    token,
+                    opener=opener,
+                ),
+                "active alerts",
+            )
+            activity = crowdsec_activity(local_alerts, active_alerts, geo_reader(), now)
+        except ActivityCapError as error:
+            # The wide authentik window's trade: a spray past the cap leaves the
+            # detail view at its last value instead of blinding the posture and
+            # CAPI guard on the day the dashboard matters most.
+            if previous is not None and previous.activity is not None:
+                activity = previous.activity
+            print(f"crowdsec alert detail not read, keeping its last value: {error}",
+                  file=sys.stderr, flush=True)
     return Snapshot(
         counted.routes, counted.ungated, counted.public, privileged(pods), stamp, signins,
         crowdsec, activity,
@@ -843,7 +876,7 @@ FRESHNESS = [
 
 
 def render(state: Snapshot) -> str:
-    """The page, twelve families at most, and one label that names nobody.
+    """The page, fifteen families at most, and one label that names nobody.
 
     Prometheus is open on the LAN, so nothing here names a visitor except
     `homelab_authentik_signins_15m_by_source`, whose `source` is a salted
@@ -934,6 +967,18 @@ def render(state: Snapshot) -> str:
     if state.activity is not None:
         # Bounded labels only: a scenario, an origin and an ISO country code. The
         # address and city travel in the JSON lines Loki holds, which is gated.
+        # The two totals are the always-present zero on a quiet day; the keyed
+        # families below cannot carry a bare zero.
+        lines += [
+            "# HELP homelab_crowdsec_local_decisions_active_total Active local decisions in the"
+            " last read.",
+            "# TYPE homelab_crowdsec_local_decisions_active_total gauge",
+            f"homelab_crowdsec_local_decisions_active_total {sum(state.activity.active.values())}",
+            "# HELP homelab_crowdsec_local_alerts_24h_total Local alerts in the last 24 hours in"
+            " the last read.",
+            "# TYPE homelab_crowdsec_local_alerts_24h_total gauge",
+            f"homelab_crowdsec_local_alerts_24h_total {sum(state.activity.alerts_24h.values())}",
+        ]
         if state.activity.active:
             lines += [
                 "# HELP homelab_crowdsec_local_decisions_active Active local decisions by"
@@ -985,10 +1030,7 @@ def poll_forever(public: set[str], interval: int) -> None:
         else:
             with LOCK:
                 STATE = fresh
-            records = fresh.activity.records if fresh.activity is not None else ()
-            lines, SEEN_ACTIVITY = activity_lines(records, SEEN_ACTIVITY)
-            for line in lines:
-                print(line, flush=True)
+            SEEN_ACTIVITY = log_activity(fresh.activity, SEEN_ACTIVITY)
         time.sleep(interval)
 
 
