@@ -3,7 +3,7 @@
     "annotations": {
       "list": []
     },
-    "description": "The security posture and the traffic in one screen: the danger state, active bans, who is being refused, sign-in outcomes, the host firewall's blocks, and the counts that should not move. The CrowdSec row reads the detector itself: decisions, alerts and bucket overflows, parser and node hits, LAPI callers, heartbeat and CAPI pull age, and the AppSec component on the authentik host. The CrowdSec detail row carries the per-alert and per-decision triage view: active decisions by scenario and country, top countries and cities in 24 h, and the recent addresses and actions. Created 2026-11-25 and exported to cluster/helm/monitoring/grafana/export/security/.",
+    "description": "Is anything happening, and is anything wrong? Danger state, active bans, posture; the CrowdSec detector's own decisions, alerts, hits, LAPI callers, heartbeats and WAF; a world map and city table of where local alerts came from in the last 24 h, the scenarios and countries banned now, and the recent alerts and decisions; the CAPI blocklist guard on the LAN; request volume, rejected share, top refused addresses, sign-in outcomes and the host firewall's blocks. Created 2026-11-25 and exported to cluster/helm/monitoring/grafana/export/security/.",
     "editable": true,
     "graphTooltip": 1,
     "id": 4427143415230464,
@@ -197,7 +197,7 @@
             "titleSize": 12,
             "valueSize": 28
           },
-          "textMode": "value"
+          "textMode": "value_and_name"
         },
         "targets": [
           {
@@ -305,7 +305,7 @@
               "properties": [
                 {
                   "id": "displayName",
-                  "value": "priv"
+                  "value": "privileged"
                 },
                 {
                   "id": "thresholds",
@@ -466,451 +466,6 @@
           "h": 1,
           "w": 24,
           "x": 0,
-          "y": 42
-        },
-        "id": 501,
-        "panels": [],
-        "title": "Traffic",
-        "type": "row"
-      },
-      {
-        "datasource": {
-          "type": "loki",
-          "uid": "P8E80F9AEF21F6940"
-        },
-        "description": "Requests per Host header over 24 hours, from the access log's RequestHost. A name nobody configured (airflow.ashuvidz.com, api.home.ashudev.com) is a bot probing for something that does not exist, and it answers 404.",
-        "fieldConfig": {
-          "defaults": {
-            "custom": {
-              "align": "auto"
-            },
-            "unit": "short"
-          },
-          "overrides": [
-            {
-              "matcher": {
-                "id": "byName",
-                "options": "Value #A"
-              },
-              "properties": [
-                {
-                  "id": "displayName",
-                  "value": "requests"
-                }
-              ]
-            }
-          ]
-        },
-        "gridPos": {
-          "h": 8,
-          "w": 12,
-          "x": 0,
-          "y": 43
-        },
-        "id": 4,
-        "options": {
-          "cellHeight": "sm",
-          "showHeader": true,
-          "sortBy": [
-            {
-              "desc": true,
-              "displayName": "requests"
-            }
-          ]
-        },
-        "targets": [
-          {
-            "datasource": {
-              "type": "loki",
-              "uid": "P8E80F9AEF21F6940"
-            },
-            "expr": "sum by (RequestHost) (count_over_time({job=\"fluent-bit\", source=\"accesslog\"} | json [24h]))",
-            "instant": true,
-            "range": false,
-            "refId": "A"
-          }
-        ],
-        "title": "Requests per host, 24 h",
-        "transformations": [
-          {
-            "id": "organize",
-            "options": {
-              "excludeByName": {
-                "Time": true
-              }
-            }
-          }
-        ],
-        "type": "table"
-      },
-      {
-        "datasource": {
-          "type": "prometheus",
-          "uid": "PBFA97CFB590B2093"
-        },
-        "description": "4xx as a percentage of all requests, over a 15-minute rate. The red line is 85 %: measured by hour on this cluster the share runs 0.33-81.13 %, and 42 of 92 hours sat above 20 %, so a lower line would call every routine bot burst an incident.",
-        "fieldConfig": {
-          "defaults": {
-            "color": {
-              "mode": "palette-classic"
-            },
-            "custom": {
-              "axisPlacement": "auto",
-              "drawStyle": "line",
-              "fillOpacity": 10,
-              "lineInterpolation": "smooth",
-              "lineWidth": 2,
-              "showPoints": "never"
-            },
-            "decimals": 1,
-            "max": 100,
-            "min": 0,
-            "thresholds": {
-              "mode": "absolute",
-              "steps": [
-                {
-                  "color": "green",
-                  "value": null
-                },
-                {
-                  "color": "red",
-                  "value": 85
-                }
-              ]
-            },
-            "unit": "percent"
-          },
-          "overrides": []
-        },
-        "gridPos": {
-          "h": 8,
-          "w": 12,
-          "x": 12,
-          "y": 43
-        },
-        "id": 5,
-        "options": {
-          "legend": {
-            "displayMode": "list",
-            "placement": "bottom",
-            "showLegend": false
-          },
-          "tooltip": {
-            "mode": "single"
-          }
-        },
-        "targets": [
-          {
-            "datasource": {
-              "type": "prometheus",
-              "uid": "PBFA97CFB590B2093"
-            },
-            "expr": "100 * sum(rate(traefik_router_requests_total{code=~\"4..\"}[15m])) / sum(rate(traefik_router_requests_total[15m]))",
-            "instant": false,
-            "range": true,
-            "refId": "A"
-          }
-        ],
-        "title": "Rejected share",
-        "type": "timeseries"
-      },
-      {
-        "collapsed": false,
-        "gridPos": {
-          "h": 1,
-          "w": 24,
-          "x": 0,
-          "y": 51
-        },
-        "id": 502,
-        "panels": [],
-        "title": "Who is being refused",
-        "type": "row"
-      },
-      {
-        "datasource": {
-          "type": "loki",
-          "uid": "P8E80F9AEF21F6940"
-        },
-        "description": "Who was *answered* 401-499 in 24 hours, not who the bouncer dropped: a dropped request never reaches Traefik and has no line here. The exact ban list is `cscli decisions list`.",
-        "fieldConfig": {
-          "defaults": {
-            "unit": "short"
-          },
-          "overrides": [
-            {
-              "matcher": {
-                "id": "byName",
-                "options": "Value #A"
-              },
-              "properties": [
-                {
-                  "id": "displayName",
-                  "value": "refused"
-                }
-              ]
-            }
-          ]
-        },
-        "gridPos": {
-          "h": 9,
-          "w": 12,
-          "x": 0,
-          "y": 52
-        },
-        "id": 6,
-        "options": {
-          "cellHeight": "sm",
-          "showHeader": true,
-          "sortBy": [
-            {
-              "desc": true,
-              "displayName": "refused"
-            }
-          ]
-        },
-        "targets": [
-          {
-            "datasource": {
-              "type": "loki",
-              "uid": "P8E80F9AEF21F6940"
-            },
-            "expr": "topk(10, sum by (ClientHost) (count_over_time({job=\"fluent-bit\", source=\"accesslog\"} | json | DownstreamStatus >= 401 | DownstreamStatus < 500 [24h])))",
-            "instant": true,
-            "range": false,
-            "refId": "A"
-          }
-        ],
-        "title": "Top addresses refused",
-        "transformations": [
-          {
-            "id": "organize",
-            "options": {
-              "excludeByName": {
-                "Time": true
-              }
-            }
-          }
-        ],
-        "type": "table"
-      },
-      {
-        "datasource": {
-          "type": "loki",
-          "uid": "P8E80F9AEF21F6940"
-        },
-        "description": "Requests by Host header and downstream status over the last 15 minutes. 403 is the forward-auth gate answering, 404 is a name no route serves, 200 is the site working.",
-        "fieldConfig": {
-          "defaults": {
-            "unit": "short"
-          },
-          "overrides": [
-            {
-              "matcher": {
-                "id": "byName",
-                "options": "Value #A"
-              },
-              "properties": [
-                {
-                  "id": "displayName",
-                  "value": "requests"
-                }
-              ]
-            }
-          ]
-        },
-        "gridPos": {
-          "h": 9,
-          "w": 12,
-          "x": 12,
-          "y": 52
-        },
-        "id": 8,
-        "options": {
-          "cellHeight": "sm",
-          "showHeader": true,
-          "sortBy": [
-            {
-              "desc": true,
-              "displayName": "requests"
-            }
-          ]
-        },
-        "targets": [
-          {
-            "datasource": {
-              "type": "loki",
-              "uid": "P8E80F9AEF21F6940"
-            },
-            "expr": "sum by (RequestHost, DownstreamStatus) (count_over_time({job=\"fluent-bit\", source=\"accesslog\"} | json [15m]))",
-            "instant": true,
-            "range": false,
-            "refId": "A"
-          }
-        ],
-        "title": "Requests by host and status, 15 m",
-        "transformations": [
-          {
-            "id": "organize",
-            "options": {
-              "excludeByName": {
-                "Time": true
-              }
-            }
-          }
-        ],
-        "type": "table"
-      },
-      {
-        "collapsed": false,
-        "gridPos": {
-          "h": 1,
-          "w": 24,
-          "x": 0,
-          "y": 61
-        },
-        "id": 503,
-        "panels": [],
-        "title": "Sign-in and host",
-        "type": "row"
-      },
-      {
-        "datasource": {
-          "type": "prometheus",
-          "uid": "PBFA97CFB590B2093"
-        },
-        "description": "authentik sign-in outcomes, 15 minutes and 24 hours, counted without an address: the exporter reads the event API and publishes a count, never who signed in.",
-        "fieldConfig": {
-          "defaults": {
-            "unit": "short"
-          },
-          "overrides": [
-            {
-              "matcher": {
-                "id": "byName",
-                "options": "Value #A"
-              },
-              "properties": [
-                {
-                  "id": "displayName",
-                  "value": "15 minutes"
-                }
-              ]
-            },
-            {
-              "matcher": {
-                "id": "byName",
-                "options": "Value #B"
-              },
-              "properties": [
-                {
-                  "id": "displayName",
-                  "value": "24 hours"
-                }
-              ]
-            }
-          ]
-        },
-        "gridPos": {
-          "h": 9,
-          "w": 12,
-          "x": 0,
-          "y": 62
-        },
-        "id": 7,
-        "options": {
-          "cellHeight": "sm",
-          "showHeader": true
-        },
-        "targets": [
-          {
-            "datasource": {
-              "type": "prometheus",
-              "uid": "PBFA97CFB590B2093"
-            },
-            "expr": "sum by (outcome) (homelab_authentik_signins_15m)",
-            "format": "table",
-            "instant": true,
-            "range": false,
-            "refId": "A"
-          },
-          {
-            "datasource": {
-              "type": "prometheus",
-              "uid": "PBFA97CFB590B2093"
-            },
-            "expr": "sum by (outcome) (homelab_authentik_signins_24h)",
-            "format": "table",
-            "instant": true,
-            "range": false,
-            "refId": "B"
-          }
-        ],
-        "title": "Sign-in outcomes",
-        "transformations": [
-          {
-            "id": "joinByField",
-            "options": {
-              "byField": "outcome",
-              "mode": "outer"
-            }
-          },
-          {
-            "id": "organize",
-            "options": {
-              "excludeByName": {
-                "Time 1": true,
-                "Time 2": true
-              }
-            }
-          }
-        ],
-        "type": "table"
-      },
-      {
-        "datasource": {
-          "type": "loki",
-          "uid": "P8E80F9AEF21F6940"
-        },
-        "description": "Kernel UFW BLOCK lines from the journal, with the node in _HOSTNAME. The per-unit count is `topk(5, sum by (unit) (count_over_time({source=\"journal\", unit=\"kernel\"} |~ \"UFW BLOCK\" [1h])))`.",
-        "fieldConfig": {
-          "defaults": {},
-          "overrides": []
-        },
-        "gridPos": {
-          "h": 9,
-          "w": 12,
-          "x": 12,
-          "y": 62
-        },
-        "id": 9,
-        "options": {
-          "enableLogDetails": true,
-          "showTime": true,
-          "sortOrder": "Descending",
-          "wrapLogMessage": true
-        },
-        "targets": [
-          {
-            "datasource": {
-              "type": "loki",
-              "uid": "P8E80F9AEF21F6940"
-            },
-            "expr": "{source=\"journal\", unit=\"kernel\"} |~ \"UFW BLOCK\" | json | line_format \"{{._HOSTNAME}}  {{.MESSAGE}}\"",
-            "instant": true,
-            "range": false,
-            "refId": "A"
-          }
-        ],
-        "title": "Host firewall blocks",
-        "type": "logs"
-      },
-      {
-        "collapsed": false,
-        "gridPos": {
-          "h": 1,
-          "w": 24,
-          "x": 0,
           "y": 7
         },
         "id": 504,
@@ -942,6 +497,42 @@
                 {
                   "id": "displayName",
                   "value": "decisions"
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "origin"
+              },
+              "properties": [
+                {
+                  "id": "custom.width",
+                  "value": 85
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "scenario"
+              },
+              "properties": [
+                {
+                  "id": "custom.width",
+                  "value": 250
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "decisions"
+              },
+              "properties": [
+                {
+                  "id": "custom.width",
+                  "value": 95
                 }
               ]
             }
@@ -988,6 +579,9 @@
             "options": {
               "excludeByName": {
                 "Time": true
+              },
+              "renameByName": {
+                "reason": "scenario"
               }
             }
           }
@@ -1231,62 +825,37 @@
           "type": "prometheus",
           "uid": "PBFA97CFB590B2093"
         },
-        "description": "How long since the LAPI last heard from each machine, and since the last CAPI pull. Agents and the AppSec component heartbeat every few seconds; the panel only counts machines whose pod is running, so a removed pod's entry in the LAPI list cannot show a stale age. The LAPI's own entry is kept by name. CAPI pulls every two hours exactly, so its line climbs to 7200 and resets; a red line means a pull was missed.",
+        "description": "Age of the last heartbeat of every live agent, AppSec pod and the LAPI, plus how long since the LAPI last pulled the CAPI blocklist. Heartbeats must stay under 300 s; the CAPI pull resets every 7200 s and is a missed pull after 9000 s. A restarted LAPI reports 0 until its next pull, which is hidden here rather than shown as a 57-year age; once the pod is 2.5 h old, SecurityHeartbeatStalled treats a zero as a missed pull. Dead pods are dropped with the pod.",
         "fieldConfig": {
           "defaults": {
-            "color": {
-              "mode": "palette-classic"
-            },
             "custom": {
-              "axisPlacement": "auto",
-              "drawStyle": "line",
-              "fillOpacity": 10,
-              "lineInterpolation": "smooth",
-              "lineWidth": 2,
-              "showPoints": "never"
+              "align": "auto"
             },
             "decimals": 0,
-            "thresholds": {
-              "mode": "absolute",
-              "steps": [
-                {
-                  "color": "green",
-                  "value": null
-                },
-                {
-                  "color": "orange",
-                  "value": 180
-                },
-                {
-                  "color": "red",
-                  "value": 600
-                }
-              ]
-            },
             "unit": "s"
           },
           "overrides": [
             {
               "matcher": {
                 "id": "byName",
-                "options": "CAPI pull"
+                "options": "Value"
               },
               "properties": [
                 {
-                  "id": "thresholds",
-                  "value": {
-                    "mode": "absolute",
-                    "steps": [
-                      {
-                        "color": "green",
-                        "value": null
-                      },
-                      {
-                        "color": "red",
-                        "value": 9000
-                      }
-                    ]
-                  }
+                  "id": "displayName",
+                  "value": "age"
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "machine"
+              },
+              "properties": [
+                {
+                  "id": "displayName",
+                  "value": "machine"
                 }
               ]
             }
@@ -1300,14 +869,14 @@
         },
         "id": 14,
         "options": {
-          "legend": {
-            "displayMode": "list",
-            "placement": "bottom",
-            "showLegend": true
-          },
-          "tooltip": {
-            "mode": "multi"
-          }
+          "cellHeight": "sm",
+          "showHeader": true,
+          "sortBy": [
+            {
+              "desc": true,
+              "displayName": "age"
+            }
+          ]
         },
         "targets": [
           {
@@ -1315,37 +884,28 @@
               "type": "prometheus",
               "uid": "PBFA97CFB590B2093"
             },
-            "expr": "time() - (cs_machines_last_heartbeat_timestamp and on(machine) label_replace(kube_pod_info{namespace=\"security\", created_by_name=~\"crowdsec-agent|crowdsec-appsec-.*\"}, \"machine\", \"$1\", \"pod\", \"(.*)\"))",
-            "instant": false,
-            "legendFormat": "{{machine}}",
-            "range": true,
+            "expr": "max by (machine) (time() - (cs_machines_last_heartbeat_timestamp and on(machine) label_replace(kube_pod_info{namespace=\"security\", created_by_name=~\"crowdsec-agent|crowdsec-appsec-.*\"}, \"machine\", \"$1\", \"pod\", \"(.*)\"))) or max by (machine) (time() - cs_machines_last_heartbeat_timestamp{machine=~\"crowdsec-lapi-.*\"}) or label_replace((max(time() - cs_capi_last_pull_timestamp{type=\"lapi\"}) and max(cs_capi_last_pull_timestamp{type=\"lapi\"}) > 0), \"machine\", \"CAPI pull\", \"\", \"\")",
+            "format": "table",
+            "instant": true,
+            "range": false,
             "refId": "A"
-          },
-          {
-            "datasource": {
-              "type": "prometheus",
-              "uid": "PBFA97CFB590B2093"
-            },
-            "expr": "time() - cs_machines_last_heartbeat_timestamp{machine=~\"crowdsec-lapi-.*\"}",
-            "instant": false,
-            "legendFormat": "{{machine}}",
-            "range": true,
-            "refId": "B"
-          },
-          {
-            "datasource": {
-              "type": "prometheus",
-              "uid": "PBFA97CFB590B2093"
-            },
-            "expr": "time() - cs_capi_last_pull_timestamp{type=\"lapi\"}",
-            "instant": false,
-            "legendFormat": "CAPI pull",
-            "range": true,
-            "refId": "C"
           }
         ],
-        "title": "Heartbeat and pull age, seconds",
-        "type": "timeseries"
+        "title": "Heartbeat and CAPI pull age",
+        "transformations": [
+          {
+            "id": "organize",
+            "options": {
+              "excludeByName": {
+                "Time": true
+              },
+              "renameByName": {
+                "Value": "age"
+              }
+            }
+          }
+        ],
+        "type": "table"
       },
       {
         "datasource": {
@@ -1474,7 +1034,7 @@
           "type": "prometheus",
           "uid": "PBFA97CFB590B2093"
         },
-        "description": "Active local decisions \u2014 a ban this installation made \u2014 split by scenario, origin and the source country GeoLite2 gives the address. The shared CAPI blocklist is the panel above; this one is what a person acts on. Empty means no local ban is in force. The address list and the runbook are in the recent table below and in the CrowdSec runbook (docs/runbooks/crowdsec.md).",
+        "description": "Active local decisions \u2014 a ban this installation made \u2014 split by scenario and the source country GeoLite2 gives the address. The shared CAPI blocklist is the panel above; this one is what a person acts on. Empty means no local ban is in force. The address list and the runbook are in the recent table below and in the CrowdSec runbook (docs/runbooks/crowdsec.md).",
         "fieldConfig": {
           "defaults": {
             "custom": {
@@ -1493,6 +1053,42 @@
                 {
                   "id": "displayName",
                   "value": "decisions"
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "country"
+              },
+              "properties": [
+                {
+                  "id": "custom.width",
+                  "value": 70
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "scenario"
+              },
+              "properties": [
+                {
+                  "id": "custom.width",
+                  "value": 235
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "decisions"
+              },
+              "properties": [
+                {
+                  "id": "custom.width",
+                  "value": 95
                 }
               ]
             }
@@ -1521,7 +1117,7 @@
               "type": "prometheus",
               "uid": "PBFA97CFB590B2093"
             },
-            "expr": "label_replace(sum by (scenario, origin, country) (homelab_crowdsec_local_decisions_active), \"scenario\", \"$1\", \"scenario\", \"crowdsecurity/(.*)\")",
+            "expr": "label_replace(sum by (scenario, country) (homelab_crowdsec_local_decisions_active), \"scenario\", \"$1\", \"scenario\", \"crowdsecurity/(.*)\")",
             "format": "table",
             "instant": true,
             "range": false,
@@ -1534,7 +1130,13 @@
             "id": "organize",
             "options": {
               "excludeByName": {
-                "Time": true
+                "Time": true,
+                "origin": true
+              },
+              "indexByName": {
+                "Value": 2,
+                "country": 0,
+                "scenario": 1
               }
             }
           }
@@ -1546,46 +1148,108 @@
           "type": "prometheus",
           "uid": "PBFA97CFB590B2093"
         },
-        "description": "Local alerts in the last 24 hours, by source country from the GeoLite2 city database. `unknown` is an address the database could not place. The country is a bounded label; the city lives in Loki because it is not bounded.",
+        "description": "Where the local CrowdSec alerts in the last 24 hours came from, by the source country GeoLite2 gives the address (ISO two-letter code, looked up by Grafana's Countries gazetteer). Marker size and colour both grow with the alert count: green under 10, orange 10-49, red 50 or more. `unknown` addresses cannot be placed and are omitted; CAPI blocklist alerts are not local alerts and are not counted here. Empty map means no local alert in 24 h.",
         "fieldConfig": {
           "defaults": {
-            "custom": {
-              "align": "auto"
-            },
             "decimals": 0,
-            "unit": "short"
-          },
-          "overrides": [
-            {
-              "matcher": {
-                "id": "byName",
-                "options": "Value"
-              },
-              "properties": [
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
                 {
-                  "id": "displayName",
-                  "value": "alerts"
+                  "color": "green",
+                  "value": null
+                },
+                {
+                  "color": "orange",
+                  "value": 10
+                },
+                {
+                  "color": "red",
+                  "value": 50
                 }
               ]
-            }
-          ]
+            },
+            "unit": "short"
+          },
+          "overrides": []
         },
         "gridPos": {
           "h": 8,
-          "w": 8,
+          "w": 16,
           "x": 8,
           "y": 25
         },
-        "id": 18,
+        "id": 21,
         "options": {
-          "cellHeight": "sm",
-          "showHeader": true,
-          "sortBy": [
+          "basemap": {
+            "config": {},
+            "name": "Basemap",
+            "type": "default"
+          },
+          "controls": {
+            "mouseWheelZoom": true,
+            "showAttribution": true,
+            "showScale": true,
+            "showZoom": true
+          },
+          "footer": {
+            "show": false,
+            "showMode": "none",
+            "staticText": ""
+          },
+          "layers": [
             {
-              "desc": true,
-              "displayName": "alerts"
+              "config": {
+                "showLegend": true,
+                "style": {
+                  "color": {
+                    "field": "alerts",
+                    "fixed": "dark-green",
+                    "mode": "thresholds"
+                  },
+                  "opacity": 0.75,
+                  "size": {
+                    "field": "alerts",
+                    "fixed": 6,
+                    "max": 28,
+                    "min": 6,
+                    "mode": "field"
+                  },
+                  "symbol": {
+                    "fixed": "img",
+                    "mode": "fixed"
+                  },
+                  "text": {
+                    "fixed": "",
+                    "mode": "fixed"
+                  },
+                  "textConfig": {
+                    "fontSize": 12,
+                    "offsetX": 0,
+                    "offsetY": 0,
+                    "textAlign": "center",
+                    "textBaseline": "middle"
+                  }
+                },
+                "tooltip": true
+              },
+              "location": {
+                "lookup": "lookup",
+                "mode": "lookup"
+              },
+              "name": "Alerts per country",
+              "type": "markers"
             }
-          ]
+          ],
+          "tooltip": {
+            "mode": "single"
+          },
+          "view": {
+            "id": "fit",
+            "lat": 0,
+            "lon": 0,
+            "zoom": 1
+          }
         },
         "targets": [
           {
@@ -1593,25 +1257,40 @@
               "type": "prometheus",
               "uid": "PBFA97CFB590B2093"
             },
-            "expr": "topk(10, sum by (country) (homelab_crowdsec_local_alerts_24h))",
+            "expr": "sum by (country) (homelab_crowdsec_local_alerts_24h)",
             "format": "table",
             "instant": true,
             "range": false,
             "refId": "A"
           }
         ],
-        "title": "Which countries sent alerts in the last 24 h?",
+        "title": "Where did local alerts come from in the last 24 h?",
         "transformations": [
+          {
+            "id": "labelsToFields",
+            "options": {
+              "merge": true,
+              "mode": "columns"
+            }
+          },
+          {
+            "id": "merge",
+            "options": {}
+          },
           {
             "id": "organize",
             "options": {
               "excludeByName": {
                 "Time": true
+              },
+              "renameByName": {
+                "Value": "alerts",
+                "country": "lookup"
               }
             }
           }
         ],
-        "type": "table"
+        "type": "geomap"
       },
       {
         "datasource": {
@@ -1631,7 +1310,7 @@
             {
               "matcher": {
                 "id": "byName",
-                "options": "Value"
+                "options": "Value #A"
               },
               "properties": [
                 {
@@ -1643,10 +1322,10 @@
           ]
         },
         "gridPos": {
-          "h": 8,
+          "h": 9,
           "w": 8,
-          "x": 16,
-          "y": 25
+          "x": 0,
+          "y": 33
         },
         "id": 19,
         "options": {
@@ -1678,6 +1357,9 @@
             "options": {
               "excludeByName": {
                 "Time": true
+              },
+              "renameByName": {
+                "Value #A": "alerts"
               }
             }
           }
@@ -1692,12 +1374,85 @@
         "description": "Recent local alerts and the decisions they produced, with the source address, scenario, country, city and action. The exporter emits one JSON line per alert and per active decision; the addresses and cities live here rather than in Prometheus labels because Prometheus answers unauthenticated on the LAN and Loki is gated. Read `cscli alerts list` / `cscli decisions list` in the CrowdSec runbook for the same records; an empty table means no local alert or decision was logged yet.",
         "fieldConfig": {
           "defaults": {},
-          "overrides": []
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "when"
+              },
+              "properties": [
+                {
+                  "id": "custom.width",
+                  "value": 135
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "scenario"
+              },
+              "properties": [
+                {
+                  "id": "custom.width",
+                  "value": 330
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "action"
+              },
+              "properties": [
+                {
+                  "id": "custom.width",
+                  "value": 270
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "country"
+              },
+              "properties": [
+                {
+                  "id": "custom.width",
+                  "value": 45
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "city"
+              },
+              "properties": [
+                {
+                  "id": "custom.width",
+                  "value": 90
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "address"
+              },
+              "properties": [
+                {
+                  "id": "custom.width",
+                  "value": 100
+                }
+              ]
+            }
+          ]
         },
         "gridPos": {
           "h": 9,
-          "w": 24,
-          "x": 0,
+          "w": 16,
+          "x": 8,
           "y": 33
         },
         "id": 20,
@@ -1745,8 +1500,16 @@
                 "labels": true,
                 "tsNs": true
               },
+              "indexByName": {
+                "actions": 2,
+                "address": 5,
+                "city": 4,
+                "country": 3,
+                "scenario": 1,
+                "when": 0
+              },
               "renameByName": {
-                "when": "when"
+                "actions": "action"
               }
             }
           }
@@ -1759,11 +1522,322 @@
           "h": 1,
           "w": 24,
           "x": 0,
-          "y": 71
+          "y": 42
         },
-        "id": 505,
+        "id": 501,
         "panels": [],
-        "title": "Blocklist guard",
+        "title": "Traffic",
+        "type": "row"
+      },
+      {
+        "datasource": {
+          "type": "loki",
+          "uid": "P8E80F9AEF21F6940"
+        },
+        "description": "Requests per Host header over 24 hours, from the access log's RequestHost. A name nobody configured (airflow.ashuvidz.com, api.home.ashudev.com) is a bot probing for something that does not exist, and it answers 404.",
+        "fieldConfig": {
+          "defaults": {
+            "custom": {
+              "align": "auto"
+            },
+            "unit": "short"
+          },
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Value #A"
+              },
+              "properties": [
+                {
+                  "id": "displayName",
+                  "value": "requests"
+                }
+              ]
+            }
+          ]
+        },
+        "gridPos": {
+          "h": 8,
+          "w": 12,
+          "x": 0,
+          "y": 43
+        },
+        "id": 4,
+        "options": {
+          "cellHeight": "sm",
+          "showHeader": true,
+          "sortBy": [
+            {
+              "desc": true,
+              "displayName": "requests"
+            }
+          ]
+        },
+        "targets": [
+          {
+            "datasource": {
+              "type": "loki",
+              "uid": "P8E80F9AEF21F6940"
+            },
+            "expr": "sum by (RequestHost) (count_over_time({job=\"fluent-bit\", source=\"accesslog\"} | json [24h]))",
+            "instant": true,
+            "range": false,
+            "refId": "A"
+          }
+        ],
+        "title": "Requests per host, 24 h",
+        "transformations": [
+          {
+            "id": "organize",
+            "options": {
+              "excludeByName": {
+                "Time": true
+              },
+              "renameByName": {
+                "RequestHost": "host"
+              }
+            }
+          }
+        ],
+        "type": "table"
+      },
+      {
+        "datasource": {
+          "type": "prometheus",
+          "uid": "PBFA97CFB590B2093"
+        },
+        "description": "4xx as a percentage of all requests, over a 15-minute rate. The red line is 85 %: measured by hour on this cluster the share runs 0.33-81.13 %, and 42 of 92 hours sat above 20 %, so a lower line would call every routine bot burst an incident.",
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "mode": "palette-classic"
+            },
+            "custom": {
+              "axisPlacement": "auto",
+              "drawStyle": "line",
+              "fillOpacity": 10,
+              "lineInterpolation": "smooth",
+              "lineWidth": 2,
+              "showPoints": "never"
+            },
+            "decimals": 1,
+            "max": 100,
+            "min": 0,
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "color": "green",
+                  "value": null
+                },
+                {
+                  "color": "red",
+                  "value": 85
+                }
+              ]
+            },
+            "unit": "percent"
+          },
+          "overrides": []
+        },
+        "gridPos": {
+          "h": 8,
+          "w": 12,
+          "x": 12,
+          "y": 43
+        },
+        "id": 5,
+        "options": {
+          "legend": {
+            "displayMode": "list",
+            "placement": "bottom",
+            "showLegend": false
+          },
+          "tooltip": {
+            "mode": "single"
+          }
+        },
+        "targets": [
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "PBFA97CFB590B2093"
+            },
+            "expr": "100 * sum(rate(traefik_router_requests_total{code=~\"4..\"}[15m])) / sum(rate(traefik_router_requests_total[15m]))",
+            "instant": false,
+            "range": true,
+            "refId": "A"
+          }
+        ],
+        "title": "Rejected share",
+        "type": "timeseries"
+      },
+      {
+        "collapsed": false,
+        "gridPos": {
+          "h": 1,
+          "w": 24,
+          "x": 0,
+          "y": 51
+        },
+        "id": 502,
+        "panels": [],
+        "title": "Who is being refused",
+        "type": "row"
+      },
+      {
+        "datasource": {
+          "type": "loki",
+          "uid": "P8E80F9AEF21F6940"
+        },
+        "description": "Who was *answered* 401-499 in 24 hours, not who the bouncer dropped: a dropped request never reaches Traefik and has no line here. The exact ban list is `cscli decisions list`.",
+        "fieldConfig": {
+          "defaults": {
+            "unit": "short"
+          },
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Value #A"
+              },
+              "properties": [
+                {
+                  "id": "displayName",
+                  "value": "refused"
+                }
+              ]
+            }
+          ]
+        },
+        "gridPos": {
+          "h": 9,
+          "w": 12,
+          "x": 0,
+          "y": 52
+        },
+        "id": 6,
+        "options": {
+          "cellHeight": "sm",
+          "showHeader": true,
+          "sortBy": [
+            {
+              "desc": true,
+              "displayName": "refused"
+            }
+          ]
+        },
+        "targets": [
+          {
+            "datasource": {
+              "type": "loki",
+              "uid": "P8E80F9AEF21F6940"
+            },
+            "expr": "topk(10, sum by (ClientHost) (count_over_time({job=\"fluent-bit\", source=\"accesslog\"} | json | DownstreamStatus >= 401 | DownstreamStatus < 500 [24h])))",
+            "instant": true,
+            "range": false,
+            "refId": "A"
+          }
+        ],
+        "title": "Top addresses refused",
+        "transformations": [
+          {
+            "id": "organize",
+            "options": {
+              "excludeByName": {
+                "Time": true
+              },
+              "renameByName": {
+                "ClientHost": "address"
+              }
+            }
+          }
+        ],
+        "type": "table"
+      },
+      {
+        "datasource": {
+          "type": "loki",
+          "uid": "P8E80F9AEF21F6940"
+        },
+        "description": "Requests by Host header and downstream status over the last 15 minutes. 403 is the forward-auth gate answering, 404 is a name no route serves, 200 is the site working.",
+        "fieldConfig": {
+          "defaults": {
+            "unit": "short"
+          },
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Value #A"
+              },
+              "properties": [
+                {
+                  "id": "displayName",
+                  "value": "requests"
+                }
+              ]
+            }
+          ]
+        },
+        "gridPos": {
+          "h": 9,
+          "w": 12,
+          "x": 12,
+          "y": 52
+        },
+        "id": 8,
+        "options": {
+          "cellHeight": "sm",
+          "showHeader": true,
+          "sortBy": [
+            {
+              "desc": true,
+              "displayName": "requests"
+            }
+          ]
+        },
+        "targets": [
+          {
+            "datasource": {
+              "type": "loki",
+              "uid": "P8E80F9AEF21F6940"
+            },
+            "expr": "sum by (RequestHost, DownstreamStatus) (count_over_time({job=\"fluent-bit\", source=\"accesslog\"} | json [15m]))",
+            "instant": true,
+            "range": false,
+            "refId": "A"
+          }
+        ],
+        "title": "Requests by host and status, 15 m",
+        "transformations": [
+          {
+            "id": "organize",
+            "options": {
+              "excludeByName": {
+                "Time": true
+              },
+              "renameByName": {
+                "DownstreamStatus": "status",
+                "RequestHost": "host"
+              }
+            }
+          }
+        ],
+        "type": "table"
+      },
+      {
+        "collapsed": false,
+        "gridPos": {
+          "h": 1,
+          "w": 24,
+          "x": 0,
+          "y": 61
+        },
+        "id": 503,
+        "panels": [],
+        "title": "Sign-in and host",
         "type": "row"
       },
       {
@@ -1771,16 +1845,222 @@
           "type": "prometheus",
           "uid": "PBFA97CFB590B2093"
         },
-        "description": "Two numbers with different expected values. Guarded is CAPI decisions active on an address the homelab-lan allowlist protects: it must be 0. Allowlisted is the list's size: it must be 8, and 0 means the list is gone, which is the silent failure the rule exists for. The values are read from the LAPI by the security exporter; the ranges compared are the list's own entries.",
+        "description": "authentik sign-in outcomes, 15 minutes and 24 hours, counted without an address: the exporter reads the event API and publishes a count, never who signed in.",
+        "fieldConfig": {
+          "defaults": {
+            "unit": "short"
+          },
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Value #A"
+              },
+              "properties": [
+                {
+                  "id": "displayName",
+                  "value": "15 minutes"
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Value #B"
+              },
+              "properties": [
+                {
+                  "id": "displayName",
+                  "value": "24 hours"
+                }
+              ]
+            }
+          ]
+        },
+        "gridPos": {
+          "h": 9,
+          "w": 12,
+          "x": 0,
+          "y": 62
+        },
+        "id": 7,
+        "options": {
+          "cellHeight": "sm",
+          "showHeader": true
+        },
+        "targets": [
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "PBFA97CFB590B2093"
+            },
+            "expr": "sum by (outcome) (homelab_authentik_signins_15m)",
+            "format": "table",
+            "instant": true,
+            "range": false,
+            "refId": "A"
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "PBFA97CFB590B2093"
+            },
+            "expr": "sum by (outcome) (homelab_authentik_signins_24h)",
+            "format": "table",
+            "instant": true,
+            "range": false,
+            "refId": "B"
+          }
+        ],
+        "title": "Sign-in outcomes",
+        "transformations": [
+          {
+            "id": "joinByField",
+            "options": {
+              "byField": "outcome",
+              "mode": "outer"
+            }
+          },
+          {
+            "id": "organize",
+            "options": {
+              "excludeByName": {
+                "Time 1": true,
+                "Time 2": true
+              }
+            }
+          }
+        ],
+        "type": "table"
+      },
+      {
+        "datasource": {
+          "type": "loki",
+          "uid": "P8E80F9AEF21F6940"
+        },
+        "description": "Kernel UFW BLOCK lines from the journal, with the node in _HOSTNAME. The per-unit count is `topk(5, sum by (unit) (count_over_time({source=\"journal\", unit=\"kernel\"} |~ \"UFW BLOCK\" [1h])))`.",
+        "fieldConfig": {
+          "defaults": {},
+          "overrides": []
+        },
+        "gridPos": {
+          "h": 9,
+          "w": 12,
+          "x": 12,
+          "y": 62
+        },
+        "id": 9,
+        "options": {
+          "enableLogDetails": true,
+          "showTime": true,
+          "sortOrder": "Descending",
+          "wrapLogMessage": true
+        },
+        "targets": [
+          {
+            "datasource": {
+              "type": "loki",
+              "uid": "P8E80F9AEF21F6940"
+            },
+            "expr": "{source=\"journal\", unit=\"kernel\"} |~ \"UFW BLOCK\" | json | line_format \"{{._HOSTNAME}}  {{.MESSAGE}}\"",
+            "instant": true,
+            "range": false,
+            "refId": "A"
+          }
+        ],
+        "title": "Host firewall blocks",
+        "type": "logs"
+      },
+      {
+        "collapsed": false,
+        "gridPos": {
+          "h": 1,
+          "w": 24,
+          "x": 0,
+          "y": 71
+        },
+        "id": 505,
+        "panels": [],
+        "title": "CAPI blocklist guard",
+        "type": "row"
+      },
+      {
+        "datasource": {
+          "type": "prometheus",
+          "uid": "PBFA97CFB590B2093"
+        },
+        "description": "Two numbers with different expected values. Guarded is CAPI decisions active on an address the homelab-lan allowlist protects: it must be 0, and turns red above 0. Allowlisted is the list's size: it must be 8, and turns red when it leaves 8 (0 means the list is gone, which is the silent failure the rule exists for). The values are read from the LAPI by the security exporter; the ranges compared are the list's own entries.",
         "fieldConfig": {
           "defaults": {
             "color": {
-              "mode": "none"
+              "mode": "thresholds"
             },
             "decimals": 0,
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "color": "green",
+                  "value": null
+                }
+              ]
+            },
             "unit": "short"
           },
-          "overrides": []
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "guarded"
+              },
+              "properties": [
+                {
+                  "id": "thresholds",
+                  "value": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "color": "green",
+                        "value": null
+                      },
+                      {
+                        "color": "red",
+                        "value": 1
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "allowlisted"
+              },
+              "properties": [
+                {
+                  "id": "thresholds",
+                  "value": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "color": "red",
+                        "value": null
+                      },
+                      {
+                        "color": "green",
+                        "value": 8
+                      },
+                      {
+                        "color": "red",
+                        "value": 9
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
         },
         "gridPos": {
           "h": 6,
@@ -1790,7 +2070,7 @@
         },
         "id": 16,
         "options": {
-          "colorMode": "none",
+          "colorMode": "background",
           "graphMode": "none",
           "justifyMode": "center",
           "orientation": "auto",
@@ -1833,6 +2113,26 @@
         ],
         "title": "CAPI guard",
         "type": "stat"
+      },
+      {
+        "gridPos": {
+          "h": 6,
+          "w": 16,
+          "x": 8,
+          "y": 72
+        },
+        "id": 22,
+        "options": {
+          "code": {
+            "language": "plaintext",
+            "showLineNumbers": false
+          },
+          "content": "**Guarded must be 0.** It counts CAPI blocklist entries that cover an address protected by the `homelab-lan` allowlist.\n\n**Allowlisted must be 8.** That is the size of the `homelab-lan` allowlist that filters the blocklist (the LAN ranges and loopback); 0 means the list is gone and the guard is blind.\n\nThe security exporter reads both from the CrowdSec LAPI. A red tile means `SecurityCapiLanBan` is firing; the procedure is in `docs/runbooks/crowdsec.md`.",
+          "mode": "markdown"
+        },
+        "title": "",
+        "transparent": true,
+        "type": "text"
       }
     ],
     "refresh": "1m",
@@ -1851,7 +2151,7 @@
     "timezone": "browser",
     "title": "Homelab \u00b7 Security",
     "uid": "homelab-security",
-    "version": 27
+    "version": 31
   },
   "folderUid": "homelab",
   "overwrite": true

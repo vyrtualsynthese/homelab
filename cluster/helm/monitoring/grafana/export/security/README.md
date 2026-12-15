@@ -3,8 +3,9 @@
 Grafana's database is the authority for `Homelab · Security`. This file is a **snapshot taken on
 2026-11-25, corrected on 2026-11-27, 2026-12-04, twice on 2026-12-10, extended on 2026-12-11,
 applied with the CAPI guard on 2026-12-12, extended with the CrowdSec detail row on 2026-12-15,
-corrected when the CrowdSec web UI was retired on 2026-12-15 and corrected for the exporter
-container label later that day**,
+corrected when the CrowdSec web UI was retired on 2026-12-15, corrected for the exporter
+container label later that day, and refreshed on 2026-12-16 with the world map and readability
+pass**,
 committed so the panels and their
 expressions can be read in a pull request and restored
 by hand if the database is lost. Nothing in this repository applies it: there is no configmap, no
@@ -13,7 +14,7 @@ export beside it states, for the same reason (two sources of truth in one folder
 
 | File | What it holds |
 |---|---|
-| `dashboard.json` | A direct `POST /api/dashboards/db` body: `{dashboard, folderUid: "homelab", overwrite: true}`. Twenty panels in seven rows, uid `homelab-security`, version 27. |
+| `dashboard.json` | A direct `POST /api/dashboards/db` body: `{dashboard, folderUid: "homelab", overwrite: true}`. Twenty-one panels in seven rows, uid `homelab-security`, version 31. |
 | `rules.json` | The ten security rules, as `GET /api/v1/provisioning/alert-rules` returns them, in creation order. Nine are in `homelab-core-fast`, `SecurityExposureDrift` in `homelab-core`. `SecurityAttackSustained` was deleted from the database on 2026-11-26 and is no longer in this copy; `AuthentikSignInSuccessAfterBurst` was added the same day, `SecurityHeartbeatStalled` on 2026-12-11, and `SecurityCapiLanBan` on 2026-12-12. |
 
 The 2026-12-04 correction removed one defect and one blind spot. `Bans active` now carries *local
@@ -75,7 +76,20 @@ snapshot were updated together, and the stale `CrowdsecWebUiRefreshStalled` rule
 while the JSON lines were in Loki under `{namespace="security", container="exporter"}`. Both
 queries now use the real label and return data; the live database and this snapshot match.
 
-## What the twenty panels read
+**2026-12-16, versions 28–31, the world map and readability pass.** The *Which countries sent alerts*
+table became a Geomap, *Where did local alerts come from in the last 24 h?*: one marker per country,
+placed by Grafana's countries gazetteer from the ISO two-letter code already in the Prometheus label,
+sized and coloured by alert count, with `topk` dropped so no country is silently omitted. The row
+beside the CAPI guard gained a text panel stating the two expected values (0 guarded, 8 allowlisted)
+and the runbook path; the guard tiles themselves now colour by those expectations — 0 guarded is the
+healthy reading, and a red guarded tile means `SecurityCapiLanBan` has something to act on. Readability
+changes: *Bans active* shows the *local bans* and *blocklist* labels again (the blocklist stays
+neutral grey), the heartbeat panel is a current-value table that hides the restarted-LAPI zero and
+dedupes machines instead of a nine-line graph squashed by the 7200 s CAPI sawtooth, the scenarios
+table dropped its constant `origin` column, raw headers got plain names (`scenario`, `host`,
+`status`, `address`, `alerts`), and the recent table reordered and sized its columns.
+
+## What the twenty-one panels read
 
 | Panel | Datasource | Reads |
 |---|---|---|
@@ -86,19 +100,19 @@ queries now use the real label and return data; the live database and this snaps
 | Alerts and bucket overflows, per hour | Prometheus | `sum(increase(cs_alerts[1h]))`, `sum(increase(cs_bucket_overflowed_total[1h]))` |
 | Parser and node hits, per minute | Prometheus | `sum(rate(cs_parser_hits_total[5m]))` and `sum(rate(cs_node_hits_total[5m]))`, both ×60; the two rates differ about 12×, so the parser line sits on the right axis |
 | LAPI requests, by route, per minute | Prometheus | `rate(cs_lapi_route_requests_total[5m])`, by `route`; the bouncer's heartbeat is `/v1/decisions/stream` and `/v1/heartbeat` |
-| Heartbeat and pull age, seconds | Prometheus | `time() - cs_machines_last_heartbeat_timestamp`, joined to `kube_pod_info` for live pods, plus the LAPI entry; `time() - cs_capi_last_pull_timestamp{type="lapi"}` |
+| Heartbeat and CAPI pull age | Prometheus | current `time() - cs_machines_last_heartbeat_timestamp` table, joined to `kube_pod_info` for live agent/AppSec pods, plus the LAPI's own entry and `time() - cs_capi_last_pull_timestamp{type="lapi"}` (zero hidden); `max by (machine)` dedupes historical series |
 | AppSec: the authentik host's WAF | Prometheus | `cs_appsec_reqs_total`, `cs_appsec_rule_hits` by `type`, `cs_features{feature="waf",type="appsec"}` |
-| CAPI guard | Prometheus | `sum(homelab_crowdsec_capi_guarded_decisions)` (*guarded*, expected 0) and `sum(homelab_crowdsec_allowlist_items)` (*allowlisted*, expected 8, and 0 means the list is gone) |
+| CAPI guard | Prometheus | `sum(homelab_crowdsec_capi_guarded_decisions)` (*guarded*, expected 0) and `sum(homelab_crowdsec_allowlist_items)` (*allowlisted*, expected 8, and 0 means the list is gone); the tile beside it explains both values and the runbook |
 | Requests per host, 24 h | Loki | `{job="fluent-bit", source="accesslog"}` with `\| json`, grouped by `RequestHost` |
 | Rejected share | Prometheus | `traefik_router_requests_total`, 4xx over all, 15-minute rate |
 | Top addresses refused | Loki | the same access stream, `DownstreamStatus` 401–499, grouped by `ClientHost` |
 | Sign-in outcomes | Prometheus | `homelab_authentik_signins_15m` and `_24h`, by `outcome` |
 | Requests by host and status, 15 m | Loki | the access stream, grouped by `RequestHost` and `DownstreamStatus` |
 | Host firewall blocks | Loki | `{source="journal", unit="kernel"}` filtered to `UFW BLOCK` |
-| Which scenarios and countries are banned now? | Prometheus | `sum by (scenario, origin, country) (homelab_crowdsec_local_decisions_active)`, `crowdsecurity/` stripped from the scenario |
-| Which countries sent alerts in the last 24 h? | Prometheus | `topk(10, sum by (country) (homelab_crowdsec_local_alerts_24h))`; `unknown` is an unplaceable address |
+| Which scenarios and countries are banned now? | Prometheus | `sum by (scenario, country) (homelab_crowdsec_local_decisions_active)`, `crowdsecurity/` stripped from the scenario; the constant `origin` column is excluded |
+| Where did local alerts come from in the last 24 h? | Prometheus | `sum by (country) (homelab_crowdsec_local_alerts_24h)` on a Geomap; Grafana's Countries gazetteer places the ISO two-letter codes, marker size and colour follow the count (green < 10, orange 10–49, red 50+), and `unknown` is omitted |
 | Which cities sent alerts in the last 24 h? | Loki | `topk(10, sum by (city) (count_over_time({namespace="security", container="exporter"} \| json \| event="alert" \| city != "unknown" [24h])))` |
-| What did local alerts and decisions do recently? | Loki | `{namespace="security", container="exporter"} \| json \| event=~"alert\|decision"`, fields extracted from each JSON line |
+| What did local alerts and decisions do recently? | Loki | `{namespace="security", container="exporter"} \| json \| event=~"alert\|decision"`, fields extracted from each JSON line, columns ordered `when, scenario, action, country, city, address` and sized so long names fit |
 
 Every access-log query names `source="accesslog"`. Without it the selector also matches the router's
 own stdout — 28,883 lines against 3,148 access lines in the same 24 hours on 2026-11-25 — and `| json`
@@ -118,9 +132,11 @@ things about the data are worth knowing before changing them.
   its pod name (`crowdsec-lapi-<hash>-<hash>` is stored in the LAPI's database and survives the pod
   that created it).
 - **The CAPI pull is a two-hour clock.** `cs_capi_last_pull_timestamp{type="lapi"}` advances every
-  7200 s exactly — nine pulls over three days measured between 7199.8 and 7200.3 s — so the panel's
-  line rises from 0 to 7200 and resets, and the rule's threshold is 9000 s: a missed pull, not a slow
-  one. A restarted LAPI reports `0` until its own first pull — it skips a pull whose predecessor is
+  7200 s exactly — nine pulls over three days measured between 7199.8 and 7200.3 s — so the age
+  climbs from 0 to 7200 and resets, and the rule's threshold is 9000 s: a missed pull, not a slow
+  one. The panel is a current-value table rather than a time series: mixing the 7200 s sawtooth with
+  sub-300 s heartbeats squashed the heartbeat lines, and a restarted LAPI's zero timestamp drew a
+  57-year spike. The table hides the zero until the next pull. A restarted LAPI reports `0` until its own first pull — it skips a pull whose predecessor is
   under 1 h 30 old and schedules the next in 1 h 57 m — so `SecurityHeartbeatStalled` counts a zero
   only once the pod is 2.5 h old. It did not on 2026-12-12: a 21:36 restart fired the alert at 21:42
   and pulled at 23:33. The agents' and the AppSec pod's series of the same metric read `0`; only the
@@ -144,8 +160,12 @@ old, so a restart is not a missed pull (2026-12-12). It fires into `homelab-core
 
 ## The CrowdSec detail row
 
-The four panels answer which scenarios and countries are active, the active addresses, top source
-countries and cities in 24 h, and recent local alerts and decisions with their actions. The read
+The four panels answer which scenarios and countries are active, where local alerts came from
+(a world map of source countries and a top-10 city table in 24 h), and recent local alerts and
+decisions with their actions. The map uses the ISO two-letter `country` label GeoLite2 supplies;
+Grafana resolves it through its Countries gazetteer, so no coordinates live in the exporter. The
+cities and the recent table read the exporter's Loki lines because a city and an address are unbounded
+labels and must not enter Prometheus. The read
 path is the exporter and the LAPI: the exporter logs in
 to the same LAPI as `security-exporter`, reads
 `/v1/alerts?since=24h&include_capi=false&limit=1001` and
@@ -196,6 +216,9 @@ wrong.
   success-after-a-burst rule, is not the exception it looks like: its `source` is a salted hash of the
   address, the salt is a Secret, and the panel still shows no address — reading one back is a lookup,
   not a field.
+- **The world map places local alerts only.** `homelab_crowdsec_local_alerts_24h` counts local
+  alerts, not the shared CAPI blocklist. `unknown` addresses are left off; marker size duplicates
+  colour so the count reads without colour alone (green < 10, orange 10–49, red 50+).
 - **The posture tiles are expected constants, not a judgement.** 73 routes, 0 ungated, 9 public hosts
   and 9 privileged controllers were read from the cluster on 2026-11-25; the privileged count was read
   again on 2026-11-26 at 8, and 7 once mktxp's flag is dropped. A tile that moves is a change
