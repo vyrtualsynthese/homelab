@@ -61,6 +61,12 @@ spec:
     spec:
       serviceAccountName: authentik-worker-reload
       restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: kubectl
           image: registry.k8s.io/kubectl:v1.37.4@sha256:ffa73f706fa1bd37dee6b5300670334b0275a8754ac263f7623b1ff51e219c21
@@ -73,9 +79,26 @@ spec:
             - -l
             - app.kubernetes.io/component=worker
             - --ignore-not-found
+          env:
+            # kubectl caches discovery under $HOME; /tmp is the only writable
+            # path on this read-only root.
+            - name: HOME
+              value: /tmp
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
           resources:
             requests:
               cpu: 10m
               memory: 32Mi
             limits:
               memory: 64Mi
+      volumes:
+        - name: tmp
+          emptyDir: {}
