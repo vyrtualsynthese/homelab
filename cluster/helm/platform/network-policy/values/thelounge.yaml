@@ -4,6 +4,18 @@
 # and each open IRC connection is an outbound socket to an IRC network on the
 # internet. The ports are the standard IRC ones plus 443, which some networks
 # offer as the TLS port; the internet peer keeps the cluster and the LAN out.
+# Ingress floor: the web client answers Traefik alone on its 9000 port.
+defaultDeny: true
+accept:
+  - name: thelounge
+    podSelector:
+      app.kubernetes.io/name: thelounge
+    from:
+      - namespace: kube-system
+        podSelector:
+          app.kubernetes.io/name: traefik
+        ports: [9000]
+
 egress:
   defaultDeny: true
   allow:

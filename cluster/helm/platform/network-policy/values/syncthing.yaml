@@ -6,6 +6,21 @@
 # of the cluster and the LAN. Its `/data` claim is an NFS mount, so it carries
 # the same NFS peer `filebrowser` has; the provisioner watches PVCs through the
 # API and creates the PV, and names that API in both shapes.
+# Ingress floor: the web UI and the three sync entry points all arrive
+# through Traefik — the websecure route on 8384, the TCP entry point on 22000,
+# and the TCP/UDP and discovery entry points on 22000 and 21027.
+defaultDeny: true
+accept:
+  - name: syncthing
+    podSelector:
+      app.kubernetes.io/name: syncthing
+    from:
+      - namespace: kube-system
+        podSelector:
+          app.kubernetes.io/name: traefik
+        ports: [8384, 22000]
+        udpPorts: [22000, 21027]
+
 egress:
   defaultDeny: true
   allow:

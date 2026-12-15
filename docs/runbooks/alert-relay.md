@@ -56,9 +56,10 @@ never read, so no card can be written by an unauthenticated caller. The token is
 both sides: the relay reads it from the Secret, Grafana from its contact point's authorization field
 (a secure field, masked when read back). `/healthz` needs no credential, because the probes use it.
 
-The endpoint is cluster-internal only — a `ClusterIP` Service with no IngressRoute — but the
-`monitoring` namespace has no ingress policy, so before the credential any pod in the cluster could
-post to it. That is what the token closes; a network policy for the namespace is a separate change.
+The endpoint is cluster-internal only — a `ClusterIP` Service with no IngressRoute. Since the
+`monitoring` ingress floor (card #1618) its NetworkPolicy admits only the Grafana pod on 8080, so no
+other pod reaches it at the packet layer either; the bearer token stays the credential that authenticates
+the caller inside that one allowed hop.
 
 The newest card for the key decides. One key recurs over months, so the latest card is the current
 incident, not the oldest — and a card closed in Done does not stop the next one from opening a card.

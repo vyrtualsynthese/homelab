@@ -8,6 +8,30 @@
 # to that stack, so one rule selects every pod in it and opens the API server
 # alone; the device plugin and kubelet talk over their host-mounted Unix
 # sockets.
+# Ingress floor: only the two Prometheus-scraped Services are reachable — the
+# operator's metrics port and the DCGM exporter's. NFD master, gc and worker
+# coordinate through the API server, not over a pod port.
+defaultDeny: true
+accept:
+  - name: gpu-operator
+    podSelector:
+      app: gpu-operator
+    from:
+      - namespace: monitoring
+        podSelector:
+          app.kubernetes.io/name: prometheus
+          app.kubernetes.io/component: server
+        ports: [8080]
+  - name: nvidia-dcgm-exporter
+    podSelector:
+      app: nvidia-dcgm-exporter
+    from:
+      - namespace: monitoring
+        podSelector:
+          app.kubernetes.io/name: prometheus
+          app.kubernetes.io/component: server
+        ports: [9400]
+
 egress:
   defaultDeny: true
   allow:

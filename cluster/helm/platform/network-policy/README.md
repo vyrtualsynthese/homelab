@@ -28,12 +28,12 @@ can be rolled back by one value without touching an ingress floor that is alread
 ## One Application per namespace
 
 The chart is rendered once per namespace, each time with its own file under `values/`, so a rollout
-is one namespace at a time and a rollback is one Application deleted. The first five values files
-carry both floors; the nineteen added on 2026-12-15 carry the egress fence only (their ingress
-`defaultDeny` is unset) until card #1618 adds their ingress floor. The two other workload namespaces,
-`authentik` and `argocd`, keep the NetworkPolicies their own charts render and are not in this table:
-`authentik` already carries an ingress and egress policy, while `argocd` carries ingress-only
-policies and no egress fence.
+is one namespace at a time and a rollback is one Application deleted. All twenty-four values files
+carry both floors: the first five from 2026-11-26 (security from 2026-12-10), and the remaining
+nineteen took their egress fence from card #1671 and their ingress floor from card #1618, both on
+2026-12-15. The two other workload namespaces, `authentik` and `argocd`, keep the NetworkPolicies
+their own charts render and are not in this table: `authentik` already carries an ingress and egress
+policy, while `argocd` carries ingress-only policies and no egress fence.
 
 | Application | Namespace | Values file |
 |---|---|---|
@@ -91,7 +91,32 @@ A values file is the matrix a reviewer reads. `accept[].from[]` takes:
 | `namespace` | a pod in that namespace, matched through `kubernetes.io/metadata.name`; omit it for this namespace |
 | `podSelector` | narrow to these pod labels; with `namespace` it names one pod of another namespace |
 | `cidr` | one address, not a pod, rendered as `ipBlock` — the shape a host service on a node needs. `/32` only (`/128` for IPv6), and it takes no `namespace` and no `podSelector` |
+| `allNamespaces` | every pod in every namespace, rendered as an empty `namespaceSelector`; a peer is one of the five shapes, so it takes no `namespace`, `podSelector`, `cidr` or `allSources`. CoreDNS uses it for 53 from every pod |
+| `allSources` | every source address, rendered as `ipBlock: 0.0.0.0/0`; it takes no `namespace`, `podSelector`, `cidr` or `allNamespaces`, and only the public entry points use it: Traefik and its ServiceLB pods |
 | `ports` | the TCP ports that peer may use, as numbers |
+| `udpPorts` | the UDP ports that peer may use, as numbers |
+
+The nineteen namespaces added on 2026-12-15 admit only what the cluster calls them for:
+
+| Namespace | Ingress allows |
+|---|---|
+| `ashudev`, `ashuvidz` | Traefik on the nginx container's 8080. |
+| `backup` | nothing; the restic and verifier jobs accept no connection. |
+| `dashy` | Traefik on 8080. |
+| `default` | nothing; the provisioner has no Service and accepts no connection. |
+| `docs` | Traefik on 8080; the builder job accepts nothing. |
+| `gpu-operator` | Prometheus on the operator's 8080 and the DCGM exporter's 9400; the NFD pods coordinate through the API server. |
+| `koillection` | Traefik on 80. |
+| `kube-node-lease`, `kube-public` | nothing; no pod runs there today and the floor is ready for one. |
+| `kube-system` | per pod: CoreDNS on 53 TCP and UDP from every pod in every namespace, and Prometheus on 9153; metrics-server on 10250 from the three control-plane nodes' flannel addresses (`10.42.2.0`, `10.42.3.0`, `10.42.4.0`), the SNAT source a node-originated Service call has; Traefik on its public entry points (8000, 8443, 25565, 22000 TCP and UDP, 21027 UDP) from any source and on 9100 from Prometheus; `svclb-traefik` on its six hostPorts from any source. |
+| `minecraft` | Traefik on 25565 and Prometheus on the mc-monitor sidecar's 8080. |
+| `monitoring` | per pod: Traefik to Prometheus (9090), Grafana (3000) and Loki (3100); Prometheus to Grafana (3000), Loki (3100), Fluent Bit (2020), kube-state-metrics (8080), and the exporters (9115, 49090, 9617, 9100, 9902); Grafana to Prometheus, Loki and the alert relay (8080); Fluent Bit to Loki (3100); Loki to its own 3100, 7946 TCP/UDP, 9095 and 9096. Every exporter therefore admits only Prometheus; the alert relay admits only Grafana. |
+| `n8n` | Traefik and Prometheus on 5678. |
+| `news` | Traefik on 80. |
+| `renovate` | nothing; both CronJobs accept no connection. |
+| `syncthing` | Traefik on 8384 (web UI), 22000 TCP (sync), and 22000 and 21027 UDP (sync and discovery). |
+| `system-upgrade` | nothing; the controller and its Jobs accept no connection. |
+| `thelounge` | Traefik on 9000. |
 
 Application consumers in another namespace name that namespace and no pod, because their pod labels come
 from upstream charts and move on upgrade. Inside `media-stack` every caller names its own pod, because
@@ -101,12 +126,12 @@ hold far more than one workload. The two relay pods are the exception to the nam
 application consumers because they are the only ones that reach the board directly instead of through
 Traefik, and because a label on a per-run CronJob pod is the only handle the policy has on it.
 
-The egress side is the same file, under `egress:`, and the same three peer shapes. Two keys are its
-own: a `cidr` may be any range (the internet is one, so the ingress side's `/32`-only rule does not
-apply), and a `cidr` peer takes `except` — the ranges inside it to refuse, which is how "the internet
-but not the cluster and not the LAN" is written. `ports` are TCP and `udpPorts` are UDP; a peer that
-names neither opens every port, which the internet rule and the two cluster-wide readers (Traefik and
-Prometheus) use.
+The egress side is the same file, under `egress:`, and the same namespace, podSelector and cidr
+shapes. Its own keys are: a `cidr` may be any range (the internet is one, so the ingress side's
+`/32`-only rule does not apply), and a `cidr` peer takes `except` — the ranges inside it to refuse,
+which is how "the internet but not the cluster and not the LAN" is written. `ports` are TCP and
+`udpPorts` are UDP; a peer that names neither opens every port, which the internet rule and the two
+cluster-wide readers (Traefik and Prometheus) use.
 
 `egress.allow[].to[]` takes:
 
@@ -220,7 +245,9 @@ refused: DENIED   # nc -z from 10.42.2.66, the next pod in the same /24
 
 So an `ipBlock` peer is translated, and the floor drops what it does not name. The `/32` the
 template enforces is this chart's own rule, not an engine limit: the second pod, in the target's own
-`/24`, was refused, and that is exactly the reach a wider block would hand out.
+`/24`, was refused, and that is exactly the reach a wider block would hand out. The one broader shape
+is `allSources`, which renders `0.0.0.0/0` explicitly and is reserved for Traefik's public entry
+points and its ServiceLB pods; `cidr` itself still refuses every range.
 
 ## The checks, for the next namespace
 

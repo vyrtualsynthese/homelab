@@ -110,12 +110,13 @@ class SecurityValuesTests(unittest.TestCase):
         for values_file in sorted((CHART / "values").glob("*.yaml")):
             with self.subTest(values_file=values_file.name):
                 values = yaml.safe_load(values_file.read_text()) or {}
+                self.assertTrue(values.get("defaultDeny"), "missing the ingress floor")
+                self.assertTrue((values.get("egress") or {}).get("defaultDeny"),
+                                "missing the egress floor")
                 names = {d["metadata"]["name"] for d in render(values_file, values_file.stem)
                          if d["kind"] == "NetworkPolicy"}
-                if values.get("defaultDeny"):
-                    self.assertIn("default-deny-ingress", names)
-                if (values.get("egress") or {}).get("defaultDeny"):
-                    self.assertIn("default-deny-egress", names)
+                self.assertIn("default-deny-ingress", names)
+                self.assertIn("default-deny-egress", names)
 
 
 class PeerShapeTests(unittest.TestCase):
@@ -167,3 +168,77 @@ class PeerShapeTests(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError) as caught:
             render(path, "probe")
         self.assertIn("one address", caught.exception.stderr)
+
+    def test_an_all_namespaces_peer_renders_the_cluster_wide_selector_and_udp(self):
+        path = self.render_values({
+            "defaultDeny": True,
+            "accept": [{
+                "name": "dns",
+                "podSelector": {"k8s-app": "kube-dns"},
+                "from": [{"allNamespaces": True, "ports": [53], "udpPorts": [53]}],
+            }],
+        })
+        ingress = policy(render(path, "kube-system"), "allow-dns")["spec"]["ingress"]
+        self.assertEqual(ingress, [{
+            "from": [{"namespaceSelector": {}}],
+            "ports": [
+                {"protocol": "TCP", "port": 53},
+                {"protocol": "UDP", "port": 53},
+            ],
+        }])
+
+    def test_an_all_sources_peer_renders_the_public_ipblock_and_udp(self):
+        path = self.render_values({
+            "defaultDeny": True,
+            "accept": [{
+                "name": "entry",
+                "podSelector": {"app.kubernetes.io/name": "traefik"},
+                "from": [{"allSources": True, "ports": [443], "udpPorts": [53]}],
+            }],
+        })
+        ingress = policy(render(path, "kube-system"), "allow-entry")["spec"]["ingress"]
+        self.assertEqual(ingress, [{
+            "from": [{"ipBlock": {"cidr": "0.0.0.0/0"}}],
+            "ports": [
+                {"protocol": "TCP", "port": 443},
+                {"protocol": "UDP", "port": 53},
+            ],
+        }])
+
+    def test_all_namespaces_and_all_sources_name_no_other_shape(self):
+        cases = [
+            {"allNamespaces": True, "namespace": "monitoring", "ports": [53]},
+            {"allNamespaces": True, "allSources": True, "ports": [53]},
+            {"allSources": True, "cidr": "192.0.2.10/32", "ports": [80]},
+            {"allSources": True, "podSelector": {"app": "x"}, "ports": [80]},
+        ]
+        for peer in cases:
+            with self.subTest(peer=peer):
+                path = self.render_values({
+                    "defaultDeny": True,
+                    "accept": [{
+                        "name": "probe",
+                        "podSelector": {"app.kubernetes.io/name": "probe"},
+                        "from": [peer],
+                    }],
+                })
+                with self.assertRaises(subprocess.CalledProcessError):
+                    render(path, "probe")
+
+    def test_the_public_servers_admit_udp_only_on_their_public_ports(self):
+        docs = render(CHART / "values/kube-system.yaml", "kube-system")
+        coredns = policy(docs, "allow-coredns")["spec"]["ingress"]
+        self.assertIn(
+            {"namespaceSelector": {}},
+            [peer for rule in coredns for peer in rule["from"]],
+        )
+        traefik = policy(docs, "allow-traefik")["spec"]["ingress"]
+        public = next(rule for rule in traefik if any("ipBlock" in p for p in rule["from"]))
+        self.assertEqual(public["from"], [{"ipBlock": {"cidr": "0.0.0.0/0"}}])
+        self.assertIn({"protocol": "UDP", "port": 21027}, public["ports"])
+        self.assertNotIn({"protocol": "TCP", "port": 9100}, public["ports"])
+        metrics = policy(docs, "allow-metrics-server")["spec"]["ingress"]
+        self.assertTrue(all(
+            peer.get("ipBlock", {}).get("cidr", "").endswith(".0/32")
+            for rule in metrics for peer in rule["from"]
+        ))

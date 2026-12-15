@@ -156,30 +156,28 @@ gate, then `lan-only` alone with the reason written next to it. Per-app detail i
 ## Pod to pod, inside the cluster
 
 Nothing above applies between two pods: Traefik is not involved, no middleware runs, and any Service is
-reachable by name from any namespace unless a `NetworkPolicy` says otherwise. The ingress floor exists
-in five namespaces — `vikunja`, `filebrowser`, `databases` and `media-stack`, all since 2026-11-26, and
-`security` since 2026-12-10 — so inbound traffic to the other namespaces, including the API server,
-authentik and the CrowdSec LAPI, is still flat there and card #1618 is the one that will fence it.
-
-**Egress is fenced in the nineteen namespaces that had no NetworkPolicy at all on 2026-12-15.**
-Those — the application namespaces `ashudev`, `ashuvidz`, `dashy`, `koillection`, `minecraft`, `n8n`,
-`news`, `syncthing` and `thelounge`, plus `monitoring`, `kube-system`, `gpu-operator`, `backup`,
-`system-upgrade`, `default`, `docs`, `renovate`, `kube-node-lease` and `kube-public` — received a
-`default-deny-egress` with one allow per workload and the chart-owned DNS allow, without an ingress
-floor yet (card #1671). `authentik` already carries its own chart-defined ingress and egress policy;
-`argocd` keeps its chart-defined ingress-only policies and has no egress fence from this chart.
+reachable by name from any namespace unless a `NetworkPolicy` says otherwise. Both fences cover all
+twenty-four workload namespaces: the first five — `vikunja`, `filebrowser`, `databases` and
+`media-stack` since 2026-11-26, `security` since 2026-12-10 — and the nineteen that had no policy at
+all, which took their egress fence from card #1671 and their ingress floor from card #1618 on
+2026-12-15. Those are the application namespaces `ashudev`, `ashuvidz`, `dashy`, `koillection`,
+`minecraft`, `n8n`, `news`, `syncthing` and `thelounge`, plus `monitoring`, `kube-system`,
+`gpu-operator`, `backup`, `system-upgrade`, `default`, `docs`, `renovate`, `kube-node-lease` and
+`kube-public`. `authentik` already carries its own chart-defined ingress and egress policy; `argocd`
+keeps its chart-defined ingress-only policies and has no egress fence from this chart.
 
 `cluster/helm/platform/network-policy` holds both fences for its twenty-four namespaces: a
 `default-deny-ingress` that selects every pod of a namespace and one `allow-<consumer>` per caller that
 opens exactly the port it uses, plus the egress floor and one `allow-egress-<name>` per pod that needs
 to leave. Each namespace has its own Application and values file, so a rollout and a rollback are one
-namespace wide. The five early ingress floors were read from their charts — `media-stack` measured
+namespace wide. The first five ingress floors were read from their charts — `media-stack` measured
 from its running applications on 2026-11-26, because its twenty-one pods call each other on addresses
 stored in the applications' own databases rather than in git — and `security` was measured from its
-five running pods on 2026-12-10.
-It is the namespace where a missing allow is silent: its AppSec listener on `7422` is called by
-Traefik alone and that plugin is fail-open, so a floor without the Traefik peer leaves the WAF
-inspecting nothing while every route still answers.
+five running pods on 2026-12-10. The nineteen new ingress floors follow the same shape: Traefik
+reaches the routed web ports, Prometheus reaches the annotated scrape ports, `kube-system` keeps DNS
+open to every pod on 53 TCP and UDP and its public entry points open, and a namespace for a workload
+with no listener (`backup`, `renovate`, `system-upgrade`, `default`, `kube-node-lease`, `kube-public`)
+admits nothing at all. The chart's README holds the per-namespace matrix and the probe.
 
 The egress side names its outbound destinations in the same values file: the chart renders
 `default-deny-egress`, one `allow-egress-<name>` per pod that needs to leave, and one namespace-wide

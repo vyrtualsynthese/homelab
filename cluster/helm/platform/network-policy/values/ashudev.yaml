@@ -3,6 +3,18 @@
 # The nginx container serves local files; git-sync clones and refreshes the
 # content from github.com over HTTPS. They share one pod, so the pod's egress
 # is the 443 the sidecar needs, short of the cluster and the LAN.
+# Ingress floor: the public site answers Traefik alone on its nginx port.
+defaultDeny: true
+accept:
+  - name: nginx
+    podSelector:
+      app.kubernetes.io/name: nginx
+    from:
+      - namespace: kube-system
+        podSelector:
+          app.kubernetes.io/name: traefik
+        ports: [8080]
+
 egress:
   defaultDeny: true
   allow:

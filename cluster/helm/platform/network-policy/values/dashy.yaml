@@ -4,6 +4,18 @@
 # `faviconApi` is local; the icon URLs in the configuration are fetched by the
 # visitor's browser, not by this pod. The pod initiates nothing, so it keeps
 # DNS alone.
+# Ingress floor: the start page answers Traefik alone on its web port.
+defaultDeny: true
+accept:
+  - name: dashy
+    podSelector:
+      app.kubernetes.io/name: dashy
+    from:
+      - namespace: kube-system
+        podSelector:
+          app.kubernetes.io/name: traefik
+        ports: [8080]
+
 egress:
   defaultDeny: true
   allow: []

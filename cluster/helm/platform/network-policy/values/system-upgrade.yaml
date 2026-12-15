@@ -4,6 +4,10 @@
 # fetches the release channel from update.k3s.io; the privileged Jobs it
 # creates download the k3s release and run kubectl. Both shapes need the API
 # server and HTTPS 443 on the internet, short of the cluster and the LAN.
+# Ingress floor: the controller and its per-node Jobs accept nothing inbound.
+defaultDeny: true
+accept: []
+
 egress:
   defaultDeny: true
   allow:

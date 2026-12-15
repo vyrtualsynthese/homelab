@@ -4,6 +4,11 @@
 # API server is its only outbound peer; helper pods it starts need nothing but
 # DNS. The Service is 10.43.0.1:443 and its endpoints are the three
 # control-plane nodes on 6443; the peer names both shapes.
+# Ingress floor: the local-path provisioner has no Service and accepts nothing;
+# helper pods it starts keep the same floor.
+defaultDeny: true
+accept: []
+
 egress:
   defaultDeny: true
   allow:

@@ -14,6 +14,130 @@
 # memberlist and gRPC endpoint. Mktxp speaks RouterOS to the two switches and
 # pihole-exporter reads the two Pi-holes on 443. Node-exporter, smartctl and
 # snapraid-exporter initiate nothing.
+# Ingress floor, per pod. The namespace is the scrape hub, so its exporters
+# admit the Prometheus pod; Traefik fronts Grafana, Loki and Prometheus; Grafana
+# calls Prometheus, Loki and the alert relay; Fluent Bit ships to Loki; and
+# Loki's single binary keeps its own memberlist and gRPC ports.
+defaultDeny: true
+accept:
+  - name: prometheus-server
+    podSelector:
+      app.kubernetes.io/name: prometheus
+      app.kubernetes.io/component: server
+    from:
+      - namespace: kube-system
+        podSelector:
+          app.kubernetes.io/name: traefik
+        ports: [9090]
+      - podSelector:
+          app.kubernetes.io/name: grafana
+        ports: [9090]
+  - name: grafana
+    podSelector:
+      app.kubernetes.io/name: grafana
+    from:
+      - namespace: kube-system
+        podSelector:
+          app.kubernetes.io/name: traefik
+        ports: [3000]
+      - podSelector:
+          app.kubernetes.io/name: prometheus
+          app.kubernetes.io/component: server
+        ports: [3000]
+  - name: loki
+    podSelector:
+      app.kubernetes.io/name: loki
+    from:
+      - namespace: kube-system
+        podSelector:
+          app.kubernetes.io/name: traefik
+        ports: [3100]
+      - podSelector:
+          app.kubernetes.io/name: prometheus
+          app.kubernetes.io/component: server
+        ports: [3100]
+      - podSelector:
+          app.kubernetes.io/name: grafana
+        ports: [3100]
+      - podSelector:
+          app.kubernetes.io/name: fluent-bit
+        ports: [3100]
+      - podSelector:
+          app.kubernetes.io/name: loki
+        ports: [3100, 7946, 9095, 9096]
+        udpPorts: [7946]
+  - name: alert-relay
+    podSelector:
+      app.kubernetes.io/name: alert-relay
+    from:
+      - podSelector:
+          app.kubernetes.io/name: grafana
+        ports: [8080]
+  - name: blackbox-exporter
+    podSelector:
+      app.kubernetes.io/name: blackbox
+    from:
+      - podSelector:
+          app.kubernetes.io/name: prometheus
+          app.kubernetes.io/component: server
+        ports: [9115]
+  - name: fluent-bit
+    podSelector:
+      app.kubernetes.io/name: fluent-bit
+    from:
+      - podSelector:
+          app.kubernetes.io/name: prometheus
+          app.kubernetes.io/component: server
+        ports: [2020]
+  - name: mktxp
+    podSelector:
+      app.kubernetes.io/name: mktxp
+    from:
+      - podSelector:
+          app.kubernetes.io/name: prometheus
+          app.kubernetes.io/component: server
+        ports: [49090]
+  - name: pihole-exporter
+    podSelector:
+      app.kubernetes.io/name: pihole-exporter
+    from:
+      - podSelector:
+          app.kubernetes.io/name: prometheus
+          app.kubernetes.io/component: server
+        ports: [9617]
+  - name: prometheus-node-exporter
+    podSelector:
+      app.kubernetes.io/name: prometheus-node-exporter
+    from:
+      - podSelector:
+          app.kubernetes.io/name: prometheus
+          app.kubernetes.io/component: server
+        ports: [9100]
+  - name: prometheus-smartctl
+    podSelector:
+      app.kubernetes.io/name: prometheus-smartctl
+    from:
+      - podSelector:
+          app.kubernetes.io/name: prometheus
+          app.kubernetes.io/component: server
+        ports: [9902]
+  - name: prometheus-kube-state-metrics
+    podSelector:
+      app.kubernetes.io/name: kube-state-metrics
+    from:
+      - podSelector:
+          app.kubernetes.io/name: prometheus
+          app.kubernetes.io/component: server
+        ports: [8080]
+  - name: snapraid-exporter
+    podSelector:
+      app.kubernetes.io/name: snapraid-exporter
+    from:
+      - podSelector:
+          app.kubernetes.io/name: prometheus
+          app.kubernetes.io/component: server
+        ports: [9100]
+
 egress:
   defaultDeny: true
   allow:

@@ -14,6 +14,63 @@
 #                    containers DNAT the LoadBalancer to
 #   traefik-nfs      the API server and the NFS server it provisions for
 #   provider-canary  the API server for its kubectl patch
+# Ingress floor, per pod:
+#
+#   coredns          every pod's DNS on 53/TCP and 53/UDP, plus Prometheus for
+#                    its 9153 metrics
+#   metrics-server   the kube-apiserver on the three control-plane nodes: a
+#                    node-originated Service packet is SNAT-ed by kube-proxy to
+#                    that node's flannel address (its podCIDR's .0), the same
+#                    shape the LAPI's host bouncer peer uses
+#   traefik          the public entry points from any source (web 8000,
+#                    websecure 8443, Minecraft TCP 25565, Syncthing TCP 22000,
+#                    Syncthing UDP 22000 and 21027), and Prometheus on 9100
+#   svclb-traefik    every source on its six hostPorts, because klipper-lb
+#                    forwards the node's public ports to Traefik
+defaultDeny: true
+accept:
+  - name: coredns
+    podSelector:
+      k8s-app: kube-dns
+    from:
+      - allNamespaces: true
+        ports: [53]
+        udpPorts: [53]
+      - namespace: monitoring
+        podSelector:
+          app.kubernetes.io/name: prometheus
+          app.kubernetes.io/component: server
+        ports: [9153]
+  - name: metrics-server
+    podSelector:
+      k8s-app: metrics-server
+    from:
+      - cidr: 10.42.2.0/32
+        ports: [10250]
+      - cidr: 10.42.3.0/32
+        ports: [10250]
+      - cidr: 10.42.4.0/32
+        ports: [10250]
+  - name: traefik
+    podSelector:
+      app.kubernetes.io/name: traefik
+    from:
+      - allSources: true
+        ports: [8000, 8443, 25565, 22000]
+        udpPorts: [22000, 21027]
+      - namespace: monitoring
+        podSelector:
+          app.kubernetes.io/name: prometheus
+          app.kubernetes.io/component: server
+        ports: [9100]
+  - name: svclb-traefik
+    podSelector:
+      svccontroller.k3s.cattle.io/svcname: traefik
+    from:
+      - allSources: true
+        ports: [80, 443, 25565, 22000]
+        udpPorts: [21027, 22000]
+
 egress:
   defaultDeny: true
   allow:

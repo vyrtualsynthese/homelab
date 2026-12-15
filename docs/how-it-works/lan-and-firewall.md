@@ -167,8 +167,8 @@ node-exporter's 9100 and Docker's metrics endpoint on 9323, both scraped from `n
 the rule is missing — the target stops answering and nothing on the host errors.
 
 **Traffic between pods.** It is forwarded by the CNI, not addressed to the host, so no `ufw` rule
-touches it. What fences it is a `NetworkPolicy`: this chart gives five namespaces an ingress floor
-and twenty-four an egress fence, while `authentik` and `argocd` keep the policies their own charts
+touches it. What fences it is a `NetworkPolicy`: this chart gives twenty-four namespaces both an
+ingress floor and an egress fence, while `authentik` and `argocd` keep the policies their own charts
 render (only `argocd` has no egress fence); [network.md](network.md#pod-to-pod-inside-the-cluster)
 owns that arrangement. This is also why
 `routed` is `allow`: the same default that lets a pod reach the internet is what keeps a `ufw` rule
