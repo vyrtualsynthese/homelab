@@ -3,7 +3,7 @@
     "annotations": {
       "list": []
     },
-    "description": "The security posture and the traffic in one screen: the danger state, active bans, who is being refused, sign-in outcomes, the host firewall's blocks, and the counts that should not move. The CrowdSec row reads the detector itself: decisions, alerts and bucket overflows, parser and node hits, LAPI callers, heartbeat and CAPI pull age, and the AppSec component on the authentik host. Created 2026-11-25 and exported to cluster/helm/monitoring/grafana/export/security/.",
+    "description": "The security posture and the traffic in one screen: the danger state, active bans, who is being refused, sign-in outcomes, the host firewall's blocks, and the counts that should not move. The CrowdSec row reads the detector itself: decisions, alerts and bucket overflows, parser and node hits, LAPI callers, heartbeat and CAPI pull age, and the AppSec component on the authentik host. The CrowdSec detail row carries the web UI's per-alert and per-decision view: active decisions by scenario and country, top countries and cities in 24 h, and the recent addresses and actions. Created 2026-11-25 and exported to cluster/helm/monitoring/grafana/export/security/.",
     "editable": true,
     "graphTooltip": 1,
     "id": 4427143415230464,
@@ -466,7 +466,7 @@
           "h": 1,
           "w": 24,
           "x": 0,
-          "y": 24
+          "y": 42
         },
         "id": 501,
         "panels": [],
@@ -505,7 +505,7 @@
           "h": 8,
           "w": 12,
           "x": 0,
-          "y": 25
+          "y": 43
         },
         "id": 4,
         "options": {
@@ -586,7 +586,7 @@
           "h": 8,
           "w": 12,
           "x": 12,
-          "y": 25
+          "y": 43
         },
         "id": 5,
         "options": {
@@ -620,7 +620,7 @@
           "h": 1,
           "w": 24,
           "x": 0,
-          "y": 33
+          "y": 51
         },
         "id": 502,
         "panels": [],
@@ -656,7 +656,7 @@
           "h": 9,
           "w": 12,
           "x": 0,
-          "y": 34
+          "y": 52
         },
         "id": 6,
         "options": {
@@ -723,7 +723,7 @@
           "h": 9,
           "w": 12,
           "x": 12,
-          "y": 34
+          "y": 52
         },
         "id": 8,
         "options": {
@@ -767,7 +767,7 @@
           "h": 1,
           "w": 24,
           "x": 0,
-          "y": 43
+          "y": 61
         },
         "id": 503,
         "panels": [],
@@ -815,7 +815,7 @@
           "h": 9,
           "w": 12,
           "x": 0,
-          "y": 44
+          "y": 62
         },
         "id": 7,
         "options": {
@@ -881,7 +881,7 @@
           "h": 9,
           "w": 12,
           "x": 12,
-          "y": 44
+          "y": 62
         },
         "id": 9,
         "options": {
@@ -1462,7 +1462,304 @@
           "h": 1,
           "w": 24,
           "x": 0,
-          "y": 53
+          "y": 24
+        },
+        "id": 506,
+        "panels": [],
+        "title": "CrowdSec detail",
+        "type": "row"
+      },
+      {
+        "datasource": {
+          "type": "prometheus",
+          "uid": "PBFA97CFB590B2093"
+        },
+        "description": "Active local decisions \u2014 a ban this installation made \u2014 split by scenario, origin and the source country GeoLite2 gives the address. The shared CAPI blocklist is the panel above; this one is what a person acts on. Empty means no local ban is in force. The address list and the runbook are in the recent table below and in the CrowdSec runbook (docs/runbooks/crowdsec.md).",
+        "fieldConfig": {
+          "defaults": {
+            "custom": {
+              "align": "auto"
+            },
+            "decimals": 0,
+            "unit": "short"
+          },
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Value"
+              },
+              "properties": [
+                {
+                  "id": "displayName",
+                  "value": "decisions"
+                }
+              ]
+            }
+          ]
+        },
+        "gridPos": {
+          "h": 8,
+          "w": 8,
+          "x": 0,
+          "y": 25
+        },
+        "id": 17,
+        "options": {
+          "cellHeight": "sm",
+          "showHeader": true,
+          "sortBy": [
+            {
+              "desc": true,
+              "displayName": "decisions"
+            }
+          ]
+        },
+        "targets": [
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "PBFA97CFB590B2093"
+            },
+            "expr": "label_replace(sum by (scenario, origin, country) (homelab_crowdsec_local_decisions_active), \"scenario\", \"$1\", \"scenario\", \"crowdsecurity/(.*)\")",
+            "format": "table",
+            "instant": true,
+            "range": false,
+            "refId": "A"
+          }
+        ],
+        "title": "Which scenarios and countries are banned now?",
+        "transformations": [
+          {
+            "id": "organize",
+            "options": {
+              "excludeByName": {
+                "Time": true
+              }
+            }
+          }
+        ],
+        "type": "table"
+      },
+      {
+        "datasource": {
+          "type": "prometheus",
+          "uid": "PBFA97CFB590B2093"
+        },
+        "description": "Local alerts in the last 24 hours, by source country from the GeoLite2 city database. `unknown` is an address the database could not place. The country is a bounded label; the city lives in Loki because it is not bounded.",
+        "fieldConfig": {
+          "defaults": {
+            "custom": {
+              "align": "auto"
+            },
+            "decimals": 0,
+            "unit": "short"
+          },
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Value"
+              },
+              "properties": [
+                {
+                  "id": "displayName",
+                  "value": "alerts"
+                }
+              ]
+            }
+          ]
+        },
+        "gridPos": {
+          "h": 8,
+          "w": 8,
+          "x": 8,
+          "y": 25
+        },
+        "id": 18,
+        "options": {
+          "cellHeight": "sm",
+          "showHeader": true,
+          "sortBy": [
+            {
+              "desc": true,
+              "displayName": "alerts"
+            }
+          ]
+        },
+        "targets": [
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "PBFA97CFB590B2093"
+            },
+            "expr": "topk(10, sum by (country) (homelab_crowdsec_local_alerts_24h))",
+            "format": "table",
+            "instant": true,
+            "range": false,
+            "refId": "A"
+          }
+        ],
+        "title": "Which countries sent alerts in the last 24 h?",
+        "transformations": [
+          {
+            "id": "organize",
+            "options": {
+              "excludeByName": {
+                "Time": true
+              }
+            }
+          }
+        ],
+        "type": "table"
+      },
+      {
+        "datasource": {
+          "type": "loki",
+          "uid": "P8E80F9AEF21F6940"
+        },
+        "description": "Local alerts in the last 24 hours, by source city, read from the security exporter's JSON lines in the gated Loki store because a city is an unbounded label and must not enter Prometheus. Addresses GeoLite2 could not place are left out here; the table below still names them. Counts are one per alert the exporter logged.",
+        "fieldConfig": {
+          "defaults": {
+            "custom": {
+              "align": "auto"
+            },
+            "decimals": 0,
+            "unit": "short"
+          },
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Value"
+              },
+              "properties": [
+                {
+                  "id": "displayName",
+                  "value": "alerts"
+                }
+              ]
+            }
+          ]
+        },
+        "gridPos": {
+          "h": 8,
+          "w": 8,
+          "x": 16,
+          "y": 25
+        },
+        "id": 19,
+        "options": {
+          "cellHeight": "sm",
+          "showHeader": true,
+          "sortBy": [
+            {
+              "desc": true,
+              "displayName": "alerts"
+            }
+          ]
+        },
+        "targets": [
+          {
+            "datasource": {
+              "type": "loki",
+              "uid": "P8E80F9AEF21F6940"
+            },
+            "expr": "topk(10, sum by (city) (count_over_time({namespace=\"security\", container=\"security-exporter\"} | json | event=\"alert\" | city != \"unknown\" [24h])))",
+            "instant": true,
+            "range": false,
+            "refId": "A"
+          }
+        ],
+        "title": "Which cities sent alerts in the last 24 h?",
+        "transformations": [
+          {
+            "id": "organize",
+            "options": {
+              "excludeByName": {
+                "Time": true
+              }
+            }
+          }
+        ],
+        "type": "table"
+      },
+      {
+        "datasource": {
+          "type": "loki",
+          "uid": "P8E80F9AEF21F6940"
+        },
+        "description": "Recent local alerts and the decisions they produced, with the source address, scenario, country, city and action. The exporter emits one JSON line per alert and per active decision; the addresses and cities live here rather than in Prometheus labels because Prometheus answers unauthenticated on the LAN and Loki is gated. Read `cscli alerts list` / `cscli decisions list` in the CrowdSec runbook for the same records; an empty table means no local alert or decision was logged yet.",
+        "fieldConfig": {
+          "defaults": {},
+          "overrides": []
+        },
+        "gridPos": {
+          "h": 9,
+          "w": 24,
+          "x": 0,
+          "y": 33
+        },
+        "id": 20,
+        "options": {
+          "cellHeight": "sm",
+          "showHeader": true,
+          "sortBy": [
+            {
+              "desc": true,
+              "displayName": "when"
+            }
+          ]
+        },
+        "targets": [
+          {
+            "datasource": {
+              "type": "loki",
+              "uid": "P8E80F9AEF21F6940"
+            },
+            "expr": "{namespace=\"security\", container=\"security-exporter\"} | json | event=~\"alert|decision\"",
+            "instant": true,
+            "range": false,
+            "refId": "A"
+          }
+        ],
+        "title": "What did local alerts and decisions do recently?",
+        "transformations": [
+          {
+            "id": "extractFields",
+            "options": {
+              "format": "json",
+              "replace": true,
+              "source": "Line"
+            }
+          },
+          {
+            "id": "organize",
+            "options": {
+              "excludeByName": {
+                "Line": true,
+                "Time": true,
+                "event": true,
+                "id": true,
+                "labelTypes": true,
+                "labels": true,
+                "tsNs": true
+              },
+              "renameByName": {
+                "when": "when"
+              }
+            }
+          }
+        ],
+        "type": "table"
+      },
+      {
+        "collapsed": false,
+        "gridPos": {
+          "h": 1,
+          "w": 24,
+          "x": 0,
+          "y": 71
         },
         "id": 505,
         "panels": [],
@@ -1489,7 +1786,7 @@
           "h": 6,
           "w": 8,
           "x": 0,
-          "y": 54
+          "y": 72
         },
         "id": 16,
         "options": {
@@ -1554,7 +1851,7 @@
     "timezone": "browser",
     "title": "Homelab \u00b7 Security",
     "uid": "homelab-security",
-    "version": 24
+    "version": 25
   },
   "folderUid": "homelab",
   "overwrite": true

@@ -10,3 +10,14 @@ data:
   # python image plus this ConfigMap is the whole build.
   exporter.py: |
 {{ .Files.Get "files/exporter.py" | indent 4 }}
+  # The pure-Python maxminddb reader (Apache-2.0) that turns an alert's address
+  # into a city. It is vendored beside the exporter because the chart ships code
+  # in this ConfigMap and the pod has no egress to fetch a package. The keys are
+  # flat (ConfigMap keys cannot hold a slash); the Deployment's volume items map
+  # them back to maxminddb/*.py and the dist-info path importlib.metadata reads.
+{{- range $path, $_ := .Files.Glob "files/maxminddb/*.py" }}
+  maxminddb-{{ base $path }}: |
+{{ $.Files.Get $path | indent 4 }}
+{{- end }}
+  maxminddb-METADATA: |
+{{ .Files.Get "files/maxminddb/METADATA" | indent 4 }}

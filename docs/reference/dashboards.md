@@ -8,8 +8,8 @@
 >
 > **Sources** `cluster/helm/monitoring/grafana/export/traefik/` and `cluster/helm/monitoring/grafana/export/security/`,
 > the two snapshots in git and nothing that applies them; the live Grafana instance and its Prometheus
-> and Loki datasources, read through the HTTP API on 2026-11-21, 2026-11-25, 2026-12-10 and
-> 2026-12-11.
+> and Loki datasources, read through the HTTP API on 2026-11-21, 2026-11-25, 2026-12-10,
+> 2026-12-11 and 2026-12-15.
 
 ## Dashboards
 
@@ -31,7 +31,7 @@ screen:
 | Cloud | `cloud-services` | 6 | Internet-facing side: endpoints answering, DNS checks passing, days to the earliest certificate, per-probe success and latency, every check in one table |
 | Homelab · Backups | `homelab-backups` | 7 | Backup health: stream age, repository size, snapshot count, each server's etcd upload age, the second copy's age, estimated monthly cost, failed jobs |
 | Homelab · Traefik | `homelab-traefik` | 14 + rows | The router in front of everything: traffic by router and by entry point, status classes, p95/p99, 5xx share, bytes and open connections by entry point, failed and slow requests from the access log, the certificate store, config reloads, the CrowdSec plugin's load failures, scrape health |
-| Homelab · Security | `homelab-security` | 16 | Danger state, bans, posture; the CrowdSec detector's own decisions, alerts, hits, LAPI callers, heartbeats and WAF; the CAPI guard on the LAN; volume, rejected share, top addresses, sign-in outcomes, host blocks |
+| Homelab · Security | `homelab-security` | 20 | Danger state, bans, posture; the CrowdSec detector's own decisions, alerts, hits, LAPI callers, heartbeats and WAF; the CrowdSec detail row (bans by scenario and country, top countries and cities in 24 h, recent addresses and actions); the CAPI guard on the LAN; volume, rejected share, top addresses, sign-in outcomes, host blocks |
 
 On 2026-12-10 the watched screens were brought back to the skill's panel budget: Health reads as
 three labelled rows (needs attention, workloads, capacity and logs) with three panels each, Showcase is
@@ -203,8 +203,8 @@ exported to `cluster/helm/monitoring/grafana/export/traefik/` on 2026-11-21, and
 `cluster/helm/monitoring/grafana/export/security/` on 2026-11-25: each `dashboard.json` is a
 ready-to-post API body and each `rules.json` the rules as the API returns them. Both dashboards were
 re-exported after the second 2026-12-10 pass, and the security one again on 2026-12-11 when the
-CrowdSec row was added and on 2026-12-12 with the CAPI guard, so the copies at versions 18 and 24
-match the database. They are a snapshot to
+CrowdSec row was added, on 2026-12-12 with the CAPI guard and on 2026-12-15 with the CrowdSec detail
+row, so the copies at versions 18 and 25 match the database. They are a snapshot to
 read in a pull request and to restore after a wipe. Nothing applies either copy, no
 sidecar or configmap reads them, and editing them changes nothing in Grafana — the database stays
 authoritative for every dashboard and every rule, including these.
@@ -231,11 +231,12 @@ nothing has one; the job's log names the stream that failed when the rule fires.
 ## Homelab · Security
 
 **Homelab · Security** was added on 2026-11-25 with the detection work, and it is the screen to open
-when the question is "is anything happening?" rather than "is anything broken?". Fifteen panels in
-five rows: the **danger state** and **bans active** in the top row, the **posture** counts beside
-them; then the **CrowdSec** row, added on 2026-12-11, which reads the detector itself; then requests
-per host over 24 h, the rejected share over time, the top refused addresses, sign-in outcomes by
-result, requests by host and status over 15 minutes, and the host firewall's `UFW BLOCK` lines.
+when the question is "is anything happening?" rather than "is anything broken?". Twenty panels in
+seven named rows: the **danger state** and **bans active** in the top row, the **posture** counts
+beside them; then the **CrowdSec** row, added on 2026-12-11, which reads the detector itself; then
+the **CrowdSec detail** row added on 2026-12-15 (below); then requests per host over 24 h, the
+rejected share over time, the top refused addresses, sign-in outcomes by result, requests by host and
+status over 15 minutes, the host firewall's `UFW BLOCK` lines, and the CAPI guard under its own row.
 The danger state is one expression, not six, because a Grafana target reads one datasource — the rejected
 share therefore comes from Traefik's own counters rather than the log, which is the same number in one
 query.
@@ -347,6 +348,24 @@ first *defined* operand rather than the first *true* one, so the `or` chain answ
 three bans were in force. And each term ends in `or vector(0)` so a family that has never been
 scraped reads `0` instead of emptying the sum; `delta` on a subquery rather than `increase`, because
 the decision count is a gauge.
+
+**The CrowdSec detail row** (2026-12-15) carries the per-alert and per-decision answers the retired
+web UI used to give. Four panels, one named row: *Which scenarios and countries are banned now?*
+reads `homelab_crowdsec_local_decisions_active` grouped by scenario, origin and country; *Which
+countries sent alerts in the last 24 h?* reads `homelab_crowdsec_local_alerts_24h` (the same
+GeoLite2 country, plus `unknown`); *Which cities sent alerts in the last 24 h?* and *What did local
+alerts and decisions do recently?* read the security exporter's JSON lines in the gated Loki store.
+The split is deliberate: Prometheus answers unauthenticated on the LAN, so a scenario, an origin and
+an ISO country code are labels while an address and a city are not. The exporter already holds the
+LAPI watcher credential; it reads the local alerts and active decisions from `/v1/alerts` for the
+same poll as the CAPI guard and emits each new alert and active decision once as a JSON line (with
+`cscli alerts list` / `cscli decisions list` as the truth). The city names come from the official
+`GeoLite2-City.mmdb` already in the pinned CrowdSec image, copied into the exporter's emptyDir by
+its `geoip-data` init container; a missing file leaves `city="unknown"` and never stops the posture
+and CAPI reads. A pod restart re-emits the 24-hour alerts, so a count from the Loki side can double
+until the old lines leave the 24 h window. No paging rule was added: the row is triage for a person,
+and the existing danger state, CAPI guard and WAF panels keep their expressions; the operator's
+undo and proofs are in [`runbooks/crowdsec.md`](../runbooks/crowdsec.md).
 
 **Top addresses refused shows who was *answered* 401–499, not who the bouncer dropped.** A dropped
 request never reaches Traefik and has no line in the access log, so an address that is banned and an

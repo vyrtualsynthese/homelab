@@ -156,3 +156,56 @@ class SecurityDashboardExportTests(unittest.TestCase):
         # that as calm.
         expression = self.panels["Danger state"]["targets"][0]["expr"]
         self.assertIn("absent(homelab_crowdsec_allowlist_items)", expression)
+
+    def test_the_detail_row_answers_the_web_ui_questions_before_it_retires(self):
+        # One named row carrying the four answers the card names: active
+        # decisions by scenario/origin/country, top countries and cities in
+        # 24 h, and the recent local alerts/decisions with their addresses.
+        rows = [p for p in self.dashboard["panels"]
+                if p.get("title") == "CrowdSec detail"]
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["type"], "row")
+        titles = (
+            "Which scenarios and countries are banned now?",
+            "Which countries sent alerts in the last 24 h?",
+            "Which cities sent alerts in the last 24 h?",
+            "What did local alerts and decisions do recently?",
+        )
+        for title in titles:
+            self.assertIn(title, self.panels)
+        for title in (
+            "Active decisions, by scenario and origin",
+            "CAPI guard",
+            "AppSec: the authentik host's WAF",
+        ):
+            self.assertIn(title, self.panels)
+
+    def test_prometheus_never_carries_the_address_or_the_city(self):
+        # Country, scenario and origin are bounded labels; the address and the
+        # city are not, and go only to the gated Loki store as JSON lines.
+        for title in (
+            "Which scenarios and countries are banned now?",
+            "Which countries sent alerts in the last 24 h?",
+        ):
+            target = self.panels[title]["targets"][0]
+            self.assertEqual(target["datasource"]["type"], "prometheus")
+            expr = target["expr"]
+            self.assertIn("homelab_crowdsec_local_", expr)
+            self.assertNotIn("ip", expr.lower().split("label_replace")[0])
+            self.assertNotIn("city", expr)
+            self.assertIn("country", expr)
+
+    def test_top_cities_and_the_recent_table_read_loki_json_lines(self):
+        cities = self.panels["Which cities sent alerts in the last 24 h?"]["targets"][0]
+        self.assertEqual(cities["datasource"]["type"], "loki")
+        self.assertIn('container="security-exporter"', cities["expr"])
+        self.assertIn('event="alert"', cities["expr"])
+        self.assertIn('city != "unknown"', cities["expr"])
+        recent = self.panels["What did local alerts and decisions do recently?"]
+        self.assertEqual(recent["type"], "table")
+        target = recent["targets"][0]
+        self.assertEqual(target["datasource"]["type"], "loki")
+        self.assertIn('container="security-exporter"', target["expr"])
+        self.assertIn('event=~"alert|decision"', target["expr"])
+        transform_ids = [t["id"] for t in recent.get("transformations", [])]
+        self.assertIn("extractFields", transform_ids)

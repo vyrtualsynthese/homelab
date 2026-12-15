@@ -73,6 +73,28 @@ securityExporter:
     secretKey: token
     saltKey: address-salt
 
+  # The city database behind the alert detail. The LAPI alert API carries the
+  # country and the coordinates but no city name, so the exporter reads the
+  # official GeoLite2-City database that the pinned CrowdSec image already ships
+  # at /staging/var/lib/crowdsec/data. An init container copies that one file
+  # into an emptyDir; no download, no egress change, and no dependency on the web
+  # UI image this dashboard is meant to retire. The reader is the vendored,
+  # pure-Python maxminddb package under files/maxminddb/ (Apache-2.0, see its
+  # LICENSE and METADATA there). A missing or unreadable file logs once and
+  # leaves city as "unknown"; it never stops the posture or CAPI reads.
+  geoip:
+    image:
+      repository: crowdsecurity/crowdsec
+      tag: "v1.8.3@sha256:37c8e8120838a18e1e27e1cd175764018143121972f3934ae801129fcc3c3c42"
+    database: GeoLite2-City.mmdb
+    mountPath: /geoip
+    resources:
+      requests:
+        cpu: 10m
+        memory: 32Mi
+      limits:
+        memory: 64Mi
+
   # The CAPI guard: how many active CAPI decisions overlap the centralized
   # allowlist `homelab-lan`, and how many entries the list holds. The list's own
   # values are the ranges compared, read live from the LAPI, so this file carries
@@ -97,8 +119,12 @@ securityExporter:
   # family, so an absent Secret is loud instead of a quiet guard.
   #
   # The trade the card states: a watcher is the narrowest credential that reads
-  # the allowlist, and it can also push alerts, so this pod issues only the three
-  # GET/POST calls the guard needs. The LAPI's TLS is off in its chart, as it is
+  # the allowlist, and it can also push alerts, so this pod issues only the five
+  # calls the guard and the detail row need: login, the CAPI alerts read, the
+  # allowlist read, and the two local-alert reads (last 24 h and active
+  # decisions). Those two return per-address alert detail too; the addresses
+  # and cities go only to the gated Loki store, and Prometheus gets bounded
+  # scenario/origin/country gauges. The LAPI's TLS is off in its chart, as it is
   # for the agents and bouncers, so the login crosses the cluster network in
   # cleartext — the same accepted trade as theirs.
   crowdsec:

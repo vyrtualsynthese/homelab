@@ -21,8 +21,9 @@ spec:
         # The code is a ConfigMap mounted as a volume: Kubernetes refreshes the
         # file inside the running pod, but Python read it once at start-up. Without
         # this checksum a code change updates the file and changes nothing until
-        # someone restarts the pod by hand.
-        checksum/config: {{ .Files.Get "files/exporter.py" | sha256sum }}
+        # someone restarts the pod by hand. The whole files/ tree is covered,
+        # including the vendored maxminddb reader.
+        checksum/config: {{ .Files.Glob "files/**" | toJson | sha256sum }}
         # The repo scrapes through annotations, so the pod carries its own port.
         prometheus.io/scrape: "true"
         prometheus.io/port: {{ .Values.securityExporter.service.port | quote }}
@@ -34,6 +35,38 @@ spec:
         runAsGroup: 10001
         seccompProfile:
           type: RuntimeDefault
+      initContainers:
+        # Copies one file from the pinned CrowdSec image, which already carries
+        # the official GeoLite2 city database in /staging. The image's file is
+        # root-owned, so this init step runs as root with no capability and no
+        # root filesystem write; the read-only scrape and LAPI reads stay under
+        # uid 10001. `|| true` is deliberate: a moved path in the image costs
+        # city names, never the posture and CAPI guard.
+        - name: geoip-data
+          image: "{{ .Values.securityExporter.geoip.image.repository }}:{{ .Values.securityExporter.geoip.image.tag }}"
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - |
+              if [ -f "/staging/var/lib/crowdsec/data/{{ .Values.securityExporter.geoip.database }}" ] && cp "/staging/var/lib/crowdsec/data/{{ .Values.securityExporter.geoip.database }}" "{{ .Values.securityExporter.geoip.mountPath }}/{{ .Values.securityExporter.geoip.database }}"; then
+                chmod 0644 "{{ .Values.securityExporter.geoip.mountPath }}/{{ .Values.securityExporter.geoip.database }}" || true
+              else
+                echo "{{ .Values.securityExporter.geoip.database }} not in the image; city names will read unknown" >&2
+              fi
+          resources:
+{{ toYaml .Values.securityExporter.geoip.resources | indent 12 }}
+          securityContext:
+            runAsUser: 0
+            runAsGroup: 0
+            runAsNonRoot: false
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: geoip
+              mountPath: {{ .Values.securityExporter.geoip.mountPath }}
       containers:
         - name: exporter
           image: "{{ .Values.securityExporter.image.repository }}:{{ .Values.securityExporter.image.tag }}"
@@ -84,6 +117,8 @@ spec:
                   name: {{ .Values.securityExporter.crowdsec.secretName }}
                   key: {{ .Values.securityExporter.crowdsec.secretKey }}
                   optional: true
+            - name: CROWDSEC_GEOIP_DB
+              value: "{{ .Values.securityExporter.geoip.mountPath }}/{{ .Values.securityExporter.geoip.database }}"
           ports:
             - name: http
               containerPort: {{ .Values.securityExporter.service.port }}
@@ -120,11 +155,25 @@ spec:
               readOnly: true
             - name: tmp
               mountPath: /tmp
+            - name: geoip
+              mountPath: {{ .Values.securityExporter.geoip.mountPath }}
+              readOnly: true
       volumes:
         - name: code
           configMap:
             name: {{ .Release.Name }}-code
+            items:
+              - key: exporter.py
+                path: exporter.py
+{{- range $path, $_ := .Files.Glob "files/maxminddb/*.py" }}
+              - key: maxminddb-{{ base $path }}
+                path: maxminddb/{{ base $path }}
+{{- end }}
+              - key: maxminddb-METADATA
+                path: maxminddb-3.3.0.dist-info/METADATA
         - name: tmp
+          emptyDir: {}
+        - name: geoip
           emptyDir: {}
       nodeSelector:
 {{ toYaml .Values.securityExporter.nodeSelector | indent 8 }}
