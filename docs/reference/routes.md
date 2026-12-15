@@ -19,8 +19,8 @@ is the only name on one side and not the other. `cluster/infrastructure/**` is a
 so no Application can ever render it, and the gap is a shape of this repository rather than
 drift. The other three ways a router goes missing are empty here: every Application's `path`
 holds a chart, no Application is a leftover of a retired app, and every router a chart renders
-is live. Both counts, with the day the live one was read, are in
-`cluster/helm/security/security-exporter/values.yaml`. One internal route is an API rather
+is live. Both counts, with the day the live one was read, are in `hack/gen_docs.py`. One
+internal route is an API rather
 than a page: `loki.kub.internal` serves Loki's query API and its query frontend, and the logs are
 read in Grafana. The `IngressRouteTCP` and `IngressRouteUDP` entries Syncthing and Minecraft
 declare match on `HostSNI(*)`, carry no hostname, and are therefore not rows here. They are
