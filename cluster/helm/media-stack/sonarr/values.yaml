@@ -103,7 +103,7 @@ ingressRoute:
   # Example: [{ name: lan-only, namespace: kube-system }]
   # The LAN gate runs first: an outside request is rejected before the
   # forward-auth round trip.
-  # No strip-authentik-header on purpose: Sonarr trusts no X-authentik-* header.
+  # No header stripping on purpose: Sonarr trusts no X-authentik-* header.
   middlewares:
     - name: lan-only
       namespace: kube-system

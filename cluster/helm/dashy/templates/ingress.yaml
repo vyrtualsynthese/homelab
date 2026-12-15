@@ -50,7 +50,7 @@ spec:
     - match: Host(`dashy.ashudev.com`)
       kind: Rule
       middlewares:
-        - name: redirect-https
+        - name: redirect-to-https
           namespace: kube-system
       services:
         - name: noop@internal

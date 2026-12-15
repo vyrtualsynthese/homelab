@@ -82,7 +82,7 @@ Three routers:
 | Router | Entry point | What it does |
 |---|---|---|
 | `ashudev` | `websecure` | the site, TLS from the certificate `ovhresolver` orders for the wildcard |
-| `ashudev-redirect` | `web` | 301 to HTTPS through `kube-system/redirect-https` |
+| `ashudev-redirect` | `web` | 301 to HTTPS through `kube-system/redirect-to-https` |
 | `ashudev-www` | `web`, `websecure` | 301 `www.ashudev.com/<path>` → `ashudev.com/<path>`, with its own `tls` |
 
 The `www` router is not decoration. Traefik only asks the resolver for a certificate for a name some
