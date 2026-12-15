@@ -100,7 +100,7 @@ ingressRoute:
   # -- Render the plain-HTTP mirror router that redirects to this one.
   redirectToHttps: true
   # -- Middlewares, rendered as `<namespace>-<name>@kubernetescrd`.
-  # Example: [{ name: authentik, namespace: kube-system }]
+  # Example: [{ name: authentik-forwardauth, namespace: kube-system }]
   # The LAN gate runs first: an outside request is rejected before the
   # forward-auth round trip.
   # No header stripping on purpose: Sonarr trusts no X-authentik-* header.

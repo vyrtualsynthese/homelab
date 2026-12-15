@@ -54,8 +54,8 @@ page: a claim with no proof is one to re-read, not one to trust.
 
 ## What is not a control
 
-- `kube-system-authentik` is a headers middleware, not a gate. A route naming it and nothing else is
-  protected by `lan-only` and no user check.
+- A headers middleware is not a gate. CORS headers authenticate nobody; a non-public route carrying
+  no `authentik-forwardauth` is protected by `lan-only` and no user check.
 - `lan-only` alone is a network boundary, not authentication: it trusts the router's address. The
   charts that use it say why beside the middleware list, and `maintainerr`'s `/api` exemption is the
   thinnest case in the repository.
