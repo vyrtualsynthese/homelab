@@ -27,7 +27,7 @@ helm template prowlarr cluster/helm/media-stack/prowlarr --namespace media-stack
 
 | Value | Purpose | Default |
 |---|---|---|
-| `image.repository`, `image.tag` | Image. Tag is always pinned. | `lscr.io/linuxserver/prowlarr`, `2.7.0.5723-ls168` |
+| `image.repository`, `image.tag` | Image. Tag is always pinned. | `ghcr.io/linuxserver/prowlarr`, `3.1.0.5799-ls172` |
 | `strategy` | Deployment strategy. Must stay `Recreate` with a config volume. | `Recreate` |
 | `service.port` | Port the Service exposes, and what the IngressRoute points at. | `9696` |
 | `container.port` | Only set when the app listens on a different port than the Service. | `null` (falls back to `service.port`) |

@@ -16,10 +16,11 @@ replicaCount: 1
 strategy: Recreate
 
 image:
-  # LinuxServer publishes on lscr.io. The image starts as root and drops to
+  # LinuxServer publishes on lscr.io and mirrors on ghcr.io; this chart pulls
+  # from the ghcr mirror. The image starts as root and drops to
   # PUID/PGID through s6; that is why the securityContext below cannot use
   # runAsNonRoot (see the chart README).
-  repository: lscr.io/linuxserver/prowlarr
+  repository: ghcr.io/linuxserver/prowlarr
   # -- Pin the tag. Never `latest`. Renovate manages this.
   tag: "3.1.0.5799-ls172@sha256:425932f2e287921add8ce5378730de5120e4375f697006d948f1cd6abc209f67"
   pullPolicy: IfNotPresent
