@@ -169,7 +169,7 @@ without one.
 | Account | `vyrtualsynthese`; every pull request Renovate opens is authored by that account, not by a bot |
 | Type | fine-grained personal access token, created 2026-11-26 |
 | Repositories | all repositories the account can see — Renovate autodiscovers 15, so a token limited to fewer would stop updating the others |
-| Permissions | `Contents`, `Pull requests`, `Issues` and `Commit statuses`: read and write; `Metadata`: read. `Workflows` is deliberately absent: no workflow file is updated, and the classic token could not edit one either |
+| Permissions | `Contents`, `Pull requests`, `Issues` and `Commit statuses`: read and write; `Metadata`: read. `Workflows` is absent: `.github/workflows/codeql.yml` is not updated by Renovate until the token is granted that permission, so its action pins are bumped by hand (the classic token could not edit one either) |
 | Expiry | one year, the maximum a fine-grained token allows: `2027-11-25 23:00:00 UTC`, which is midnight on 2027-11-26 in Paris |
 | Renewal date | 2027-10-26, one month before |
 
