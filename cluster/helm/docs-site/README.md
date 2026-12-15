@@ -190,3 +190,5 @@ python3 hack/tests/test_docs_site_front_door.py
 
 They pin the `302` to `frontPage`, the fallback to `/sites/` when that site is absent, the refusal of
 a blank or escaping value, and the placeholder's move to `/sites/`.
+
+<!-- chart-contract: readiness exempt — readiness shares liveness on /sites/ because nginx only serves static files and has no dependency that can fail while it runs -->

@@ -120,3 +120,5 @@ SQL Doctrine emits.
   nothing.
 - **No exporter.** The image ships no Prometheus endpoint, and there is no maintained sidecar for
   this app, so the chart renders no scrape annotations.
+
+<!-- chart-contract: readiness exempt — readiness is disabled because no unauthenticated endpoint reports whether the database is reachable; sharing / would duplicate liveness -->

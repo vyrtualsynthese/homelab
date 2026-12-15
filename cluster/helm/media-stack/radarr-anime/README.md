@@ -227,3 +227,5 @@ its own SQLite database on the claim.
 The config claim is created by this chart, so deleting the release deletes the claim — which holds
 the library database, the indexer and download-client settings, and the API key. Take a copy first if
 it holds anything you want. The two media claims are not created here and are left alone.
+
+<!-- chart-contract: readiness exempt — readiness shares /ping with liveness because a database failure stops the process and no separate dependency endpoint exists -->

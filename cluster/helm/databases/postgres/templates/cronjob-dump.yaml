@@ -23,6 +23,8 @@ metadata:
   # identified by, and duplicate YAML keys resolve to the last one written.
   labels:
     app: {{ include "postgres.name" . }}-dump
+    app.kubernetes.io/name: {{ include "postgres.name" . }}
+    app.kubernetes.io/instance: {{ .Release.Name }}
 spec:
   schedule: {{ .Values.dumps.schedule | quote }}
   # Pinned, because leaving it out made the Kubernetes controller manager's local
@@ -40,6 +42,8 @@ spec:
     metadata:
       labels:
         app: {{ include "postgres.name" . }}-dump
+        app.kubernetes.io/name: {{ include "postgres.name" . }}
+        app.kubernetes.io/instance: {{ .Release.Name }}
     spec:
       # A hung pg_dump (server gone, network stalled) would otherwise run until
       # the next daytime reboot. Four hours is far beyond a normal run for these
@@ -54,6 +58,8 @@ spec:
           # The NetworkPolicy selector. Not decorative; see the header.
           labels:
             app: {{ include "postgres.name" . }}-dump
+            app.kubernetes.io/name: {{ include "postgres.name" . }}
+            app.kubernetes.io/instance: {{ .Release.Name }}
           annotations:
             # A script change must roll the next run: the pod template is what
             # the controller compares, and the script itself lives in a ConfigMap.

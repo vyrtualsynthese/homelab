@@ -18,6 +18,8 @@ spec:
     metadata:
       labels:
         app: {{ include "postgres.name" . }}
+        app.kubernetes.io/name: {{ include "postgres.name" . }}
+        app.kubernetes.io/instance: {{ .Release.Name }}
       annotations:
         checksum/postgresql-config: {{ include (print $.Template.BasePath "/configmap-postgresql.yaml") . | sha256sum }}
         checksum/pg-hba: {{ include (print $.Template.BasePath "/configmap-pg-hba.yaml") . | sha256sum }}

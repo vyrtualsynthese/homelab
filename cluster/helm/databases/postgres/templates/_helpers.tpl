@@ -12,6 +12,8 @@ Common labels.
 */}}
 {{- define "postgres.labels" -}}
 app: {{ include "postgres.name" . }}
+app.kubernetes.io/name: {{ include "postgres.name" . }}
+app.kubernetes.io/instance: {{ .Release.Name }}
 helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" }}
 {{- with .Chart.AppVersion }}
 app.kubernetes.io/version: {{ . | quote }}

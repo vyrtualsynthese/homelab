@@ -164,3 +164,5 @@ in `config.ini`, which the app owns.
 
 The config claim is created by this chart, so deleting the release deletes the claim — and with it
 the watch history Tautulli has accumulated. Take a copy of `/config` first if that matters.
+
+<!-- chart-contract: readiness exempt — readiness is disabled because Plex reachability is only in the response body, which a probe cannot read -->

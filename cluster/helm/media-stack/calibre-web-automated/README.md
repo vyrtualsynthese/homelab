@@ -430,3 +430,5 @@ reference chart's, and it can only name one claim, so both names are built with 
 template and the Deployment instead.
 
 There is no ConfigMap, no Secret and no Prometheus exporter in this chart.
+
+<!-- chart-contract: readiness exempt — readiness is disabled because no unauthenticated endpoint reports dependency health and sharing / would duplicate liveness -->

@@ -109,3 +109,5 @@ After the sync, confirm the route was adopted in place rather than duplicated:
 kubectl -n media-stack get ingressroute sonarr
 # expect exactly one, named sonarr
 ```
+
+<!-- chart-contract: readiness exempt — readiness shares /ping with liveness because a database failure stops the process and no separate dependency endpoint exists -->

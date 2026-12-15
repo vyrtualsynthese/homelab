@@ -111,3 +111,5 @@ helm template minecraft-server . --namespace minecraft | kubeconform -strict -su
 `IngressRouteTCP` as an error on every chart in this repo; the other four objects
 validate. The exposure checker renders the chart and counts the TCP route, which
 is not an HTTP route and carries no middleware.
+
+<!-- chart-contract: readiness exempt — readiness shares the TCP connect to the game port with liveness because no second endpoint reports dependency health -->

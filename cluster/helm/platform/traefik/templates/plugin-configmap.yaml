@@ -21,6 +21,7 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     app.kubernetes.io/name: traefik
+    app.kubernetes.io/instance: {{ .Release.Name }}
     app.kubernetes.io/part-of: traefik
     app.kubernetes.io/managed-by: {{ .Release.Service }}
 binaryData:

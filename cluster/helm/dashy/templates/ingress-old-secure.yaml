@@ -4,6 +4,9 @@ kind: IngressRoute
 metadata:
   name: redirect-kub-to-dashy-secure
   namespace: dashy
+  labels:
+    app.kubernetes.io/name: dashy
+    app.kubernetes.io/instance: {{ .Release.Name }}
 spec:
   entryPoints:
     - websecure

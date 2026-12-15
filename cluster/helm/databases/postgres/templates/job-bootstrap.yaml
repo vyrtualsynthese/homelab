@@ -24,6 +24,8 @@ metadata:
   # the last one written.
   labels:
     app: postgres-bootstrap
+    app.kubernetes.io/name: postgres
+    app.kubernetes.io/instance: {{ .Release.Name }}
 spec:
   # No ttlSecondsAfterFinished, on purpose: the name is content-addressed, so a
   # completed Job must stay in the cluster. ArgoCD then sees an existing, healthy
@@ -45,6 +47,8 @@ name without hashing that ConfigMap a second time.
 metadata:
   labels:
     app: postgres-bootstrap
+    app.kubernetes.io/name: postgres
+    app.kubernetes.io/instance: {{ .Release.Name }}
   annotations:
     checksum/bootstrap: {{ include (print $.Template.BasePath "/configmap-bootstrap.yaml") . | sha256sum }}
 spec:

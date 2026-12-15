@@ -190,3 +190,5 @@ grep -nE 'PUID|PGID|setGateway|seerr-webui' /tmp/seerr.yaml || echo "no leftover
 
 Changing `values.yaml` and re-running the second command is the whole test loop: there is no CI, and
 the render is the contract.
+
+<!-- chart-contract: readiness exempt — readiness shares /api/v1/status/appdata with liveness because no separate unauthenticated dependency-health endpoint exists -->

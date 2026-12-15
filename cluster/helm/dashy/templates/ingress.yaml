@@ -15,6 +15,9 @@ kind: IngressRoute
 metadata:
   name: dashy
   namespace: dashy
+  labels:
+    app.kubernetes.io/name: dashy
+    app.kubernetes.io/instance: {{ .Release.Name }}
 spec:
   entryPoints:
     - websecure
@@ -43,6 +46,9 @@ kind: IngressRoute
 metadata:
   name: dashy-public-redirect
   namespace: dashy
+  labels:
+    app.kubernetes.io/name: dashy
+    app.kubernetes.io/instance: {{ .Release.Name }}
 spec:
   entryPoints:
     - web
