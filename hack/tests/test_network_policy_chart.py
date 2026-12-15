@@ -225,6 +225,19 @@ class PeerShapeTests(unittest.TestCase):
                 with self.assertRaises(subprocess.CalledProcessError):
                     render(path, "probe")
 
+    def test_an_ingress_peer_without_ports_is_refused(self):
+        path = self.render_values({
+            "defaultDeny": True,
+            "accept": [{
+                "name": "probe",
+                "podSelector": {"app.kubernetes.io/name": "probe"},
+                "from": [{"namespace": "monitoring"}],
+            }],
+        })
+        with self.assertRaises(subprocess.CalledProcessError) as caught:
+            render(path, "probe")
+        self.assertIn("never opens every port", caught.exception.stderr)
+
     def test_the_public_servers_admit_udp_only_on_their_public_ports(self):
         docs = render(CHART / "values/kube-system.yaml", "kube-system")
         coredns = policy(docs, "allow-coredns")["spec"]["ingress"]

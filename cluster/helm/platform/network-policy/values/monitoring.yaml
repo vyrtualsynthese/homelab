@@ -17,7 +17,8 @@
 # Ingress floor, per pod. The namespace is the scrape hub, so its exporters
 # admit the Prometheus pod; Traefik fronts Grafana, Loki and Prometheus; Grafana
 # calls Prometheus, Loki and the alert relay; Fluent Bit ships to Loki; and
-# Loki's single binary keeps its own memberlist and gRPC ports.
+# Loki's single binary keeps its memberlist port (it joins its own Service
+# name); loopback needs no policy.
 defaultDeny: true
 accept:
   - name: prometheus-server
@@ -64,7 +65,7 @@ accept:
         ports: [3100]
       - podSelector:
           app.kubernetes.io/name: loki
-        ports: [3100, 7946, 9095, 9096]
+        ports: [7946]
         udpPorts: [7946]
   - name: alert-relay
     podSelector:
