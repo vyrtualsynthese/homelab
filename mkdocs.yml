@@ -72,7 +72,7 @@ nav:
       - Rebuild the docs site: running-it/rebuild-the-docs-site.md
       - Every procedure: runbooks/README.md
       - Cutting a release: runbooks/release.md
-      - The GitOps controller: runbooks/argocd.md
+      - Rebuilding Argo CD: runbooks/argocd.md
       - Moving the Traefik release: runbooks/traefik-release.md
       - Banning an attacking address: runbooks/crowdsec.md
       - Moving K3s to a new minor: runbooks/k3s-upgrade.md

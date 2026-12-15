@@ -31,7 +31,8 @@ describes an older cluster.
 ## When the question is not on this list
 
 - **How the thing works** — nodes, storage, network, identity, observability, media, and the catalogue
-  of applications: start at [How it works](../how-it-works/README.md).
+  of applications: start at [How it works](../how-it-works/README.md). Argo CD's by-hand rebuild is
+  an explanation rather than a procedure: [Rebuilding Argo CD](../runbooks/argocd.md).
 - **Where the work stands** — the board at [vikunja.kub.internal](https://vikunja.kub.internal), LAN only.
   How work moves is the contract in `~/.config/opencode/AGENTS.md` §Task board, with the long form on
   [The board and worktrees](https://docs.kub.internal/handbook/sessions/board-and-worktrees/).
@@ -48,7 +49,6 @@ run at least once. Each one's status — proved on a date, or still pending its 
 
 | Procedure | Use it when |
 |---|---|
-| [The GitOps controller](../runbooks/argocd.md) | Argo CD is down, or must be rebuilt from nothing |
 | [Moving the Traefik release](../runbooks/traefik-release.md) | the router's chart has to move, be inspected or be rolled back — by `helm`, because K3s's helm-controller runs nothing here |
 | [Moving K3s to a new minor](../runbooks/k3s-upgrade.md) | a node has to follow the cluster to a new version, one hostname at a time |
 | [Renovate](../runbooks/renovate.md) | the dependency pull requests stopped, or its token has to be rotated |
