@@ -18,11 +18,11 @@ replicaCount: 1
 strategy: Recreate
 
 image:
-  # LinuxServer publishes on lscr.io and mirrors on ghcr.io. This chart keeps
-  # the registry the cluster already pulls from. The image starts as root and
+  # LinuxServer publishes on lscr.io and mirrors on ghcr.io. This chart pulls
+  # from the ghcr mirror. The image starts as root and
   # drops to PUID/PGID through s6; that is why the securityContext below cannot
   # use runAsNonRoot (see the chart README).
-  repository: lscr.io/linuxserver/lidarr
+  repository: ghcr.io/linuxserver/lidarr
   # -- Pin the full release tag. `3.1.6` is the series tag and moves; this one
   # does not. Must equal Chart.yaml's appVersion.
   tag: "3.1.6.5079-ls52@sha256:d5d36bde027db0f0a220998405133b91f2e0bb72126a581677457c05a251d6e4"
