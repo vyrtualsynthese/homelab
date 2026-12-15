@@ -6,7 +6,7 @@
 > from a laptop with no cluster.
 >
 > **Use it when** a risk needs weighing, a disk died, or you need to know what is left ·
-> **Verified** 2026-12-12 for the second copy, read back from the cluster and Scaleway; the restore
+> **Verified** 2026-12-15 for the second copy, read back from the cluster and Scaleway; the restore
 > rows are the drill log's · **Kind:** explanation
 >
 > **Sources** `cluster/helm/backup/values.yaml`, `docs/how-it-works/backups.md`,

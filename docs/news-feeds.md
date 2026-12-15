@@ -3,7 +3,7 @@
 > **In one line.** The FreshRSS feed set, the sources that have no feed, how much of each article you
 > get, and how to replay the list onto a rebuilt instance.
 >
-> **Use it when** you add or audit a feed, or rebuild FreshRSS · **Verified** 2026-11-20 ·
+> **Use it when** you add or audit a feed, or rebuild FreshRSS · **Verified** 2026-12-15 ·
 > **Kind:** reference
 >
 > **Sources** `hack/freshrss/feeds.opml`, `hack/freshrss_sync.py`, and the live FreshRSS instance at

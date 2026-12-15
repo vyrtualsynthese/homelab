@@ -73,7 +73,7 @@ nothing, which is a defect rather than a quiet night: the verifier fails it.
 ## Sources
 
 - `cluster/helm/backup/values.yaml` — the matrix, and the measured size beside each row
-- `cluster/helm/backup/templates/` — the six CronJobs that read it
+- `cluster/helm/backup/templates/` — the seven CronJobs that read it
 
 What is deliberately absent — the media libraries, the music, the books, the downloads — is
 absent by decision and named in [what a loss costs](what-a-loss-costs.md).

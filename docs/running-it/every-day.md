@@ -1,10 +1,10 @@
 # Every day: the five-minute check
 
-> **In one line.** Four shell commands and three dashboards: the whole daily sweep, short enough to
+> **In one line.** Five shell commands and three dashboards: the whole daily sweep, short enough to
 > repeat.
 >
 > **Use it when** you sit down to the cluster and want to know whether tonight needs work ·
-> **Verified** 2026-12-12 · **Kind:** how-to
+> **Verified** 2026-12-15 · **Kind:** how-to
 >
 > **Sources** `AGENTS.md` §7, `docs/reference/alerts.md`, the Grafana dashboards
 
@@ -28,7 +28,7 @@ Then the dashboards, from anything on fire, to whose logs are noisy, to the hard
 
 | Order | Dashboard | What you are looking for |
 |---|---|---|
-| 1 | [Homelab · Health](https://grafana.kub.internal/d/homelab-health) | the four counts, then the firing list: only the accepted faults below, and nothing to do |
+| 1 | [Homelab · Health](https://grafana.kub.internal/d/homelab-health) | the three counts, then the firing list: only the accepted faults below, and nothing to do |
 | 2 | [Homelab · Logs](https://grafana.kub.internal/d/homelab-logs) | errors and warnings by container — an unfamiliar container name is the day's clue |
 | 3 | [Homelab · Disks](https://grafana.kub.internal/d/homelab-disks) | life and temperature per drive; one is at its end, and a second going is the day's news |
 

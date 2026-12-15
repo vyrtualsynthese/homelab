@@ -5,7 +5,7 @@
 > row in the catalogue — in that order, because each step leans on the one before.
 >
 > **Use it when** you are putting something the cluster does not run yet on it ·
-> **Verified** 2026-12-12 · **Kind:** how-to
+> **Verified** 2026-12-15 · **Kind:** how-to
 >
 > **Sources** `docs/charts/README.md`, `cluster/argocd/projects/`, `cluster/helm/`
 

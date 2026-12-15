@@ -5,7 +5,7 @@
 >
 > **Use it when** the GPU disappears from a pod, Plex stops transcoding, the DCGM GPU panels go
 > empty, the node advertises `nvidia.com/gpu: 0` after a restart, or someone asks why the node still
-> carries `nvidia.com/gpu-driver-upgrade-state` · **Verified** 2026-12-12 · **Kind:** how-to
+> carries `nvidia.com/gpu-driver-upgrade-state` · **Verified** 2026-12-15 · **Kind:** how-to
 >
 > **Sources** `cluster/helm/platform/gpu-operator/` (the chart and its values),
 > `cluster/argocd/projects/platform/gpu-operator.yaml`, the live node and pod objects read through the

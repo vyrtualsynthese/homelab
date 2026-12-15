@@ -4,7 +4,7 @@
 > draws both and decides to alert; the gaps matter as much as the components.
 >
 > **Use it when** you want to know whether a fault would be noticed, or where an alert came from ·
-> **Verified** 2026-12-12 · **Kind:** explanation
+> **Verified** 2026-12-15 · **Kind:** explanation
 >
 > **Sources** `cluster/helm/monitoring/`, `docs/reference/alerts.md`, the Grafana API
 
@@ -75,6 +75,9 @@ Dashboards live in Grafana's database, not in git, one question each:
 | Media | queues, downloads, Plex sessions |
 | Network | switches: what is plugged in, and are the optics healthy |
 | Cloud | is the internet-facing side healthy? |
+| Backups | is each stream advancing, and did the night's jobs succeed? |
+| Traefik | is the router serving, and which routes fail or run slow? |
+| Security | is the door closed, and is the detector still reading? |
 | Showcase | a screen for a spare display |
 
 Panels, query quirks, how to change one: [reference/dashboards.md](../reference/dashboards.md).

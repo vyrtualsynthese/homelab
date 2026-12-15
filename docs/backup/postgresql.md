@@ -4,14 +4,16 @@
 > grants, then the database's dump — and `globals.sql` goes first because a dump does not carry them.
 >
 > **Use it when** a database on the shared instance is damaged, or the whole instance is being rebuilt
-> after `nas` lost its disk · **Verified** 2026-12-12 · **Kind:** how-to
+> after `nas` lost its disk · **Verified** 2026-12-15 · **Kind:** how-to
 >
 > **Sources** `docs/runbooks/postgres-restore.md`, `docs/runbooks/restore.md` §1,
 > `cluster/helm/backup/values.yaml`
 
-**Destructive.** A restore replaces the target database: every table, row and index in it ends up as
-the dump has it, and anything written since the dump is gone. Read the whole page before the first
-command.
+**Destructive.** A restore decides what the target database holds, and it does not ask. Pointed at
+an empty database it fills it, including the wrong one; pointed at one that still holds its data,
+`pg_restore` stops at the first object that already exists and leaves the restored objects mixed into
+it. Anything written since the dump is gone once the restore completes. Read the whole page before
+the first command.
 
 ## Preconditions
 

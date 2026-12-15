@@ -3,7 +3,7 @@
 > **In one line.** Two tasks writing authentik's `guardian` permission tables at once deadlock and
 > retry into each other, so the task queue grows; the deployed fix makes the worker the only writer.
 >
-> **Use it when** blueprint applies stop finishing or the task queue grows · **Verified** 2026-11-20 ·
+> **Use it when** blueprint applies stop finishing or the task queue grows · **Verified** 2026-12-15 ·
 > **Kind:** explanation
 >
 > **Sources** the Prometheus and Loki reads of 2026-11-19 recorded here,

@@ -4,7 +4,7 @@
 > column is that answer, and only your last move makes anything accepted.
 >
 > **Use it when** filing a card, picking one up, or validating what an agent handed you ·
-> **Verified** 2026-12-12 · **Kind:** how-to
+> **Verified** 2026-12-15 · **Kind:** how-to
 >
 > **Sources** `cluster/helm/vikunja/`, `hack/vikunja-seed.sh`, `~/.config/opencode/AGENTS.md`
 

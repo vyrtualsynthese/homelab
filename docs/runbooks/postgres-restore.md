@@ -4,7 +4,7 @@
 > — only when the choice is made — restore production, `globals.sql` first.
 >
 > **Use it when** a database on the shared instance is lost, or the drill that proves the dumps
-> restore is due · **Verified** 2026-12-12 · **Kind:** how-to
+> restore is due · **Verified** 2026-12-15 · **Kind:** how-to
 >
 > **Sources** `cluster/helm/backup/values.yaml`, `docs/how-it-works/backups.md`,
 > `docs/backup/postgresql.md`, the drill log in `docs/runbooks/restore.md`

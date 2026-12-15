@@ -6,7 +6,7 @@
 > else in the cluster.
 >
 > **Use it when** `CloudEndpointDown`, `CloudDnsCheckFailing` or `CloudTlsCertificateExpiring` fires,
-> a public name or DNS record changes, or `ashuvidz.com`'s delegation moves to OVHcloud · **Verified** 2026-12-12 · **Kind:** how-to
+> a public name or DNS record changes, or `ashuvidz.com`'s delegation moves to OVHcloud · **Verified** 2026-12-15 · **Kind:** how-to
 >
 > **Sources** `cluster/helm/monitoring/blackbox-exporter/` (the prober and its modules),
 > `cluster/helm/monitoring/prometheus/values.yaml` (the query API the counts are read from) and

@@ -5,7 +5,7 @@
 > before moving anything.
 >
 > **Use it when** you are about to place an application, want to know what a machine is for, or need
-> to know what a dead node would take with it · **Verified** 2026-12-12 · **Kind:** explanation
+> to know what a dead node would take with it · **Verified** 2026-12-15 · **Kind:** explanation
 >
 > **Sources** `ansible/`, `AGENTS.md` §1 and §4, the live cluster on 2026-12-12
 

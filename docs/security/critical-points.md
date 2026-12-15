@@ -5,7 +5,7 @@
 > longer reach. This page names them and says where the copy is.
 >
 > **Use it when** you are deciding what to back up, auditing custody, or facing the morning after a
-> loss · **Verified** 2026-12-12 · **Kind:** reference
+> loss · **Verified** 2026-12-15 · **Kind:** reference
 >
 > **Sources** `docs/how-it-works/backups.md`, `docs/runbooks/internal-ca.md`,
 > `docs/runbooks/last-resort.md`, `docs/secrets.md`, `cluster/helm/backup/values.yaml`
@@ -15,7 +15,7 @@ never repeats the procedure.
 
 | What it is | What stops without it | Where its copy is | The page that recovers it |
 |---|---|---|---|
-| **The restic password** and the bucket's key pair | every backup becomes ciphertext: the six nightly jobs run and write nothing anyone can read | the Bitwarden item `homelab-backup-last-resort`, id `37b7e624-1994-4b2e-87e0-b50a0016273f`, with the same password copied into the `edge-rbp0.env` and `edge-rbp1.env` notes in that vault; no copy outside the vault | [last resort](../runbooks/last-resort.md) |
+| **The restic password** and the bucket's key pair | every backup becomes ciphertext: the seven backup jobs run and write nothing anyone can read | the Bitwarden item `homelab-backup-last-resort`, id `37b7e624-1994-4b2e-87e0-b50a0016273f`, with the same password copied into the `edge-rbp0.env` and `edge-rbp1.env` notes in that vault; no copy outside the vault | [last resort](../runbooks/last-resort.md) |
 | **The GitHub account** that owns this repository | the configuration of everything: charts, Application objects, routes, the backup matrix itself | the account's sign-in and its recovery codes, as items in the vault — reachable once the vault's paper copy is in hand | [last resort](../runbooks/last-resort.md) |
 | **The internal CA root** | every `*.kub.internal` name serves a warning, and no client trusts the cluster again | the key and certificate as a secure note in Bitwarden, plus an encrypted copy on an offline USB stick — *the second copy is still owed, see [the CA runbook](../runbooks/internal-ca.md)* | [the internal CA](../runbooks/internal-ca.md) |
 | **authentik and its database** | every sign-in: native OIDC, the gate, the dashboard, all of it | the `postgres` dump of its database, in the `nodes-nas` stream. authentik declares no claim of its own, so its media directory is an `emptyDir` and is lost with the pod — a gap, not a copy | [PostgreSQL restore](../runbooks/postgres-restore.md) |

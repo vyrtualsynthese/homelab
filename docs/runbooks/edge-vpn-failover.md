@@ -5,8 +5,9 @@
 >
 > **Use it when** a VPN client stops reconnecting, nobody seems to hold `192.168.1.9`, the standby's
 > copy of the panel refuses to update, or the router's forward has to be pointed or read back ·
-> **Verified** 2026-12-12 for the rendering, the two firewall paths (the name on `rbp0`'s ufw
-> 0.36.2, the protocol number in `before.rules` on `rbp1`'s 0.36.1) and both keepalived paths, with
+> **Verified** 2026-12-15 for the rendering, the two firewall paths (the name on `rbp0`'s ufw
+> 0.36.2, the protocol number in `before.rules` on `rbp1`'s 0.36.1 before its 2026-12-11 reflash)
+> and both keepalived paths, with
 > the numbers below measured at the shared address; the panel Host was set to `vpn.ashuvidz.com` and
 > read back from both copies of the database on 2026-12-10; the public endpoint stays untimed until
 > the router's forward lands on it (card #1197) · **Kind:** how-to
@@ -223,8 +224,9 @@ sudo ufw --dry-run allow from 192.168.1.22 proto vrrp
 ```
 
 It prints the rule it would add on a build that knows the name. On a build that does not —
-`rbp1` runs 22.04, whose ufw 0.36.1 has no `vrrp` in its list, and the number `112` is refused by the
-same check — it prints `ERROR: Unsupported protocol 'vrrp'`, and that is not a stop: `setup` writes
+`rbp1` ran 22.04 before its 2026-12-11 reflash, and that ufw 0.36.1 has no `vrrp` in its list; the
+number `112` is refused by the same check — it prints `ERROR: Unsupported protocol 'vrrp'`, and that
+is not a stop: `setup` writes
 the same match by number, `-A ufw-before-input -p 112 -s <peer> -j ACCEPT`, into
 `/etc/ufw/before.rules` between two marker lines instead, and reloads ufw. `verify` reads that block
 as well as the rule list, so a host that lost either one is named. A host whose ufw later learns the
@@ -237,12 +239,15 @@ Two more checks belong to that first run:
 
 - **The address has to be free.** Before keepalived starts, `192.168.1.9` must belong to nothing: ask
   the box for its device list and look for the address in it, because a lease handed to another device
-  gives you two claimants and no way to tell which one the router believes. The pool's bounds cannot
-  be read back on this firmware (`DHCPv4.Server.Pool.1.` answers `504`), so the list is the check.
+  gives you two claimants and no way to tell which one the router believes. The pool's bounds are
+  read with the service call `DHCPv4.Server.Pool.get` (the object path `DHCPv4.Server.Pool.1.`
+  answers `504` on this firmware), so compare the address against its range and the device list.
 - **Both halves of the sync key must be in place.** `setup` refuses without its host's half and names
   the file: `/etc/wg-sync/id_ed25519` on `rbp1`, `/var/lib/wg-sync/.ssh/authorized_keys` on `rbp0`.
-  It never mints one. On a rebuilt host the reflash procedure's `restore` puts them back from the
-  backup; on a new pair they are exchanged by hand.
+  On `rbp0`, `verify` reads the line's three options (`restrict`, `command=`, `from=`) back as whole
+  tokens, names whichever is missing, and refuses a second key line. `setup` never mints a key. On a
+  rebuilt host the reflash procedure's `restore` puts them back from the backup; on a new pair they
+  are exchanged by hand.
 
 ## Proving the address follows the tunnel
 

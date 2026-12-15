@@ -6,7 +6,7 @@
 >
 > **Use it when** `rbp0` or `rbp1` has to move to the next Ubuntu LTS, or a Pi has to come back after a
 > disk or board failure. The four cluster nodes take a different route: [moving Ubuntu to a new
-> LTS](ubuntu-upgrade.md) · **Verified** 2026-12-11: `rbp1` and then `rbp0` reflashed to 26.04.1;
+> LTS](ubuntu-upgrade.md) · **Verified** 2026-12-15: `rbp1` and then `rbp0` reflashed to 26.04.1;
 > `rbp1` served DNS and `verify` printed `ok` after stepping over the traps below, and the two setup
 > waits added since have not yet run on a fresh image · **Kind:** how-to
 >

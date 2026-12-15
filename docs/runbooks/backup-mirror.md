@@ -5,7 +5,7 @@
 > night by the `backup-copy` CronJob.
 >
 > **Use it when** the mirror has to be created or recreated, the copy job is red on a stream that has
-> no mirror, or the versioning drill is due · **Verified** 2026-12-10: the four mirrors created and
+> no mirror, or the versioning drill is due · **Verified** 2026-12-15: the four mirrors created and
 > filled (18/23/26/45 snapshots, 9.46 GiB stored), the mirror prune run, and the versioning drill
 > below carried out on `nodes-nas` · **Kind:** how-to
 >

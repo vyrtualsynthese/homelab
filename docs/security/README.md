@@ -6,7 +6,7 @@
 > door.
 >
 > **Use it when** you are opening a route, wiring an app to sign-in, or working out whether something
-> is exposed · **Verified** 2026-12-12 · **Kind:** explanation
+> is exposed · **Verified** 2026-12-15 · **Kind:** explanation
 >
 > **Sources** `hack/check_exposure.py`, `hack/check-exposure.sh`, `docs/how-it-works/network.md`,
 > `docs/how-it-works/identity.md`, `docs/secrets.md`, `kubectl/mcp-readonly-rbac.yaml`,
@@ -44,14 +44,14 @@ every forwarded port rather than HTTP alone. It reads web requests only: the rou
 (`25565/TCP`) and Syncthing (`22000` TCP and UDP, `21027/UDP`) connections are enforced against but
 never inspected, and their protection is protocol-native — the runbook's
 [non-HTTP section](../runbooks/crowdsec.md#what-the-agent-does-not-see-the-non-http-ports) is the
-measurement. Nine Grafana rules read that traffic, the sign-in
+measurement. Ten Grafana rules read that traffic, the sign-in
 counts, the hosts' own logs and the door's posture; a critical one becomes a card on the board
 through [the alert relay](../runbooks/alert-relay.md). [The CrowdSec
 runbook](../runbooks/crowdsec.md) is how to read a ban and undo one.
 
 Detection is live: the agent, the LAPI (the database of decisions that every enforcer reads), the
 firewall bouncer, the AppSec component (the WAF, which refuses a request matching a known exploit and
-only alerts on the broader rule set), the sign-in counters and the nine rules all run, and
+only alerts on the broader rule set), the sign-in counters and the ten rules all run, and
 `SecurityStackBlind` has been proved by stopping the detector. Three of its proofs have run: proof 5
 showed on 2026-11-27, and again on 2026-12-08, that the community blocklist cannot insert a local
 address, and proofs 8 and 9 on 2026-12-10 showed the WAF refusing a known exploit and a dead WAF

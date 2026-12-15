@@ -4,7 +4,7 @@
 > change (a commit on `develop`), and five rules that explain most of what looks odd at first.
 >
 > **Use it when** you want the shape of the place before opening a topic page, or you are explaining it
-> to someone · **Verified** 2026-12-12 · **Kind:** explanation
+> to someone · **Verified** 2026-12-15 · **Kind:** explanation
 >
 > **Sources** `AGENTS.md` §1, `mkdocs.yml`, the topic pages this one indexes
 

@@ -15,7 +15,7 @@ this page was corrected to say so
 >
 > **Use it when** Traefik has to move to a newer chart, its values change, the release has to be
 > inspected or rolled back, or the Application has to be synced by hand or taken back out of ArgoCD ·
-> **Verified** 2026-12-12 on chart `43.1.0`, Traefik `3.8.1`: the proof on chart `43.0.0`
+> **Verified** 2026-12-15 on chart `43.1.0`, Traefik `3.8.1`: the proof on chart `43.0.0`
 > (2026-11-25) left the render against `42.4.1` empty, the sync `Synced`/`Healthy` at revision
 > `3640e9fb`, the pod replaced once with zero restarts, and both public domains answering with a
 > Let's Encrypt certificate; the sync policy was measured 2026-12-10, and these pages were corrected
