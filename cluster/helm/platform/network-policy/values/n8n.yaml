@@ -4,6 +4,24 @@
 # cluster. Its workflows call HTTP and HTTPS APIs on the internet; the one
 # stored workflow has no external node, but the 80/443 rule is the egress the
 # automation is for, short of the pod and Service CIDRs and the LAN.
+# Ingress floor: the editor answers Traefik and Prometheus's pod scrape, both
+# on its single 5678 port.
+defaultDeny: true
+accept:
+  - name: n8n
+    podSelector:
+      app.kubernetes.io/name: n8n
+    from:
+      - namespace: kube-system
+        podSelector:
+          app.kubernetes.io/name: traefik
+        ports: [5678]
+      - namespace: monitoring
+        podSelector:
+          app.kubernetes.io/name: prometheus
+          app.kubernetes.io/component: server
+        ports: [5678]
+
 egress:
   defaultDeny: true
   allow:

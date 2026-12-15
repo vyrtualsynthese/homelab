@@ -122,25 +122,25 @@ they are what everything above stands on.
 | `network-policy-vikunja` | `vikunja` | — | A | the ingress floor and egress fence of `vikunja`, and the four callers the board needs: Traefik, Prometheus, the alert relay and its lifecycle job |
 | `network-policy-media-stack` | `media-stack` | — | A | the ingress floor and egress fence of `media-stack`, one allow per caller measured from the running apps, and the reverse of that matrix outbound |
 | `network-policy-security` | `security` | — | A | the ingress floor and egress fence of `security`, and the allows the CrowdSec stack, its scrapes and its CAPI pull need — Traefik to AppSec on `7422` among them |
-| `network-policy-ashudev` | `ashudev` | — | A | the egress fence of `ashudev`: GitHub on 443 for its git sidecar |
-| `network-policy-ashuvidz` | `ashuvidz` | — | A | the egress fence of `ashuvidz`: GitHub on 443 for its git sidecar |
-| `network-policy-backup` | `backup` | — | A | the egress fence of `backup`: object storage on 443, the NFS export and the verifier's API |
-| `network-policy-dashy` | `dashy` | — | A | the egress fence of `dashy`: DNS only, the page initiates nothing |
-| `network-policy-default` | `default` | — | A | the egress fence of `default`: the API server for the local-path provisioner |
-| `network-policy-docs` | `docs` | — | A | the egress fence of `docs`: GitHub on 443 for the builder only |
-| `network-policy-gpu-operator` | `gpu-operator` | — | A | the egress fence of `gpu-operator`: the API server for the NVIDIA stack's controllers |
-| `network-policy-koillection` | `koillection` | — | A | the egress fence of `koillection`: PostgreSQL and the NFS uploads export |
-| `network-policy-kube-node-lease` | `kube-node-lease` | — | A | the egress fence of `kube-node-lease`, empty today and ready for a pod added later |
-| `network-policy-kube-public` | `kube-public` | — | A | the egress fence of `kube-public`, empty today and ready for a pod added later |
-| `network-policy-kube-system` | `kube-system` | — | A | the egress fence of `kube-system`: DNS, metrics, Traefik, its ServiceLB pods and the NFS provisioner, each on its own peers |
-| `network-policy-minecraft` | `minecraft` | — | A | the egress fence of `minecraft`: HTTPS to Mojang, Paper and the pinned plugins |
-| `network-policy-monitoring` | `monitoring` | — | A | the egress fence of `monitoring`: Prometheus's scrape ranges, Grafana's datasources and contacts, the relay, Loki, Fluent Bit and the exporters |
-| `network-policy-n8n` | `n8n` | — | A | the egress fence of `n8n`: HTTP and HTTPS on the internet for workflows |
-| `network-policy-news` | `news` | — | A | the egress fence of `news`: feed fetching on 80/443 and the OIDC provider through Traefik |
-| `network-policy-renovate` | `renovate` | — | A | the egress fence of `renovate`: HTTPS to GitHub and the package and container registries |
-| `network-policy-syncthing` | `syncthing` | — | A | the egress fence of `syncthing`: sync and discovery, the global relays, NFS and the provisioner's API |
-| `network-policy-system-upgrade` | `system-upgrade` | — | A | the egress fence of `system-upgrade`: the API server and HTTPS to the k3s release channel and downloads |
-| `network-policy-thelounge` | `thelounge` | — | A | the egress fence of `thelounge`: the LDAP outpost and the IRC networks' ports |
+| `network-policy-ashudev` | `ashudev` | — | A | the ingress floor (Traefik on 8080) and egress fence of `ashudev`: GitHub on 443 for its git sidecar |
+| `network-policy-ashuvidz` | `ashuvidz` | — | A | the ingress floor (Traefik on 8080) and egress fence of `ashuvidz`: GitHub on 443 for its git sidecar |
+| `network-policy-backup` | `backup` | — | A | the ingress floor (nothing admitted) and egress fence of `backup`: object storage on 443, the NFS export and the verifier's API |
+| `network-policy-dashy` | `dashy` | — | A | the ingress floor (Traefik on 8080) and egress fence of `dashy`: DNS only, the page initiates nothing |
+| `network-policy-default` | `default` | — | A | the ingress floor (nothing admitted) and egress fence of `default`: the API server for the local-path provisioner |
+| `network-policy-docs` | `docs` | — | A | the ingress floor (Traefik on 8080) and egress fence of `docs`: GitHub on 443 for the builder only |
+| `network-policy-gpu-operator` | `gpu-operator` | — | A | the ingress floor (Prometheus on the operator and DCGM exporter ports) and egress fence of `gpu-operator`: the API server for the NVIDIA stack's controllers |
+| `network-policy-koillection` | `koillection` | — | A | the ingress floor (Traefik on 80) and egress fence of `koillection`: PostgreSQL and the NFS uploads export |
+| `network-policy-kube-node-lease` | `kube-node-lease` | — | A | the ingress floor (nothing admitted) and egress fence of `kube-node-lease`, empty today and ready for a pod added later |
+| `network-policy-kube-public` | `kube-public` | — | A | the ingress floor (nothing admitted) and egress fence of `kube-public`, empty today and ready for a pod added later |
+| `network-policy-kube-system` | `kube-system` | — | A | the ingress floor (DNS from every pod, metrics-server from the API servers, Traefik and its ServiceLB pods on the entry points, Prometheus scrapes) and egress fence of `kube-system`: DNS, metrics, Traefik, its ServiceLB pods and the NFS provisioner, each on its own peers |
+| `network-policy-minecraft` | `minecraft` | — | A | the ingress floor (Traefik on 25565 and Prometheus on 8080) and egress fence of `minecraft`: HTTPS to Mojang, Paper and the pinned plugins |
+| `network-policy-monitoring` | `monitoring` | — | A | the ingress floor (Traefik, Prometheus, Grafana, Fluent Bit and Loki on their named ports) and egress fence of `monitoring`: Prometheus's scrape ranges, Grafana's datasources and contacts, the relay, Loki, Fluent Bit and the exporters |
+| `network-policy-n8n` | `n8n` | — | A | the ingress floor (Traefik and Prometheus on 5678) and egress fence of `n8n`: HTTP and HTTPS on the internet for workflows |
+| `network-policy-news` | `news` | — | A | the ingress floor (Traefik on 80) and egress fence of `news`: feed fetching on 80/443 and the OIDC provider through Traefik |
+| `network-policy-renovate` | `renovate` | — | A | the ingress floor (nothing admitted) and egress fence of `renovate`: HTTPS to GitHub and the package and container registries |
+| `network-policy-syncthing` | `syncthing` | — | A | the ingress floor (Traefik on the web UI and sync entry points) and egress fence of `syncthing`: sync and discovery, the global relays, NFS and the provisioner's API |
+| `network-policy-system-upgrade` | `system-upgrade` | — | A | the ingress floor (nothing admitted) and egress fence of `system-upgrade`: the API server and HTTPS to the k3s release channel and downloads |
+| `network-policy-thelounge` | `thelounge` | — | A | the ingress floor (Traefik on 9000) and egress fence of `thelounge`: the LDAP outpost and the IRC networks' ports |
 
 All seven provisioners are one release each of the wrapper chart at
 `cluster/helm/nfs/provisioner/`, one values file per export, and every release asks for `streaming`.

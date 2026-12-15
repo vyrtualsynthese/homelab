@@ -5,6 +5,19 @@
 # over HTTPS 443 to discover repositories and download their archives; it is
 # selected by the component label the CronJob's pod template carries, so the
 # web server does not inherit its internet rule.
+# Ingress floor: the docs site answers Traefik alone on its nginx port; the
+# builder CronJob accepts nothing.
+defaultDeny: true
+accept:
+  - name: docs-site
+    podSelector:
+      app.kubernetes.io/name: docs-site
+    from:
+      - namespace: kube-system
+        podSelector:
+          app.kubernetes.io/name: traefik
+        ports: [8080]
+
 egress:
   defaultDeny: true
   allow:

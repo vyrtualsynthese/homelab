@@ -4,6 +4,25 @@
 # pinned plugins in `PLUGINS` and their dependencies from GitHub, LuckPerms and
 # Modrinth, and online-mode verifies accounts against Mojang's session servers.
 # Players connect inbound through Traefik's 25565 entry point.
+# Ingress floor: players reach the server through Traefik's mc entry point on
+# 25565, and Prometheus scrapes the mc-monitor sidecar on 8080 (the pod
+# template's prometheus.io annotation).
+defaultDeny: true
+accept:
+  - name: minecraft-server
+    podSelector:
+      app.kubernetes.io/name: minecraft-server
+    from:
+      - namespace: kube-system
+        podSelector:
+          app.kubernetes.io/name: traefik
+        ports: [25565]
+      - namespace: monitoring
+        podSelector:
+          app.kubernetes.io/name: prometheus
+          app.kubernetes.io/component: server
+        ports: [8080]
+
 egress:
   defaultDeny: true
   allow:

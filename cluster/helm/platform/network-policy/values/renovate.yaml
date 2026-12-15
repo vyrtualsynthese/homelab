@@ -4,6 +4,10 @@
 # registries; the token-expiry job only calls https://api.github.com/user. No
 # in-cluster peer is configured: the configuration is the one in each
 # repository, and the token comes from the Secret mounted in the pod.
+# Ingress floor: both CronJob pods accept nothing inbound.
+defaultDeny: true
+accept: []
+
 egress:
   defaultDeny: true
   allow:

@@ -1,7 +1,9 @@
 {{- /*
-One NetworkPolicy per pod that accepts traffic, named allow-<name>. Every rule
-is TCP, because every allow this chart declares is a web UI, an API or a
-database port; a UDP need will name its protocol when one arrives.
+One NetworkPolicy per pod that accepts traffic, named allow-<name>.
+
+`ports` are TCP and `udpPorts` are UDP. DNS needs both, and Syncthing's sync and
+discovery entry points are UDP; the rest of the allows are web UIs, APIs and
+database ports.
 
 A peer with `namespace` is a pod in another namespace, matched through
 `kubernetes.io/metadata.name`, the label Kubernetes puts on every namespace, so
@@ -9,20 +11,35 @@ no other label is needed. A peer with `podSelector` and no `namespace` is a pod
 in the namespace the Application targets. Both together narrow to one pod of
 another namespace, which is what the infrastructure callers use.
 
+`allNamespaces: true` is the cluster-wide shape: every pod in every namespace,
+rendered as an empty `namespaceSelector`. It exists for CoreDNS, which every
+pod resolves through, and carries no namespace or podSelector.
+
 A peer with `cidr` is an address, not a pod: the one caller here is a host
 service on a cluster node, which a pod selector cannot name. It is rendered as
-`ipBlock`, and it names no namespace and no selector — a peer is one of the
-three shapes, never two. It is one address (`/32`, or `/128` for IPv6) and
-nothing wider: a range reaches callers this file did not name.
+`ipBlock`, and it names no namespace and no selector. It is one address (`/32`,
+or `/128` for IPv6) and nothing wider: a range reaches callers this file did
+not name.
+
+`allSources: true` is the one public shape: every source address, rendered as
+`ipBlock: 0.0.0.0/0`. It names no namespace, podSelector or cidr, and is only
+for the entry points that already face the network — Traefik's public
+entry points and its ServiceLB pods.
 */}}
 {{- range .Values.accept }}
 {{- $entry := . }}
 {{- range .from }}
-{{- if and (not .namespace) (not .podSelector) (not .cidr) }}
-{{- fail (printf "accept.%s: a peer needs a namespace, a podSelector or a cidr" $entry.name) }}
+{{- if and (not .namespace) (not .podSelector) (not .cidr) (not .allNamespaces) (not .allSources) }}
+{{- fail (printf "accept.%s: a peer needs a namespace, a podSelector, a cidr, allNamespaces or allSources" $entry.name) }}
 {{- end }}
-{{- if and .cidr (or .namespace .podSelector) }}
-{{- fail (printf "accept.%s: a cidr peer names no namespace and no podSelector" $entry.name) }}
+{{- if and .cidr (or .namespace .podSelector .allNamespaces .allSources) }}
+{{- fail (printf "accept.%s: a cidr peer names no namespace, podSelector, allNamespaces or allSources" $entry.name) }}
+{{- end }}
+{{- if and .allNamespaces (or .namespace .podSelector .allSources) }}
+{{- fail (printf "accept.%s: an allNamespaces peer names no namespace, podSelector or allSources" $entry.name) }}
+{{- end }}
+{{- if and .allSources (or .namespace .podSelector) }}
+{{- fail (printf "accept.%s: an allSources peer names no namespace or podSelector" $entry.name) }}
 {{- end }}
 {{- if and .cidr (not (regexMatch "^[0-9A-Fa-f:.]+/(32|128)$" .cidr)) }}
 {{- fail (printf "accept.%s: a cidr peer is one address (/32 or /128); a range is a namespace or a pod, not a host" $entry.name) }}
@@ -48,6 +65,11 @@ spec:
       {{- if .cidr }}
         - ipBlock:
             cidr: {{ .cidr }}
+      {{- else if .allSources }}
+        - ipBlock:
+            cidr: 0.0.0.0/0
+      {{- else if .allNamespaces }}
+        - namespaceSelector: {}
       {{- else if .namespace }}
         - namespaceSelector:
             matchLabels:
@@ -62,10 +84,16 @@ spec:
             matchLabels:
               {{- toYaml .podSelector | nindent 14 }}
       {{- end }}
+      {{- if or .ports .udpPorts }}
       ports:
         {{- range .ports }}
         - protocol: TCP
           port: {{ . }}
         {{- end }}
+        {{- range .udpPorts }}
+        - protocol: UDP
+          port: {{ . }}
+        {{- end }}
+      {{- end }}
   {{- end }}
 {{- end }}

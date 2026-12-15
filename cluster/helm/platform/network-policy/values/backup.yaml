@@ -5,6 +5,10 @@
 # 192.168.1.41:2049 peer the NFS classes use), and the verifier is the one job
 # with a service account: it reads Nodes and ETCDSnapshotFile objects from the
 # API server, in both the Service and endpoint shapes.
+# Ingress floor: the restic and verifier jobs accept nothing inbound.
+defaultDeny: true
+accept: []
+
 egress:
   defaultDeny: true
   allow:
