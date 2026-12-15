@@ -77,8 +77,8 @@ securityExporter:
   # country and the coordinates but no city name, so the exporter reads the
   # official GeoLite2-City database that the pinned CrowdSec image already ships
   # at /staging/var/lib/crowdsec/data. An init container copies that one file
-  # into an emptyDir; no download, no egress change, and no dependency on the web
-  # UI image this dashboard is meant to retire. The reader is the vendored,
+  # into an emptyDir; no download, no egress change, and no dependency on the
+  # retired web UI image. The reader is the vendored,
   # pure-Python maxminddb package under files/maxminddb/ (Apache-2.0, see its
   # LICENSE and METADATA there). A missing or unreadable file logs once and
   # leaves city as "unknown"; it never stops the posture or CAPI reads.

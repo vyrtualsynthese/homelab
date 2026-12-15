@@ -159,8 +159,7 @@ crowdsec:
   # nothing: every refresh rendered new values, the Application never settled —
   # `OutOfSync` on the Secret and on the LAPI Deployment, whose
   # `checksum/lapi-secret` annotation followed it — and every sync rewrote both
-  # secrets. The agent and the web UI then answered `401` until they signed in
-  # again (card #875).
+  # secrets. The agent then answered `401` until it signed in again (card #875).
   #
   # With this set the chart renders no Secret of its own (it would only do so for
   # `lapi.extraSecrets`, which this chart does not set), so the keys in the
