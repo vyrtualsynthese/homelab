@@ -32,6 +32,9 @@ entry points and its ServiceLB pods.
 {{- if and (not .namespace) (not .podSelector) (not .cidr) (not .allNamespaces) (not .allSources) }}
 {{- fail (printf "accept.%s: a peer needs a namespace, a podSelector, a cidr, allNamespaces or allSources" $entry.name) }}
 {{- end }}
+{{- if and (not .ports) (not .udpPorts) }}
+{{- fail (printf "accept.%s: an ingress peer names the ports it may use; it never opens every port" $entry.name) }}
+{{- end }}
 {{- if and .cidr (or .namespace .podSelector .allNamespaces .allSources) }}
 {{- fail (printf "accept.%s: a cidr peer names no namespace, podSelector, allNamespaces or allSources" $entry.name) }}
 {{- end }}

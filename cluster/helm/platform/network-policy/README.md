@@ -96,6 +96,10 @@ A values file is the matrix a reviewer reads. `accept[].from[]` takes:
 | `ports` | the TCP ports that peer may use, as numbers |
 | `udpPorts` | the UDP ports that peer may use, as numbers |
 
+Every ingress peer names at least one of `ports` and `udpPorts`; a peer with neither is refused at
+render time, because admitting every port is never an ingress intent (the egress side keeps that shape
+for its internet rule).
+
 The nineteen namespaces added on 2026-12-15 admit only what the cluster calls them for:
 
 | Namespace | Ingress allows |
@@ -110,7 +114,7 @@ The nineteen namespaces added on 2026-12-15 admit only what the cluster calls th
 | `kube-node-lease`, `kube-public` | nothing; no pod runs there today and the floor is ready for one. |
 | `kube-system` | per pod: CoreDNS on 53 TCP and UDP from every pod in every namespace, and Prometheus on 9153; metrics-server on 10250 from the three control-plane nodes' flannel addresses (`10.42.2.0`, `10.42.3.0`, `10.42.4.0`), the SNAT source a node-originated Service call has; Traefik on its public entry points (8000, 8443, 25565, 22000 TCP and UDP, 21027 UDP) from any source and on 9100 from Prometheus; `svclb-traefik` on its six hostPorts from any source. |
 | `minecraft` | Traefik on 25565 and Prometheus on the mc-monitor sidecar's 8080. |
-| `monitoring` | per pod: Traefik to Prometheus (9090), Grafana (3000) and Loki (3100); Prometheus to Grafana (3000), Loki (3100), Fluent Bit (2020), kube-state-metrics (8080), and the exporters (9115, 49090, 9617, 9100, 9902); Grafana to Prometheus, Loki and the alert relay (8080); Fluent Bit to Loki (3100); Loki to its own 3100, 7946 TCP/UDP, 9095 and 9096. Every exporter therefore admits only Prometheus; the alert relay admits only Grafana. |
+| `monitoring` | per pod: Traefik to Prometheus (9090), Grafana (3000) and Loki (3100); Prometheus to Grafana (3000), Loki (3100), Fluent Bit (2020), kube-state-metrics (8080), and the exporters (9115, 49090, 9617, 9100, 9902); Grafana to Prometheus, Loki and the alert relay (8080); Fluent Bit to Loki (3100); Loki to its own memberlist port 7946 TCP/UDP (its single replica joins its own Service name; loopback needs no policy). Every exporter therefore admits only Prometheus; the alert relay admits only Grafana. |
 | `n8n` | Traefik and Prometheus on 5678. |
 | `news` | Traefik on 80. |
 | `renovate` | nothing; both CronJobs accept no connection. |
