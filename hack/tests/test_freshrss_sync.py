@@ -504,7 +504,7 @@ class CliTests(unittest.TestCase):
 
     def test_drop_without_an_address_is_a_usage_error(self):
         with contextlib.redirect_stderr(io.StringIO()):
-            code = mod.main(["drop"], transport=FakeSession(), env=self.ENV)
+            code = mod.main(["drop"], session=FakeSession(), env=self.ENV)
         self.assertEqual(code, 2)
 
     def test_apply_cleans_the_stale_label_a_moved_feed_keeps(self):
@@ -569,7 +569,21 @@ class CliTests(unittest.TestCase):
         self.assertFalse([c for c in t.calls if (c[3] or {}).get("ac") == "edit"])
 
     def test_missing_credentials_exit_two(self):
-        self.assertEqual(mod.main(["check"], transport=FakeSession(), env={}), 2)
+        self.assertEqual(mod.main(["check"], session=FakeSession(), env={}), 2)
+
+    def test_check_never_asks_for_a_web_password(self):
+        feeds = mod.parse_opml(OPML_PATH.read_text())
+        s = FakeSession(subs=[(f.url, f.title, f.category) for f in feeds])
+        env = {"FRESHRSS_USER": "u", "FRESHRSS_API_PASSWORD": "p"}
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            code = mod.main(["check"], session=s, env=env)
+        self.assertEqual(code, 0)
+        self.assertNotIn("FRESHRSS_WEB_PASSWORD", out.getvalue())
+        self.assertNotIn("settings:", out.getvalue())
+
+    def test_usage_lists_no_web_password(self):
+        self.assertNotIn("FRESHRSS_WEB_PASSWORD", mod.USAGE)
+        self.assertIn("verify", mod.USAGE)
 
     def test_check_exits_zero_when_the_instance_only_has_extra_feeds(self):
         """A feed added by hand is not drift: apply never removes it, so check must not fail on it."""
