@@ -706,8 +706,9 @@ files_remove() {                           # files_remove <host> <id>
 # so only a line the device itself prints starts the on-demand undo. The whole capture is searched,
 # because `verbose=yes` echoes the commands it ran and the failure is rarely the first line.
 import_error_line() {                      # import_error_line <capture>
-  printf '%s\n' "$1" | grep -E -m1 -e 'bad command' -e 'expected end of command' \
-    -e 'syntax error' -e 'invalid value' -e 'failure:' -e 'no such item' -e 'input does not match'
+  grep -E -m1 -e 'bad command' -e 'expected end of command' \
+    -e 'syntax error' -e 'invalid value' -e 'failure:' -e 'no such item' -e 'input does not match' \
+    <<<"$1"
 }
 
 # Print the difference between the pre-change export and the device's current one, with both sides
@@ -805,7 +806,7 @@ change_apply_and_verify() {                # change_apply_and_verify <host> <id>
     # ssh's own words come through `ros` merged with the device's, so a successful status and a
     # `date:` line are both required: a dropped connection prints text too.
     if probe_output=$(ros "$probe" '/system clock print') \
-       && printf '%s\n' "$probe_output" | grep -q 'date:'; then
+       && grep -q 'date:' <<<"$probe_output"; then
       answered="$probe"
       break
     fi
@@ -865,7 +866,7 @@ change_apply_and_verify() {                # change_apply_and_verify <host> <id>
 # undo exists locally and has passed the renderer: a refusal writes nothing at all.
 change_run() {
   local host major verbose_cmd stamp start seconds id dir plain verbose undo_file change_file
-  local stale detail name months month day
+  local stale detail listed name months month day
 
   host=$(host_of "$target") || die "unknown target '$target'"
   [ -r "$change" ] || { warn "cannot read the change file $change"; exit 1; }
@@ -943,17 +944,19 @@ change_run() {
   for name in "undo-$id.rsc" "change-$id.rsc"; do
     # `print detail`, because plain `print` truncates a long name to nineteen characters and "..." —
     # and every name here is longer than that. The check would then miss a file that is present.
-    ros "$host" "/file print detail where name=\"$name\"" | grep -q -- "name=\"$name\"" || {
+    if ! listed=$(ros "$host" "/file print detail where name=\"$name\"") \
+       || ! grep -q -- "name=\"$name\"" <<<"$listed"; then
       warn "$name is not on the device after the upload"
       files_remove "$host" "$id"
       exit 1
-    }
+    fi
   done
 
   # The binary backup is the only step allowed to fail: it needs a policy right #485 withholds, and
   # the undo file does not depend on it. Say so and carry on armed.
   ros "$host" "/system backup save name=pre-$id" >/dev/null
-  if ! ros "$host" "/file print detail where name=\"pre-$id.backup\"" | grep -q -- "name=\"pre-$id.backup\""; then
+  if ! listed=$(ros "$host" "/file print detail where name=\"pre-$id.backup\"") \
+     || ! grep -q -- "name=\"pre-$id.backup\"" <<<"$listed"; then
     say "no binary fallback for this run: the device did not write pre-$id.backup"
   fi
 
@@ -975,18 +978,21 @@ change_run() {
   ARMED_ENTRY="revert-$id"; ARMED_HOST="$host"; ARMED_START="$start"
   trap on_interrupt INT TERM HUP
 
+  # `grep -q` reads from a here-string, not a pipe: under `set -o pipefail` the writer's SIGPIPE,
+  # once grep exits on its match, would fail the pipeline and report a live timer as missing. The
+  # same rule holds for `import_error_line` and every other grep whose exit status is read.
   detail=$(ros "$host" '/system scheduler print detail')
-  if ! printf '%s\n' "$detail" | grep -q "name=\"revert-$id\""; then
+  if ! grep -q -- "name=\"revert-$id\"" <<<"$detail"; then
     warn "revert-$id is not on the device after it was added; it was removed again"
     timer_remove "$host" "revert-$id"; disarm; files_remove "$host" "$id"
     exit 1
   fi
-  if ! printf '%s\n' "$detail" | grep -q "start-date=$day"; then
+  if ! grep -q -- "start-date=$day" <<<"$detail"; then
     warn "revert-$id did not keep start-date=$day; it was removed again"
     timer_remove "$host" "revert-$id"; disarm; files_remove "$host" "$id"
     exit 1
   fi
-  if ! printf '%s\n' "$detail" | grep -q "start-time=$start"; then
+  if ! grep -q -- "start-time=$start" <<<"$detail"; then
     warn "revert-$id did not keep start-time=$start; it was removed again"
     timer_remove "$host" "revert-$id"; disarm; files_remove "$host" "$id"
     exit 1
