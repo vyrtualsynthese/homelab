@@ -1,0 +1,40 @@
+# litellm — the model gateway.
+#
+# One pod, one listener on 4000. It reads PostgreSQL in `databases` and calls
+# the model providers over HTTPS; nothing else may reach it. The route carries
+# lan-only, not an authentik gate, because every client sends a bearer key the
+# gateway checks itself. Prometheus scrapes the /metrics endpoint mounted on
+# the same port.
+defaultDeny: true
+accept:
+  - name: litellm
+    podSelector:
+      app.kubernetes.io/name: litellm
+    from:
+      - namespace: kube-system
+        podSelector:
+          app.kubernetes.io/name: traefik
+        ports: [4000]
+      - namespace: monitoring
+        podSelector:
+          app.kubernetes.io/name: prometheus
+          app.kubernetes.io/component: server
+        ports: [4000]
+
+egress:
+  defaultDeny: true
+  allow:
+    - name: litellm
+      podSelector:
+        app.kubernetes.io/name: litellm
+      to:
+        - namespace: databases
+          podSelector:
+            app: postgres
+          ports: [5432]
+        - cidr: 0.0.0.0/0
+          except:
+            - 10.42.0.0/16
+            - 10.43.0.0/16
+            - 192.168.1.0/24
+          ports: [443]

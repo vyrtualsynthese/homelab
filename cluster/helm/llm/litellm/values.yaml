@@ -1,0 +1,165 @@
+# Default values for litellm.
+# Built against the contract in docs/charts/README.md; the worked example is
+# cluster/helm/media-stack/autobrr.
+
+nameOverride: ""
+fullnameOverride: ""
+
+replicaCount: 1
+
+# Required: the pod mounts a config volume, and the contract makes a config
+# volume a Recreate deployment.
+strategy: Recreate
+
+image:
+  repository: ghcr.io/berriai/litellm
+  # `main-stable` resolved to this release tag and digest on 2026-12-15; the
+  # moving tag itself is never pinned here. Renovate moves both halves.
+  tag: "v1.113.5@sha256:929120feb76d45552a9514f1b22a30a18d1ba1fbd0518a70dae63be5dc956759"
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+serviceAccount:
+  # The gateway never calls the Kubernetes API, so it gets its own account with
+  # no mounted token.
+  create: true
+  automount: false
+  name: ""
+  annotations: {}
+
+# Prometheus scrapes the pod by annotation. The Prometheus callback enabled in
+# files/config.yaml mounts /metrics on the gateway port, and the slow job keeps
+# its per-model and per-key families off the one-minute scrape.
+podAnnotations:
+  prometheus.io/scrape: "true"
+  prometheus.io/scrape_slow: "true"
+  prometheus.io/scheme: "http"
+  prometheus.io/port: "4000"
+  prometheus.io/path: "/metrics"
+podLabels: {}
+
+podSecurityContext:
+  seccompProfile:
+    type: RuntimeDefault
+
+# The image's own user is nonroot, uid/gid 65532; numbers are required because
+# the kubelet cannot verify a name against runAsNonRoot.
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop:
+      - ALL
+
+service:
+  type: ClusterIP
+  port: 4000
+
+container:
+  # Defaults to service.port when left empty.
+  port: null
+
+ingressRoute:
+  enabled: true
+  apiVersion: traefik.io/v1alpha1
+  entryPoints:
+    - websecure
+  host: litellm.kub.internal
+  pathPrefix: /
+  redirectToHttps: true
+  # No authentik gate on purpose: every client sends a bearer key (the master
+  # key for administration, the virtual key for OpenCode), which is the
+  # credential the gateway checks itself and which a browser sign-in redirect
+  # would break. `lan-only` is the network floor; the host stays off the public
+  # list because the gateway holds every provider key.
+  middlewares:
+    - name: lan-only
+      namespace: kube-system
+  labels: {}
+  annotations: {}
+  tls:
+    enabled: true
+    secretName: ""
+    certResolver: ""
+    options: internal-tls
+    optionsNamespace: kube-system
+
+# Non-secret variables, rendered inline so a change rolls the Deployment.
+env:
+  TZ: "Europe/Paris"
+  # Warnings and errors only. At INFO LiteLLM prints a line per request and per
+  # health check, which is the noise the contract's log rule exists to drop.
+  LITELLM_LOG: "WARNING"
+  # The shared PostgreSQL instance. LiteLLM 1.113 builds DATABASE_URL from the
+  # discrete fields when DATABASE_URL is absent; the password comes from the
+  # `litellm-db` Secret through extraEnv below.
+  DATABASE_HOST: "postgres.databases.svc.cluster.local"
+  DATABASE_PORT: "5432"
+  DATABASE_USER: "litellm"
+  DATABASE_NAME: "litellm"
+
+# Variables sourced from a Secret, as `{ name, valueFrom }`.
+extraEnv:
+  - name: DATABASE_PASSWORD
+    valueFrom:
+      secretKeyRef:
+        name: litellm-db
+        key: password
+
+# Bulk Secret source for the model and wallet keys: LITELLM_MASTER_KEY,
+# OPENCODE_GO_KEY, COMMANDCODE_KEY, DEEPSEEK_KEY, KILO_KEY, UI_USERNAME and
+# UI_PASSWORD. Kept out of the plain map above.
+envFrom:
+  - secretRef:
+      name: litellm
+
+# Extra volumes and mounts, rendered verbatim. The config file and /tmp are
+# declared by the Deployment itself.
+volumes: []
+volumeMounts: []
+
+nodeSelector:
+  # The general catalogue node, next to the other small network services.
+  kubernetes.io/hostname: nuc0
+
+tolerations: []
+affinity: {}
+
+# Measured on the workstation gateway image on 2026-12-15: 1.21 GiB working set
+# under live sessions. The request leaves scheduler room; the 2 GiB limit keeps
+# headroom for a burst of concurrent streams. Re-measure with the Prometheus
+# query in the chart README after a week on the cluster before tightening.
+resources:
+  requests:
+    cpu: 100m
+    memory: 768Mi
+  limits:
+    memory: 2Gi
+
+probes:
+  # LiteLLM's own endpoints. Liveness only says the process serves; readiness
+  # reports whether PostgreSQL is reachable, so a database blip leaves the
+  # Service without restarting a healthy process.
+  startup:
+    enabled: true
+    path: /health/liveliness
+    periodSeconds: 5
+    timeoutSeconds: 5
+    failureThreshold: 60
+  liveness:
+    enabled: true
+    path: /health/liveliness
+    initialDelaySeconds: 30
+    periodSeconds: 30
+    timeoutSeconds: 5
+    failureThreshold: 3
+  readiness:
+    enabled: true
+    path: /health/readiness
+    initialDelaySeconds: 10
+    periodSeconds: 15
+    timeoutSeconds: 5
+    failureThreshold: 3

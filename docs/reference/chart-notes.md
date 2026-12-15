@@ -607,6 +607,32 @@ started both at once and the app crash-looped until it was deleted). `server.log
 the app logs before it reads its config stay at `INFO`; the level applies after that. The 1 Gi
 claims are the ones the previous chart created and a `local-path` claim cannot shrink.
 
+### litellm
+
+As of 2026-12-15: a hand-written chart for the LiteLLM gateway, which had run as a systemd user
+service on the workstation out of `~/projets/scripts/litellm`. The image is pinned to
+`v1.113.5@sha256:…`, the user is the image's own uid 65532, capabilities are dropped and the pod has
+a runtime seccomp profile. It has no claim: `config.yaml`, the lanes and fallbacks (with no secret in
+it, only `os.environ/` references), is rendered into a ConfigMap and mounted at `/app/config.yaml`
+through a `subPath`, and the state lives in its own database on the shared PostgreSQL instance. The
+Deployment carries a `checksum/config` annotation, so a config change rolls the pod automatically.
+The `litellm` Secret holds the master key, wallet keys and admin UI login; `litellm-db` holds the
+database password and feeds the discrete `DATABASE_*` variables the image assembles into
+`DATABASE_URL`.
+
+Liveness is LiteLLM's `/health/liveliness` and readiness its `/health/readiness`; they are
+different endpoints because readiness follows PostgreSQL while liveness only proves the process
+serves. The image's Prometheus callback is enabled in `files/config.yaml`, which mounts `/metrics`
+on the gateway port; the chart adds the `kubernetes-pods-slow` scrape annotations and the network
+policy admits Prometheus on 4000. The route on `litellm.kub.internal` carries `lan-only` alone and no
+authentik gate, because every client presents a bearer key the gateway checks itself and the host
+stays off the public list because it holds every provider key. Logs are at `WARNING`
+(`LITELLM_LOG`), while the admin UI and spend logs carry the request history. The memory limit is
+2Gi against the 1.21GiB the workstation container measured under live sessions; it is unmeasured on
+the cluster until the first week's Prometheus history lands. No backup row is added: there is no
+claim, and the nightly `postgres-dump` enumerates and dumps the `litellm` database alongside the
+others.
+
 ### backup
 
 As of 2026-11-20: one chart, seven CronJobs, no library, and the only chart in the repo whose values

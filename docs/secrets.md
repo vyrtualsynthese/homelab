@@ -108,6 +108,7 @@ keys at all.
 | `local-cert` | `kube-system` | Traefik default TLS cert (`TLSStore`) |
 | `traefik-dashboard` | `kube-system` | `users` — the htpasswd line(s) for the dashboard's basic auth |
 | `traefik-ovh` | `kube-system` | `OVH_ENDPOINT`, `OVH_APPLICATION_KEY`, `OVH_APPLICATION_SECRET`, `OVH_CONSUMER_KEY` → `envFrom` on the Traefik pod; the consumer key is scoped to `/domain/zone/{ashudev.com,ashuvidz.com}/{record,record/*,refresh}` |
+| `litellm` | `litellm` | `LITELLM_MASTER_KEY`, `OPENCODE_GO_KEY`, `COMMANDCODE_KEY`, `DEEPSEEK_KEY`, `KILO_KEY`, `UI_USERNAME`, `UI_PASSWORD` → `envFrom` on the gateway pod; `config.yaml` reads the provider and master keys through `os.environ/` | Copied by hand from the workstation gateway's `.env` when the gateway moved into the cluster; never committed |
 | `n8n` | `n8n` | `encryption-key` → `N8N_ENCRYPTION_KEY`, the key n8n encrypts stored credentials with |
 | `backup-restic` | `backup` | `RESTIC_PASSWORD`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` (restic's names for any S3 store's pair; the values are OVH's) → `envFrom` in every job of `cluster/helm/backup` |
 | `backup-mirror` | `backup` | `MIRROR_PASSWORD`, `SCW_ACCESS_KEY_ID`, `SCW_SECRET_ACCESS_KEY` (the second copy at Scaleway) → read by the `backup-copy` and `backup-prune` jobs alone; it is a separate Secret because every job on every node reads `backup-restic`, and a key that writes the mirror has no business there |
@@ -401,10 +402,12 @@ beside the instance that creates the role, once beside the application that cons
 | `pgadmin-oidc` | `databases` | `config_local.py` | Mounted at `/pgadmin4/config_local.py` by the chart | Generated file holding `OAUTH2_CONFIG`, with the client secret copied from `authentik-sso` |
 | `koillection` | `koillection` | `APP_SECRET`, `JWT_PASSPHRASE`, `DB_NAME`, `DB_HOST`, `DB_USER`, `DB_PASSWORD` | The application pod's `env` | Existing Secret. `DB_HOST` is where the hostname moves; the file is also the documented rotation point for the password. `APP_SECRET` and `JWT_PASSPHRASE` were added on 2026-12-02 for 1.9.0, which made both mandatory: `openssl rand -hex 32` and `openssl rand -base64 24`, and rotating the passphrase signs every session out because the JWT keypair is regenerated at each start. |
 | `vikunja-db` | `vikunja` | `VIKUNJA_DATABASE_PASSWORD` | The board pod's environment; the key name is Vikunja's own variable, so the chart needs no mapping | Created by [`runbooks/vikunja-database.md`](runbooks/vikunja-database.md) with `openssl rand -base64 24`, so the value is 32 characters. Deliberately **no** `databases/pg-vikunja` copy: this Secret is the only one, and losing it is repaired with `ALTER ROLE` plus a new Secret. |
+| `litellm-db` | `litellm` | `password` | The gateway pod's `DATABASE_PASSWORD` (`secretKeyRef`) | Created by [`runbooks/postgres-add-database.md`](runbooks/postgres-add-database.md) with `openssl rand -hex 24` before the gateway's first sync, paired with `databases/pg-litellm`; the runbook's Step 5 logs the row. |
 
-Two application databases exist today: `pg-authentik`, and `pg-acceptance`, the throwaway the W2
-restore drill created on 2026-11-13 and whose application side is gone. Both are filed in the vault
-under `databases/`.
+The application databases and their creation dates are listed in the log in
+[`runbooks/postgres-add-database.md`](runbooks/postgres-add-database.md); the throwaway
+`pg-acceptance` from the W2 restore drill is filed in the vault under `databases/` beside the live
+ones.
 
 Only the password keys hold secrets; `DB_NAME`, `DB_HOST` and `DB_USER` live in
 the Secret because the chart reads them there, not because they are sensitive.
