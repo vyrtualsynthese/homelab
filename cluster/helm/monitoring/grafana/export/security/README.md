@@ -138,8 +138,9 @@ the web UI carried. The read path is the exporter and the LAPI, not the web UI: 
 to the same LAPI as `security-exporter`, reads
 `/v1/alerts?since=24h&include_capi=false&limit=1001` and
 `/v1/alerts?include_capi=false&has_active_decision=true&limit=1001` (1,000 rows, refusing past that
-rather than undercounting), and publishes two bounded Prometheus families plus one JSON line per
-alert and active decision for Loki. Measured on
+rather than undercounting, keeping the last detail snapshot on overflow), and publishes two bounded
+Prometheus families plus their always-present `_total` gauges and one JSON line per alert and active
+decision for Loki. Measured on
 2026-12-15 against 182 local alerts and 31 active local decisions: 18 scenario/origin/country
 combinations, 14 countries, and 50 MiB max RSS with the city database open, inside the 128 MiB limit.
 The addresses and cities never enter a Prometheus label. The city lookup is by the alert's address in
