@@ -115,17 +115,37 @@ before it reaches them. A public Minecraft client with no HTTP behaviour to judg
 outside this detector's reach; if local detection for those ports is wanted, it is a new parser and
 acquisition, and a design of its own.
 
-## GeoIP enrichment and bot detection are off
+## GeoIP enrichment and the crawler lists
 
-The image ships no GeoIP database and no crawler or CDN lists under `/var/lib/crowdsec/data`, and
-the chart downloads none. On every LAPI start the log therefore names the missing files —
-`GeoLite2-City.mmdb`, `cloudflare_ips.txt`, `google_special_crawlers_ipv4.txt` and their siblings —
-and `cs_features{feature="bot_detection"}` reads `0` on the LAPI, both agents and AppSec. This is
-accepted as of 2026-12-15, not a fault to investigate: alerts carry no country or ASN, bot detection
-is off, and the `cdn-whitelist` and crawler postoverflows have no data to match. Bans, AppSec, the
-postoverflow LAN whitelist and the `homelab-lan` allowlist do not depend on those files. Installing
-them would mean running `cscli hub upgrade` against the LAPI data claim (and giving the agents a
-data volume), which is a change of its own; until then the startup errors are expected.
+The LAPI and the agents load the official CrowdSec hub data from
+`/var/lib/crowdsec/data`: `GeoLite2-City.mmdb`, `GeoLite2-ASN.mmdb`,
+`cloudflare_ips.txt`, `cloudflare_ip6s.txt`, `google_special_crawlers_ipv4.txt`,
+`google_special_crawlers_ipv6.txt`, `rdns_seo_bots.txt`, `rdns_seo_bots.regex` and
+`ip_seo_bots.txt`. Alerts then carry country, city and ASN, and the `cdn-whitelist` and crawler
+postoverflows have the lists to match.
+
+On the LAPI, the `hub-data` init container runs at every pod start. It seeds the config claim from
+the image if it is empty, then runs `cscli hub update --with-content` and `cscli hub upgrade`, each
+under a 120 s timeout. Every command ends in `|| true`, so a hub outage leaves the LAPI running
+without fresh data instead of blocking startup. The files land on the 1 GiB `crowdsec-db-pvc` and
+persist across restarts; the downloader refreshes files older than its seven-day shelf life. Each
+agent mounts an emptyDir at `/var/lib/crowdsec/data`, so its image entrypoint runs
+`cscli hub upgrade || true` at start; the volume is repopulated when the pod is recreated.
+
+Check that the data is loaded by looking for missing-file errors in the start log:
+
+```bash
+kubectl -n security logs deploy/crowdsec-lapi | grep -E 'GeoLite2|cloudflare_ips|crawlers|seo_bots'
+```
+
+No output is the pass. A new local alert carries country/city/ASN in `cscli alerts list -o json`,
+and a known Cloudflare or crawler address is matched by the whitelist instead of being banned.
+
+`cs_features{feature="bot_detection"}` is a separate flag: in CrowdSec v1.8.3 only an AppSec source
+with a challenge runtime raises it, so it reads `0` on the LAPI and the agents even with the data
+files present. Bans, AppSec, the postoverflow LAN whitelist and the `homelab-lan` allowlist do not
+depend on the data files: a missing file loses enrichment and the whitelist match, not the
+enforcement path.
 
 ## The proofs, run once when each piece was built, and re-run when its config moves
 
