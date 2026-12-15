@@ -240,7 +240,9 @@ crowdsec:
           - sh
           - -c
           - |
-            cp -nR /staging/etc/crowdsec/* /etc/crowdsec/ 2>/dev/null || true
+            if [ -z "$(ls -A /etc/crowdsec 2>/dev/null)" ]; then
+              cp -R /staging/etc/crowdsec/. /etc/crowdsec/ || true
+            fi
             timeout 120 cscli hub update --with-content || true
             timeout 120 cscli hub upgrade || true
         volumeMounts:

@@ -132,14 +132,19 @@ persist across restarts; the downloader refreshes files older than its seven-day
 agent mounts an emptyDir at `/var/lib/crowdsec/data`, so its image entrypoint runs
 `cscli hub upgrade || true` at start; the volume is repopulated when the pod is recreated.
 
-Check that the data is loaded by looking for missing-file errors in the start log:
+Check that the data is loaded by looking for missing-file errors in the LAPI and both agents' start
+logs:
 
 ```bash
 kubectl -n security logs deploy/crowdsec-lapi | grep -E 'GeoLite2|cloudflare_ips|crawlers|seo_bots'
+for pod in $(kubectl -n security get pods -l type=agent -o name); do
+  kubectl -n security logs "$pod" -c crowdsec-agent | grep -E 'GeoLite2|cloudflare_ips|crawlers|seo_bots'
+done
 ```
 
-No output is the pass. A new local alert carries country/city/ASN in `cscli alerts list -o json`,
-and a known Cloudflare or crawler address is matched by the whitelist instead of being banned.
+No output from either command is the pass. A new local alert carries country/city/ASN in
+`cscli alerts list -o json`, and a known Cloudflare or crawler address is matched by the whitelist
+instead of being banned.
 
 `cs_features{feature="bot_detection"}` is a separate flag: in CrowdSec v1.8.3 only an AppSec source
 with a challenge runtime raises it, so it reads `0` on the LAPI and the agents even with the data
