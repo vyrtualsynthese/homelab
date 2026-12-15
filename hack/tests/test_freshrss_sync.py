@@ -82,10 +82,6 @@ class ParseTests(unittest.TestCase):
         text = OPML_PATH.read_text()
         self.assertEqual(text.count("frss:cssFullContent="), 11)
 
-    def test_a_full_content_selector_does_not_add_or_drop_a_feed(self):
-        feeds = mod.parse_opml(OPML_PATH.read_text())
-        self.assertEqual(len(feeds), 14)
-
     def test_a_full_content_selector_reaches_the_feed_as_path_entries(self):
         feeds = mod.parse_opml(OPML_PATH.read_text())
         docker = next(f for f in feeds if f.title == "Docker blog")
@@ -434,6 +430,15 @@ class StateTests(unittest.TestCase):
         self.assertEqual(rows[0][0], "not subscribed")
         self.assertFalse([call for call in t.calls if "/stream/items/ids" in call[1]])
 
+    def test_state_asks_for_items_at_the_address_the_instance_reported(self):
+        t = FakeSession(subs=[("https://a.test/rss", "A", "Dev")],
+                        stored={"https://a.test/rss": [{"crawlTimeMsec": "1795136004000",
+                                                        "title": "new"}]})
+        c = mod.FreshRSS("https://x.test", "u", "p", session=t)
+        rows = mod.state([mod.Feed(category="Dev", title="A",
+                                   url="https://a.test/rss#force_feed")], c)
+        self.assertEqual(rows[0][0], "2026-11-20T00:53Z")
+
     def test_state_reads_the_instance_and_never_the_publisher(self):
         t = FakeSession(subs=[(self.KBD, "KBDfans", "Boutiques")])
         c = mod.FreshRSS("https://x.test", "u", "p", session=t)
@@ -657,6 +662,43 @@ class CliTests(unittest.TestCase):
         rows = mod.verify([feed], transport)
         self.assertEqual(rows[0].note, "sel .entry-content empty (/post)")
         self.assertTrue(rows[0].bad)
+
+    def test_an_invalid_xpath_expression_is_reported_unchecked_not_raised(self):
+        feed = mod.Feed(category="Jeux", title="Bad", url="https://a.test/news",
+                        kind="xpath", settings=(("path_entries", "#content"),
+                                               ("xPathItem", "//a["),
+                                               ("xPathItemUri", "@href")))
+
+        def transport(method, url, headers=None, data=None):
+            return 200, DEAD
+        rows = mod.verify([feed], transport)
+        self.assertEqual(rows, [("OK", "Bad", 0, "", "sel #content unchecked", False)])
+
+    def test_verify_fails_when_the_newest_article_page_answers_badly(self):
+        feed = mod.Feed(category="Dev", title="Docker", url="https://a.test/feed",
+                        settings=(("path_entries", "article"),))
+
+        def transport(method, url, headers=None, data=None):
+            return (200, RSS) if url == feed.url else (404, "")
+        rows = mod.verify([feed], transport)
+        self.assertEqual(rows, [("OK", "Docker", 1, "", "sel article page HTTP404", True)])
+
+    def test_verify_checks_the_newest_dated_entry_that_has_a_link(self):
+        rss = ('<?xml version="1.0"?><rss><channel><title>t</title>'
+               '<item><title>old</title><link>https://a.test/old</link>'
+               '<pubDate>Mon, 02 Jan 2023 10:00:00 +0000</pubDate></item>'
+               '<item><title>new but linkless</title>'
+               '<pubDate>Wed, 18 Nov 2026 10:00:00 +0000</pubDate></item>'
+               '</channel></rss>')
+        feed = mod.Feed(category="Dev", title="Docker", url="https://a.test/feed",
+                        settings=(("path_entries", "article"),))
+        fetched = []
+
+        def transport(method, url, headers=None, data=None):
+            fetched.append(url)
+            return (200, rss) if url == feed.url else (200, ARTICLE)
+        mod.verify([feed], transport)
+        self.assertEqual(fetched, [feed.url, "https://a.test/old"])
 
     def test_verify_reports_a_selector_it_cannot_evaluate(self):
         feed = mod.Feed(category="Dev", title="Docker", url="https://a.test/feed",

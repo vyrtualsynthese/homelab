@@ -399,9 +399,10 @@ def _linked_article(page: str, feed: Feed) -> str:
         return ""
     try:
         tree = lxml_html.fromstring(page)
-    except (lxml_etree.ParserError, ValueError):
+        found = tree.xpath(expression)
+    except (lxml_etree.ParserError, lxml_etree.XPathError, ValueError):
         return ""
-    for node in tree.xpath(expression):
+    for node in found:
         href = node.get("href") if hasattr(node, "get") else str(node)
         if href:
             return urllib.parse.urljoin(feed.url, href)
@@ -422,8 +423,10 @@ def _fetch_feed(parsed) -> tuple[int, str, str]:
              for index, entry in enumerate(entries)
              if (when := _entry_date(entry)) is not None]
     last = max(when for when, _, _ in dated).date().isoformat() if dated else ""
-    chosen = max(dated, key=lambda row: (row[0], -row[1]))[2] if dated else None
-    if chosen is None:
+    linked = [row for row in dated if row[2].get("link")]
+    if linked:
+        chosen = max(linked, key=lambda row: (row[0], -row[1]))[2]
+    else:
         chosen = next((entry for entry in entries if entry.get("link")), None)
     article = (chosen.get("link") or "") if chosen is not None else ""
     return len(entries), last, article
@@ -456,13 +459,17 @@ def state(feeds: Sequence[Feed], client: FreshRSS) -> list[tuple[str, Feed, str]
     limiter counts every request the address makes: a `verify` run spends the budget the pod needs.
     A feed with no stored item has never completed a fetch, whatever the shop answered it.
     """
-    held = {normalize_url(url) for url, _ in client.subscriptions()}
+    reported = [url for url, _ in client.subscriptions()]
+    by_norm = {}
+    for url in reported:
+        by_norm.setdefault(normalize_url(url), url)
     rows = []
     for feed in feeds:
-        if normalize_url(feed.url) not in held:
+        url = feed.url if feed.url in reported else by_norm.get(normalize_url(feed.url))
+        if url is None:
             rows.append(("not subscribed", feed, ""))
             continue
-        newest = client.newest(feed.url)
+        newest = client.newest(url)
         if newest is None:
             rows.append(("never", feed, "no item stored"))
         else:
@@ -514,7 +521,8 @@ def verify(feeds: Sequence[Feed],
             page_status, page = 0, ""
         if page_status != 200:
             where = "ERR" if page_status == 0 else f"HTTP{page_status}"
-            rows.append(Row("OK", feed.title, items, last, f"sel {selector} page {where}"))
+            rows.append(Row("OK", feed.title, items, last,
+                            f"sel {selector} page {where}", True))
             continue
         note, dead = _verdict(selector, page, article)
         rows.append(Row("OK", feed.title, items, last, note, dead))
@@ -541,7 +549,7 @@ FRESHRSS_USER and FRESHRSS_API_PASSWORD are read from the environment and
 FRESHRSS_BASE overrides the instance URL (default %s). Per-feed settings reach the instance
 through an OPML import, not through this script.
 
-Exit codes: 0 clean, 1 drift or a failed feed, 2 credentials missing or refused.
+Exit codes: 0 clean, 1 drift or a failed feed, 2 credentials missing or refused, or a usage error.
 """ % DEFAULT_BASE
 
 
@@ -569,7 +577,7 @@ def run_state(feeds: Sequence[Feed], client: FreshRSS, out=print, err=_stderr) -
         err(f"the instance did not answer: {error}")
         return 2
     for seen, feed, title in rows:
-        out(f"{seen:14} {feed.category}/{feed.title:30} {title}".rstrip())
+        out(f"{seen:16} {feed.category}/{feed.title:30} {title}".rstrip())
     return 0
 
 
