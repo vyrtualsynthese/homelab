@@ -42,6 +42,12 @@ decoration.
 | The certificate store | claim `pvc-traefik-nfs` mounted at `/data`; PV `pv-traefik-nfs`, NFS, `Retain` |
 | The objects it owns | ten: `Deployment`, `Service`, `IngressClass`, `IngressRoute traefik-dashboard`, `ClusterRole`, `ClusterRoleBinding`, `Role`, `RoleBinding`, `ServiceAccount`, and the `ConfigMap traefik-crowdsec-plugin` the wrapper renders itself |
 
+Routes name shared middlewares and the `internal-tls` TLSOption in `kube-system`, either as
+`kube-system-<name>@kubernetescrd` or as a plain name with `namespace: kube-system`. The `traefik-gate`
+chart renders its share; the rest live under `cluster/infrastructure/traefik/` and are applied by
+hand. `hack/check-traefik-refs.sh` renders every chart and reads those hand-applied files, failing a
+reference that has no matching `Middleware` or `TLSOption` in the repository.
+
 Until 2026-11-21 it was the K3s addon's release. K3s shipped two `HelmChart` objects, `traefik` and
 `traefik-crd`, plus a `HelmChartConfig` applied from a drop-in file on every server, and its
 helm-controller runs no Job at all in this cluster (task 530). So the addon's chart and values were

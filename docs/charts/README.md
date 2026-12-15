@@ -294,6 +294,7 @@ cd cluster/helm/<area>/<app>
 helm lint . --namespace <ns>
 helm template <release> . --namespace <ns> | kubeconform -strict -summary
 hack/check-exposure.sh --only cluster/helm/<area>/<app>   # non-public routes carry the LAN gate
+hack/check-traefik-refs.sh --only cluster/helm/<area>/<app> # every kube-system middleware/TLSOption reference exists
 hack/check-charts.sh --only cluster/helm/<area>/<app>      # requirement 11: helm lint and helm template
 hack/check-pod-labels.sh --only cluster/helm/<area>/<app>  # requirement 9: pod template labels, under metadata
 hack/check-app-version.sh --only cluster/helm/<area>/<app> # appVersion names the version in image.tag
