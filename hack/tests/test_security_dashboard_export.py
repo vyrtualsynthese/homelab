@@ -95,7 +95,7 @@ class SecurityDashboardExportTests(unittest.TestCase):
             "Alerts and bucket overflows, per hour",
             "Parser and node hits, per minute",
             "LAPI requests, by route, per minute",
-            "Heartbeat and pull age, seconds",
+            "Heartbeat and CAPI pull age",
             "AppSec: the authentik host's WAF",
         ):
             self.assertIn(title, self.panels)
@@ -104,17 +104,22 @@ class SecurityDashboardExportTests(unittest.TestCase):
         # The LAPI keeps a machine entry after its pod is removed; two sat 16 h
         # stale on 2026-12-11. A raw age would draw permanent red lines and a
         # rule on it would page once per rollout, so the query joins the running
-        # pods. The LAPI keeps its own entry by name; the retired web UI does not.
-        targets = self.panels["Heartbeat and pull age, seconds"]["targets"]
-        expressions = [target["expr"] for target in targets]
-        agent = expressions[0]
-        self.assertIn("cs_machines_last_heartbeat_timestamp", agent)
-        self.assertIn('on(machine)', agent)
-        self.assertIn('created_by_name=~"crowdsec-agent|crowdsec-appsec-.*"', agent)
-        self.assertIn("time() - cs_machines_last_heartbeat_timestamp", expressions[1])
-        self.assertNotIn("crowdsec-web-ui", expressions[1])
+        # pods. The LAPI keeps its own entry by name; the retired web UI does
+        # not. The panel is a table now, and the CAPI pull's zero timestamp is
+        # hidden until the next pull instead of drawing a 57-year spike.
+        panel = self.panels["Heartbeat and CAPI pull age"]
+        self.assertEqual(panel["type"], "table")
+        self.assertEqual(panel["targets"][0]["instant"], True)
+        expr = panel["targets"][0]["expr"]
+        self.assertIn("cs_machines_last_heartbeat_timestamp", expr)
+        self.assertIn("on(machine)", expr)
+        self.assertIn('created_by_name=~"crowdsec-agent|crowdsec-appsec-.*"', expr)
+        self.assertIn("time() - cs_machines_last_heartbeat_timestamp", expr)
+        self.assertIn("max by (machine)", expr)
+        self.assertNotIn("crowdsec-web-ui", expr)
         # The CAPI pull runs on an exact two-hour cycle; 9000 s is a missed one.
-        self.assertIn('time() - cs_capi_last_pull_timestamp{type="lapi"}', expressions[2])
+        self.assertIn('time() - cs_capi_last_pull_timestamp{type="lapi"}', expr)
+        self.assertIn('max(cs_capi_last_pull_timestamp{type="lapi"}) > 0', expr)
 
     def test_the_waf_panel_names_the_host_and_splits_the_two_layers(self):
         panel = self.panels["AppSec: the authentik host's WAF"]
@@ -168,7 +173,7 @@ class SecurityDashboardExportTests(unittest.TestCase):
         self.assertEqual(rows[0]["type"], "row")
         titles = (
             "Which scenarios and countries are banned now?",
-            "Which countries sent alerts in the last 24 h?",
+            "Where did local alerts come from in the last 24 h?",
             "Which cities sent alerts in the last 24 h?",
             "What did local alerts and decisions do recently?",
         )
@@ -186,7 +191,7 @@ class SecurityDashboardExportTests(unittest.TestCase):
         # city are not, and go only to the gated Loki store as JSON lines.
         for title in (
             "Which scenarios and countries are banned now?",
-            "Which countries sent alerts in the last 24 h?",
+            "Where did local alerts come from in the last 24 h?",
         ):
             target = self.panels[title]["targets"][0]
             self.assertEqual(target["datasource"]["type"], "prometheus")
@@ -212,3 +217,34 @@ class SecurityDashboardExportTests(unittest.TestCase):
         self.assertIn('event=~"alert|decision"', target["expr"])
         transform_ids = [t["id"] for t in recent.get("transformations", [])]
         self.assertIn("extractFields", transform_ids)
+
+    def test_the_world_map_places_local_alerts_by_country(self):
+        panel = self.panels["Where did local alerts come from in the last 24 h?"]
+        self.assertEqual(panel["type"], "geomap")
+        expr = panel["targets"][0]["expr"]
+        self.assertIn("homelab_crowdsec_local_alerts_24h", expr)
+        self.assertNotIn("topk", expr)
+        layer = panel["options"]["layers"][0]
+        self.assertEqual(layer["location"], {"mode": "lookup", "lookup": "lookup"})
+        transforms = panel["transformations"]
+        self.assertIn("labelsToFields", [t["id"] for t in transforms])
+        self.assertEqual(
+            transforms[-1]["options"]["renameByName"],
+            {"country": "lookup", "Value": "alerts"},
+        )
+
+    def test_the_capi_guard_tiles_encode_their_expected_values(self):
+        panel = self.panels["CAPI guard"]
+        self.assertEqual(panel["options"]["colorMode"], "background")
+        overrides = {o["matcher"]["options"]: o for o in panel["fieldConfig"]["overrides"]}
+        self.assertEqual(
+            overrides["guarded"]["properties"][0]["value"]["steps"][-1],
+            {"color": "red", "value": 1},
+        )
+        allow = overrides["allowlisted"]["properties"][0]["value"]["steps"]
+        self.assertEqual(allow[1], {"color": "green", "value": 8})
+        self.assertEqual(allow[2], {"color": "red", "value": 9})
+        text = [p for p in self.dashboard["panels"] if p["type"] == "text"]
+        self.assertEqual(len(text), 1)
+        self.assertIn("Guarded must be 0", text[0]["options"]["content"])
+        self.assertIn("Allowlisted must be 8", text[0]["options"]["content"])
