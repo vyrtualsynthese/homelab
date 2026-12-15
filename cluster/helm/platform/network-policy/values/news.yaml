@@ -1,0 +1,31 @@
+# news — FreshRSS, the RSS reader.
+#
+# Two outbound hops. It fetches feeds over HTTP and HTTPS on the internet,
+# short of the cluster and the LAN. Its OIDC sign-in calls the provider by its
+# public name, which resolves to Traefik's LAN address; the three shapes below
+# are the ones every OIDC allow in this chart carries (see README.md): the node
+# address, the svclb-traefik pod after the hostPort DNAT, and the Traefik pod
+# on its own target ports.
+egress:
+  defaultDeny: true
+  allow:
+    - name: freshrss
+      podSelector:
+        app.kubernetes.io/name: freshrss
+      to:
+        - cidr: 0.0.0.0/0
+          except:
+            - 10.42.0.0/16
+            - 10.43.0.0/16
+            - 192.168.1.0/24
+          ports: [80, 443]
+        - cidr: 192.168.1.46/32
+          ports: [443]
+        - namespace: kube-system
+          podSelector:
+            svccontroller.k3s.cattle.io/svcname: traefik
+          ports: [443]
+        - namespace: kube-system
+          podSelector:
+            app.kubernetes.io/name: traefik
+          ports: [8000, 8443]

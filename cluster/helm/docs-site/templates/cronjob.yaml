@@ -22,6 +22,9 @@ spec:
         metadata:
           labels:
             {{- include "docs-site.selectorLabels" . | nindent 12 }}
+            # The network-policy chart selects the builder by this label so
+            # the nginx pod does not inherit the builder's internet egress.
+            app.kubernetes.io/component: builder
         spec:
           restartPolicy: Never
           # The builder never talks to the cluster, and the pod processes

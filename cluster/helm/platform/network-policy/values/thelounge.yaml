@@ -1,0 +1,23 @@
+# thelounge — the web IRC client.
+#
+# It signs people in by binding to the authentik LDAP outpost in `authentik`,
+# and each open IRC connection is an outbound socket to an IRC network on the
+# internet. The ports are the standard IRC ones plus 443, which some networks
+# offer as the TLS port; the internet peer keeps the cluster and the LAN out.
+egress:
+  defaultDeny: true
+  allow:
+    - name: thelounge
+      podSelector:
+        app.kubernetes.io/name: thelounge
+      to:
+        - namespace: authentik
+          podSelector:
+            app.kubernetes.io/name: authentik-ldap
+          ports: [3389]
+        - cidr: 0.0.0.0/0
+          except:
+            - 10.42.0.0/16
+            - 10.43.0.0/16
+            - 192.168.1.0/24
+          ports: [443, 6667, 6697, 7000, 9999]

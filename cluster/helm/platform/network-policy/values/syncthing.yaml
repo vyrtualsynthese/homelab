@@ -1,0 +1,43 @@
+# syncthing — file sync, and the nfs-syncthing provisioner for its data claim.
+#
+# Syncthing talks to devices directly on 22000 TCP and UDP and discovers local
+# peers on 21027 UDP; both may be on the LAN, so that peer excludes only the
+# cluster. Global discovery and its relays are HTTPS 443 on the internet, short
+# of the cluster and the LAN. Its `/data` claim is an NFS mount, so it carries
+# the same NFS peer `filebrowser` has; the provisioner watches PVCs through the
+# API and creates the PV, and names that API in both shapes.
+egress:
+  defaultDeny: true
+  allow:
+    - name: syncthing
+      podSelector:
+        app.kubernetes.io/name: syncthing
+      to:
+        - cidr: 0.0.0.0/0
+          except:
+            - 10.42.0.0/16
+            - 10.43.0.0/16
+          ports: [22000]
+          udpPorts: [22000, 21027]
+        - cidr: 0.0.0.0/0
+          except:
+            - 10.42.0.0/16
+            - 10.43.0.0/16
+            - 192.168.1.0/24
+          ports: [443]
+        - cidr: 192.168.1.41/32
+          ports: [2049]
+    - name: nfs-syncthing
+      podSelector:
+        app: nfs-syncthing
+      to:
+        - cidr: 10.43.0.1/32
+          ports: [443]
+        - cidr: 192.168.1.46/32
+          ports: [6443]
+        - cidr: 192.168.1.27/32
+          ports: [6443]
+        - cidr: 192.168.1.48/32
+          ports: [6443]
+        - cidr: 192.168.1.41/32
+          ports: [2049]

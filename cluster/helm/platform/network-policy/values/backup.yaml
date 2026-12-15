@@ -1,0 +1,40 @@
+# backup — the restic CronJobs, the mirror and the verifier.
+#
+# Every job writes to object storage over HTTPS 443: OVH in GRA, Scaleway in
+# Paris for the mirror. The NFS stream also mounts the NAS exports (the same
+# 192.168.1.41:2049 peer the NFS classes use), and the verifier is the one job
+# with a service account: it reads Nodes and ETCDSnapshotFile objects from the
+# API server, in both the Service and endpoint shapes.
+egress:
+  defaultDeny: true
+  allow:
+    - name: backup-object-storage
+      podSelector:
+        app.kubernetes.io/name: backup
+      to:
+        - cidr: 0.0.0.0/0
+          except:
+            - 10.42.0.0/16
+            - 10.43.0.0/16
+            - 192.168.1.0/24
+          ports: [443]
+    - name: backup-nfs
+      podSelector:
+        app.kubernetes.io/name: backup
+        homelab.io/backup-stream: nfs
+      to:
+        - cidr: 192.168.1.41/32
+          ports: [2049]
+    - name: backup-verify-api
+      podSelector:
+        app.kubernetes.io/name: backup
+        homelab.io/backup-stream: verify
+      to:
+        - cidr: 10.43.0.1/32
+          ports: [443]
+        - cidr: 192.168.1.46/32
+          ports: [6443]
+        - cidr: 192.168.1.27/32
+          ports: [6443]
+        - cidr: 192.168.1.48/32
+          ports: [6443]

@@ -1,0 +1,29 @@
+# renovate — the nightly dependency updater and the token-expiry check.
+#
+# Both jobs speak HTTPS to GitHub, the package registries and the container
+# registries; the token-expiry job only calls https://api.github.com/user. No
+# in-cluster peer is configured: the configuration is the one in each
+# repository, and the token comes from the Secret mounted in the pod.
+egress:
+  defaultDeny: true
+  allow:
+    - name: renovate
+      podSelector:
+        app.kubernetes.io/name: renovate
+      to:
+        - cidr: 0.0.0.0/0
+          except:
+            - 10.42.0.0/16
+            - 10.43.0.0/16
+            - 192.168.1.0/24
+          ports: [443]
+    - name: renovate-token-expiry
+      podSelector:
+        app.kubernetes.io/name: renovate-token-expiry
+      to:
+        - cidr: 0.0.0.0/0
+          except:
+            - 10.42.0.0/16
+            - 10.43.0.0/16
+            - 192.168.1.0/24
+          ports: [443]
