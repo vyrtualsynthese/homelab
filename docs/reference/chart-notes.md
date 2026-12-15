@@ -607,29 +607,6 @@ started both at once and the app crash-looped until it was deleted). `server.log
 the app logs before it reads its config stay at `INFO`; the level applies after that. The 1 Gi
 claims are the ones the previous chart created and a `local-path` claim cannot shrink.
 
-### crowdsec-web-ui
-
-As of 2026-11-25: the reference chart's templates, unchanged, with this image's values (pattern A,
-six objects). It is the second view of the CrowdSec stack: it reads the LAPI over the cluster network
-at `http://crowdsec-service:8080` and needs no Prometheus, Loki or Grafana, which is the point — the
-Grafana dashboard is still the trend view, this one has the button that undoes a wrong ban. Its
-Metrics tab reads the LAPI's own Prometheus listener at `http://crowdsec-service:6060/metrics` — the
-port the upstream chart renders on that Service while `lapi.metrics.enabled` is true — so the tab is
-live while the monitoring stack is not; Prometheus is unaffected, because it still scrapes the pod IP
-by annotation. It
-authenticates with its own OIDC (blueprint `app-crowdsec-web-ui`), the route is `websecure` +
-`internal-tls` + `lan-only` on `crowdsec.kub.internal`, and there is no gate in front, because native
-OIDC comes first here. Two credentials it needs are not issued by authentik: the LAPI machine
-(watcher) it logs in as, and the client secret; both are keys of the `crowdsec-web-ui` Secret, made
-by hand. Liveness and readiness share `/api/health` — it reports the HTTP listener, not the LAPI,
-because restarting the UI during a LAPI outage changes nothing and loses the sync. The server
-documents no log-level variable, so container logs stay at its default and the audit log
-(`[audit]` JSON lines on every decision change) is the record instead; that is written next to `env`
-in the values. It runs as uid 1000, the image's own `node` user, on a fresh claim, so no `chown` on
-the node was needed; the claim is 1Gi rather than 128Mi because it mirrors a 168h alert lookback.
-Sizing was measured on 2026-12-11 over the 16 days since its first run: p95 374Mi, peak 389Mi, so
-20m/384Mi is requested and the limit 640Mi; the row is in [`chart-sizing.md`](chart-sizing.md).
-
 ### backup
 
 As of 2026-11-20: one chart, seven CronJobs, no library, and the only chart in the repo whose values

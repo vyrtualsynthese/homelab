@@ -2,7 +2,8 @@
 
 Grafana's database is the authority for `Homelab · Security`. This file is a **snapshot taken on
 2026-11-25, corrected on 2026-11-27, 2026-12-04, twice on 2026-12-10, extended on 2026-12-11,
-applied with the CAPI guard on 2026-12-12 and extended with the CrowdSec detail row on 2026-12-15**,
+applied with the CAPI guard on 2026-12-12, extended with the CrowdSec detail row on 2026-12-15 and
+corrected when the CrowdSec web UI was retired on 2026-12-15**,
 committed so the panels and their
 expressions can be read in a pull request and restored
 by hand if the database is lost. Nothing in this repository applies it: there is no configmap, no
@@ -11,7 +12,7 @@ export beside it states, for the same reason (two sources of truth in one folder
 
 | File | What it holds |
 |---|---|
-| `dashboard.json` | A direct `POST /api/dashboards/db` body: `{dashboard, folderUid: "homelab", overwrite: true}`. Twenty panels in seven rows, uid `homelab-security`, version 25. |
+| `dashboard.json` | A direct `POST /api/dashboards/db` body: `{dashboard, folderUid: "homelab", overwrite: true}`. Twenty panels in seven rows, uid `homelab-security`, version 26. |
 | `rules.json` | The ten security rules, as `GET /api/v1/provisioning/alert-rules` returns them, in creation order. Nine are in `homelab-core-fast`, `SecurityExposureDrift` in `homelab-core`. `SecurityAttackSustained` was deleted from the database on 2026-11-26 and is no longer in this copy; `AuthentikSignInSuccessAfterBurst` was added the same day, `SecurityHeartbeatStalled` on 2026-12-11, and `SecurityCapiLanBan` on 2026-12-12. |
 
 The 2026-12-04 correction removed one defect and one blind spot. `Bans active` now carries *local
@@ -63,6 +64,11 @@ comes from the official `GeoLite2-City.mmdb` copied out of the pinned CrowdSec i
 `geoip-data` init container; the reader is the vendored pure-Python `maxminddb` package. Until that
 chart syncs the two new Prometheus families are absent and the Loki stage is empty; no rule was added.
 
+**2026-12-15, version 26, the web UI retired (card #1676).** The heartbeat panel's query and
+description and the `SecurityHeartbeatStalled` rule's description no longer name `crowdsec-web-ui`;
+the dashboard description now calls the detail row a triage view. The live Grafana database and this
+snapshot were updated together, and the stale `CrowdsecWebUiRefreshStalled` rule was deleted.
+
 ## What the twenty panels read
 
 | Panel | Datasource | Reads |
@@ -74,7 +80,7 @@ chart syncs the two new Prometheus families are absent and the Loki stage is emp
 | Alerts and bucket overflows, per hour | Prometheus | `sum(increase(cs_alerts[1h]))`, `sum(increase(cs_bucket_overflowed_total[1h]))` |
 | Parser and node hits, per minute | Prometheus | `sum(rate(cs_parser_hits_total[5m]))` and `sum(rate(cs_node_hits_total[5m]))`, both ×60; the two rates differ about 12×, so the parser line sits on the right axis |
 | LAPI requests, by route, per minute | Prometheus | `rate(cs_lapi_route_requests_total[5m])`, by `route`; the bouncer's heartbeat is `/v1/decisions/stream` and `/v1/heartbeat` |
-| Heartbeat and pull age, seconds | Prometheus | `time() - cs_machines_last_heartbeat_timestamp`, joined to `kube_pod_info` for live pods, plus the web UI and LAPI entries; `time() - cs_capi_last_pull_timestamp{type="lapi"}` |
+| Heartbeat and pull age, seconds | Prometheus | `time() - cs_machines_last_heartbeat_timestamp`, joined to `kube_pod_info` for live pods, plus the LAPI entry; `time() - cs_capi_last_pull_timestamp{type="lapi"}` |
 | AppSec: the authentik host's WAF | Prometheus | `cs_appsec_reqs_total`, `cs_appsec_rule_hits` by `type`, `cs_features{feature="waf",type="appsec"}` |
 | CAPI guard | Prometheus | `sum(homelab_crowdsec_capi_guarded_decisions)` (*guarded*, expected 0) and `sum(homelab_crowdsec_allowlist_items)` (*allowlisted*, expected 8, and 0 means the list is gone) |
 | Requests per host, 24 h | Loki | `{job="fluent-bit", source="accesslog"}` with `\| json`, grouped by `RequestHost` |
@@ -102,9 +108,9 @@ things about the data are worth knowing before changing them.
   pods removed the day before still sat in it, 16 hours stale; a panel of every age would show two
   permanently red lines, and a rule on it would page once per rollout. The heartbeat panel and the
   rule therefore join the metric to `kube_pod_info{namespace="security"}` on the pod name and keep
-  only machines whose pod is running, plus `crowdsec-web-ui` and the LAPI's own entry by name — their
-  machine names are not their pod names (`crowdsec-lapi-<hash>-<hash>` is stored in the LAPI's
-  database and survives the pod that created it).
+  only machines whose pod is running, plus the LAPI's own entry by name — its machine name is not
+  its pod name (`crowdsec-lapi-<hash>-<hash>` is stored in the LAPI's database and survives the pod
+  that created it).
 - **The CAPI pull is a two-hour clock.** `cs_capi_last_pull_timestamp{type="lapi"}` advances every
   7200 s exactly — nine pulls over three days measured between 7199.8 and 7200.3 s — so the panel's
   line rises from 0 to 7200 and resets, and the rule's threshold is 9000 s: a missed pull, not a slow
@@ -133,8 +139,8 @@ old, so a restart is not a missed pull (2026-12-12). It fires into `homelab-core
 ## The CrowdSec detail row
 
 The four panels answer which scenarios and countries are active, the active addresses, top source
-countries and cities in 24 h, and recent local alerts and decisions with their actions — the view
-the web UI carried. The read path is the exporter and the LAPI, not the web UI: the exporter logs in
+countries and cities in 24 h, and recent local alerts and decisions with their actions. The read
+path is the exporter and the LAPI: the exporter logs in
 to the same LAPI as `security-exporter`, reads
 `/v1/alerts?since=24h&include_capi=false&limit=1001` and
 `/v1/alerts?include_capi=false&has_active_decision=true&limit=1001` (1,000 rows, refusing past that

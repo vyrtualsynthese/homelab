@@ -3,7 +3,7 @@
     "annotations": {
       "list": []
     },
-    "description": "The security posture and the traffic in one screen: the danger state, active bans, who is being refused, sign-in outcomes, the host firewall's blocks, and the counts that should not move. The CrowdSec row reads the detector itself: decisions, alerts and bucket overflows, parser and node hits, LAPI callers, heartbeat and CAPI pull age, and the AppSec component on the authentik host. The CrowdSec detail row carries the web UI's per-alert and per-decision view: active decisions by scenario and country, top countries and cities in 24 h, and the recent addresses and actions. Created 2026-11-25 and exported to cluster/helm/monitoring/grafana/export/security/.",
+    "description": "The security posture and the traffic in one screen: the danger state, active bans, who is being refused, sign-in outcomes, the host firewall's blocks, and the counts that should not move. The CrowdSec row reads the detector itself: decisions, alerts and bucket overflows, parser and node hits, LAPI callers, heartbeat and CAPI pull age, and the AppSec component on the authentik host. The CrowdSec detail row carries the per-alert and per-decision triage view: active decisions by scenario and country, top countries and cities in 24 h, and the recent addresses and actions. Created 2026-11-25 and exported to cluster/helm/monitoring/grafana/export/security/.",
     "editable": true,
     "graphTooltip": 1,
     "id": 4427143415230464,
@@ -1231,7 +1231,7 @@
           "type": "prometheus",
           "uid": "PBFA97CFB590B2093"
         },
-        "description": "How long since the LAPI last heard from each machine, and since the last CAPI pull. Agents and the AppSec component heartbeat every few seconds; the panel only counts machines whose pod is running, so a removed pod's entry in the LAPI list cannot show a stale age. The web UI and the LAPI's own entry are kept by name. CAPI pulls every two hours exactly, so its line climbs to 7200 and resets; a red line means a pull was missed.",
+        "description": "How long since the LAPI last heard from each machine, and since the last CAPI pull. Agents and the AppSec component heartbeat every few seconds; the panel only counts machines whose pod is running, so a removed pod's entry in the LAPI list cannot show a stale age. The LAPI's own entry is kept by name. CAPI pulls every two hours exactly, so its line climbs to 7200 and resets; a red line means a pull was missed.",
         "fieldConfig": {
           "defaults": {
             "color": {
@@ -1326,7 +1326,7 @@
               "type": "prometheus",
               "uid": "PBFA97CFB590B2093"
             },
-            "expr": "time() - cs_machines_last_heartbeat_timestamp{machine=~\"crowdsec-web-ui|crowdsec-lapi-.*\"}",
+            "expr": "time() - cs_machines_last_heartbeat_timestamp{machine=~\"crowdsec-lapi-.*\"}",
             "instant": false,
             "legendFormat": "{{machine}}",
             "range": true,
@@ -1851,7 +1851,7 @@
     "timezone": "browser",
     "title": "Homelab \u00b7 Security",
     "uid": "homelab-security",
-    "version": 25
+    "version": 26
   },
   "folderUid": "homelab",
   "overwrite": true

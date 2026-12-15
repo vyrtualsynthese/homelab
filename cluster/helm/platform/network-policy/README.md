@@ -171,7 +171,7 @@ What each namespace allows outbound, and why:
 | `n8n` | HTTP and HTTPS on the internet (80/443) for workflow nodes, short of the cluster and the LAN; its SQLite database is local. |
 | `news` | HTTP and HTTPS on the internet (80/443) for feed fetching, plus the OIDC provider through Traefik's three shapes. |
 | `renovate` | HTTPS 443 to GitHub, package registries and container registries for the nightly run and the token-expiry check, short of the cluster and the LAN. |
-| `security` | the LAPI clients in the namespace — the agents and AppSec on the API, the web UI on the API and its Metrics tab, and on AppSec's engine metrics and the OIDC provider; the agents and AppSec out to the CrowdSec hub on 443, which the image's entrypoint fetches on every start; the LAPI out to CAPI and the hub on 443, short of the cluster and the LAN; the exporter and the guard CronJob to the API server; the exporter also to authentik. The card that added the fence (#700) names this namespace first: it holds the bouncer key and the LAPI's machine identity. |
+| `security` | the LAPI clients in the namespace — the agents and AppSec on the API, Prometheus scraping the metrics listeners, and the exporter reading the API; the agents and AppSec out to the CrowdSec hub on 443, which the image's entrypoint fetches on every start; the LAPI out to CAPI and the hub on 443, short of the cluster and the LAN; the exporter and the guard CronJob to the API server; the exporter also to authentik. The card that added the fence (#700) names this namespace first: it holds the bouncer key and the LAPI's machine identity. |
 | `syncthing` | Syncthing to devices on 22000 TCP/UDP and local discovery on 21027 UDP (the LAN is allowed, the cluster is not), global discovery and relays on HTTPS 443 (cluster and LAN excluded), the NFS server on `192.168.1.41:2049`; the nfs-syncthing provisioner to the API server and the NFS server. |
 | `system-upgrade` | the API server in both shapes and HTTPS 443 to `update.k3s.io`, GitHub and the k3s release endpoints for the controller and its per-node Jobs, short of the cluster and the LAN. |
 | `thelounge` | the authentik LDAP outpost on 3389, and IRC networks on the internet on 443, 6667, 6697, 7000 and 9999, short of the cluster and the LAN. |
@@ -321,7 +321,7 @@ The fence is an allowlist of addresses and ports, and four things are outside wh
   allow `0.0.0.0/0` once the pod CIDR, the Service CIDR and `192.168.1.0/24` are excluded. A
   compromised pod there can still hand a secret to an arbitrary address on 443. What the fence buys is
   the rest: no path to the API server, no path to a pod the values file did not name, and for the
-  agents, AppSec and the web UI no path out at all beyond their named peers.
+  agents and AppSec no path out at all beyond their named peers.
 - **Traefik's LAN address is every route.** A policy filters addresses, not Host headers, so a pod
   allowed `192.168.1.46:443` can request any hostname Traefik serves, a `lan-only` route included if
   the middleware admits a pod source. The per-pod matrix inside a namespace is undercut through that

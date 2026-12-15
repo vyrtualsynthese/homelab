@@ -2,7 +2,7 @@
 
 # Routes: every hostname, its gate and its certificate
 
-> **Generated page.** 39 hostnames, rendered from the charts of 35
+> **Generated page.** 38 hostnames, rendered from the charts of 34
 > Applications by `hack/gen_docs.py`. Do not edit it: the tables are the charts.
 
 Regenerate: `python3 hack/gen_docs.py --write --only routes`
@@ -13,8 +13,8 @@ The dashboard is the one host whose `web` router is applied by hand rather than 
 `traefik.kub.internal` on port 80 is redirected by
 `cluster/infrastructure/traefik/dashboard/redirect.yaml`, and that twin merges into the row
 the chart-rendered `websecure` router gives the host. That twin is also the whole difference
-between what the cluster holds and what these charts render: 79 `IngressRoute`
-objects live against the 78 rendered here, and `kube-system/traefik-dashboard-redirect`
+between what the cluster holds and what these charts render: 77 `IngressRoute`
+objects live against the 76 rendered here, and `kube-system/traefik-dashboard-redirect`
 is the only name on one side and not the other. `cluster/infrastructure/**` is applied by hand,
 so no Application can ever render it, and the gap is a shape of this repository rather than
 drift. The other three ways a router goes missing are empty here: every Application's `path`
@@ -25,7 +25,7 @@ than a page: `loki.kub.internal` serves Loki's query API and its query frontend,
 read in Grafana. The `IngressRouteTCP` and `IngressRouteUDP` entries Syncthing and Minecraft
 declare match on `HostSNI(*)`, carry no hostname, and are therefore not rows here. They are
 checked all the same, as layer 4 rather than by hostname: `hack/check-exposure.sh` prints
-`checked: 78 routes` for the `IngressRoute` objects and `4 L4 routes` beside
+`checked: 76 routes` for the `IngressRoute` objects and `4 L4 routes` beside
 it. Both numbers come from the dispatcher that drives the check, so the page and the script
 cannot count differently; an L4 route passes only when its entry point is on the forwarded
 list in `hack/check_exposure.py`.
@@ -49,7 +49,7 @@ On the allowlist, meant to answer the internet.
 | `www.ashudev.com` | ashudev | `ashudev` | `doc-nginx-www` | Let's Encrypt | yes |
 | `www.ashuvidz.com` | ashuvidz | `ashuvidz` | `doc-nginx-www` | Let's Encrypt | yes |
 
-## Internal over TLS (29)
+## Internal over TLS (28)
 
 | Host | Application | Namespace | Gate | TLS | Public? |
 |---|---|---|---|---|---|
@@ -58,7 +58,6 @@ On the allowlist, meant to answer the internet.
 | `bazarr-anime.kub.internal` | bazarr-anime | `media-stack` | `lan-only`, `authentik-forwardauth`, `redirect-to-https` | internal CA | no |
 | `bazarr.kub.internal` | bazarr | `media-stack` | `lan-only`, `authentik-forwardauth`, `redirect-to-https` | internal CA | no |
 | `calibre.kub.internal` | calibre-web-automated | `media-stack` | `lan-only`, `redirect-to-https` | internal CA | no |
-| `crowdsec.kub.internal` | crowdsec-web-ui | `security` | `lan-only`, `redirect-to-https` | internal CA | no |
 | `dashy.kub.internal` | dashy | `dashy` | `lan-only`, `redirect-to-dashy` | internal CA | no |
 | `docs.kub.internal` | docs-site | `docs` | `lan-only`, `authentik-forwardauth`, `redirect-to-https` | internal CA | no |
 | `freshrss.kub.home.ashudev.com` | news-freshrss | `news` | `lan-only`, `doc-freshrss-redirect-https` | Let's Encrypt | no |

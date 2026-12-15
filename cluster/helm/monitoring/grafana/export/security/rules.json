@@ -812,7 +812,7 @@
     "noDataState": "OK",
     "execErrState": "OK",
     "annotations": {
-      "description": "Nothing has been heard from {{ $labels.machine }} beyond its heartbeat window: agents and the AppSec component heartbeat every few seconds, and the CAPI blocklist pulls every 2 hours. The CAPI half ignores the 0 a restarted LAPI reports until its first pull, and only counts it once the pod is 2.5 h old. Run `kubectl -n security get pods`, then `cscli machines list` and `cscli capi status` on the LAPI; the recovery steps are in docs/runbooks/crowdsec.md. A machine that was simply removed from the LAPI list does not fire this rule: the query only counts machines whose pod is running, plus the web UI, the LAPI's own entry and the CAPI pull.",
+      "description": "Nothing has been heard from {{ $labels.machine }} beyond its heartbeat window: agents and the AppSec component heartbeat every few seconds, and the CAPI blocklist pulls every 2 hours. The CAPI half ignores the 0 a restarted LAPI reports until its first pull, and only counts it once the pod is 2.5 h old. Run `kubectl -n security get pods`, then `cscli machines list` and `cscli capi status` on the LAPI; the recovery steps are in docs/runbooks/crowdsec.md. A machine that was simply removed from the LAPI list does not fire this rule: the query only counts machines whose pod is running, plus the LAPI's own entry and the CAPI pull.",
       "summary": "{{ $labels.machine }} has not reported to CrowdSec for over 5 minutes, or the CAPI pull is over 2.5 h old"
     },
     "labels": {
