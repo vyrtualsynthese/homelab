@@ -242,6 +242,8 @@ nav, every page under `docs/` carries its banner, the application catalogue name
 Applications that exist, no page holds a secret-shaped value, and no recipe calls a host the routes
 page serves over TLS as `http://`. It ends with the staleness report, which prints and never fails.
 
+`hack/check_host_addresses.py` reads `ansible/inventory/hosts.yml` as the one address authority and fails every copy of the NAS address that disagrees with it: the backup, FileBrowser and NFS provisioner chart values, the two network-policy egress rules, CrowdSec's whitelist and the edge firewall's cluster list.
+
 `hack/check-private-keys.sh` fails when a tracked file carries a private key block, with the
 exemptions the documentation secret scan already has (`docs/superpowers/`, `hack/fixtures/` and
 `hack/tests/`). It is the whole-tree counterpart of that scan, which reads `docs/` only, and it is

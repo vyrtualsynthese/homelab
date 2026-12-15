@@ -5,12 +5,13 @@
 > answers.
 >
 > **Use it when** you are adding a route, an app answers `403` or serves the wrong certificate, or you
-> need to know whether a hostname is reachable from outside · **Verified** 2026-12-11 ·
+> need to know whether a hostname is reachable from outside · **Verified** 2026-12-15 ·
 > **Kind:** explanation
 >
 > **Sources** `cluster/helm/**/templates/*.yaml`, `cluster/argocd/projects/**/*.yaml`,
 > `cluster/infrastructure/traefik/`, `cluster/infrastructure/coredns/`,
 > `cluster/helm/platform/network-policy/`, `ansible/roles/resolver/`,
+> `ansible/inventory/hosts.yml`, `hack/check_host_addresses.py`,
 > `ansible/playbooks/templates/runners/unbound.conf`, `hack/check_exposure.py`,
 > [the DNS4EU record](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-27-public-dns-is-dns4eu-unfiltered.md), and the router's own
 > rules in [the Livebox record](../audit/livebox-2026-11-26.md)
@@ -184,6 +185,11 @@ and the hub plus the API server for its exporter and guard CronJob, and `media-s
 matrix plus DNS, NFS, Traefik's LAN address and one internet rule that stops short of the pod and
 Service CIDRs — so the API server and every pod the namespace did not name stay out of reach. The
 chart's README holds the per-namespace list and the two-sided probe.
+
+The NAS address is written once, as `nas`'s `ansible_host` in `ansible/inventory/hosts.yml`. Helm
+renders each chart without access to that directory, so the NFS server fields, the network policies'
+NFS egress rules, CrowdSec's whitelist and the edge firewall's cluster list repeat it as literals;
+`hack/check_host_addresses.py` fails the gate when any copy disagrees with the inventory.
 
 **The fence is real, and it was proven the hard way.** The four Applications were synced on
 2026-11-26, `media-stack` last, and it is a `NetworkPolicy` engine that enforces, not a tally in git:

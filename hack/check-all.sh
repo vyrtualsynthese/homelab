@@ -5,8 +5,8 @@
 #   hack/check-all.sh                  # every step
 #   hack/check-all.sh --only docs      # one step (repeatable)
 #
-# Steps: charts, pod-labels, docs, exposure, app-version, config-keys, private-keys,
-# api-removals, pytest. Each keeps its own exit status; a failing step's log is
+# Steps: charts, pod-labels, docs, exposure, app-version, config-keys, host-addresses,
+# private-keys, api-removals, pytest. Each keeps its own exit status; a failing step's log is
 # printed in full after the summary. The steps only read the tree, so they share
 # it safely; the three chart renderers also share `hack/route_inventory.py`'s cache.
 #
@@ -32,13 +32,14 @@ run_docs() { hack/check-docs.sh; }
 run_exposure() { hack/check-exposure.sh; }
 run_app_version() { hack/check-app-version.sh; }
 run_config_keys() { hack/check-config-keys.sh; }
+run_host_addresses() { python3 hack/check_host_addresses.py; }
 run_private_keys() { hack/check-private-keys.sh; }
 run_api_removals() { hack/check-api-removals.sh; }
 run_pytest() {
   uv run --with-requirements hack/tests/requirements.txt python -m pytest -q hack/tests
 }
 
-STEPS=(charts pod-labels docs exposure app-version config-keys private-keys api-removals pytest)
+STEPS=(charts pod-labels docs exposure app-version config-keys host-addresses private-keys api-removals pytest)
 
 selected() {
   [ ${#ONLY[@]} -eq 0 ] && return 0
