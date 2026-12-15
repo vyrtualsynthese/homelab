@@ -4,7 +4,7 @@
 > confirmed adequate; anything absent sets a request and a limit nobody has checked.
 >
 > **Use it when** you are setting a memory request or limit, or an audit asks which numbers are
-> evidence and which are guesses · **Verified** 2026-12-14 · **Kind:** reference
+> evidence and which are guesses · **Verified** 2026-12-15 · **Kind:** reference
 >
 > **Sources** the Prometheus samples named under each table, read from the cluster
 > `container_memory_working_set_bytes` on the dates in the headings, and the values file of each
@@ -71,17 +71,17 @@ protection ceiling only, with the reason next to the values.
 | `media-stack/qbittorrent-exporter` | 32Mi / 128Mi | 86Mi peak sits inside the 128Mi limit; re-measure after the next image bump |
 | `media-stack/recyclarr` | 256Mi / 512Mi | Recyclarr 9 is a resident server, so the old 128Mi request no longer fits. Upstream measured one server syncing a Sonarr and a Radarr at ~280Mi peak (~150Mi reclaimable file cache); this is its starting point, not a cluster measurement yet. Re-measure from Prometheus after the first week |
 
+## Adjusted on 2026-12-15
+
+| Chart | p95 / peak | Request was → now | Limit was → now | Why |
+|---|---|---|---|---|
+| `thelounge` | 112.8Mi / 114.0Mi | 80Mi → **128Mi** | 128Mi → **192Mi** | The 2026-11-19 sample came from the 98-day 4.4.3 pod; the 4.5.2 pods reached 106.6–114.0Mi over 30 days, 89 % of the old 128Mi limit and below the 1.5× rule. The new limit is peak × 1.5 (171.0Mi) rounded up |
+
 ## Adjusted on 2026-12-14
 
 | Chart | p95 / peak | Request was → now | Limit was → now | Why |
 |---|---|---|---|---|
 | `media-stack/plex` | 2.19GiB / 3.90GiB | 2Gi (unchanged) | 4Gi → **6Gi** | Three pods reached 3.71–3.90GiB in 30 days, and on 2026-12-14 a replacement pod's cgroup hit the 4GiB limit and the kernel killed its transcoder processes. 6Gi is the peak × 1.5 rule; the request stays at the measured steady state. The transcode emptyDir moved 10Gi → 20Gi in the same change after its old limit evicted a pod on the same night. |
-
-## Measured on 2026-11-19
-
-| Chart | p95 / peak | Request was → now | Limit was → now | Why |
-|---|---|---|---|---|
-| `thelounge` | 76Mi / 81Mi | 64Mi → **80Mi** | 128Mi (unchanged) | The request sat below the working set; the limit already covered 1.5× the peak. Measured on the pod that had run 98 days on `nuc0`, before its rebuild on a new claim |
 
 ## Carried over on 2026-11-20
 
