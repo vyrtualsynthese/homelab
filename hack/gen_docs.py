@@ -22,6 +22,7 @@ import sys
 
 import yaml
 
+import argo_applications
 import route_inventory
 from check_exposure import PUBLIC_HOSTS, route_counts
 
@@ -131,25 +132,13 @@ def render_chart(chart_dir: pathlib.Path) -> str:
 def applications(root: pathlib.Path) -> dict[str, tuple[str, pathlib.Path]]:
     """ArgoCD Application name -> (destination namespace, chart directory relative to root)."""
     found: dict[str, tuple[str, pathlib.Path]] = {}
-    for path in sorted((root / "cluster" / "argocd" / "projects").rglob("*.yaml")):
-        try:
-            doc = yaml.safe_load(path.read_text(encoding="utf-8"))
-        except yaml.YAMLError:
-            continue
-        if not isinstance(doc, dict) or doc.get("kind") != "Application":
-            continue
+    for name, doc in argo_applications.iter_applications(root):
         spec = doc.get("spec") or {}
         namespace = (spec.get("destination") or {}).get("namespace") or "-"
-        paths = []
-        if (spec.get("source") or {}).get("path"):
-            paths.append(spec["source"]["path"])
-        for source in spec.get("sources") or []:
-            if source.get("path"):
-                paths.append(source["path"])
+        paths = argo_applications.source_paths(doc)
         chart = next((p for p in paths if str(p).startswith("cluster/helm/")), None)
         if chart is None:
             continue
-        name = str((doc.get("metadata") or {}).get("name") or path.stem)
         found[name] = (namespace, pathlib.Path(chart))
     return found
 
@@ -157,22 +146,9 @@ def applications(root: pathlib.Path) -> dict[str, tuple[str, pathlib.Path]]:
 def applications_without_a_chart(root: pathlib.Path) -> list[str]:
     """Applications whose source is not a chart in `cluster/helm/`, named so the page can say so."""
     missing: list[str] = []
-    for path in sorted((root / "cluster" / "argocd" / "projects").rglob("*.yaml")):
-        try:
-            doc = yaml.safe_load(path.read_text(encoding="utf-8"))
-        except yaml.YAMLError:
-            continue
-        if not isinstance(doc, dict) or doc.get("kind") != "Application":
-            continue
-        spec = doc.get("spec") or {}
-        paths = []
-        if (spec.get("source") or {}).get("path"):
-            paths.append(spec["source"]["path"])
-        for source in spec.get("sources") or []:
-            if source.get("path"):
-                paths.append(source["path"])
-        if not any(str(p).startswith("cluster/helm/") for p in paths):
-            missing.append(str((doc.get("metadata") or {}).get("name") or path.stem))
+    for name, doc in argo_applications.iter_applications(root):
+        if not any(str(p).startswith("cluster/helm/") for p in argo_applications.source_paths(doc)):
+            missing.append(name)
     return missing
 
 
