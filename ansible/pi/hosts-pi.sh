@@ -1207,6 +1207,19 @@ write_abs() {
     CHANGED_THIS_WRITE=1
 }
 
+# Write a file, give it its mode and root ownership, and report the change
+# under its label. `write_abs` decides whether the bytes moved and leaves the
+# answer in `CHANGED_THIS_WRITE` for a caller that owes a reload or a restart.
+place() {
+    local dest="$1" mode="$2" label="$3" content="$4"
+    write_abs "$dest" "$content"
+    if [ "$CHANGED_THIS_WRITE" -eq 1 ]; then
+        chmod "$mode" "$dest"
+        [ -n "$ROOT" ] || chown root:root "$dest"
+        echo "$label"
+    fi
+}
+
 # One active directive in the main sshd_config. A commented example is left alone:
 # sshd ignores it, and rewriting it would edit Ubuntu's documentation rather than
 # the setting — the trap roles/accounts documents for its own patterns. Returns 0
@@ -1328,13 +1341,9 @@ ensure_automation_sudoers() {
 ensure_sshd_policy() {
     local changed=0
 
-    write_abs "$ROOT$SSHD_DROPIN" "$(desired_sshd_dropin)"
-    if [ "$CHANGED_THIS_WRITE" -eq 1 ]; then
-        chmod 0644 "$ROOT$SSHD_DROPIN"
-        [ -n "$ROOT" ] || chown root:root "$ROOT$SSHD_DROPIN"
-        changed=1
-        echo "sshd: wrote $SSHD_DROPIN"
-    fi
+    place "$ROOT$SSHD_DROPIN" 0644 "sshd: wrote $SSHD_DROPIN" \
+        "$(desired_sshd_dropin)"
+    if [ "$CHANGED_THIS_WRITE" -eq 1 ]; then changed=1; fi
 
     if set_sshd_directive PasswordAuthentication no; then changed=1; fi
     if set_sshd_directive X11Forwarding no; then changed=1; fi
@@ -1770,29 +1779,15 @@ ensure_keepalived() {
     local host="$1" changed=0 notify="$WG_LIB/wg-vrrp-notify.sh" \
         running="$WG_LIB/wg-easy-running.sh"
 
-    write_abs "$ROOT$KEEPALIVED_CONF" "$(desired_keepalived "$host")"
-    if [ "$CHANGED_THIS_WRITE" -eq 1 ]; then
-        chmod 0644 "$ROOT$KEEPALIVED_CONF"
-        [ -n "$ROOT" ] || chown root:root "$ROOT$KEEPALIVED_CONF"
-        changed=1
-        echo "keepalived: wrote $KEEPALIVED_CONF"
-    fi
+    place "$ROOT$KEEPALIVED_CONF" 0644 \
+        "keepalived: wrote $KEEPALIVED_CONF" "$(desired_keepalived "$host")"
+    if [ "$CHANGED_THIS_WRITE" -eq 1 ]; then changed=1; fi
 
-    write_abs "$ROOT$notify" "$(desired_vrrp_notify)"
-    if [ "$CHANGED_THIS_WRITE" -eq 1 ]; then
-        chmod 0755 "$ROOT$notify"
-        [ -n "$ROOT" ] || chown root:root "$ROOT$notify"
-        changed=1
-        echo "keepalived: wrote $notify"
-    fi
+    place "$ROOT$notify" 0755 "keepalived: wrote $notify" "$(desired_vrrp_notify)"
+    if [ "$CHANGED_THIS_WRITE" -eq 1 ]; then changed=1; fi
 
-    write_abs "$ROOT$running" "$(desired_wg_easy_running)"
-    if [ "$CHANGED_THIS_WRITE" -eq 1 ]; then
-        chmod 0755 "$ROOT$running"
-        [ -n "$ROOT" ] || chown root:root "$ROOT$running"
-        changed=1
-        echo "keepalived: wrote $running"
-    fi
+    place "$ROOT$running" 0755 "keepalived: wrote $running" "$(desired_wg_easy_running)"
+    if [ "$CHANGED_THIS_WRITE" -eq 1 ]; then changed=1; fi
 
     if [ -z "$ROOT" ] && [ "$changed" -eq 1 ]; then
         systemctl daemon-reload
@@ -1828,29 +1823,18 @@ ensure_snapshot() {
 
     ensure_snapshot_modes
 
-    write_abs "$ROOT$WG_SNAPSHOT_SCRIPT" "$(desired_snapshot)"
-    if [ "$CHANGED_THIS_WRITE" -eq 1 ]; then
-        chmod 0755 "$ROOT$WG_SNAPSHOT_SCRIPT"
-        [ -n "$ROOT" ] || chown root:root "$ROOT$WG_SNAPSHOT_SCRIPT"
-        changed=1
-        echo "snapshot: wrote $WG_SNAPSHOT_SCRIPT"
-    fi
+    place "$ROOT$WG_SNAPSHOT_SCRIPT" 0755 \
+        "snapshot: wrote $WG_SNAPSHOT_SCRIPT" "$(desired_snapshot)"
+    if [ "$CHANGED_THIS_WRITE" -eq 1 ]; then changed=1; fi
 
-    write_abs "$ROOT$WG_SNAPSHOT_SERVICE" "$(desired_snapshot_service)"
-    if [ "$CHANGED_THIS_WRITE" -eq 1 ]; then
-        chmod 0644 "$ROOT$WG_SNAPSHOT_SERVICE"
-        [ -n "$ROOT" ] || chown root:root "$ROOT$WG_SNAPSHOT_SERVICE"
-        changed=1
-        echo "snapshot: wrote $WG_SNAPSHOT_SERVICE"
-    fi
+    place "$ROOT$WG_SNAPSHOT_SERVICE" 0644 \
+        "snapshot: wrote $WG_SNAPSHOT_SERVICE" "$(desired_snapshot_service)"
+    if [ "$CHANGED_THIS_WRITE" -eq 1 ]; then changed=1; fi
 
-    write_abs "$ROOT$WG_SNAPSHOT_TIMER" "$(cat "$TEMPLATES/systemd/wg-vpn-snapshot.timer")"
-    if [ "$CHANGED_THIS_WRITE" -eq 1 ]; then
-        chmod 0644 "$ROOT$WG_SNAPSHOT_TIMER"
-        [ -n "$ROOT" ] || chown root:root "$ROOT$WG_SNAPSHOT_TIMER"
-        changed=1
-        echo "snapshot: wrote $WG_SNAPSHOT_TIMER"
-    fi
+    place "$ROOT$WG_SNAPSHOT_TIMER" 0644 \
+        "snapshot: wrote $WG_SNAPSHOT_TIMER" \
+        "$(cat "$TEMPLATES/systemd/wg-vpn-snapshot.timer")"
+    if [ "$CHANGED_THIS_WRITE" -eq 1 ]; then changed=1; fi
 
     if [ -z "$ROOT" ] && [ "$changed" -eq 1 ]; then
         systemctl daemon-reload
@@ -1958,29 +1942,18 @@ ensure_sync() {
         return 0
     fi
 
-    write_abs "$ROOT$WG_SYNC_SCRIPT" "$(desired_sync)"
-    if [ "$CHANGED_THIS_WRITE" -eq 1 ]; then
-        chmod 0755 "$ROOT$WG_SYNC_SCRIPT"
-        [ -n "$ROOT" ] || chown root:root "$ROOT$WG_SYNC_SCRIPT"
-        changed=1
-        echo "sync: wrote $WG_SYNC_SCRIPT"
-    fi
+    place "$ROOT$WG_SYNC_SCRIPT" 0755 \
+        "sync: wrote $WG_SYNC_SCRIPT" "$(desired_sync)"
+    if [ "$CHANGED_THIS_WRITE" -eq 1 ]; then changed=1; fi
 
-    write_abs "$ROOT$WG_SYNC_SERVICE" "$(desired_sync_service)"
-    if [ "$CHANGED_THIS_WRITE" -eq 1 ]; then
-        chmod 0644 "$ROOT$WG_SYNC_SERVICE"
-        [ -n "$ROOT" ] || chown root:root "$ROOT$WG_SYNC_SERVICE"
-        changed=1
-        echo "sync: wrote $WG_SYNC_SERVICE"
-    fi
+    place "$ROOT$WG_SYNC_SERVICE" 0644 \
+        "sync: wrote $WG_SYNC_SERVICE" "$(desired_sync_service)"
+    if [ "$CHANGED_THIS_WRITE" -eq 1 ]; then changed=1; fi
 
-    write_abs "$ROOT$WG_SYNC_TIMER" "$(cat "$TEMPLATES/systemd/wg-vpn-sync.timer")"
-    if [ "$CHANGED_THIS_WRITE" -eq 1 ]; then
-        chmod 0644 "$ROOT$WG_SYNC_TIMER"
-        [ -n "$ROOT" ] || chown root:root "$ROOT$WG_SYNC_TIMER"
-        changed=1
-        echo "sync: wrote $WG_SYNC_TIMER"
-    fi
+    place "$ROOT$WG_SYNC_TIMER" 0644 \
+        "sync: wrote $WG_SYNC_TIMER" \
+        "$(cat "$TEMPLATES/systemd/wg-vpn-sync.timer")"
+    if [ "$CHANGED_THIS_WRITE" -eq 1 ]; then changed=1; fi
 
     if [ -z "$ROOT" ] && [ "$changed" -eq 1 ]; then
         systemctl daemon-reload
@@ -2896,7 +2869,8 @@ cmd_setup() {
     # and a restart is the only thing that opens :9323 on a host whose engine is
     # already running. It sits before the stack writes because a restart here
     # brings the existing containers back on their `unless-stopped` policy.
-    write_abs "$ROOT$DOCKER_DAEMON" "$(cat "$TEMPLATES/daemon.json")"
+    place "$ROOT$DOCKER_DAEMON" 0644 "engine: wrote $DOCKER_DAEMON" \
+        "$(cat "$TEMPLATES/daemon.json")"
     if [ "$CHANGED_THIS_WRITE" -eq 1 ] && [ -z "$ROOT" ]; then
         systemctl restart docker
         echo "engine: restarted Docker to apply $DOCKER_DAEMON (:9323)"
@@ -2926,12 +2900,14 @@ cmd_setup() {
     write_abs "$ROOT$STACK_DIR/etc-pihole-updatelists/pihole-updatelists.conf" \
         "$(cat "$TEMPLATES/pihole-updatelists.conf")"
     pihole_changed="$CHANGED_THIS_WRITE"
-    write_abs "$ROOT$STACK_DIR/etc-dnsmasq.d/02-my-wildcard-dns.conf" \
+    place "$ROOT$STACK_DIR/etc-dnsmasq.d/02-my-wildcard-dns.conf" 0644 \
+        "stack: wrote $STACK_DIR/etc-dnsmasq.d/02-my-wildcard-dns.conf" \
         "$(cat "$TEMPLATES/02-my-wildcard-dns.conf")"
     if [ "$CHANGED_THIS_WRITE" -eq 1 ]; then
         pihole_changed=1
     fi
-    write_abs "$ROOT$STACK_DIR/pihole.settings" "$(desired_pihole_settings)"
+    place "$ROOT$STACK_DIR/pihole.settings" 0644 \
+        "stack: wrote $STACK_DIR/pihole.settings" "$(desired_pihole_settings)"
     if [ "$CHANGED_THIS_WRITE" -eq 1 ]; then
         pihole_changed=1
     fi
@@ -4007,45 +3983,25 @@ cmd_logs() {
 # it, so a host configured by either carries the same bytes and `verify` has one
 # thing to compare.
 ensure_backup_state() {
-    write_abs "$ROOT$BACKUP_STATE_SCRIPT" "$(desired_backup_state)"
-    if [ "$CHANGED_THIS_WRITE" -eq 1 ]; then
-        chmod 0555 "$ROOT$BACKUP_STATE_SCRIPT"
-        [ -n "$ROOT" ] || chown root:root "$ROOT$BACKUP_STATE_SCRIPT"
-        echo "state: wrote $BACKUP_STATE_SCRIPT"
-    fi
+    place "$ROOT$BACKUP_STATE_SCRIPT" 0555 \
+        "state: wrote $BACKUP_STATE_SCRIPT" "$(desired_backup_state)"
 
-    write_abs "$ROOT$BACKUP_STATE_SERVICE" "$(desired_backup_state_service)"
-    if [ "$CHANGED_THIS_WRITE" -eq 1 ]; then
-        chmod 0644 "$ROOT$BACKUP_STATE_SERVICE"
-        [ -n "$ROOT" ] || chown root:root "$ROOT$BACKUP_STATE_SERVICE"
-        echo "state: wrote $BACKUP_STATE_SERVICE"
-    fi
+    place "$ROOT$BACKUP_STATE_SERVICE" 0644 \
+        "state: wrote $BACKUP_STATE_SERVICE" "$(desired_backup_state_service)"
 
-    write_abs "$ROOT$BACKUP_STATE_TIMER" "$(desired_backup_state_timer)"
-    if [ "$CHANGED_THIS_WRITE" -eq 1 ]; then
-        chmod 0644 "$ROOT$BACKUP_STATE_TIMER"
-        [ -n "$ROOT" ] || chown root:root "$ROOT$BACKUP_STATE_TIMER"
-        echo "state: wrote $BACKUP_STATE_TIMER"
-    fi
+    place "$ROOT$BACKUP_STATE_TIMER" 0644 \
+        "state: wrote $BACKUP_STATE_TIMER" "$(desired_backup_state_timer)"
 }
 
 # The per-client rate's units. The producer is a subcommand of the installed
 # script, so setup writes the pair and the timer is what makes a series exist;
 # `verify` reads both back byte for byte.
 ensure_rate() {
-    write_abs "$ROOT$PIHOLE_RATE_SERVICE" "$(desired_rate_service)"
-    if [ "$CHANGED_THIS_WRITE" -eq 1 ]; then
-        chmod 0644 "$ROOT$PIHOLE_RATE_SERVICE"
-        [ -n "$ROOT" ] || chown root:root "$ROOT$PIHOLE_RATE_SERVICE"
-        echo "rate: wrote $PIHOLE_RATE_SERVICE"
-    fi
+    place "$ROOT$PIHOLE_RATE_SERVICE" 0644 \
+        "rate: wrote $PIHOLE_RATE_SERVICE" "$(desired_rate_service)"
 
-    write_abs "$ROOT$PIHOLE_RATE_TIMER" "$(desired_rate_timer)"
-    if [ "$CHANGED_THIS_WRITE" -eq 1 ]; then
-        chmod 0644 "$ROOT$PIHOLE_RATE_TIMER"
-        [ -n "$ROOT" ] || chown root:root "$ROOT$PIHOLE_RATE_TIMER"
-        echo "rate: wrote $PIHOLE_RATE_TIMER"
-    fi
+    place "$ROOT$PIHOLE_RATE_TIMER" 0644 \
+        "rate: wrote $PIHOLE_RATE_TIMER" "$(desired_rate_timer)"
 }
 
 # Install the backup unit's state export and nothing else: no firewall, no
@@ -4101,22 +4057,16 @@ cmd_monitor() {
 
     # The stop hook lives in this unit, so monitor has to write it too; setup
     # writes the same bytes, and `verify` compares them.
-    write_abs "$ROOT/etc/systemd/system/pi-backup.service" "$(desired_backup_service "$host")"
-    if [ "$CHANGED_THIS_WRITE" -eq 1 ]; then
-        chmod 0644 "$ROOT/etc/systemd/system/pi-backup.service"
-        [ -n "$ROOT" ] || chown root:root "$ROOT/etc/systemd/system/pi-backup.service"
-        echo "state: wrote /etc/systemd/system/pi-backup.service"
-    fi
+    place "$ROOT/etc/systemd/system/pi-backup.service" 0644 \
+        "state: wrote /etc/systemd/system/pi-backup.service" \
+        "$(desired_backup_service "$host")"
 
     # The prune unit needs the same cache directory as the stream, and `setup`
     # cannot deliver it while its wg-sync gate refuses on these hosts. Same
     # bytes as setup writes; `verify` compares them.
-    write_abs "$ROOT/etc/systemd/system/pi-backup-prune.service" "$(desired_prune_service "$host")"
-    if [ "$CHANGED_THIS_WRITE" -eq 1 ]; then
-        chmod 0644 "$ROOT/etc/systemd/system/pi-backup-prune.service"
-        [ -n "$ROOT" ] || chown root:root "$ROOT/etc/systemd/system/pi-backup-prune.service"
-        echo "state: wrote /etc/systemd/system/pi-backup-prune.service"
-    fi
+    place "$ROOT/etc/systemd/system/pi-backup-prune.service" 0644 \
+        "state: wrote /etc/systemd/system/pi-backup-prune.service" \
+        "$(desired_prune_service "$host")"
 
     source="$ca"
     if [ -z "$source" ] && [ -f "$ROOT$CERT_DIR/local-ca.pem" ]; then
