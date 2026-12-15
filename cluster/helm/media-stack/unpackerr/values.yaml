@@ -16,7 +16,7 @@ strategy: Recreate
 image:
   repository: golift/unpackerr
   # -- Pin the tag. Renovate manages this. Keep appVersion equal to it.
-  tag: "v1.1.0"
+  tag: "v1.1.1"
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []

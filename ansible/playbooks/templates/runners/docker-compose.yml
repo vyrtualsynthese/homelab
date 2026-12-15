@@ -65,7 +65,7 @@ services:
     # The one thing Prometheus cannot see: Pi-hole rate-limiting a client. The
     # config keeps only those lines and pushes them to the Loki route the Pis
     # already reach; it is rendered per host so the stream carries `host`.
-    image: cr.fluentbit.io/fluent/fluent-bit:5.2.1
+    image: cr.fluentbit.io/fluent/fluent-bit:5.2.2
     container_name: fluent-bit
     # It reads one file and writes its position database. Nothing else, so it
     # needs no capability and cannot gain one by exec.
