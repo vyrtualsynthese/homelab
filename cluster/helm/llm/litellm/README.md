@@ -7,7 +7,9 @@ OpenCode names a lane and the gateway decides which wallet pays.
 
 - Website and docs: https://docs.litellm.ai/
 - Source: https://github.com/BerriAI/litellm
-- Image: `ghcr.io/berriai/litellm`, pinned to an explicit release tag and digest in `values.yaml`
+- Image: `ghcr.io/berriai/litellm`, pinned to an explicit release tag and digest in `values.yaml`.
+  The pin is v1.112.1, the release the workstation gateway ran: v1.113.5's `prisma migrate deploy`
+  child hung at startup on 2026-12-15 and kept the pod unready.
 
 LiteLLM's core is MIT. Its `enterprise/` directory carries a separate proprietary licence and is
 not used by this chart. The gateway runs one replica with no local claim; all state lives in the
@@ -28,7 +30,7 @@ helm template litellm cluster/helm/llm/litellm --namespace litellm
 
 | Value | Purpose | Default |
 |---|---|---|
-| `image.repository`, `image.tag` | Image, tag and multi-arch digest. | `ghcr.io/berriai/litellm`, `v1.113.5@sha256:929120…` |
+| `image.repository`, `image.tag` | Image, tag and multi-arch digest. | `ghcr.io/berriai/litellm`, `v1.112.1@sha256:2a7674…` |
 | `strategy` | Must stay `Recreate`: the pod mounts a config volume. | `Recreate` |
 | `service.port`, `container.port` | Gateway listener and Service port. | `4000` |
 | `ingressRoute.*` | Traefik CRD routing: host `litellm.kub.internal`, `websecure`, `lan-only`, internal TLS; `web` redirects. | enabled |
