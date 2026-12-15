@@ -36,13 +36,17 @@ class GateTests(unittest.TestCase):
         self.script = self.tmp / "switch-change.sh"
         self.script.write_text("#!/bin/bash\nexit 0\n")
         self.script.chmod(0o755)
+        self.parser = self.tmp / "targets.sh"
+        self.parser.write_text("# parser\n")
         self.digest = self.tmp / "switch-change.sh.sha256"
-        self.write_digest(self.script)
+        self.write_digest(self.script, extra=(self.parser,))
         self.change = self.inbox / "c.rsc"
         self.change.write_text("/ip service\nset [ find name=ssh ] disabled=yes\n")
 
-    def write_digest(self, target, path=None):
-        (path or self.digest).write_text(f"{sha256(target)}  {target.name}\n")
+    def write_digest(self, target, path=None, extra=()):
+        lines = [f"{sha256(target)}  {target.name}\n"]
+        lines += [f"{sha256(other)}  {other.name}\n" for other in extra]
+        (path or self.digest).write_text("".join(lines))
 
     def gate(self, call):
         """Source the gate with the temp paths, then run the named function."""
@@ -159,7 +163,7 @@ printf "%s\\n%s\\n%s\\n" "$SCRIPT" "$DIGEST" "$INBOX"
                         '"${SWITCH_CHANGE_USER:-none}" "${SWITCH_CHANGE_TARGETS:-none}"\n')
         shim.chmod(0o755)
         digest = self.tmp / "env-shim.sh.sha256"
-        self.write_digest(shim, digest)
+        self.write_digest(shim, digest, extra=(self.parser,))
         body = f'''
 source "{GATE}"
 INBOX="{self.inbox}"; WORK="{self.work}"; SCRIPT="{shim}"; DIGEST="{digest}"
@@ -174,10 +178,24 @@ main --target crs326 --change "{self.change}"
         self.assertEqual(done.stdout.strip(), "none|none|none")
 
     def test_a_matching_install_is_accepted(self):
-        self.write_digest(self.script)
+        self.write_digest(self.script, extra=(self.parser,))
         done = self.gate(call="check_installed; echo ok")
         self.assertEqual(done.returncode, 0)
         self.assertIn("ok", done.stdout)
+
+    def test_a_stale_shared_parser_is_refused(self):
+        self.parser.write_text("# newer parser\n")
+        done = self.gate(call="check_installed; echo ok")
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("targets.sh", done.stderr)
+        self.assertNotIn("ok", done.stdout)
+
+    def test_a_digest_without_the_shared_parser_is_refused(self):
+        self.write_digest(self.script)
+        done = self.gate(call="check_installed; echo ok")
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("targets.sh", done.stderr)
+        self.assertNotIn("ok", done.stdout)
 
     # A shim that prints its arguments, so the run can be inspected instead of executed.
     def shim(self):
@@ -189,7 +207,7 @@ main --target crs326 --change "{self.change}"
     def run_main(self, *flags):
         shim = self.shim()
         digest = self.tmp / "shim.sh.sha256"
-        self.write_digest(shim, digest)
+        self.write_digest(shim, digest, extra=(self.parser,))
         body = f'''
 source "{GATE}"
 INBOX="{self.inbox}"; WORK="{self.work}"; SCRIPT="{shim}"; DIGEST="{digest}"

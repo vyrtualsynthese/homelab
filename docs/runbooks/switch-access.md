@@ -17,7 +17,7 @@
 > switches.
 >
 > **Sources** `ansible/collectors/network-audit.sh`, `ansible/switches/switch-apply.sh`,
-> `ansible/switches/install-switch-change.sh`,
+> `ansible/switches/install-switch-change.sh`, `ansible/lib/targets.sh`,
 > [`network state collector`](../superpowers/specs/2026-11-24-network-state-collector-design.md),
 > [declared host access](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-25-declared-host-access.md),
 > [`the gate's design`](../superpowers/specs/2026-11-25-switch-change-gate-design.md)
@@ -90,17 +90,18 @@ sudo -u netcfg /usr/local/sbin/switch-apply --target crs326 \
 | Path | Owner, mode | What it is |
 |---|---|---|
 | `/usr/local/lib/homelab/switch-change.sh` | `root:root 0755` | the change script, the copy the gate runs |
-| `/usr/local/lib/homelab/switch-change.sh.sha256` | `root:root 0644` | the digest the gate holds it to |
+| `/usr/local/lib/homelab/targets.sh` | `root:root 0644` | the target-list parser shared with the collector |
+| `/usr/local/lib/homelab/switch-change.sh.sha256` | `root:root 0644` | the digest the gate holds both installed files to |
 | `/usr/local/sbin/switch-apply` | `root:root 0755` | the gate |
 | `/etc/sudoers.d/50-switch-apply` | `root:root 0440` | the sudoers line above |
 | `/var/lib/switch-change/inbox` | `vsynthese:netcfg 2750` | where the agent stages a change |
 | `/var/lib/switch-change/work` | `netcfg:vsynthese 0750` | where the gate stages a copy, and the script writes its exports |
 
-**The digest is what pins the code.** The gate hashes `switch-change.sh` and compares it with
-`switch-change.sh.sha256` before it does anything, and the installer writes both in the same run, both
-owned by `root`. A change to the script therefore reaches a switch only after it is merged and the
-installer is re-run: the agent's checkout is never the code that reads the key, and the agent cannot
-write either installed file.
+**The digest is what pins the code.** The gate hashes `switch-change.sh` and `targets.sh` and compares
+each with its line in `switch-change.sh.sha256` before it does anything, and the installer writes all
+three in the same run, all owned by `root`. A change to either file therefore reaches a switch only
+after it is merged and the installer is re-run: the agent's checkout is never the code that reads the
+key, and the agent cannot write any of the installed files.
 
 **The change is copied before it is read.** The gate accepts only an absolute path inside the inbox,
 to a regular file with one link and no symlink; it opens the file once, checks the descriptor's own
@@ -109,7 +110,7 @@ handed that copy, so the agent-writable inbox cannot aim it elsewhere afterwards
 script names the staged path, then, not the inbox file. The gate refuses, naming the installer, when
 `/var/lib/switch-change/work` is missing.
 
-One command installs all six, as root, from the canonical checkout:
+One command installs all seven, as root, from the canonical checkout:
 
 ```bash
 cd ~/projets/homelab
@@ -120,8 +121,8 @@ It prints `installed` for a file it wrote and `created` for a directory it made,
 what was right, so a second run changes nothing. It refuses instead of repairing, and names the
 reason:
 
-- a dirty `ansible/switches` tree — commit or merge first, because an unmerged edit must not become
-  the code that holds the key;
+- a dirty `ansible/switches` or `ansible/lib` tree — commit or merge first, because an unmerged edit
+  must not become the code that holds the key;
 - a directory it installs into (`/usr/local/lib/homelab`, `/usr/local/sbin`, `/etc/sudoers.d`) that is
   not owned by `root`, or that its group or anyone else may write: fix the owner, or run
   `sudo chmod g-w,o-w <the directory it names>`, and re-run. Some distributions ship `/usr/local/*`

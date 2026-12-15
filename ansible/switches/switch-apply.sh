@@ -130,12 +130,35 @@ stage_change() {
 }
 
 # A live change must run the reviewed code. A root-owned digest names the bytes that were installed;
-# the installer writes it, and nothing the agent can write is consulted.
+# the installer writes it, and nothing the agent can write is consulted. Every entry in it is
+# checked beside the script, so the shared target-list parser is pinned as tightly as the script.
 check_installed() {
   [ -x "$SCRIPT" ] || refuse "not installed: $SCRIPT; run sudo ansible/switches/install-switch-change.sh"
   [ -r "$DIGEST" ] || refuse "no digest for the installed script: $DIGEST; re-run sudo ansible/switches/install-switch-change.sh"
-  [ "$(sha256sum -- "$SCRIPT" | cut -d' ' -f1)" = "$(cut -d' ' -f1 -- "$DIGEST")" ] \
-    || refuse "the installed script does not match $DIGEST; re-run sudo ansible/switches/install-switch-change.sh"
+  local dir line name sum entries=0 script_name pinned=0 parser_pinned=0
+  dir="$(dirname -- "$SCRIPT")"
+  script_name="$(basename -- "$SCRIPT")"
+  while IFS= read -r line || [ -n "$line" ]; do
+    [ -n "$line" ] || continue
+    case "$line" in
+      *" "*) ;;
+      *) refuse "malformed digest line in $DIGEST: $line" ;;
+    esac
+    sum="${line%% *}"
+    name="${line#* }"
+    name="${name# }"
+    case "$name" in
+      ""|*/*|*" "*|.*) refuse "malformed digest entry '$name' in $DIGEST" ;;
+    esac
+    [ "$(sha256sum -- "$dir/$name" 2>/dev/null | cut -d' ' -f1)" = "$sum" ] \
+      || refuse "the installed $name does not match $DIGEST; re-run sudo ansible/switches/install-switch-change.sh"
+    entries=$((entries + 1))
+    [ "$name" = "$script_name" ] && pinned=1
+    [ "$name" = "targets.sh" ] && parser_pinned=1
+  done < "$DIGEST"
+  [ "$entries" -gt 0 ] || refuse "no entries in digest $DIGEST; re-run sudo ansible/switches/install-switch-change.sh"
+  [ "$pinned" = 1 ] || refuse "digest $DIGEST does not pin $script_name; re-run sudo ansible/switches/install-switch-change.sh"
+  [ "$parser_pinned" = 1 ] || refuse "digest $DIGEST does not pin targets.sh; re-run sudo ansible/switches/install-switch-change.sh"
 }
 
 main() {

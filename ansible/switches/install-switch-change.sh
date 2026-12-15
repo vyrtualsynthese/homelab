@@ -6,6 +6,7 @@
 # Installs, from the tree it runs in:
 #
 #   /usr/local/lib/homelab/switch-change.sh          root:root 0755   the change script
+#   /usr/local/lib/homelab/targets.sh                root:root 0644   the shared target-list parser
 #   /usr/local/lib/homelab/switch-change.sh.sha256   root:root 0644   the digest the gate checks
 #   /usr/local/sbin/switch-apply                     root:root 0755   the gate
 #   /etc/sudoers.d/50-switch-apply                   root:root 0440   one command, one user
@@ -154,12 +155,12 @@ check_file() {  # src dst mode
   say "installed $dst ($sum)"
 }
 
-# The gate reads this file and refuses to run when it does not name the installed script's bytes, so
-# it is written on every run, from the script that was just put in place.
-write_digest() {  # dst sum
+# The gate reads this file and refuses to run when it does not name the installed script's bytes and
+# those of the shared parser beside it, so it is written on every run, from the files just put in place.
+write_digest() {  # dst content
   local dst want tmp have
   dst="$(at "$1")"
-  want="$2  switch-change.sh"
+  want="$2"
   if [ -e "$dst" ] || [ -L "$dst" ]; then
     { [ -f "$dst" ] && [ ! -L "$dst" ]; } || die "$dst is not a regular file; move it aside and re-run"
     # Checked before the content, for the reason given in check_file: a drifted mode or owner is the
@@ -168,7 +169,7 @@ write_digest() {  # dst sum
     same_mode "$have" 0644 || die "$dst is mode $have, not $(norm_mode 0644); fix it and re-run (refusing to tighten it)"
     check_owner_group "$dst"
     if [ "$(cat -- "$dst")" = "$want" ]; then
-      say "already $dst ($2)"
+      say "already $dst"
       return 0
     fi
   fi
@@ -177,7 +178,7 @@ write_digest() {  # dst sum
   printf '%s\n' "$want" > "$tmp" || { rm -f -- "$tmp"; die "cannot write $tmp"; }
   install -m 0644 -o "$owner" -g "$group" -- "$tmp" "$dst" || { rm -f -- "$tmp"; die "cannot install $dst"; }
   rm -f -- "$tmp"
-  say "installed $dst ($2)"
+  say "installed $dst"
 }
 
 # one line, named by path; the body lives here so both comments and the rule come from one place
@@ -241,20 +242,20 @@ main() {
   # become the code that holds the key. The two files live in ansible/switches, and so does nothing
   # else this run depends on that a dirty tree could slip in.
   if [ -n "$destdir" ]; then
-    [ "${SWITCH_INSTALL_DIRTY:-0}" != 1 ] || die "ansible/switches has uncommitted changes; commit or merge first"
+    [ "${SWITCH_INSTALL_DIRTY:-0}" != 1 ] || die "ansible/switches or ansible/lib has uncommitted changes; commit or merge first"
   else
     # This runs as root inside the operator's checkout, where git refuses to work on a repository it
     # does not own ("dubious ownership"); the -c names that one directory and nothing else.
     repo="$(cd -- "$here/../.." && pwd)" || die "cannot find the repository root from $here"
     git -c "safe.directory=$repo" -C "$repo" rev-parse --git-dir >/dev/null 2>&1 \
-      || die "not a git checkout: cannot tell whether ansible/switches is committed"
+      || die "not a git checkout: cannot tell whether ansible/switches and ansible/lib are committed"
     # The exit status is kept apart from the output: an empty answer from a git that failed is not a
     # clean tree, and reading it as one would install whatever an unreadable checkout holds.
     dirty=""
-    if ! dirty="$(git -c "safe.directory=$repo" -C "$repo" status --porcelain -- ansible/switches 2>&1)"; then
-      die "cannot ask git whether ansible/switches is committed: $dirty"
+    if ! dirty="$(git -c "safe.directory=$repo" -C "$repo" status --porcelain -- ansible/switches ansible/lib 2>&1)"; then
+      die "cannot ask git whether ansible/switches and ansible/lib are committed: $dirty"
     fi
-    [ -z "$dirty" ] || die "ansible/switches has uncommitted changes; commit or merge first: $dirty"
+    [ -z "$dirty" ] || die "ansible/switches or ansible/lib has uncommitted changes; commit or merge first: $dirty"
   fi
 
   # The directories the files land in are inspected on every run, before anything is written: a second
@@ -268,8 +269,11 @@ main() {
   check_dir /var/lib/switch-change/work 0750 "$work_owner" "$work_group"
 
   check_file "$here/switch-change.sh" /usr/local/lib/homelab/switch-change.sh 0755
+  check_file "$here/../lib/targets.sh" /usr/local/lib/homelab/targets.sh 0644
   check_file "$here/switch-apply.sh" /usr/local/sbin/switch-apply 0755
-  write_digest /usr/local/lib/homelab/switch-change.sh.sha256 "$(sha "$here/switch-change.sh")"
+  write_digest /usr/local/lib/homelab/switch-change.sh.sha256 \
+    "$(printf '%s  switch-change.sh\n%s  targets.sh' \
+      "$(sha "$here/switch-change.sh")" "$(sha "$here/../lib/targets.sh")")"
 
   write_sudoers /etc/sudoers.d/50-switch-apply
 

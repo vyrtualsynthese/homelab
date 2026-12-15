@@ -5,7 +5,7 @@ What the layer owns, what each role changes, the two-step first run on a new hos
 deliberately leaves alone are on one page:
 [`docs/how-it-works/ansible.md`](../docs/how-it-works/ansible.md).
 
-Four things in this directory are not roles:
+Five things in this directory are not roles:
 
 | Path | What it is |
 |---|---|
@@ -13,6 +13,7 @@ Four things in this directory are not roles:
 | `collectors/host-audit.sh` | a read-only report of what a host actually is, below |
 | `collectors/network-audit.sh` | the same report for the two MikroTik switches and the router, below |
 | `switches/switch-change.sh` | carries one `.rsc` change onto a switch with an undo armed first, below |
+| `lib/targets.sh` | the `name=host` target-list parser both network scripts source |
 
 ## Seeing a host without touching it
 

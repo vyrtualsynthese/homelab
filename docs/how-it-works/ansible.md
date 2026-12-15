@@ -145,8 +145,9 @@ header comment (card #731).
 
 Three scripts in this directory are not roles: `collectors/host-audit.sh` reports what a host actually
 is, read-only; `collectors/network-audit.sh` does the same for the two MikroTik switches and the
-router; and `switches/switch-change.sh` carries one change onto a switch with an undo armed first.
-`ansible/README.MD` describes each; [Changing a switch](../runbooks/switch-change.md) and
+router; and `switches/switch-change.sh` carries one change onto a switch with an undo armed first. The
+two network scripts share their `name=host` target-list parser in `lib/targets.sh`. `ansible/README.MD`
+describes each; [Changing a switch](../runbooks/switch-change.md) and
 [An account on the switches](../runbooks/switch-access.md) are the two procedures.
 
 ## What it replaced

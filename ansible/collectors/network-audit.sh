@@ -40,34 +40,8 @@ LIVEBOX_HOST="${LIVEBOX_HOST:-192.168.1.1}"
 usage() { awk 'NR > 1 && /^#/ { print; next } NR > 1 { exit }' "${BASH_SOURCE[0]}"; exit 0; }
 die() { printf 'network-audit.sh: %s\n' "$1" >&2; exit 2; }
 
-# Die on a list that is not "name=host", before any pair is printed or fetched: a malformed list
-# that emitted the pairs it had already read would look like a good run that lost targets.
-validate_targets() {
-  local pair name host
-  for pair in $NET_AUDIT_TARGETS; do
-    name="${pair%%=*}"; host="${pair#*=}"
-    [ "$name" != "$host" ] || die "target '$pair' is not name=host"
-  done
-}
-
-# One "name host" pair per line, from NET_AUDIT_TARGETS.
-targets() {
-  local pair name host
-  validate_targets
-  for pair in $NET_AUDIT_TARGETS; do
-    name="${pair%%=*}"; host="${pair#*=}"
-    printf '%s %s\n' "$name" "$host"
-  done
-}
-
-# The address of a target by name, 1 when the name is unknown.
-host_of() {
-  local device="$1" name host
-  while read -r name host; do
-    if [ "$name" = "$device" ]; then printf '%s\n' "$host"; return 0; fi
-  done < <(targets)
-  return 1
-}
+here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+. "$here/../lib/targets.sh"
 
 # Replace the value of every attribute whose name says it holds a credential with <redacted>,
 # quotes included. Reads stdin, writes stdout, one line in for one line out, and is the same
@@ -198,7 +172,7 @@ ros_failed() {                           # ros_failed <capture> → 0 when it is
 
 fetch() {                                # fetch <device> <slug>
   local device="$1" slug="$2" host major cmd rc out reason
-  host="$(host_of "$device")" || { printf '(unreachable: no such target)\n'; return 0; }
+  host="$(host_of "$device" "$NET_AUDIT_TARGETS")" || { printf '(unreachable: no such target)\n'; return 0; }
   # The export command follows the major, and an unknown major fails closed: a bare `/export` on a
   # RouterOS 6 device prints its Wi-Fi keys and the SNMP community in clear, so when the version
   # cannot be read no export is sent at all and the page says why. Major 7 sends `/export` with no
@@ -237,7 +211,7 @@ fetch() {                                # fetch <device> <slug>
 # directly, not through fetch, which asks this.
 routeros_major() {                       # routeros_major <device> → 6, 7, or empty
   local device="$1" host
-  host="$(host_of "$device")" || return 0
+  host="$(host_of "$device" "$NET_AUDIT_TARGETS")" || return 0
   if [ -n "$NET_AUDIT_FROM_FIXTURE" ]; then
     awk '/^ *version:/{print $2; exit}' "$NET_AUDIT_FROM_FIXTURE/$device.resource.txt" 2>/dev/null | cut -d. -f1
     return 0
@@ -432,25 +406,25 @@ page_footer() {
 
 case "${1:-}" in
   --help|-h) usage ;;
-  --list-targets) targets; exit 0 ;;
+  --list-targets) targets "$NET_AUDIT_TARGETS"; exit 0 ;;
   --redact-routeros) redact_routeros; exit 0 ;;
   --dump)
     [ $# -eq 3 ] || die "--dump takes <device> <slug>"
-    validate_targets; fetch "$2" "$3"; exit 0 ;;
+    validate_targets "$NET_AUDIT_TARGETS"; fetch "$2" "$3"; exit 0 ;;
   --major)
     [ $# -eq 2 ] || die "--major takes <device>"
-    validate_targets; routeros_major "$2"; exit 0 ;;
+    validate_targets "$NET_AUDIT_TARGETS"; routeros_major "$2"; exit 0 ;;
   --export-command)
     [ $# -eq 2 ] || die "--export-command takes <major>"
     slug_command export "$2" || die "no export command for RouterOS major '$2'"
     printf '\n'; exit 0 ;;
   "")
-    validate_targets
+    validate_targets "$NET_AUDIT_TARGETS"
     page_header
     answered=0
     while read -r device host; do
       if page_device "$device" "$host"; then answered=1; fi
-    done < <(targets)
+    done < <(targets "$NET_AUDIT_TARGETS")
     # The Livebox never sets `answered`: its login page is not a device that was read in full.
     page_livebox
     page_footer
