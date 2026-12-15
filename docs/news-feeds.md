@@ -33,7 +33,7 @@ uv run hack/freshrss_sync.py drop <url>…       # unsubscribe, so an import can
 ```
 
 `state` reads the instance and nobody else: one line per feed, either the date the instance last
-stored an item and that item's title, or `never` when every poll has failed. It is the command to
+stored an item and that item's title, or `never` when the instance has stored no item for it yet (every poll failed, or none has landed). It is the command to
 reach for while a publisher refuses the pod's fetches, because `verify` fetches from the runner and
 spends the same address's budget — see "KBDfans: dropped, the shop refuses the pod's client".
 
@@ -54,10 +54,10 @@ drift either. Two things are left out of the comparison: an address is compared 
 fragment, so the `#force_feed` marker is not a different feed, and the instance's own release feed
 (`https://github.com/FreshRSS/FreshRSS/releases.atom`), which FreshRSS subscribes itself to and the
 file can never list.
-Exit codes are `0` clean, `1` any of the above, `2` credentials missing or refused.
+Exit codes are `0` clean, `1` any of the above, `2` credentials missing or refused, or a usage error.
 
-`verify` fetches every URL and exits 1 when a feed does not answer, or when a full-content selector
-picks nothing out of the newest article.
+`verify` fetches every URL and exits 1 when a feed does not answer, when the newest article page
+answers badly, or when a full-content selector picks nothing out of the newest article.
 
 A feed whose items come from an XPath expression is printed `OK` with no item count: its raw URL is
 a page, not a feed. When such a feed carries a full-content selector, `verify` follows the first link
