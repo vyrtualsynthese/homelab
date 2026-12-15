@@ -39,3 +39,11 @@ def source_paths(doc: dict) -> list[str]:
         if source.get("path"):
             paths.append(source["path"])
     return paths
+
+
+def chart_path(doc: dict) -> str | None:
+    """The first `cluster/helm/` source path an Application names, or None if it names none."""
+    return next(
+        (p for p in source_paths(doc) if str(p).startswith("cluster/helm/")),
+        None,
+    )
