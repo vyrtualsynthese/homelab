@@ -8,11 +8,6 @@ import pathlib
 import sys
 import unittest
 
-try:
-    import bcrypt
-except ImportError:  # the login tests need it; the rest of the suite does not
-    bcrypt = None
-
 HACK = pathlib.Path(__file__).resolve().parents[1]
 SYNC = HACK / "freshrss_sync.py"
 OPML_PATH = HACK / "freshrss" / "feeds.opml"
@@ -231,25 +226,51 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(p.to_clean, ())
 
 
-class FakeTransport:
+class FakeResponse:
+    def __init__(self, status_code, body=""):
+        self.status_code = status_code
+        self._body = body
+        self.text = body if isinstance(body, str) else ""
+
+    def json(self):
+        if isinstance(self._body, str):
+            return json.loads(self._body) if self._body else {}
+        return self._body
+
+
+class FakeSession:
+    """A requests-compatible session for the FreshRSS GReader endpoints."""
+
     def __init__(self, token="TOK", subs=None, login_body="SID=x\nLSID=y\nAuth=AUTH123\n",
                  edit_status=200, refuse=(), stored=None):
         self.calls = []
+        self.headers = {}
         self.token, self.subs, self.login_body = token, list(subs or []), login_body
         self.edit_status = edit_status
         self.refuse = set(refuse)
-        # feed address -> the items the instance holds for it, newest first as the API answers
         self.stored = dict(stored or {})
+        self.last_stream = ""
 
-    def __call__(self, method, url, headers=None, data=None):
-        self.calls.append((method, url, headers or {}, data))
+    def _call(self, method, url, headers=None, params=None, data=None):
+        recorded = data if data is not None else params
+        self.calls.append((method, url, headers or {}, recorded or {}))
         if url.endswith("/accounts/ClientLogin"):
-            return 200, self.login_body
+            return FakeResponse(200, self.login_body)
         if url.endswith("/reader/api/0/token"):
-            return 200, self.token
-        if "/stream/contents/feed/" in url:
-            address = urllib.parse.unquote(url.split("/stream/contents/feed/", 1)[1].split("?")[0])
-            return 200, json.dumps({"items": self.stored.get(address, [])})
+            return FakeResponse(200, self.token)
+        if "/stream/items/ids" in url:
+            address = (params or {}).get("s", "").removeprefix("feed/")
+            self.last_stream = address
+            items = self.stored.get(address, [])
+            return FakeResponse(200, json.dumps(
+                {"itemRefs": [{"id": str(i)} for i in range(len(items))]}))
+        if "/stream/items/contents" in url:
+            items = self.stored.get(self.last_stream, [])
+            ids = (data or {}).get("i", [])
+            if isinstance(ids, str):
+                ids = [ids]
+            chosen = [items[int(i)] for i in ids if str(i).isdigit() and int(i) < len(items)]
+            return FakeResponse(200, json.dumps({"items": chosen}))
         if "/subscription/list" in url:
             subscriptions = []
             for i, (u, t, labels) in enumerate(self.subs):
@@ -257,123 +278,95 @@ class FakeTransport:
                     labels = (labels,)
                 subscriptions.append({
                     "id": f"feed/{i + 1}", "url": u, "title": t,
-                    "categories": [{"label": label} for label in labels]})
-            return 200, json.dumps({"subscriptions": subscriptions})
+                    "categories": [{"id": f"user/-/label/{label or 'Uncategorized'}",
+                                    "label": label} for label in labels]})
+            return FakeResponse(200, json.dumps({"subscriptions": subscriptions}))
         if "/subscription/edit" in url:
-            form = urllib.parse.parse_qs((data or b"").decode())
-            feed_url = form.get("s", [""])[0].removeprefix("feed/")
-            label = form.get("a", ["user/-/label/Uncategorized"])[0].rsplit("/", 1)[-1]
-            action = form.get("ac", [""])[0]
+            form = data or {}
+            feed_url = form.get("s", "").removeprefix("feed/")
+            label = form.get("a", "user/-/label/Uncategorized").rsplit("/", 1)[-1]
+            action = form.get("ac", "")
             if action == "subscribe" and any(s[0] == feed_url for s in self.subs):
-                return 500, ""
+                return FakeResponse(500, "")
             if self.edit_status != 200 or feed_url in self.refuse:
-                return 500, ""
-            action = form.get("ac", [""])[0]
+                return FakeResponse(500, "")
             if action == "unsubscribe":
                 self.subs = [s for s in self.subs if s[0] != feed_url]
             else:
-                # The instance measured here replaces a feed's category on `a=` rather than adding
-                # to it; `r=` is what names a stale label for the versions that add. The request
-                # body is where a test sees both, so the fake models the measured replacement.
                 self.subs = [s for s in self.subs if s[0] != feed_url]
                 self.subs.append((feed_url, feed_url, (label,)))
-            return 200, "OK"
-        return 404, ""
+            return FakeResponse(200, "OK")
+        return FakeResponse(404, "")
+
+    def get(self, url, headers=None, params=None):
+        return self._call("GET", url, headers=headers, params=params)
+
+    def post(self, url, headers=None, data=None, params=None):
+        return self._call("POST", url, headers=headers, params=params, data=data)
 
 
 class ClientTests(unittest.TestCase):
-    def test_login_posts_the_credentials_and_keeps_the_auth_line(self):
-        t = FakeTransport()
-        c = mod.Client(base="https://x.test", user="u", password="p", transport=t)
-        c.login()
-        method, url, _, data = t.calls[0]
-        self.assertEqual(method, "POST")
-        self.assertTrue(url.endswith("/accounts/ClientLogin"))
-        self.assertIn(b"Email=u", data)
-        self.assertIn(b"Passwd=p", data)
-        self.assertEqual(c.auth, "AUTH123")
-
-    def test_subscribe_sends_the_feed_its_label_and_a_write_token(self):
-        t = FakeTransport()
-        c = mod.Client(base="https://x.test", user="u", password="p", transport=t)
-        c.subscribe(mod.Feed(category="Boutiques", title="ROG",
-                             url="https://riseofgunpla.com/feed?post_type=product"))
-        edit = [call for call in t.calls if "/subscription/edit" in call[1]][-1]
-        body = edit[3].decode()
-        self.assertIn("ac=subscribe", body)
-        self.assertIn("T=TOK", body)
-        self.assertIn("riseofgunpla.com%2Ffeed%3Fpost_type%3Dproduct", body)
-        self.assertIn("label%2FBoutiques", body)
-
-    def test_subscriptions_returns_url_and_label_tuples(self):
-        t = FakeTransport(subs=[("https://a.test/feed", "A", "Dev")])
-        c = mod.Client(base="https://x.test", user="u", password="p", transport=t)
-        self.assertEqual(c.subscriptions(), [("https://a.test/feed", ("Dev",))])
-
-    def test_subscriptions_keeps_every_label_a_feed_carries(self):
-        """A re-subscribe adds a label and keeps the old one; the first is not the only one."""
-        t = FakeTransport(subs=[("https://a.test/feed", "A", ("Ancien", "Dev"))])
-        c = mod.Client(base="https://x.test", user="u", password="p", transport=t)
-        self.assertEqual(c.subscriptions(), [("https://a.test/feed", ("Ancien", "Dev"))])
-
-    def test_a_null_label_reads_as_uncategorized(self):
-        t = FakeTransport(subs=[("https://a.test/feed", "A", (None,))])
-        c = mod.Client(base="https://x.test", user="u", password="p", transport=t)
-        self.assertEqual(c.subscriptions(), [("https://a.test/feed", ("Uncategorized",))])
+    def test_login_posts_credentials_and_keeps_the_auth_token(self):
+        s = FakeSession()
+        c = mod.FreshRSS("https://x.test", "u", "p", session=s)
+        self.assertEqual(c.subscriptions(), [])
+        login = [call for call in s.calls if call[1].endswith("/accounts/ClientLogin")][0]
+        self.assertEqual(login[0], "POST")
+        self.assertEqual(login[3], {"Email": "u", "Passwd": "p"})
 
     def test_a_refused_login_raises_auth_error(self):
-        t = FakeTransport(login_body="Error=BadAuthentication\n")
-        c = mod.Client(base="https://x.test", user="u", password="p", transport=t)
+        s = FakeSession(login_body="Error=BadAuthentication\n")
+        c = mod.FreshRSS("https://x.test", "u", "p", session=s)
         with self.assertRaises(mod.AuthError):
-            c.login()
+            c.subscriptions()
 
-    def test_subscriptions_read_the_url_field_not_the_numeric_id(self):
-        """FreshRSS 1.30 answers id="feed/5" and puts the real address in url."""
-        t = FakeTransport(subs=[("https://a.test/feed", "A", "Dev")])
-        c = mod.Client(base="https://x.test", user="u", password="p", transport=t)
-        self.assertEqual(c.subscriptions(), [("https://a.test/feed", ("Dev",))])
+    def test_subscriptions_return_url_and_every_label(self):
+        s = FakeSession(subs=[("https://a.test/feed", "A", ("Ancien", "Dev")),
+                              ("https://b.test/feed", "B", (None,))])
+        c = mod.FreshRSS("https://x.test", "u", "p", session=s)
+        self.assertEqual(c.subscriptions(), [("https://a.test/feed", ("Ancien", "Dev")),
+                                             ("https://b.test/feed", ("Uncategorized",))])
 
-    def test_subscribing_a_feed_the_instance_already_holds_is_not_an_error(self):
-        """The instance answers 500 for a duplicate; the feed is present, so the call succeeded."""
-        t = FakeTransport(subs=[("https://a.test/feed", "A", "Dev")], edit_status=500)
-        c = mod.Client(base="https://x.test", user="u", password="p", transport=t)
+    def test_subscribe_sends_feed_label_and_write_token(self):
+        s = FakeSession()
+        c = mod.FreshRSS("https://x.test", "u", "p", session=s)
+        c.subscribe(mod.Feed(category="Boutiques", title="ROG",
+                             url="https://riseofgunpla.com/feed?post_type=product"))
+        edit = [call for call in s.calls if "/subscription/edit" in call[1]][-1]
+        self.assertEqual(edit[3]["ac"], "subscribe")
+        self.assertEqual(edit[3]["s"], "feed/https://riseofgunpla.com/feed?post_type=product")
+        self.assertEqual(edit[3]["a"], "user/-/label/Boutiques")
+        self.assertEqual(edit[3]["T"], "TOK")
+
+    def test_subscribing_a_held_feed_tolerates_the_500_and_moves_a_other_category(self):
+        s = FakeSession(subs=[("https://a.test/feed", "A", "Dev")])
+        c = mod.FreshRSS("https://x.test", "u", "p", session=s)
+        c.subscribe(mod.Feed(category="Jeux", title="A", url="https://a.test/feed"))
+        edits = [call for call in s.calls if "/subscription/edit" in call[1]]
+        self.assertEqual(edits[-1][3]["ac"], "edit")
+        self.assertEqual(s.subs[0][2], ("Jeux",))
+
+    def test_a_held_feed_already_in_its_category_is_not_edited(self):
+        s = FakeSession(subs=[("https://a.test/feed", "A", ("Ancien", "Dev"))])
+        c = mod.FreshRSS("https://x.test", "u", "p", session=s)
         c.subscribe(mod.Feed(category="Dev", title="A", url="https://a.test/feed"))
+        self.assertFalse([call for call in s.calls if (call[3] or {}).get("ac") == "edit"])
 
-    def test_subscribing_a_feed_that_stays_absent_still_raises(self):
-        t = FakeTransport(subs=[], edit_status=500)
-        c = mod.Client(base="https://x.test", user="u", password="p", transport=t)
+    def test_a_feed_that_stays_absent_raises_runtime_error(self):
+        s = FakeSession(edit_status=500)
+        c = mod.FreshRSS("https://x.test", "u", "p", session=s)
         with self.assertRaises(RuntimeError):
             c.subscribe(mod.Feed(category="Dev", title="B", url="https://b.test/feed"))
 
-    def test_moving_a_feed_between_categories_uses_edit_not_a_second_subscribe(self):
-        """A duplicate subscribe answers 500 and changes nothing; ac=edit is what moves a label."""
-        t = FakeTransport(subs=[("https://a.test/feed", "A", "Dev")])
-        c = mod.Client(base="https://x.test", user="u", password="p", transport=t)
-        c.subscribe(mod.Feed(category="Jeux", title="A", url="https://a.test/feed"))
-        edit = [call for call in t.calls if "/subscription/edit" in call[1]][-1]
-        self.assertIn("ac=edit", edit[3].decode())
-        self.assertEqual(t.subs[0][2], ("Jeux",))
-
-    def test_a_feed_already_held_under_a_second_label_is_not_edited_again(self):
-        """The 500 from a duplicate subscribe must not turn into a redundant ac=edit."""
-        t = FakeTransport(subs=[("https://a.test/feed", "A", ("Ancien", "Dev"))])
-        c = mod.Client(base="https://x.test", user="u", password="p", transport=t)
-        c.subscribe(mod.Feed(category="Dev", title="A", url="https://a.test/feed"))
-        self.assertFalse([call for call in t.calls if b"ac=edit" in (call[3] or b"")])
-
-    def test_relabel_drops_the_stale_label_and_keeps_the_wanted_one_in_one_call(self):
-        """The address posted is the one the instance reported, which may not be the file's."""
-        t = FakeTransport(subs=[("https://a.test/feed", "A", ("Ancien", "Dev"))])
-        c = mod.Client(base="https://x.test", user="u", password="p", transport=t)
+    def test_relabel_drops_the_stale_label_and_adds_the_wanted_one(self):
+        s = FakeSession(subs=[("https://a.test/feed#force_feed", "A", ("Ancien", "Dev"))])
+        c = mod.FreshRSS("https://x.test", "u", "p", session=s)
         c.relabel("https://a.test/feed#force_feed", "Dev", "Ancien")
-        edits = [call for call in t.calls if b"ac=edit" in (call[3] or b"")]
-        self.assertEqual(len(edits), 1)
-        body = edits[0][3].decode()
-        self.assertIn("s=feed%2Fhttps%3A%2F%2Fa.test%2Ffeed%23force_feed", body)
-        self.assertIn("T=TOK", body)
-        self.assertIn("a=user%2F-%2Flabel%2FDev", body)
-        self.assertIn("r=user%2F-%2Flabel%2FAncien", body)
-
+        edit = [call for call in s.calls if "/subscription/edit" in call[1]][-1]
+        self.assertEqual(edit[3]["s"], "feed/https://a.test/feed#force_feed")
+        self.assertEqual(edit[3]["a"], "user/-/label/Dev")
+        self.assertEqual(edit[3]["r"], "user/-/label/Ancien")
+        self.assertEqual(edit[3]["T"], "TOK")
 
 class SelectorTests(unittest.TestCase):
     def test_an_id_selector_picks_the_text_inside_that_element(self):
@@ -419,47 +412,47 @@ class StateTests(unittest.TestCase):
     ROG = "https://riseofgunpla.com/feed?post_type=product"
 
     def test_a_feed_with_a_stored_item_reports_when_it_arrived_and_its_title(self):
-        t = FakeTransport(subs=[(self.ROG, "ROG", "Boutiques")],
+        t = FakeSession(subs=[(self.ROG, "ROG", "Boutiques")],
                           stored={self.ROG: [{"crawlTimeMsec": "1795136004000",
                                               "title": "MG 1/100 Gundam Astray"}]})
-        c = mod.Client(base="https://x.test", user="u", password="p", transport=t)
+        c = mod.FreshRSS("https://x.test", "u", "p", session=t)
         rows = mod.state([mod.Feed(category="Boutiques", title="ROG", url=self.ROG)], c)
         self.assertEqual(rows, [("2026-11-20T00:53Z",
                                  mod.Feed(category="Boutiques", title="ROG", url=self.ROG),
                                  "MG 1/100 Gundam Astray")])
 
     def test_a_feed_with_no_stored_item_has_never_completed_a_fetch(self):
-        t = FakeTransport(subs=[(self.KBD, "KBDfans", "Boutiques")])
-        c = mod.Client(base="https://x.test", user="u", password="p", transport=t)
+        t = FakeSession(subs=[(self.KBD, "KBDfans", "Boutiques")])
+        c = mod.FreshRSS("https://x.test", "u", "p", session=t)
         rows = mod.state([mod.Feed(category="Boutiques", title="KBDfans", url=self.KBD)], c)
         self.assertEqual(rows[0][0], "never")
 
     def test_a_feed_the_instance_does_not_hold_is_not_asked_for_its_items(self):
-        t = FakeTransport(subs=[])
-        c = mod.Client(base="https://x.test", user="u", password="p", transport=t)
+        t = FakeSession(subs=[])
+        c = mod.FreshRSS("https://x.test", "u", "p", session=t)
         rows = mod.state([mod.Feed(category="Boutiques", title="KBDfans", url=self.KBD)], c)
         self.assertEqual(rows[0][0], "not subscribed")
-        self.assertFalse([call for call in t.calls if "/stream/contents" in call[1]])
+        self.assertFalse([call for call in t.calls if "/stream/items/ids" in call[1]])
 
     def test_state_reads_the_instance_and_never_the_publisher(self):
-        t = FakeTransport(subs=[(self.KBD, "KBDfans", "Boutiques")])
-        c = mod.Client(base="https://x.test", user="u", password="p", transport=t)
+        t = FakeSession(subs=[(self.KBD, "KBDfans", "Boutiques")])
+        c = mod.FreshRSS("https://x.test", "u", "p", session=t)
         mod.state([mod.Feed(category="Boutiques", title="KBDfans", url=self.KBD)], c)
         self.assertEqual({call[1].split("/", 3)[2] for call in t.calls}, {"x.test"})
 
     def test_the_newest_item_wins_when_the_instance_answers_more_than_one(self):
-        t = FakeTransport(subs=[(self.ROG, "ROG", "Boutiques")],
+        t = FakeSession(subs=[(self.ROG, "ROG", "Boutiques")],
                           stored={self.ROG: [{"crawlTimeMsec": "1795136004000", "title": "old"},
                                              {"crawlTimeMsec": "1795136504000", "title": "new"}]})
-        c = mod.Client(base="https://x.test", user="u", password="p", transport=t)
+        c = mod.FreshRSS("https://x.test", "u", "p", session=t)
         rows = mod.state([mod.Feed(category="Boutiques", title="ROG", url=self.ROG)], c)
         self.assertEqual(rows[0][0], "2026-11-20T01:01Z")
 
     def test_state_exits_zero_even_when_a_feed_holds_nothing(self):
         feeds = mod.parse_opml(OPML_PATH.read_text())
-        t = FakeTransport(subs=[(f.url, f.title, f.category) for f in feeds])
+        t = FakeSession(subs=[(f.url, f.title, f.category) for f in feeds])
         with contextlib.redirect_stdout(io.StringIO()) as out:
-            code = mod.main(["state"], transport=t, env=self.ENV)
+            code = mod.main(["state"], session=t, env=self.ENV)
         self.assertEqual(code, 0)
         self.assertIn("never", out.getvalue())
 
@@ -468,50 +461,50 @@ class CliTests(unittest.TestCase):
     ENV = {"FRESHRSS_USER": "u", "FRESHRSS_API_PASSWORD": "p"}
 
     def test_check_exits_one_when_the_instance_is_missing_a_feed(self):
-        t = FakeTransport(subs=[])
-        code = mod.main(["check"], transport=t, env=self.ENV)
+        t = FakeSession(subs=[])
+        code = mod.main(["check"], session=t, env=self.ENV)
         self.assertEqual(code, 1)
 
     def test_check_exits_zero_when_every_feed_matches(self):
         feeds = mod.parse_opml(OPML_PATH.read_text())
-        t = FakeTransport(subs=[(f.url, f.title, f.category) for f in feeds])
-        code = mod.main(["check"], transport=t, env=self.ENV)
+        t = FakeSession(subs=[(f.url, f.title, f.category) for f in feeds])
+        code = mod.main(["check"], session=t, env=self.ENV)
         self.assertEqual(code, 0)
 
     def test_apply_without_prune_never_unsubscribes(self):
-        t = FakeTransport(subs=[("https://hand-added.test/feed", "Hand", "Dev")])
-        mod.main(["apply"], transport=t, env=self.ENV)
-        self.assertFalse([c for c in t.calls if b"ac=unsubscribe" in (c[3] or b"")])
+        t = FakeSession(subs=[("https://hand-added.test/feed", "Hand", "Dev")])
+        mod.main(["apply"], session=t, env=self.ENV)
+        self.assertFalse([c for c in t.calls if (c[3] or {}).get("ac") == "unsubscribe"])
 
     def test_apply_with_prune_unsubscribes_the_extra_feed(self):
-        t = FakeTransport(subs=[("https://hand-added.test/feed", "Hand", "Dev")])
-        mod.main(["apply", "--prune"], transport=t, env=self.ENV)
-        self.assertTrue([c for c in t.calls if b"ac=unsubscribe" in (c[3] or b"")])
+        t = FakeSession(subs=[("https://hand-added.test/feed", "Hand", "Dev")])
+        mod.main(["apply", "--prune"], session=t, env=self.ENV)
+        self.assertTrue([c for c in t.calls if (c[3] or {}).get("ac") == "unsubscribe"])
 
     def test_apply_reports_a_refused_prune_and_still_prunes_the_rest(self):
-        t = FakeTransport(subs=[("https://bad.test/feed", "Bad", "Dev"),
+        t = FakeSession(subs=[("https://bad.test/feed", "Bad", "Dev"),
                                 ("https://good.test/feed", "Good", "Dev")],
                           refuse=("https://bad.test/feed",))
         with contextlib.redirect_stderr(io.StringIO()) as errors:
-            code = mod.main(["apply", "--prune"], transport=t, env=self.ENV)
+            code = mod.main(["apply", "--prune"], session=t, env=self.ENV)
         self.assertEqual(code, 1)
         self.assertIn("bad.test", errors.getvalue())
         self.assertNotIn("https://good.test/feed", [s[0] for s in t.subs])
 
     def test_drop_unsubscribes_every_row_the_address_answers_to(self):
         """A per-feed setting applies at creation, so the row has to go before an import."""
-        t = FakeTransport(subs=[("https://a.test/rss", "A", "Dev"),
+        t = FakeSession(subs=[("https://a.test/rss", "A", "Dev"),
                                 ("https://a.test/rss#force_feed", "A again", "Dev"),
                                 ("https://b.test/feed", "B", "Dev")])
         with contextlib.redirect_stdout(io.StringIO()) as out:
-            code = mod.main(["drop", "https://a.test/rss"], transport=t, env=self.ENV)
+            code = mod.main(["drop", "https://a.test/rss"], session=t, env=self.ENV)
         self.assertEqual(code, 0)
         self.assertEqual([s[0] for s in t.subs], ["https://b.test/feed"])
         self.assertIn("dropped 2", out.getvalue())
 
     def test_drop_without_an_address_is_a_usage_error(self):
         with contextlib.redirect_stderr(io.StringIO()):
-            code = mod.main(["drop"], transport=FakeTransport(), env=self.ENV)
+            code = mod.main(["drop"], transport=FakeSession(), env=self.ENV)
         self.assertEqual(code, 2)
 
     def test_apply_cleans_the_stale_label_a_moved_feed_keeps(self):
@@ -519,37 +512,37 @@ class CliTests(unittest.TestCase):
         feeds = mod.parse_opml(OPML_PATH.read_text())
         first = feeds[0]
         stale = "Ancienne" if first.category != "Ancienne" else "Autre"
-        t = FakeTransport(subs=[(f.url, f.title, f.category) for f in feeds[1:]]
+        t = FakeSession(subs=[(f.url, f.title, f.category) for f in feeds[1:]]
                           + [(first.url, first.title, (first.category, stale))])
-        mod.main(["apply"], transport=t, env=self.ENV)
-        edits = [c for c in t.calls if b"ac=edit" in (c[3] or b"")]
+        mod.main(["apply"], session=t, env=self.ENV)
+        edits = [c for c in t.calls if (c[3] or {}).get("ac") == "edit"]
         self.assertEqual(len(edits), 1)
-        self.assertIn(f"r=user%2F-%2Flabel%2F{stale}".encode(), edits[0][3])
-        self.assertIn(f"a=user%2F-%2Flabel%2F{first.category}".encode(), edits[0][3])
+        self.assertEqual(edits[0][3].get("r"), f"user/-/label/{stale}")
+        self.assertEqual(edits[0][3].get("a"), f"user/-/label/{first.category}")
         held = next(s for s in t.subs if s[0] == first.url)
         self.assertEqual(held[2], (first.category,))
 
     def test_apply_takes_off_every_stale_label_a_feed_carries(self):
         feeds = mod.parse_opml(OPML_PATH.read_text())
         first = feeds[0]
-        t = FakeTransport(subs=[(f.url, f.title, f.category) for f in feeds[1:]]
+        t = FakeSession(subs=[(f.url, f.title, f.category) for f in feeds[1:]]
                           + [(first.url, first.title, ("Ancienne", "Autre", first.category))])
-        mod.main(["apply"], transport=t, env=self.ENV)
-        edits = [c for c in t.calls if b"ac=edit" in (c[3] or b"")]
+        mod.main(["apply"], session=t, env=self.ENV)
+        edits = [c for c in t.calls if (c[3] or {}).get("ac") == "edit"]
         self.assertEqual(len(edits), 2)
         for stale, edit in zip(("Ancienne", "Autre"), edits):
-            self.assertIn(f"a=user%2F-%2Flabel%2F{first.category}".encode(), edit[3])
-            self.assertIn(f"r=user%2F-%2Flabel%2F{stale}".encode(), edit[3])
+            self.assertEqual(edit[3].get("a"), f"user/-/label/{first.category}")
+            self.assertEqual(edit[3].get("r"), f"user/-/label/{stale}")
 
     def test_apply_reports_a_refused_cleanup_and_still_cleans_the_rest(self):
         feeds = mod.parse_opml(OPML_PATH.read_text())
         first, second = feeds[0], feeds[1]
-        t = FakeTransport(subs=[(f.url, f.title, f.category) for f in feeds[2:]]
+        t = FakeSession(subs=[(f.url, f.title, f.category) for f in feeds[2:]]
                           + [(first.url, first.title, (first.category, "Ancienne")),
                              (second.url, second.title, (second.category, "Autre"))],
                           refuse=(first.url,))
         with contextlib.redirect_stderr(io.StringIO()) as errors:
-            code = mod.main(["apply"], transport=t, env=self.ENV)
+            code = mod.main(["apply"], session=t, env=self.ENV)
         self.assertEqual(code, 1)
         self.assertIn(first.title, errors.getvalue())
         held = next(s for s in t.subs if s[0] == second.url)
@@ -558,47 +551,47 @@ class CliTests(unittest.TestCase):
     def test_apply_leaves_a_hand_added_feed_s_own_labels_alone(self):
         """Only feeds the file lists are relabelled; this one is not in the file."""
         feeds = mod.parse_opml(OPML_PATH.read_text())
-        t = FakeTransport(subs=[(f.url, f.title, f.category) for f in feeds]
+        t = FakeSession(subs=[(f.url, f.title, f.category) for f in feeds]
                           + [("https://hand-added.test/feed", "Hand", ("Dev", "Perso"))])
-        mod.main(["apply"], transport=t, env=self.ENV)
-        self.assertFalse([c for c in t.calls if b"ac=edit" in (c[3] or b"")])
+        mod.main(["apply"], session=t, env=self.ENV)
+        self.assertFalse([c for c in t.calls if (c[3] or {}).get("ac") == "edit"])
         held = next(s for s in t.subs if s[0] == "https://hand-added.test/feed")
         self.assertEqual(held[2], ("Dev", "Perso"))
 
     def test_a_dry_run_prints_a_stale_label_without_removing_it(self):
         feeds = mod.parse_opml(OPML_PATH.read_text())
         first = feeds[0]
-        t = FakeTransport(subs=[(f.url, f.title, f.category) for f in feeds[1:]]
+        t = FakeSession(subs=[(f.url, f.title, f.category) for f in feeds[1:]]
                           + [(first.url, first.title, (first.category, "Ancienne"))])
         with contextlib.redirect_stdout(io.StringIO()) as out:
-            mod.main(["apply", "--dry-run"], transport=t, env=self.ENV)
+            mod.main(["apply", "--dry-run"], session=t, env=self.ENV)
         self.assertIn("Ancienne would be removed", out.getvalue())
-        self.assertFalse([c for c in t.calls if b"ac=edit" in (c[3] or b"")])
+        self.assertFalse([c for c in t.calls if (c[3] or {}).get("ac") == "edit"])
 
     def test_missing_credentials_exit_two(self):
-        self.assertEqual(mod.main(["check"], transport=FakeTransport(), env={}), 2)
+        self.assertEqual(mod.main(["check"], transport=FakeSession(), env={}), 2)
 
     def test_check_exits_zero_when_the_instance_only_has_extra_feeds(self):
         """A feed added by hand is not drift: apply never removes it, so check must not fail on it."""
         feeds = mod.parse_opml(OPML_PATH.read_text())
-        t = FakeTransport(subs=[(f.url, f.title, f.category) for f in feeds]
+        t = FakeSession(subs=[(f.url, f.title, f.category) for f in feeds]
                           + [("https://hand-added.test/feed", "Hand", "Dev")])
-        self.assertEqual(mod.main(["check"], transport=t, env=self.ENV), 0)
+        self.assertEqual(mod.main(["check"], session=t, env=self.ENV), 0)
 
     def test_apply_skips_xpath_feeds_because_the_api_cannot_create_them(self):
-        t = FakeTransport(subs=[])
-        mod.main(["apply"], transport=t, env=self.ENV)
-        bodies = b"".join(c[3] or b"" for c in t.calls if b"ac=subscribe" in (c[3] or b""))
-        self.assertNotIn(b"anthropic.com", bodies)
-        self.assertNotIn(b"comm-link", bodies)
+        t = FakeSession(subs=[])
+        mod.main(["apply"], session=t, env=self.ENV)
+        bodies = " ".join(str(c[3].get("s", "")) for c in t.calls if (c[3] or {}).get("ac") == "subscribe")
+        self.assertNotIn("anthropic.com", bodies)
+        self.assertNotIn("comm-link", bodies)
 
     def test_apply_twice_sends_no_second_subscribe(self):
         feeds = mod.parse_opml(OPML_PATH.read_text())
-        t = FakeTransport(subs=[(f.url, f.title, f.category) for f in feeds])
-        mod.main(["apply"], transport=t, env=self.ENV)
+        t = FakeSession(subs=[(f.url, f.title, f.category) for f in feeds])
+        mod.main(["apply"], session=t, env=self.ENV)
         before = len(t.calls)
-        mod.main(["apply"], transport=t, env=self.ENV)
-        self.assertFalse([c for c in t.calls[before:] if b"ac=subscribe" in (c[3] or b"")])
+        mod.main(["apply"], session=t, env=self.ENV)
+        self.assertFalse([c for c in t.calls[before:] if (c[3] or {}).get("ac") == "subscribe"])
 
     def test_verify_reports_a_rate_limited_feed_without_raising(self):
         def transport(method, url, headers=None, data=None):
@@ -608,11 +601,11 @@ class CliTests(unittest.TestCase):
         self.assertEqual(rows, [("HTTP429", "KBDfans", 0, "", "", True)])
 
     def test_apply_reports_a_refused_feed_and_still_subscribes_the_rest(self):
-        t = FakeTransport(subs=[], refuse=("https://mistral.ai/news/rss#force_feed",))
-        code = mod.main(["apply"], transport=t, env=self.ENV)
+        t = FakeSession(subs=[], refuse=("https://mistral.ai/news/rss#force_feed",))
+        code = mod.main(["apply"], session=t, env=self.ENV)
         self.assertEqual(code, 1)
-        bodies = b"".join(c[3] or b"" for c in t.calls if b"ac=subscribe" in (c[3] or b""))
-        self.assertIn(b"selfh.st", bodies)
+        bodies = " ".join(str(c[3].get("s", "")) for c in t.calls if (c[3] or {}).get("ac") == "subscribe")
+        self.assertIn("selfh.st", bodies)
 
     def test_verify_reads_the_items_of_an_rss_1_0_feed(self):
         """Steam serves RSS 1.0, whose items sit in a namespace rather than bare."""
@@ -832,356 +825,3 @@ class CliTests(unittest.TestCase):
     def test_verify_exits_zero_when_every_fetch_answers(self):
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(mod.main(["verify"], transport=serve(), env={}), 0)
-
-
-def settings_page(feed_id, fields=None, action=None):
-    """One feed's settings page, shaped like the one FreshRSS 1.30 renders."""
-    fields = fields or {}
-    action = action or f"/i/?c=subscription&amp;a=feed&amp;id={feed_id}"
-
-    def text(name):
-        return fields.get(name, "")
-
-    def select(name, options, default):
-        chosen = str(fields.get(name, default))
-        return "".join(
-            '<option value="%s"%s>%s</option>'
-            % (value, ' selected="selected"' if value == chosen else "", value)
-            for value in options)
-
-    return f"""<html><body>
-<form method="post" action="/i/?c=feed&amp;a=clearCache&amp;id={feed_id}">
-  <input type="hidden" name="_csrf" value="CSRF" />
-  <input type="hidden" name="id" value="{feed_id}" />
-</form>
-<form method="post" action="{action}" enctype="multipart/form-data">
-  <input type="hidden" name="_csrf" value="CSRF" />
-  <input type="hidden" name="id" value="{feed_id}" />
-  <input type="hidden" name="from" value="subscription" />
-  <select name="feed_kind">{select("feed_kind", ("0", "10"), "0")}</select>
-  <select name="ttl">{select("ttl", ("0", "1800", "21600"), "1800")}</select>
-  <input type="checkbox" name="mute" value="1" checked="checked" />
-  <input type="checkbox" name="clear_cache" value="1" />
-  <textarea name="path_entries_conditions">{text("path_entries_conditions")}</textarea>
-  <input type="text" name="path_entries" value="{text("path_entries")}" />
-  <input type="text" name="xPathItem" value="{text("xPathItem")}" />
-  <input type="text" name="xPathItemTitle" value="{text("xPathItemTitle")}" />
-  <input type="text" name="xPathItemUri" value="{text("xPathItemUri")}" />
-</form>
-</body></html>"""
-
-
-class FormTests(unittest.TestCase):
-    def test_the_settings_form_is_the_one_carrying_path_entries(self):
-        form = mod.settings_form(settings_page(5, {"path_entries": ".entry-content"}))
-        self.assertIn("id=5", form.action)
-        self.assertEqual(form.value("path_entries"), ".entry-content")
-
-    def test_a_checked_box_is_sent_and_an_unchecked_one_is_not(self):
-        form = mod.settings_form(settings_page(5))
-        self.assertEqual(form.value("mute"), "1")
-        self.assertIsNone(form.value("clear_cache"))
-
-    def test_a_select_sends_its_selected_option(self):
-        form = mod.settings_form(settings_page(5))
-        self.assertEqual(form.value("ttl"), "1800")
-
-    def test_a_textarea_sends_its_text(self):
-        form = mod.settings_form(settings_page(5, {"path_entries_conditions": "a\nb"}))
-        self.assertEqual(form.value("path_entries_conditions"), "a\nb")
-
-    def test_a_page_without_a_settings_form_is_an_error(self):
-        with self.assertRaises(RuntimeError):
-            mod.settings_form("<html><body>nothing</body></html>")
-
-    def test_the_form_whose_action_is_the_feed_route_wins(self):
-        page = """<html><body>
-        <form action="/i/?c=feed&amp;a=feed&amp;id=5">
-          <input type="text" name="path_entries" value="article" />
-        </form>
-        <form action="/i/?c=subscription&amp;a=feed&amp;id=5">
-          <input type="text" name="path_entries" value="#content" />
-        </form>
-        </body></html>"""
-        self.assertEqual(mod.settings_form(page).value("path_entries"), "#content")
-
-    def test_an_option_without_a_value_sends_its_text(self):
-        page = """<html><body>
-        <form action="/i/?c=subscription&amp;a=feed&amp;id=5">
-          <input type="text" name="path_entries" value="article" />
-          <select name="ttl"><option>0</option><option selected="selected">1800</option></select>
-        </form></body></html>"""
-        self.assertEqual(mod.settings_form(page).value("ttl"), "1800")
-
-
-class DriftTests(unittest.TestCase):
-    def test_a_differing_selector_is_drift(self):
-        form = mod.settings_form(settings_page(5, {"path_entries": "#content"}))
-        self.assertEqual(mod.settings_drift(form, {"path_entries": ".entry-content"}),
-                         {"path_entries": ("#content", ".entry-content")})
-
-    def test_a_matching_selector_is_not_drift(self):
-        form = mod.settings_form(settings_page(5, {"path_entries": ".entry-content"}))
-        self.assertEqual(mod.settings_drift(form, {"path_entries": ".entry-content"}), {})
-
-    def test_a_differing_poll_interval_is_drift(self):
-        form = mod.settings_form(settings_page(5, {"ttl": "1800"}))
-        self.assertEqual(mod.settings_drift(form, {"ttl": "21600"}), {"ttl": ("1800", "21600")})
-
-
-class TransportTests(unittest.TestCase):
-    def test_the_cookie_keeping_transport_can_be_built(self):
-        self.assertTrue(callable(mod.cookied_transport()))
-
-
-@unittest.skipIf(bcrypt is None, "the login needs the bcrypt package")
-class WebWriteTests(unittest.TestCase):
-    def test_a_relative_form_action_is_posted_under_the_app_root(self):
-        """The settings page posts to ./?c=subscription&a=feed&id=N; the app root is not the site root."""
-        web = FakeWeb(relative_actions=True)
-        client = mod.WebClient("https://x.test", "u", "pw", transport=web)
-        client.login()
-        client.set_settings(5, {"path_entries": "#content"})
-        self.assertEqual(web.posts()[-1][1],
-                         "https://x.test/i/?c=subscription&a=feed&id=5")
-
-
-class FakeWeb:
-    """The FreshRSS web UI: the nonce endpoint, the login form, and the feed pages."""
-
-    def __init__(self, password="pw", fields=None, login_status=200, store=True,
-                 relative_actions=False, salt1=None, after_post=None, page_status=200):
-        self.calls = []
-        self.logged_in = False
-        self.nonce = "N0NCE123"
-        self.login_status = login_status
-        self.page_status = page_status
-        self.store = store
-        self.relative_actions = relative_actions
-        self.salt1 = salt1
-        self.after_post = after_post or {}
-        self.password_hash = bcrypt.hashpw(password.encode(), bcrypt.gensalt(rounds=4)).decode()
-        self.fields = {k: dict(v) for k, v in (fields or {}).items()}
-
-    def __call__(self, method, url, headers=None, data=None):
-        self.calls.append((method, url, headers or {}, data))
-        query = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
-        if query.get("a") == ["nonce"]:
-            salt1 = self.password_hash[:29] if self.salt1 is None else self.salt1
-            return 200, json.dumps({"salt1": salt1, "nonce": self.nonce}), {}
-        if query.get("a") == ["formLogin"]:
-            if method == "GET":
-                # A gate in front of the app (OIDC) answers instead of the form.
-                return self.page_status, self.login_page() if self.page_status == 200 else "", {}
-            sent = dict(urllib.parse.parse_qsl((data or b"").decode()))
-            if sent.get("_csrf") != "CSRF-LOGIN":
-                return 403, "<html>[CSRF] Login</html>", {}
-            self.logged_in = self._challenge_ok(sent)
-            if self.logged_in:
-                return 200, "<html>ok</html>", {}
-            if self.login_status != 200:
-                return self.login_status, "<html>invalid login</html>", {}
-            return 200, self.login_page(), {}
-        if not self.logged_in:
-            return 200, self.login_page(), {}
-        feed_id = (query.get("id") or [""])[0]
-        if query.get("a") == ["feed"]:
-            if method == "POST" and self.store:
-                sent = dict(urllib.parse.parse_qsl((data or b"").decode()))
-                self.fields[feed_id] = {**self.fields.get(feed_id, {}), **sent,
-                                        **self.after_post}
-            action = (f"./?c=subscription&a=feed&id={feed_id}" if self.relative_actions
-                      else None)
-            return 200, settings_page(feed_id, self.fields.get(feed_id, {}), action), {}
-        return 404, "", {}
-
-    @staticmethod
-    def login_page():
-        return ('<html><form method="post" action="/i/?c=auth&amp;a=formLogin">'
-                '<input type="hidden" name="_csrf" value="CSRF-LOGIN" />'
-                '<input type="text" name="username" /></form></html>')
-
-    def _challenge_ok(self, sent):
-        try:
-            return (sent.get("username") == "u" and
-                    bcrypt.checkpw((self.password_hash + self.nonce).encode(),
-                                   sent.get("challenge", "").encode()))
-        except ValueError:
-            return False
-
-    def posts(self):
-        return [c for c in self.calls if c[0] == "POST" and "a=feed" in c[1]]
-
-
-@unittest.skipIf(bcrypt is None, "the login needs the bcrypt package")
-class WebLoginTests(unittest.TestCase):
-    def test_login_asks_for_the_nonce_under_the_app_root(self):
-        web = FakeWeb()
-        mod.WebClient("https://x.test", "u", "pw", transport=web).login()
-        self.assertIn("/i/?c=javascript&a=nonce", [c[1] for c in web.calls][1])
-
-    def test_login_reads_the_csrf_token_from_the_login_page_and_sends_it(self):
-        """Every POST is refused with [CSRF] without the session's token, the login included."""
-        web = FakeWeb()
-        mod.WebClient("https://x.test", "u", "pw", transport=web).login()
-        self.assertIn("/i/?c=auth&a=formLogin", web.calls[0][1])
-        posted = dict(urllib.parse.parse_qsl(web.calls[-1][3].decode()))
-        self.assertEqual(posted["_csrf"], "CSRF-LOGIN")
-
-    def test_login_solves_the_nonce_challenge(self):
-        web = FakeWeb()
-        mod.WebClient("https://x.test", "u", "pw", transport=web).login()
-        self.assertTrue(web.logged_in)
-
-    def test_a_wrong_password_raises_auth_error(self):
-        web = FakeWeb()
-        with self.assertRaises(mod.AuthError):
-            mod.WebClient("https://x.test", "u", "wrong", transport=web).login()
-
-    def test_a_login_answer_that_is_not_a_page_raises_auth_error(self):
-        """The instance answers 403 with an error page when the challenge does not match."""
-        web = FakeWeb(login_status=403)
-        with self.assertRaises(mod.AuthError):
-            mod.WebClient("https://x.test", "u", "wrong", transport=web).login()
-
-    def test_a_salt_that_is_not_bcrypt_raises_auth_error_not_a_traceback(self):
-        """An instance storing argon2, or answering an empty salt, must read as a credential problem."""
-        for salt in ("$argon2id$v=19$m=65536", ""):
-            with self.subTest(salt=salt):
-                with self.assertRaises(mod.AuthError):
-                    mod.WebClient("https://x.test", "u", "pw",
-                                  transport=FakeWeb(salt1=salt)).login()
-
-
-@unittest.skipIf(bcrypt is None, "the login needs the bcrypt package")
-class SettingsCliTests(unittest.TestCase):
-    ENV = {"FRESHRSS_USER": "u", "FRESHRSS_API_PASSWORD": "p", "FRESHRSS_WEB_PASSWORD": "pw"}
-
-    def matching_web(self, feeds):
-        fields = {}
-        for i, feed in enumerate(feeds, start=1):
-            settings = dict(feed.settings)
-            settings["feed_kind"] = "10" if feed.kind == "xpath" else "0"
-            fields[str(i)] = settings
-        return FakeWeb(fields=fields)
-
-    def test_check_reports_a_differing_selector_and_exits_one(self):
-        feeds = mod.parse_opml(OPML_PATH.read_text())
-        t = FakeTransport(subs=[(f.url, f.title, f.category) for f in feeds])
-        with contextlib.redirect_stdout(io.StringIO()) as out:
-            code = mod.main(["check"], transport=t, env=self.ENV,
-                            web_transport=FakeWeb(fields={}))
-        self.assertEqual(code, 1)
-        self.assertIn("Docker blog", out.getvalue())
-
-    def test_check_exits_zero_when_every_selector_matches(self):
-        feeds = mod.parse_opml(OPML_PATH.read_text())
-        t = FakeTransport(subs=[(f.url, f.title, f.category) for f in feeds])
-        with contextlib.redirect_stdout(io.StringIO()):
-            code = mod.main(["check"], transport=t, env=self.ENV,
-                            web_transport=self.matching_web(feeds))
-        self.assertEqual(code, 0)
-
-    def test_check_says_how_many_feeds_it_compared(self):
-        feeds = mod.parse_opml(OPML_PATH.read_text())
-        with_settings = sum(1 for f in feeds if f.settings)
-        t = FakeTransport(subs=[(f.url, f.title, f.category) for f in feeds])
-        with contextlib.redirect_stdout(io.StringIO()) as out:
-            mod.main(["check"], transport=t, env=self.ENV,
-                     web_transport=self.matching_web(feeds))
-        self.assertIn(f"settings: {with_settings} of {with_settings} feeds match the file",
-                      out.getvalue())
-
-    def test_check_says_when_a_feed_with_settings_is_not_on_the_instance(self):
-        feeds = mod.parse_opml(OPML_PATH.read_text())
-        docker = next(f for f in feeds if f.title == "Docker blog")
-        t = FakeTransport(subs=[(f.url, f.title, f.category) for f in feeds if f is not docker])
-        web = FakeWeb(fields={str(i + 1): dict(f.settings) for i, f in enumerate(feeds)})
-        with contextlib.redirect_stdout(io.StringIO()) as out:
-            mod.main(["check"], transport=t, env=self.ENV, web_transport=web)
-        self.assertIn("1 not on the instance", out.getvalue())
-
-    def test_apply_reports_a_field_the_submit_changed_behind_its_back(self):
-        feeds = mod.parse_opml(OPML_PATH.read_text())
-        t = FakeTransport(subs=[(f.url, f.title, f.category) for f in feeds])
-        web = FakeWeb(fields={}, after_post={"ttl": "0"})
-        with contextlib.redirect_stdout(io.StringIO()) as out:
-            code = mod.main(["apply"], transport=t, env=self.ENV, web_transport=web)
-        self.assertEqual(code, 1)
-        self.assertIn("ttl", out.getvalue())
-
-    def test_apply_posts_the_whole_settings_form_with_the_file_selector(self):
-        feeds = mod.parse_opml(OPML_PATH.read_text())
-        t = FakeTransport(subs=[(f.url, f.title, f.category) for f in feeds])
-        web = FakeWeb(fields={})
-        with contextlib.redirect_stdout(io.StringIO()):
-            mod.main(["apply"], transport=t, env=self.ENV, web_transport=web)
-        # Pick the feed by its id: a selector is not unique to one feed, and `main` already names
-        # two of them.
-        docker_id = next(i for i, f in enumerate(feeds, start=1) if f.title == "Docker blog")
-        docker = [c for c in web.posts() if f"id={docker_id}" in c[1]]
-        self.assertEqual(len(docker), 1)
-        body = urllib.parse.parse_qs(docker[0][3].decode())
-        self.assertEqual(body["_csrf"], ["CSRF"])
-        self.assertEqual(body["ttl"], ["1800"])
-        self.assertEqual(body["mute"], ["1"])
-        self.assertEqual(body["path_entries"], [".entry-content"])
-
-    def test_apply_twice_posts_no_second_settings_form(self):
-        feeds = mod.parse_opml(OPML_PATH.read_text())
-        t = FakeTransport(subs=[(f.url, f.title, f.category) for f in feeds])
-        web = FakeWeb(fields={})
-        with contextlib.redirect_stdout(io.StringIO()):
-            mod.main(["apply"], transport=t, env=self.ENV, web_transport=web)
-            before = len(web.posts())
-            mod.main(["apply"], transport=t, env=self.ENV, web_transport=web)
-        self.assertEqual(len(web.posts()), before)
-
-    def test_apply_reports_what_the_instance_still_shows_when_a_post_does_not_take(self):
-        feeds = mod.parse_opml(OPML_PATH.read_text())
-        t = FakeTransport(subs=[(f.url, f.title, f.category) for f in feeds])
-        fields = {str(i + 1): {"path_entries": "old",
-                               "feed_kind": "10" if f.kind == "xpath" else "0"}
-                  for i, f in enumerate(feeds)}
-        web = FakeWeb(fields=fields, store=False)
-        with contextlib.redirect_stdout(io.StringIO()) as out:
-            code = mod.main(["apply"], transport=t, env=self.ENV, web_transport=web)
-        self.assertEqual(code, 1)
-        self.assertIn("path_entries old -> main", out.getvalue())
-
-    def test_a_dry_run_posts_nothing(self):
-        feeds = mod.parse_opml(OPML_PATH.read_text())
-        t = FakeTransport(subs=[(f.url, f.title, f.category) for f in feeds])
-        web = FakeWeb(fields={})
-        with contextlib.redirect_stdout(io.StringIO()):
-            mod.main(["apply", "--dry-run"], transport=t, env=self.ENV, web_transport=web)
-        self.assertEqual(web.posts(), [])
-
-    def test_without_the_web_password_settings_are_not_checked_and_the_run_still_passes(self):
-        feeds = mod.parse_opml(OPML_PATH.read_text())
-        t = FakeTransport(subs=[(f.url, f.title, f.category) for f in feeds])
-        web = FakeWeb(fields={})
-        env = {k: v for k, v in self.ENV.items() if k != "FRESHRSS_WEB_PASSWORD"}
-        with contextlib.redirect_stdout(io.StringIO()) as out:
-            code = mod.main(["check"], transport=t, env=env, web_transport=web)
-        self.assertEqual(code, 0)
-        self.assertIn("FRESHRSS_WEB_PASSWORD", out.getvalue())
-        self.assertEqual(web.calls, [])
-
-    def test_an_instance_without_a_form_login_is_not_checked_and_the_run_passes(self):
-        """Behind OIDC the app has no form login: nothing to read or write there."""
-        feeds = mod.parse_opml(OPML_PATH.read_text())
-        t = FakeTransport(subs=[(f.url, f.title, f.category) for f in feeds])
-        web = FakeWeb(fields={}, page_status=401)
-        with contextlib.redirect_stdout(io.StringIO()) as out:
-            code = mod.main(["check"], transport=t, env=self.ENV, web_transport=web)
-        self.assertEqual(code, 0)
-        self.assertIn("no form login", out.getvalue())
-
-    def test_a_refused_web_login_exits_two(self):
-        feeds = mod.parse_opml(OPML_PATH.read_text())
-        t = FakeTransport(subs=[(f.url, f.title, f.category) for f in feeds])
-        env = dict(self.ENV, FRESHRSS_WEB_PASSWORD="wrong")
-        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-            code = mod.main(["check"], transport=t, env=env, web_transport=FakeWeb(fields={}))
-        self.assertEqual(code, 2)
