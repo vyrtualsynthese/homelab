@@ -1,0 +1,6 @@
+# kube-node-lease — no workload runs here today; the node lease objects are
+# read and written by kubelets, not pods. The egress floor selects every pod
+# so a pod added later is fenced from its first second and keeps DNS alone.
+egress:
+  defaultDeny: true
+  allow: []

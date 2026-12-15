@@ -156,34 +156,44 @@ gate, then `lan-only` alone with the reason written next to it. Per-app detail i
 ## Pod to pod, inside the cluster
 
 Nothing above applies between two pods: Traefik is not involved, no middleware runs, and any Service is
-reachable by name from any namespace unless a `NetworkPolicy` says otherwise. The fence exists in five
-namespaces — `vikunja`, `filebrowser`, `databases` and `media-stack`, all since 2026-11-26, and
-`security` since 2026-12-10 — and the rest of the cluster is still flat: a pod anywhere else reaches
-authentik, the CrowdSec LAPI, Prometheus and every other Service, and only each service's own login
-(or, for `alert-relay`, the bearer token it began checking on `POST /alert` on 2026-12-10) stands in
-the way.
+reachable by name from any namespace unless a `NetworkPolicy` says otherwise. The ingress floor exists
+in five namespaces — `vikunja`, `filebrowser`, `databases` and `media-stack`, all since 2026-11-26, and
+`security` since 2026-12-10 — so inbound traffic to the other namespaces, including the API server,
+authentik and the CrowdSec LAPI, is still flat there and card #1618 is the one that will fence it.
 
-`cluster/helm/platform/network-policy` holds the fence: a `default-deny-ingress` that selects every pod
-of a namespace, and one `allow-<consumer>` per caller that opens exactly the port it uses. It is applied
-once per namespace by its own Application, so a rollout and a rollback are one namespace wide —
-`vikunja`, `filebrowser`, `databases`, `media-stack` and `security` today. The first three were read
-from their charts; `media-stack` was measured from the running applications on 2026-11-26, because its
-twenty-one pods call each other on addresses stored in the applications' own databases rather than in
-git, and `values/media-stack.yaml` names the source of each pair. `security` was measured from its five
-running pods on 2026-12-10, and it is the one namespace where a missing allow is silent: its AppSec
-listener on `7422` is called by Traefik alone and that plugin is fail-open, so a floor without the
-Traefik peer leaves the WAF inspecting nothing while every route still answers.
+**Egress is fenced in the nineteen namespaces that had no NetworkPolicy at all on 2026-12-15.**
+Those — the application namespaces `ashudev`, `ashuvidz`, `dashy`, `koillection`, `minecraft`, `n8n`,
+`news`, `syncthing` and `thelounge`, plus `monitoring`, `kube-system`, `gpu-operator`, `backup`,
+`system-upgrade`, `default`, `docs`, `renovate`, `kube-node-lease` and `kube-public` — received a
+`default-deny-egress` with one allow per workload and the chart-owned DNS allow, without an ingress
+floor yet (card #1671). `authentik` already carries its own chart-defined ingress and egress policy;
+`argocd` keeps its chart-defined ingress-only policies and has no egress fence from this chart.
 
-**Egress is fenced too.** The same values file that names a namespace's callers
-names its outbound destinations, and the chart renders `default-deny-egress` beside the ingress floor,
-one `allow-egress-<name>` per pod that needs to leave, and one namespace-wide DNS allow the chart owns
-because a values file must not be able to forget it. The two floors are separate switches, so egress
-rolls back by one value without touching an ingress floor that is already proven. `databases` may reach
-only its own PostgreSQL, `filebrowser` only the NFS server and the OIDC provider, `vikunja` only
-PostgreSQL and the OIDC provider, `security` only the LAPI, AppSec's metrics, the OIDC provider, CAPI
-and the hub plus the API server for its exporter and guard CronJob, and `media-stack` the reverse of its ingress
-matrix plus DNS, NFS, Traefik's LAN address and one internet rule that stops short of the pod and
-Service CIDRs — so the API server and every pod the namespace did not name stay out of reach. The
+`cluster/helm/platform/network-policy` holds both fences for its twenty-four namespaces: a
+`default-deny-ingress` that selects every pod of a namespace and one `allow-<consumer>` per caller that
+opens exactly the port it uses, plus the egress floor and one `allow-egress-<name>` per pod that needs
+to leave. Each namespace has its own Application and values file, so a rollout and a rollback are one
+namespace wide. The five early ingress floors were read from their charts — `media-stack` measured
+from its running applications on 2026-11-26, because its twenty-one pods call each other on addresses
+stored in the applications' own databases rather than in git — and `security` was measured from its
+five running pods on 2026-12-10.
+It is the namespace where a missing allow is silent: its AppSec listener on `7422` is called by
+Traefik alone and that plugin is fail-open, so a floor without the Traefik peer leaves the WAF
+inspecting nothing while every route still answers.
+
+The egress side names its outbound destinations in the same values file: the chart renders
+`default-deny-egress`, one `allow-egress-<name>` per pod that needs to leave, and one namespace-wide
+DNS allow the chart owns because a values file must not be able to forget it. The two floors are
+separate switches, so egress rolls back by one value without touching an ingress floor that is already
+proven. `databases` may reach only its own PostgreSQL, `filebrowser` only the NFS server and the OIDC
+provider, `vikunja` only PostgreSQL and the OIDC provider, `security` only the LAPI, AppSec's metrics,
+the OIDC provider, CAPI and the hub plus the API server for its exporter and guard CronJob, and
+`media-stack` the reverse of its ingress matrix plus DNS, NFS, Traefik's LAN address and one internet
+rule that stops short of the pod and Service CIDRs. The newer namespaces follow the same shape: the
+application pods reach only their database, NFS export, OIDC provider or the internet ports their
+chart names; Prometheus has the pod and Service ranges it scrapes plus the node and edge exporter
+targets; Traefik has the pod and Service ranges it routes to, the API server, NFS and 53/443 out for
+ACME and OVH; kube-system and gpu-operator name their API, DNS and kubelet peers per workload. The
 chart's README holds the per-namespace list and the two-sided probe.
 
 The NAS address is written once, as `nas`'s `ansible_host` in `ansible/inventory/hosts.yml`. Helm

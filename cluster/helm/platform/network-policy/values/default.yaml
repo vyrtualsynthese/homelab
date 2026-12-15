@@ -1,0 +1,21 @@
+# default — the local-path provisioner.
+#
+# It watches PVCs through the API and creates the PV and the helper pod, so the
+# API server is its only outbound peer; helper pods it starts need nothing but
+# DNS. The Service is 10.43.0.1:443 and its endpoints are the three
+# control-plane nodes on 6443; the peer names both shapes.
+egress:
+  defaultDeny: true
+  allow:
+    - name: local-path-provisioner
+      podSelector:
+        app.kubernetes.io/name: local-path-provisioner
+      to:
+        - cidr: 10.43.0.1/32
+          ports: [443]
+        - cidr: 192.168.1.46/32
+          ports: [6443]
+        - cidr: 192.168.1.27/32
+          ports: [6443]
+        - cidr: 192.168.1.48/32
+          ports: [6443]

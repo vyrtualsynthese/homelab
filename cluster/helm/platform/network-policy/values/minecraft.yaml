@@ -1,0 +1,19 @@
+# minecraft — the Java server.
+#
+# Every outbound connection is HTTPS: the image fetches the Paper server, the
+# pinned plugins in `PLUGINS` and their dependencies from GitHub, LuckPerms and
+# Modrinth, and online-mode verifies accounts against Mojang's session servers.
+# Players connect inbound through Traefik's 25565 entry point.
+egress:
+  defaultDeny: true
+  allow:
+    - name: minecraft-server
+      podSelector:
+        app.kubernetes.io/name: minecraft-server
+      to:
+        - cidr: 0.0.0.0/0
+          except:
+            - 10.42.0.0/16
+            - 10.43.0.0/16
+            - 192.168.1.0/24
+          ports: [443]
