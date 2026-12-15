@@ -40,34 +40,15 @@ die() { printf 'switch-change.sh: %s\n' "$1" >&2; exit 2; }
 say() { printf '%s\n' "$*"; }
 warn() { printf 'switch-change.sh: %s\n' "$*" >&2; }
 
-# Die on a list that is not "name=host", before any pair is printed: a malformed list that emitted
-# the pairs it had already read would look like a good run that lost targets.
-validate_targets() {
-  local pair name host
-  for pair in $SWITCH_CHANGE_TARGETS; do
-    name="${pair%%=*}"; host="${pair#*=}"
-    [ "$name" != "$host" ] || die "target '$pair' is not name=host"
-  done
-}
-
-# One "name host" pair per line, from SWITCH_CHANGE_TARGETS.
-targets() {
-  local pair name host
-  validate_targets
-  for pair in $SWITCH_CHANGE_TARGETS; do
-    name="${pair%%=*}"; host="${pair#*=}"
-    printf '%s %s\n' "$name" "$host"
-  done
-}
-
-# The address of a target by name, 1 when the name is unknown.
-host_of() {
-  local device="$1" name host
-  while read -r name host; do
-    if [ "$name" = "$device" ]; then printf '%s\n' "$host"; return 0; fi
-  done < <(targets)
-  return 1
-}
+# In the checkout the shared parser is ../lib/targets.sh; the installer puts it beside the script.
+here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+if [ -r "$here/targets.sh" ]; then
+  . "$here/targets.sh"
+elif [ -r "$here/../lib/targets.sh" ]; then
+  . "$here/../lib/targets.sh"
+else
+  die "cannot find targets.sh beside the script or in ../lib"
+fi
 
 # Drop comment lines and blank lines. Reads stdin, writes stdout; it is what makes two exports of
 # the same configuration compare equal.
@@ -868,7 +849,7 @@ change_run() {
   local host major verbose_cmd stamp start seconds id dir plain verbose undo_file change_file
   local stale detail listed name months month day
 
-  host=$(host_of "$target") || die "unknown target '$target'"
+  host=$(host_of "$target" "$SWITCH_CHANGE_TARGETS") || die "unknown target '$target'"
   [ -r "$change" ] || { warn "cannot read the change file $change"; exit 1; }
   seconds=$(window_seconds "$window") || exit 2
 
@@ -1035,7 +1016,7 @@ while [ $# -gt 0 ]; do
 done
 
 case "$mode" in
-  list) targets ;;
+  list) targets "$SWITCH_CHANGE_TARGETS" ;;
   noise) noise_free ;;
   render)
     [ -n "$change" ] || die "--render-undo needs --change"
@@ -1049,6 +1030,6 @@ case "$mode" in
   "")
     [ -n "$target" ] || die "either --target, --render-undo, --noise-free, --list-targets or --help is required"
     [ -n "$change" ] || die "--target needs --change"
-    host_of "$target" >/dev/null || die "unknown target '$target'"
+    host_of "$target" "$SWITCH_CHANGE_TARGETS" >/dev/null || die "unknown target '$target'"
     change_run ;;
 esac
