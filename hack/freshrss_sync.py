@@ -28,13 +28,16 @@ instance behind OIDC serves no form login at all, so its settings half is skippe
 still passes; the selectors of such an instance are set by hand or by importing the OPML.
 """
 
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["beautifulsoup4", "feedparser", "google-reader", "lxml"]
+# ///
+
 from __future__ import annotations
 
 import datetime
-import email.utils
 import json
 import os
-import re
 import sys
 import urllib.error
 import urllib.parse
@@ -44,7 +47,13 @@ from dataclasses import dataclass
 from http.cookiejar import CookieJar
 from html.parser import HTMLParser
 from pathlib import Path
-from typing import Callable, Iterator, Mapping, NamedTuple, Sequence
+from typing import Callable, Mapping, NamedTuple, Sequence
+
+import feedparser
+import soupsieve
+from bs4 import BeautifulSoup
+from lxml import etree as lxml_etree
+from lxml import html as lxml_html
 
 DEFAULT_BASE = "https://freshrss.kub.home.ashudev.com"
 API = "/api/greader.php"
@@ -675,28 +684,6 @@ class WebClient:
         return remaining
 
 
-def _newest(root: ET.Element) -> str:
-    """The newest date the feed publishes, as YYYY-MM-DD, or an empty string."""
-    best = None
-    for element in root.iter():
-        tag = element.tag.rsplit("}", 1)[-1]
-        if tag not in ("pubDate", "updated", "published") or not element.text:
-            continue
-        raw = element.text.strip()
-        try:
-            if raw[:4].isdigit() and raw[4:5] == "-":
-                when = datetime.datetime.fromisoformat(raw.replace("Z", "+00:00"))
-            else:
-                when = email.utils.parsedate_to_datetime(raw)
-        except (TypeError, ValueError):
-            continue
-        if when.tzinfo is None:
-            when = when.replace(tzinfo=datetime.timezone.utc)
-        if best is None or when > best:
-            best = when
-    return best.date().isoformat() if best else ""
-
-
 class Row(NamedTuple):
     """One line of `verify`: what answered, and whether that is a defect."""
 
@@ -708,198 +695,64 @@ class Row(NamedTuple):
     bad: bool = False
 
 
-VOID_ELEMENTS = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta",
-                 "param", "source", "track", "wbr"}
-IGNORED_TEXT = {"script", "style"}
-
-
-class Node:
-    """One element of a page, with the text that sits directly inside it."""
-
-    __slots__ = ("tag", "attrs", "parts", "children")
-
-    def __init__(self, tag: str, attrs: dict[str, str]):
-        self.tag, self.attrs, self.parts, self.children = tag, attrs, [], []
-
-    def text(self) -> str:
-        # An explicit stack: a page with thousands of unclosed tags nests as deep as it likes.
-        pieces, pending = [], [self]
-        while pending:
-            node = pending.pop()
-            pieces.append("".join(node.parts))
-            pending.extend(reversed(node.children))
-        return " ".join("".join(pieces).split())
-
-
-class Page(HTMLParser):
-    """Just enough of an HTML tree to ask whether a CSS selector still points at the article."""
-
-    def __init__(self):
-        super().__init__(convert_charrefs=True)
-        self.root = Node("#document", {})
-        self.stack = [self.root]
-
-    def handle_starttag(self, tag, attrs):
-        node = Node(tag, {key: value or "" for key, value in attrs})
-        self.stack[-1].children.append(node)
-        if tag not in VOID_ELEMENTS:
-            self.stack.append(node)
-
-    def handle_startendtag(self, tag, attrs):
-        self.stack[-1].children.append(
-            Node(tag, {key: value or "" for key, value in attrs}))
-
-    def handle_endtag(self, tag):
-        # HTML leaves elements unclosed; close back to the nearest matching one and carry on.
-        for index in range(len(self.stack) - 1, 0, -1):
-            if self.stack[index].tag == tag:
-                del self.stack[index:]
-                return
-
-    def handle_data(self, data):
-        if any(node.tag in IGNORED_TEXT for node in self.stack):
-            return
-        self.stack[-1].parts.append(data)
-
-
-def _walk(page: str, container: str = "") -> Iterator[Node]:
-    """Every element of a page, in document order: descend before moving sideways.
-
-    With `container`, only what sits inside an element whose class attribute contains it, which is
-    what `//*[contains(@class,'…')]//` asks for.
-    """
-    tree = Page()
-    tree.feed(page)
-    tree.close()
-    pending = [(tree.root, not container)]
-    while pending:
-        node, inside = pending.pop()
-        if inside:
-            yield node
-        nested = bool(container) and container in node.attrs.get("class", "")
-        pending.extend((child, inside or nested) for child in reversed(node.children))
-
-
-SELECTOR = re.compile(r"^([A-Za-z][\w-]*)?((?:[.#][\w-]+)*)$")
-
-
-def parse_selector(selector: str) -> list[tuple[str, tuple[tuple[str, str], ...]]]:
-    """Read a comma list of simple selectors: `tag`, `#id`, `.class`, `tag.class#id`.
-
-    A descendant combinator, an attribute test or a pseudo-class is refused rather than guessed at,
-    so `verify` reports the selector it cannot read instead of passing it silently.
-    """
-    matchers = []
-    for part in selector.split(","):
-        part = part.strip()
-        match = SELECTOR.match(part)
-        if not part or not match:
-            raise ValueError(selector)
-        tests = tuple(
-            ("id" if token[0] == "#" else "class", token[1:])
-            for token in re.findall(r"[.#][\w-]+", match.group(2)))
-        matchers.append(((match.group(1) or "").lower(), tests))
-    return matchers
-
-
-def _matches(node: Node, matcher: tuple[str, tuple[tuple[str, str], ...]]) -> bool:
-    tag, tests = matcher
-    if tag and node.tag != tag:
-        return False
-    if not tests:
-        return True
-    classes = node.attrs.get("class", "").split()
-    for kind, value in tests:
-        if kind == "id" and node.attrs.get("id") != value:
-            return False
-        if kind == "class" and value not in classes:
-            return False
-    return True
-
-
 def select_text(page: str, selector: str) -> int:
     """Characters of text inside the first element the selector picks, 0 when it picks none.
 
-    "First" is document order, which is the order a browser would reach it in.
-
-    Raises ValueError for a selector this reader cannot evaluate.
+    `soupsieve` evaluates the full CSS selector grammar FreshRSS accepts. Raises ValueError for a
+    selector it cannot parse.
     """
-    matchers = parse_selector(selector)
-    for node in _walk(page):
-        if node.tag != "#document" and any(_matches(node, m) for m in matchers):
-            return len(node.text())
-    return 0
-
-
-def _items(root: ET.Element) -> list[ET.Element]:
-    """A feed's items, whichever format it is: RSS 2.0 leaves `item` bare, RSS 1.0 namespaces it."""
-    return [element for element in root.iter()
-            if element.tag.rsplit("}", 1)[-1] in ("item", "entry")]
-
-
-def _item_link(item: ET.Element) -> str:
-    """The page an item points at: RSS gives link text, Atom an alternate link's href."""
-    for child in item:
-        if child.tag.rsplit("}", 1)[-1] != "link":
-            continue
-        if (child.text or "").strip():
-            return child.text.strip()
-        if (child.get("rel") or "alternate") == "alternate" and child.get("href"):
-            return child.get("href").strip()
-    return ""
-
-
-def _article_url(root: ET.Element) -> str:
-    """The newest item's page: what FreshRSS reads the full content out of.
-
-    The item is picked by date, not by file position: a feed that publishes oldest-first would
-    otherwise have a stale article checked.
-    """
-    best, best_date = "", ""
-    for item in _items(root):
-        link = _item_link(item)
-        if not link:
-            continue
-        date = _newest(item)
-        if not best or date > best_date:
-            best, best_date = link, date
-    return best
-
-
-XPATH_LINK = re.compile(
-    r"^//(?:\*\[contains\(@class,\s*(['\"])(.*?)\1\)\]//)?"
-    r"a\[(contains|starts-with)\(@href,\s*(['\"])(.*?)\4\)"
-    r"(?:\s+and\s+not\(contains\(@href,\s*(['\"])(.*?)\6\)\))?\]$")
+    soup = BeautifulSoup(page, "html.parser")
+    for tag in soup(["script", "style"]):
+        tag.decompose()
+    try:
+        node = soup.select_one(selector)
+    except soupsieve.SelectorSyntaxError as error:
+        raise ValueError(selector) from error
+    if node is None:
+        return 0
+    return len(" ".join(node.get_text(" ").split()))
 
 
 def _linked_article(page: str, feed: Feed) -> str:
     """The newest article of an XPath feed: the first link its item expression picks.
 
-    The item expressions this reads test `@href` with `contains` or `starts-with`, optionally
-    narrowed to links inside an element carrying a class, and to links that do not carry a
-    fragment:
-
-        //a[contains(@href,'/comm-link/transmission/')]
-        //*[contains(@class,'__article-info')]//a[starts-with(@href,'/news/')
-            and not(contains(@href,'/news/updates/'))]
-
-    Anything else answers "" and `verify` says the selector was not checked, rather than checking
-    the wrong page. The pick is the first link in document order, which is the order FreshRSS sees
-    the same expression in.
+    `lxml` evaluates the full XPath 1.0 expression FreshRSS accepts, so attribute predicates and
+    descendant paths behave as they do inside FreshRSS. Anything that picks no link answers "" and
+    `verify` says the selector was not checked, rather than checking the wrong page.
     """
-    match = XPATH_LINK.match(_setting(feed, "xPathItem"))
-    if not match or _setting(feed, "xPathItemUri") not in ("", "@href"):
+    expression = _setting(feed, "xPathItem")
+    if not expression or _setting(feed, "xPathItemUri") not in ("", "@href"):
         return ""
-    container, test = match.group(2) or "", match.group(3)
-    fragment, excluded = match.group(5), match.group(7) or ""
-    for node in _walk(page, container):
-        href = node.attrs.get("href", "") if node.tag == "a" else ""
-        if not href or (excluded and excluded in href):
-            continue
-        if (test == "contains" and fragment in href
-                or test == "starts-with" and href.startswith(fragment)):
+    try:
+        tree = lxml_html.fromstring(page)
+    except (lxml_etree.ParserError, ValueError):
+        return ""
+    for node in tree.xpath(expression):
+        href = node.get("href") if hasattr(node, "get") else str(node)
+        if href:
             return urllib.parse.urljoin(feed.url, href)
     return ""
+
+
+def _entry_date(entry: Mapping) -> datetime.datetime | None:
+    parsed_time = entry.get("published_parsed") or entry.get("updated_parsed")
+    if parsed_time is None:
+        return None
+    return datetime.datetime(*parsed_time[:6], tzinfo=datetime.timezone.utc)
+
+
+def _fetch_feed(parsed) -> tuple[int, str, str]:
+    """Read a parsed feed into (item count, newest date, newest article URL)."""
+    entries = list(parsed.entries)
+    dated = [(when, index, entry)
+             for index, entry in enumerate(entries)
+             if (when := _entry_date(entry)) is not None]
+    last = max(when for when, _, _ in dated).date().isoformat() if dated else ""
+    chosen = max(dated, key=lambda row: (row[0], -row[1]))[2] if dated else None
+    if chosen is None:
+        chosen = next((entry for entry in entries if entry.get("link")), None)
+    article = (chosen.get("link") or "") if chosen is not None else ""
+    return len(entries), last, article
 
 
 def _verdict(selector: str, page: str, article: str) -> tuple[str, bool]:
@@ -968,19 +821,16 @@ def verify(feeds: Sequence[Feed],
             if selector:
                 article = _linked_article(body, feed)
         else:
-            try:
-                root = ET.fromstring(body)
-            except ET.ParseError:
+            parsed = feedparser.parse(body)
+            if parsed.bozo and not parsed.entries:
                 rows.append(Row("NOT-XML", feed.title, 0, "", _unchecked(selector), True))
                 continue
-            found = _items(root)
-            if not found:
+            if not parsed.entries:
                 rows.append(Row("EMPTY", feed.title, 0, "", _unchecked(selector), True))
                 continue
-            items = len(found)
-            last = _newest(root)
+            items, last, newest = _fetch_feed(parsed)
             if selector:
-                article = _article_url(root)
+                article = newest
         if not article:
             rows.append(Row("OK", feed.title, items, last, _unchecked(selector)))
             continue

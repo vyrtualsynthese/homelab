@@ -6,5 +6,9 @@
 pytest
 pytest-xdist
 pyyaml
+beautifulsoup4
+feedparser
+google-reader
+lxml
 # The snapraid parity read has its `failed_when` condition evaluated, not grepped.
 jinja2
