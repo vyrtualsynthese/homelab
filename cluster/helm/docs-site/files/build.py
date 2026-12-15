@@ -2064,6 +2064,39 @@ def _safe_site_path(value: Any) -> str:
     return value
 
 
+def state_entry(
+    *,
+    sha: Any = None,
+    etag: Any = None,
+    digest: Any = None,
+    built_at: Any = None,
+    status: Any = "failed",
+    detail: Any = "",
+    path: Any = "",
+    failures: Any = 0,
+) -> dict[str, Any]:
+    """One `refs` entry, built in one place so every branch writes the same keys.
+
+    The values are accepted raw because the state file is not trusted on load:
+    a non-string becomes `None` or `""`, an unknown status becomes `failed`, and
+    the failure count is normalised. The path is forced through `_safe_site_path`
+    for the same reason — it feeds the comparison that decides what gets
+    removed, so `../` must never arrive here from a hand-edited state file.
+    """
+    return {
+        "sha": sha if isinstance(sha, str) else None,
+        "etag": etag if isinstance(etag, str) else None,
+        "digest": digest if isinstance(digest, str) else None,
+        "built_at": built_at if isinstance(built_at, str) else None,
+        "status": status
+        if isinstance(status, str) and status in {"ok", "absent", "failed"}
+        else "failed",
+        "detail": detail if isinstance(detail, str) else "",
+        "path": _safe_site_path(path),
+        "failures": failure_count({"failures": failures}),
+    }
+
+
 def clean_state(raw: Any) -> dict[str, Any]:
     """Accept an old or partly written state file without trusting its shape.
 
@@ -2089,30 +2122,16 @@ def clean_state(raw: Any) -> dict[str, Any]:
             except ConfigError as exc:
                 print(f"warning: dropping state entry {key!r} ({exc})", file=sys.stderr)
                 continue
-            state["refs"][key] = {
-                "sha": entry.get("sha") if isinstance(entry.get("sha"), str) else None,
-                "etag": entry.get("etag")
-                if isinstance(entry.get("etag"), str)
-                else None,
-                "digest": entry.get("digest")
-                if isinstance(entry.get("digest"), str)
-                else None,
-                "built_at": entry.get("built_at")
-                if isinstance(entry.get("built_at"), str)
-                else None,
-                "status": entry.get("status")
-                if entry.get("status") in {"ok", "absent", "failed"}
-                else "failed",
-                "detail": entry.get("detail")
-                if isinstance(entry.get("detail"), str)
-                else "",
-                # Where the pair was last published. A value that is not one or
-                # two safe segments is dropped rather than trusted: it feeds the
-                # comparison that decides what gets removed, so `../` must never
-                # arrive here from a hand-edited state file.
-                "path": _safe_site_path(entry.get("path")),
-                "failures": failure_count(entry),
-            }
+            state["refs"][key] = state_entry(
+                sha=entry.get("sha"),
+                etag=entry.get("etag"),
+                digest=entry.get("digest"),
+                built_at=entry.get("built_at"),
+                status=entry.get("status"),
+                detail=entry.get("detail"),
+                path=entry.get("path"),
+                failures=entry.get("failures"),
+            )
 
     if isinstance(raw.get("last_full"), str):
         state["last_full"] = raw["last_full"]
@@ -3081,16 +3100,12 @@ def execute(
             ):
                 state["refs"].pop(key, None)
             else:
-                state["refs"][key] = {
-                    "sha": None,
-                    "etag": None,
-                    "digest": entry_digest(None, None),
-                    "built_at": None,
-                    "status": "absent",
-                    "detail": "no such branch",
-                    "path": _safe_site_path(stored.get("path")),
-                    "failures": 0,
-                }
+                state["refs"][key] = state_entry(
+                    digest=entry_digest(None, None),
+                    status="absent",
+                    detail="no such branch",
+                    path=stored.get("path"),
+                )
             continue
 
         if decision.action != "build":
@@ -3112,16 +3127,14 @@ def execute(
                 remove_pair_site(
                     settings.site_root, decision.repo, decision.ref, stored, layout
                 )
-                state["refs"][key] = {
-                    "sha": decision.sha,
-                    "etag": decision.etag,
-                    "digest": entry_digest(decision.sha, decision.etag),
-                    "built_at": None,
-                    "status": "absent",
-                    "detail": absent,
-                    "path": _safe_site_path(stored.get("path")),
-                    "failures": 0,
-                }
+                state["refs"][key] = state_entry(
+                    sha=decision.sha,
+                    etag=decision.etag,
+                    digest=entry_digest(decision.sha, decision.etag),
+                    status="absent",
+                    detail=absent,
+                    path=stored.get("path"),
+                )
                 print(f"# absent {key}: {absent}")
                 continue
 
@@ -3134,16 +3147,15 @@ def execute(
                 settings.work_root,
                 published,
             )
-            state["refs"][key] = {
-                "sha": decision.sha,
-                "etag": decision.etag,
-                "digest": entry_digest(decision.sha, decision.etag),
-                "built_at": now_iso(),
-                "status": "ok",
-                "detail": f"built {decision.repo}/{decision.ref}",
-                "path": site_path(decision.repo, decision.ref, published),
-                "failures": 0,
-            }
+            state["refs"][key] = state_entry(
+                sha=decision.sha,
+                etag=decision.etag,
+                digest=entry_digest(decision.sha, decision.etag),
+                built_at=now_iso(),
+                status="ok",
+                detail=f"built {decision.repo}/{decision.ref}",
+                path=site_path(decision.repo, decision.ref, published),
+            )
             print(
                 f"# built {key} -> "
                 f"{site_dir(settings.site_root, decision.repo, decision.ref, published)}"
@@ -3159,15 +3171,18 @@ def execute(
             etag = (
                 decision.etag if isinstance(decision.etag, str) else stored.get("etag")
             )
-            state["refs"][key] = {
-                "sha": sha,
-                "etag": etag,
-                "digest": entry_digest(sha if isinstance(sha, str) else None, etag),
-                "built_at": stored.get("built_at"),
-                "status": "failed",
-                "detail": scrub(_failure_detail(exc))[:DETAIL_LIMIT],
-                "failures": failure_count(stored) + 1,
-            }
+            state["refs"][key] = state_entry(
+                sha=sha,
+                etag=etag,
+                digest=entry_digest(sha if isinstance(sha, str) else None, etag),
+                built_at=stored.get("built_at"),
+                status="failed",
+                detail=scrub(_failure_detail(exc))[:DETAIL_LIMIT],
+                # Keep the path the pair was last published at, as the absent
+                # branches do: the removal logic reads it to find the tree.
+                path=stored.get("path"),
+                failures=failure_count(stored) + 1,
+            )
             swap_failed = swap_failed or bool(getattr(exc, "swap", False))
             print(f"# failed {key}: {scrub(_failure_detail(exc))}", file=sys.stderr)
             # A 403 or 404 from codeload is the repository talking, not the ref:

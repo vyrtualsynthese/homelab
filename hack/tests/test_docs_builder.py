@@ -428,6 +428,43 @@ class DocsBuilderTest(unittest.TestCase):
             (site / "solo/main/index.html").is_file(),
             "the old site was not put back after the build failed",
         )
+        recorded = json.loads(state_path.read_text(encoding="utf-8"))
+        self.assertEqual(
+            recorded["refs"]["solo/main"]["path"],
+            "solo/main",
+            "a failed rebuild forgot where the pair was published",
+        )
+
+    def test_a_failed_first_build_records_a_path_key(self) -> None:
+        """Every state entry carries the same shape, even before a site exists."""
+        site = self.tmp / "first-fail-site"
+        state_path = self.tmp / "first-fail-state.json"
+        site.mkdir(parents=True)
+        originals = (self.build.fetch_tarball, dict(os.environ))
+        self.build.fetch_tarball = lambda repo, ref, work: (_ for _ in ()).throw(
+            self.build.BuildError("mkdocs said no")
+        )
+        os.environ.update(SITE_ROOT=str(site), STATE=str(state_path), REFS="main")
+        self.build._SETTINGS = None
+        try:
+            settings = self.build.load_settings()
+            code = self.build.execute(
+                [self.build.Decision("never", "main", "build")],
+                self.build.empty_state(),
+                settings,
+            )
+        finally:
+            self.build.fetch_tarball = originals[0]
+            os.environ.clear()
+            os.environ.update(originals[1])
+            self.build._SETTINGS = None
+        self.assertEqual(code, 0, "one failed repository is not a run failure")
+        recorded = json.loads(state_path.read_text(encoding="utf-8"))
+        self.assertEqual(
+            recorded["refs"]["never/main"]["path"],
+            "",
+            "a failed first build must still record its (empty) published path",
+        )
 
     def test_a_vanished_branch_loses_its_tree_and_its_row(self) -> None:
         """A branch that no longer exists leaves nothing behind.
