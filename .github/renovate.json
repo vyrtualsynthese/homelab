@@ -11,6 +11,7 @@
   "prConcurrentLimit": 0,
   "prHourlyLimit": 0,
   "separateMajorMinor": false,
+  "minimumReleaseAge": "3 days",
 
   "argocd": {
     "description": "Only the Applications. The default pattern (`\\.yaml$`) walks every YAML in the repository, including 52 charts of templates and the docs fixtures, and finds nothing there.",
