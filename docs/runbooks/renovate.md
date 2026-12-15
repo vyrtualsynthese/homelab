@@ -36,6 +36,12 @@ sees it, and moving it to a newer release is the procedure in
 [`traefik-release.md`](traefik-release.md#the-crowdsec-plugin) — a person's step, with the tag and
 the commit recorded beside it.
 
+- **A three-day release cooldown.** `minimumReleaseAge` is `"3 days"`: Renovate only opens a pull
+  request for a version, image or chart that has been published for at least three days. A malicious
+  or compromised fresh release is then usually caught and yanked before it reaches a branch here,
+  while an ordinary update waits three days and nothing else. A datasource that publishes no
+  release timestamp cannot be held back by this setting.
+
 Four of the rules in that file exist because of a failure, and they read as arbitrary without it:
 
 - **LinuxServer tags.** The publisher writes the image build after the app version (`1.30.4-ls332`),
