@@ -145,8 +145,9 @@ server-side OIDC call to a public hostname is not refused by our own wall). Anyt
 before authentik is asked.
 
 A *forward-auth gate* is a middleware that asks authentik about each request before letting it through;
-the app behind it serves everyone who passed, as the same anonymous person. `authentik` on its own is
-headers, not authentication — a route named with it is gated by nothing.
+the app behind it serves everyone who passed, as the same anonymous person. A headers middleware on
+its own sets headers, not authentication — a non-public route named with one and no gate is protected
+by `lan-only` and no user check.
 
 The order of preference is native OIDC first, then proxy auth where the app is built for it, then the
 gate, then `lan-only` alone with the reason written next to it. Per-app detail is in

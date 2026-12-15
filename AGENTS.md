@@ -126,8 +126,8 @@ time. Examples:
   browser that passes the gate is the same user — so it is the fallback for applications that only
   know a local login. The order is: native OIDC, then proxy auth where the app is built for it,
   then `authentik-forwardauth`, then `lan-only` alone with the reason written down.
-  - `kube-system-authentik` is **headers**, not authentication. Naming an app's route with it gates
-    nothing; the middleware that authenticates is `kube-system-authentik-forwardauth`.
+  - A headers middleware is not authentication. Naming an app's route with one gates nothing; the
+    middleware that authenticates is `kube-system-authentik-forwardauth`.
   - A route that keeps `lan-only` and no gate must say why in the chart, next to the middleware list,
     the way `qbittorrent` and `autobrr` do.
 - **Every non-public route carries `kube-system-lan-only@kubernetescrd`.** The router forwards 80/443 to

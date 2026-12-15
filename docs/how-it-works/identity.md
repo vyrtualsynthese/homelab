@@ -67,8 +67,8 @@ flowchart TD
   every request. It is the fallback: everything behind it arrives as the same anonymous visitor.
 - **`lan-only` alone** is last, and the chart must say why beside the middleware list.
 
-`kube-system-authentik` is **headers, not a gate**; a route naming only it is protected by `lan-only`
-and no user check. What each layer proves is in [network.md](network.md).
+A headers middleware is **not a gate**; a non-public route carrying no gate is protected by
+`lan-only` and no user check. What each layer proves is in [network.md](network.md).
 
 Every app sits at one of those four mechanisms, and
 [reference/sso-applications.md](../reference/sso-applications.md) says which.

@@ -70,9 +70,8 @@ it to the `kub.internal` name, path and query kept — and stops answering when 
 
 Three traps this table exists to prevent:
 
-- **`kube-system-authentik` is not authentication.** It is a headers middleware. The gate is
-  `kube-system-authentik-forwardauth`, and a route carrying only the former is protected by `lan-only`
-  and nothing else.
+- **A headers middleware is not authentication.** The gate is `kube-system-authentik-forwardauth`,
+  and a non-public route carrying no gate is protected by `lan-only` and nothing else.
 - **A missing gate must say why.** A chart that keeps `lan-only` alone carries the reason next to its
   middleware list, as `autobrr` and `tautulli` do.
 - **A provider answers only once the embedded outpost lists it.** Blueprints create the provider and

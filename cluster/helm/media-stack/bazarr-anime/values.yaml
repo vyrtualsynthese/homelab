@@ -93,7 +93,7 @@ ingressRoute:
   # -- Render the plain-HTTP mirror router that redirects to this one.
   redirectToHttps: true
   # -- Middlewares, rendered as `<namespace>-<name>@kubernetescrd`.
-  # Example: [{ name: authentik, namespace: kube-system }]
+  # Example: [{ name: authentik-forwardauth, namespace: kube-system }]
   # No header stripping: Bazarr reads no X-authentik-* header, so there is
   # nothing to forge. The gate is the only prompt on this route.
   middlewares:
