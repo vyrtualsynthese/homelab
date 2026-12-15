@@ -1,6 +1,6 @@
 # Homelab
 
-[![OpenSSF Best Practices](https://img.shields.io/badge/OpenSSF%20Best%20Practices-in%20progress-yellow)](https://www.bestpractices.dev/en/projects/new)
+[![OpenSSF Best Practices](https://img.shields.io/badge/OpenSSF%20Best%20Practices-not%20yet%20certified-lightgrey)](https://www.bestpractices.dev/)
 
 A Kubernetes-first homelab: six hand-built machines, one K3s cluster, GitOps through ArgoCD, and
 Ansible for host preparation. It runs day-to-day services and doubles as a platform-engineering

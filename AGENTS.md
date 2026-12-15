@@ -17,7 +17,8 @@ A single K3s homelab managed by ArgoCD (GitOps) plus Ansible for host prep.
   at `cluster/argocd/argocd-root.yaml`. The old `calibre` Application and its chart were retired once
   Calibre-Web Automated had the collection.
 - 57 Helm charts under `cluster/helm/`.
-- CodeQL runs on push and pull request to `develop` and `main`, and weekly; Renovate updates
+- CodeQL runs on push and pull request to `develop` and `main`, and weekly on `main` (the default
+  branch); findings appear in the GitHub Security tab and gate nothing. Renovate updates
   images/chart versions. Nothing else runs on PR.
 - Secrets are never committed. See §5.
 
