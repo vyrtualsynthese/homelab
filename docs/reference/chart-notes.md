@@ -611,9 +611,10 @@ claims are the ones the previous chart created and a `local-path` claim cannot s
 
 As of 2026-12-15: a hand-written chart for the LiteLLM gateway, which had run as a systemd user
 service on the workstation out of `~/projets/scripts/litellm`. The image is pinned to
-`v1.112.1@sha256:…` (v1.113.5's `prisma migrate deploy` child hung at startup and left the pod
-unready on 2026-12-15), the user is the image's own uid 65532, capabilities are dropped and the pod
-has a runtime seccomp profile. It has no claim: `config.yaml`, the lanes and fallbacks (with no secret in
+`v1.113.5@sha256:…`, the user is the image's own uid 65532, capabilities are dropped, the pod has a
+runtime seccomp profile and AppArmor `Unconfined` (Ubuntu 26.04's container profile denies a process
+signalling its own child, which left Prisma's `migrate deploy` schema-engine child alive and the pod
+unready; same exception as `postgres` and `flaresolverr`, removed by card #750). It has no claim: `config.yaml`, the lanes and fallbacks (with no secret in
 it, only `os.environ/` references), is rendered into a ConfigMap and mounted at `/app/config.yaml`
 through a `subPath`, and the state lives in its own database on the shared PostgreSQL instance. The
 Deployment carries a `checksum/config` annotation, so a config change rolls the pod automatically.

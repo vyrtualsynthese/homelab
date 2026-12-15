@@ -13,11 +13,9 @@ strategy: Recreate
 
 image:
   repository: ghcr.io/berriai/litellm
-  # `main-stable` resolved to v1.113.5 on 2026-12-15, but that build's
-  # `prisma migrate deploy` child hung at startup in the cluster; v1.112.1 is the
-  # release the workstation gateway already ran and starts cleanly on PostgreSQL
-  # 18. The moving tag itself is never pinned here. Renovate moves both halves.
-  tag: "v1.112.1@sha256:2a7674629d3fe9307c7906a2d72488de6a875e27228fbe0332756753ec4d24b2"
+  # `main-stable` resolved to this release tag and digest on 2026-12-15; the
+  # moving tag itself is never pinned here. Renovate moves both halves.
+  tag: "v1.113.5@sha256:929120feb76d45552a9514f1b22a30a18d1ba1fbd0518a70dae63be5dc956759"
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []
@@ -42,6 +40,13 @@ podAnnotations:
 podLabels: {}
 
 podSecurityContext:
+  # Ubuntu 26.04's container AppArmor profile denies a process signalling its
+  # own child. Prisma's `prisma migrate deploy` cannot stop its schema-engine
+  # child, so the child stays alive and the pod never leaves startup. This is
+  # the same Unconfined exception postgres and flaresolverr carry (card #750
+  # removes it when the host profile is fixed).
+  appArmorProfile:
+    type: Unconfined
   seccompProfile:
     type: RuntimeDefault
 

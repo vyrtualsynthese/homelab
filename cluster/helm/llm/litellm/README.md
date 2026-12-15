@@ -7,9 +7,7 @@ OpenCode names a lane and the gateway decides which wallet pays.
 
 - Website and docs: https://docs.litellm.ai/
 - Source: https://github.com/BerriAI/litellm
-- Image: `ghcr.io/berriai/litellm`, pinned to an explicit release tag and digest in `values.yaml`.
-  The pin is v1.112.1, the release the workstation gateway ran: v1.113.5's `prisma migrate deploy`
-  child hung at startup on 2026-12-15 and kept the pod unready.
+- Image: `ghcr.io/berriai/litellm`, pinned to an explicit release tag and digest in `values.yaml`
 
 LiteLLM's core is MIT. Its `enterprise/` directory carries a separate proprietary licence and is
 not used by this chart. The gateway runs one replica with no local claim; all state lives in the
@@ -30,7 +28,7 @@ helm template litellm cluster/helm/llm/litellm --namespace litellm
 
 | Value | Purpose | Default |
 |---|---|---|
-| `image.repository`, `image.tag` | Image, tag and multi-arch digest. | `ghcr.io/berriai/litellm`, `v1.112.1@sha256:2a7674…` |
+| `image.repository`, `image.tag` | Image, tag and multi-arch digest. | `ghcr.io/berriai/litellm`, `v1.113.5@sha256:929120…` |
 | `strategy` | Must stay `Recreate`: the pod mounts a config volume. | `Recreate` |
 | `service.port`, `container.port` | Gateway listener and Service port. | `4000` |
 | `ingressRoute.*` | Traefik CRD routing: host `litellm.kub.internal`, `websecure`, `lan-only`, internal TLS; `web` redirects. | enabled |
@@ -40,7 +38,7 @@ helm template litellm cluster/helm/llm/litellm --namespace litellm
 | `podAnnotations` | Prometheus scrape annotations for the `/metrics` endpoint on 4000. | scrape and slow scrape, port 4000, path `/metrics` |
 | `nodeSelector` | Pinned to `nuc0`, the general catalogue node. | `kubernetes.io/hostname: nuc0` |
 | `probes.*` | Startup and liveness on `/health/liveliness`, readiness on `/health/readiness`. | enabled |
-| `securityContext` | Runs as the image's own uid 65532, drops all capabilities, no privilege escalation, runtime seccomp. | non-root |
+| `securityContext` | Runs as the image's own uid 65532, drops all capabilities, no privilege escalation, runtime seccomp; pod AppArmor `Unconfined` for the Prisma child stop. | non-root |
 | `resources` | Scheduler reservation and memory limit. | request 768Mi, limit 2Gi |
 
 The workload is pinned to `nuc0` because it is a small network service with no GPU or large disk
@@ -81,6 +79,11 @@ with `APP=litellm`, `APP_NS=litellm`, `APP_SECRET=litellm-db` and `APP_SECRET_KE
 (whose Step 5 appends the row to the runbook log). The
 network policy values file `cluster/helm/platform/network-policy/values/litellm.yaml` and
 `values/databases.yaml` carry the two directions of the PostgreSQL allow.
+
+The pod runs with AppArmor `Unconfined` because Ubuntu 26.04's container profile denies a process
+signalling its own child: Prisma's `prisma migrate deploy` cannot stop its schema-engine child and
+the pod never leaves startup. `postgres` and `flaresolverr` carry the same exception, and card #750
+removes it once the host profile is fixed.
 
 The reader lanes `review`, `deep` and `audit` are DB-stored deployments rather than config entries
 so the pacing job can block one wallet's copy; on a fresh database run `seed_reader_models.py`
