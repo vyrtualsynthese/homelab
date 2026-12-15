@@ -21,7 +21,7 @@ The overview — what runs where, its sizing, and how to query the stack:
 
 Grafana unified alerting, folder `Homelab`, **two rule groups split by cadence
 on 2026-11-18**: `homelab-core-fast` at **60 s** (39 rules) and `homelab-core` at
-**300 s** (46 rules). **85 rules**, **two contact points**, and four child routes: two by severity and
+**300 s** (45 rules). **84 rules**, **two contact points**, and four child routes: two by severity and
 two on `board=card` — one to each contact point.
 
 The split rule is the `for` duration: a rule sits in the fast group when its `for`
@@ -30,19 +30,18 @@ longer — `CoreDeploymentDown`, `CoreStatefulSetDown`, `CoreDaemonSetDown`,
 `MediaDeploymentDown`, `DeploymentDown`, `CloudDnsCheckFailing` at ten minutes (since 2026-11-20),
 `MergerfsBranchMissing` at ten (since 2026-12-10),
 and `ScrapeTargetDown` at fifteen because its whole job is noticing that data
-stopped arriving. Three rules with `for: 0s` stay in the slow group on purpose, because
-their input is an event or a counted window rather than a state: `DocsSiteRemovalBurst` counts a line
-the docs builder prints at most once a run, `CrowdsecWebUiRefreshStalled` counts skips over 15
-minutes so the window is its own persistence, and `GrafanaRelayDeliveryFailing` reads
+stopped arriving. Two rules with `for: 0s` stay in the slow group on purpose, because
+their input is an event rather than a state: `DocsSiteRemovalBurst` counts a line
+the docs builder prints at most once a run, and `GrafanaRelayDeliveryFailing` reads
 a counter that only moves when a delivery fails, so five times the checks buys
 nothing. Everything else is
 checked every five minutes: `CertificateExpiring`, `CloudTlsCertificateExpiring`,
 `RestoreDrillOverdue` and `ArgoAppAutoSyncOff` (all `for: 1h`), the three disk-fill predictions (`for: 30m`), the temperature and
 SLO-ish checks (`for: 10m` and above). The slowest ratio is the `for: 10m` rules in
 `homelab-core`: half their own `for` between checks, so an alert is delayed by up to five
-minutes and never by more than that. At 85 rules (measured 2026-12-15 in the live database,
-`DeploymentDown`, `CrowdsecWebUiRefreshStalled` and `SecurityCapiLanBan` included) the load is **48.2 evaluations a
-minute** — 39 rules every 60 s plus 46 every 300 s — just above 35.0 when the split was made, with
+minutes and never by more than that. At 84 rules (measured 2026-12-15 in the live database,
+`DeploymentDown` and `SecurityCapiLanBan` included) the load is **48.0 evaluations a
+minute** — 39 rules every 60 s plus 45 every 300 s — just above 35.0 when the split was made, with
 all 35 rules of that day on the fast cadence.
 
 **Delivery**: contact point `discord-homelab` (type `discord`).
@@ -224,25 +223,6 @@ it was written with, confirmed by the first read-back):**
 | `PiholeDnsDown` | `probe_success{job="blackbox-pihole"} == 0` — the edge Pi named by `host` stopped answering one of the two questions asked on its own `:53`: `example.com` A (the `public` check, which proves the recursor) or `grafana.kub.internal` A (the `lan` check, which proves its own local answers), named by `check` (2026-12-10, `lan` since card #1507) | 5m | critical | inactive |
 | `PiholeExporterFailing` | more than five exporter warnings naming one edge Pi in 10 min — a rejected password, a refused connection or a TLS failure (Loki, `{job="fluent-bit", service_name="pihole-exporter"}`, 2026-12-10) | 5m | warning | inactive |
 | `QbittorrentFirewalled` | `qbittorrent_transfer_connection_status{connection_status="firewalled"}` — the VPN provider's port forward is gone, so the client keeps downloading only from peers it dials out to | 30m | warning, `board: card` | inactive |
-| `CrowdsecWebUiRefreshStalled` | more than 5 `another refresh is already in progress` lines in 15 min — the CrowdSec Web UI's refresh flag stuck after a failed delta sync (Loki, `{namespace="security", container="crowdsec-web-ui"}`, 2026-12-15) | 0s | warning, `board: card` | inactive |
-
-**`CrowdsecWebUiRefreshStalled`** (2026-12-15) reads the only symptom the CrowdSec Web UI gives when
-its database sync worker dies without clearing its refresh-in-progress flag: the scheduler's
-"Background refresh skipped because another refresh is already in progress." line. On 2026-12-12 the
-LAPI rolled, the UI's delta sync failed with `fetch failed`, the worker retired and left the flag
-set, and every later database write queued behind a shutdown that never fired — SSO callbacks hung
-while the cache went 22 h stale, yet the pod stayed `Running` with 0 restarts and `/api/health`
-green. The app serves no metric of its own, so the rule counts
-`{namespace="security", container="crowdsec-web-ui"} |= "another refresh is already in progress"`
-over 15 minutes and fires above 5. Two corrections to the card's original expression came from the
-replay: `pod=~"crowdsec-web-ui-.*"` matches nothing in this Loki store (the indexed labels are
-`container` and `service_name`), and the 2026-12-13 17:38–17:44 minute-by-minute burst holds 7 lines
-in the 15-minute window at 17:45Z, peaking at 8 at 17:50Z, so the card's threshold above 10 could
-never fire; a normal 10-minute idle gap holds at most 2, leaving 5 as the separation. `noDataState`
-and `execErrState` stay `OK` like the other log-count rules. It carries `board: card` because the
-recovery is a person restarting the pod (`kubectl -n security rollout restart
-deployment/crowdsec-web-ui`) and confirming the cache timestamp advances; the first read is the pod
-log around the first skip line for the failed refresh.
 
 **`QbittorrentFirewalled`** (2026-12-12) is the check for the forward card 541 proved, and the only
 thing that would notice it going away; why the forwarding is provider-side state is in
@@ -935,8 +915,8 @@ readiness term green and keeps its own scrape alive, while the log it reads is n
 first half is `time() - cs_machines_last_heartbeat_timestamp > 300`, but that family keeps an entry
 for every machine that ever registered, including two agent pods removed hours earlier (measured
 2026-12-11: 16 h stale). The query therefore joins each machine to `kube_pod_info` on the pod name and
-counts only machines whose pod is actually running, with the web UI's and the LAPI's own entries kept
-by name because their machine names are not their pod names; a leftover entry therefore cannot page
+counts only machines whose pod is actually running, with the LAPI's own entry kept by name because
+its machine name is not its pod name; a leftover entry therefore cannot page
 once per deploy. The second half is `time() - cs_capi_last_pull_timestamp{type="lapi"} > 9000`: the
 pull runs on a fixed two-hour cycle, measured at nine pulls over three days between 7199.8 and 7200.3
 seconds, so 2.5 h is a missed pull rather than a slow one. A freshly started LAPI reports `0` for

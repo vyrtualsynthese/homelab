@@ -6,7 +6,6 @@
 #   crowdsec-agent-*     k8s-app=crowdsec, type=agent    6060
 #   crowdsec-appsec-*    k8s-app=crowdsec, type=appsec   7422, 6060
 #   crowdsec-lapi-*      k8s-app=crowdsec, type=lapi     8080, 6060
-#   crowdsec-web-ui-*    app.kubernetes.io/name=crowdsec-web-ui       3000
 #   security-exporter-*  app.kubernetes.io/name=security-exporter     9105
 #
 # This namespace carries a trap the other fenced namespaces do not: the AppSec
@@ -48,11 +47,6 @@ accept:
           k8s-app: crowdsec
           type: appsec
         ports: [8080]
-      # The web UI is the LAPI's other client: 8080 is its API, 6060 the
-      # Metrics tab (`CONFIG_INSTANCES_0_METRICS_0_URL` in its chart).
-      - podSelector:
-          app.kubernetes.io/name: crowdsec-web-ui
-        ports: [8080, 6060]
       # The annotation-driven scrape, as on every exporter in the cluster.
       - namespace: monitoring
         podSelector:
@@ -92,11 +86,6 @@ accept:
         podSelector:
           app.kubernetes.io/name: traefik
         ports: [7422]
-      # The web UI's Metrics tab reads the engine's own families here; the LAPI
-      # publishes none of them.
-      - podSelector:
-          app.kubernetes.io/name: crowdsec-web-ui
-        ports: [6060]
       - namespace: monitoring
         podSelector:
           app.kubernetes.io/name: prometheus
@@ -117,16 +106,6 @@ accept:
           app.kubernetes.io/component: server
         ports: [6060]
 
-  # The web UI is served through Traefik like any other application.
-  - name: web-ui
-    podSelector:
-      app.kubernetes.io/name: crowdsec-web-ui
-    from:
-      - namespace: kube-system
-        podSelector:
-          app.kubernetes.io/name: traefik
-        ports: [3000]
-
   # The security exporter, scraped by annotation.
   - name: security-exporter
     podSelector:
@@ -144,7 +123,6 @@ accept:
 #
 #   agents, AppSec          → the LAPI, and the CrowdSec hub the image's
 #                             entrypoint fetches on every start, on 443
-#   web UI                  → the LAPI, AppSec's metrics, the OIDC provider
 #   LAPI                    → the CAPI and the hub, over HTTPS, and nothing on
 #                             the cluster or the LAN
 #   exporter                → the API server (it reads routes and privileged
@@ -172,34 +150,6 @@ egress:
             k8s-app: crowdsec
             type: lapi
           ports: [8080]
-    - name: crowdsec-web-ui
-      podSelector:
-        app.kubernetes.io/name: crowdsec-web-ui
-      to:
-        # The LAPI's API and its Metrics tab, and AppSec's engine metrics —
-        # the web UI reads the engine families from AppSec, not from the LAPI.
-        - podSelector:
-            k8s-app: crowdsec
-            type: lapi
-          ports: [8080, 6060]
-        - podSelector:
-            k8s-app: crowdsec
-            type: appsec
-          ports: [6060]
-        # The app signs in through its own OIDC provider, so the issuer's LAN
-        # address is as load-bearing as the LAPI.
-        - cidr: 192.168.1.46/32
-          ports: [443]
-        # The egress policy sees K3s's svclb-traefik pod after the hostPort DNAT,
-        # not the node address the name resolves to.
-        - namespace: kube-system
-          podSelector:
-            svccontroller.k3s.cattle.io/svcname: traefik
-          ports: [443]
-        - namespace: kube-system
-          podSelector:
-            app.kubernetes.io/name: traefik
-          ports: [8000, 8443]
     - name: crowdsec-lapi-to-capi
       podSelector:
         k8s-app: crowdsec

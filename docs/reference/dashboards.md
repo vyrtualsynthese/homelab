@@ -286,8 +286,8 @@ its liveness is the `/v1/decisions/stream` and `/v1/heartbeat` rate the rule
 `SecurityBouncerStalled` already reads. *Heartbeat and pull age* is the one panel with a trap: the
 LAPI's machine list keeps an entry for every pod that ever registered, and two removed agent pods sat
 16 h stale on 2026-12-11, so the query joins `cs_machines_last_heartbeat_timestamp` to
-`kube_pod_info` and counts only machines whose pod is running; the web UI and the LAPI's own entry are
-kept by name because their machine names are not their pod names. The same panel carries the CAPI pull
+`kube_pod_info` and counts only machines whose pod is running; the LAPI's own entry is kept by name
+because its machine name is not its pod name. The same panel carries the CAPI pull
 age, whose normal sawtooth climbs to 7200 s between pulls (measured across nine pulls over three
 days, 7199.8–7200.3 s). *AppSec* is the WAF on the authentik host — the plugin is attached to that
 route only — split by out-of-band (alert) and in-band (block) rule hits, with the component's
@@ -349,8 +349,8 @@ three bans were in force. And each term ends in `or vector(0)` so a family that 
 scraped reads `0` instead of emptying the sum; `delta` on a subquery rather than `increase`, because
 the decision count is a gauge.
 
-**The CrowdSec detail row** (2026-12-15) carries the per-alert and per-decision answers the retired
-web UI used to give. Four panels, one named row: *Which scenarios and countries are banned now?*
+**The CrowdSec detail row** (2026-12-15) carries the per-alert and per-decision detail the CrowdSec
+row lacked. Four panels, one named row: *Which scenarios and countries are banned now?*
 reads `homelab_crowdsec_local_decisions_active` grouped by scenario, origin and country; *Which
 countries sent alerts in the last 24 h?* reads `homelab_crowdsec_local_alerts_24h` (the same
 GeoLite2 country, plus `unknown`); *Which cities sent alerts in the last 24 h?* and *What did local

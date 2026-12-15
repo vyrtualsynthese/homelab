@@ -357,22 +357,6 @@ what lets the MCP service account read them.
   `pihole_client_queries_per_minute{client}`; `pihole-exporter`'s `pihole_top_sources` is a 24-hour
   rolling count, not a rate, which is why the database is read. The one-to-two-minute lag is FTL's
   flush interval (`database.DBinterval`, 60 s), not a scrape delay.
-- **The CrowdSec Web UI's stalled cache is a log-only signal.** The image serves no metrics of its
-  own, so the rule `CrowdsecWebUiRefreshStalled` reads Loki:
-  `sum by (pod) (count_over_time({namespace="security", container="crowdsec-web-ui"} |= "another refresh is already in progress" [15m]))`,
-  firing above 5. That line means the scheduler found its refresh-in-progress flag still set; after
-  a failed delta sync the app can retire its database sync worker without clearing the flag, so
-  every database write queues behind a shutdown that never fires and the cache stops advancing while
-  the pod stays `Running`, restarts stay at 0 and `/api/health` stays green because it only proves
-  the HTTP listener and the LAPI are up. The log statement that fixed this on 2026-12-12 came after
-  the LAPI rolled, the delta sync logged `fetch failed`, and SSO callbacks hung for 40–50 s while
-  the cache went 22 h stale. Use `container`, not `pod`: a `pod=~"crowdsec-web-ui-.*"` selector
-  matches nothing in this Loki store (the card's original selector); the stored stream carries
-  `container="crowdsec-web-ui"` and `service_name="crowdsec-web-ui"`. The 15-minute window holds 7
-  lines at 2026-12-13 17:45Z (peak 8 at 17:50Z) through the 17:38–17:44 minute-by-minute replay,
-  and at most 2 across a normal 10-minute idle gap; threshold 5 is the correction to the card's
-  above-10, which could never fire on that replay. If the image ever exposes its sync watermark, a
-  metric on its age is the tighter signal; today it serves none.
 - **The security exporter carries the CrowdSec detail without an unbounded label.** Its `security-exporter` process reads the LAPI's local alerts (last 24 h) and active local decisions with the same watcher machine that reads the CAPI guard, and publishes only bounded aggregates to Prometheus:
   `homelab_crowdsec_local_decisions_active{scenario,origin,country}` and
   `homelab_crowdsec_local_alerts_24h{country}`, plus the always-present

@@ -341,7 +341,6 @@ class ChartTests(unittest.TestCase):
             # No registering init container: the Ready status lands in $2.
             "crowdsec-agent-guard-abc  False": False,
             "crowdsec-lapi-abc  True": False,
-            "crowdsec-web-ui-abc  False": False,
         }
         for line, expected in cases.items():
             result = subprocess.run(

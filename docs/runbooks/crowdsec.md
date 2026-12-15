@@ -42,7 +42,7 @@ AppSec run on `nas` because the LAPI's SQLite is state, and `nas` is where state
 | Agent | DaemonSet `crowdsec-agent`: one pod on `streaming`, one on `nuc0` | `kubectl -n security logs ds/crowdsec-agent` — add `-c crowdsec-agent` only if the pod ever gains a sidecar |
 | LAPI | Deployment `crowdsec-lapi`, node `nas` | `kubectl -n security logs deploy/crowdsec-lapi` |
 | AppSec (the WAF) | Deployment `crowdsec-appsec`, node `nas`, Service `crowdsec-appsec-service:7422` | `kubectl -n security logs deploy/crowdsec-appsec`; `cs_features{feature="waf"}` reads `1` on the pod's `/metrics` while it runs |
-| What the WAF has seen | the LAPI's alert list: scenario `crowdsec-appsec-outofband` for CRS, `crowdsec/appsec-vpatch` for an in-band block | `kubectl -n security exec deploy/crowdsec-lapi -- cscli alerts list`; the web UI's Alerts tab reads the same list |
+| What the WAF has seen | the LAPI's alert list: scenario `crowdsec-appsec-outofband` for CRS, `crowdsec/appsec-vpatch` for an in-band block | `kubectl -n security exec deploy/crowdsec-lapi -- cscli alerts list` |
 | What the agent reads | `/var/log/traefik/access.log` on `streaming`, and the authentik pods' CRI files under `/var/log/pods` on `nuc0` | `kubectl -n security exec ds/crowdsec-agent -- cat /etc/crowdsec/acquis.yaml`; `cscli metrics` on the same pod lists the sources it parsed |
 | What it does **not** read | the router's non-HTTP entry points: Minecraft `25565/TCP`, Syncthing `22000` TCP and UDP and `21027/UDP` | `kubectl -n security get configmap acquis-configmap -o yaml` names two file sources and no port; see [the section below](#what-the-agent-does-not-see-the-non-http-ports) |
 | Decisions | LAPI's SQLite, `local-path` claim on `nas` | `kubectl -n security exec deploy/crowdsec-lapi -- cscli decisions list` |
@@ -52,12 +52,9 @@ AppSec run on `nas` because the LAPI's SQLite is state, and `nas` is where state
 | Bans, as the kernel has them | `nftables` on `streaming`, table `crowdsec` | `nft list set ip crowdsec crowdsec-blacklists` |
 | Bouncer | host service on `streaming` | `systemctl status crowdsec-firewall-bouncer` |
 | Ban count, and the bouncer's liveness | the bouncer's own listener | `curl -s http://127.0.0.1:60601/metrics \| grep fw_bouncer_banned_ips` |
-| The web UI | Deployment `crowdsec-web-ui`, node `nuc0` | `https://crowdsec.kub.internal` — Admins only, reads the LAPI directly, so it works while Grafana does not |
 
 Two ports, and they are not interchangeable: `60601` is the bouncer's own metrics listener, the one
-Prometheus scrapes from `nas`; `6060` is the metrics listener inside each pod. The web UI reads the
-LAPI's copy through `crowdsec-service:6060` for its Metrics tab, which is why that tab works without
-Grafana. The AppSec listener is `7422`, and only the Traefik plugin calls it; it is a `ClusterIP`, not
+Prometheus scrapes from `nas`; `6060` is the metrics listener inside each pod. The AppSec listener is `7422`, and only the Traefik plugin calls it; it is a `ClusterIP`, not
 a NodePort, so it answers the router and nothing on the LAN. The LAPI's API is
 `8080`, and the bouncer reaches it at a ClusterIP pinned for it in the chart
 (`crowdsec-lapi-host`), not at a NodePort: the NodePort that came first answered on every node's LAN
@@ -68,8 +65,7 @@ with: `sudo grep '^api_url' /etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yam
 
 The LAPI's SQLite runs with write-ahead logging (`db_config.use_wal: true` in its
 `config.yaml.local`), so the 2-hour CAPI pull does not block the decision stream while it replaces
-about 15,000 blocklist entries. The web UI's own update check is off (`CONFIG_UPDATES_ENABLED:
-"false"`): Renovate owns the image tag, and the namespace has no outbound route to GitHub.
+about 15,000 blocklist entries.
 
 `security` carries an ingress floor since 2026-12-10, applied by the `network-policy-security`
 Application; the peers are in `cluster/helm/platform/network-policy/values/security.yaml`. Read that
@@ -390,9 +386,6 @@ people with no account, so a visitor who hammers dead links can trip `http-probi
 decision is enough — the bouncer re-reads the list every ten seconds and the set loses the address
 on that pass.
 
-The web UI at `https://crowdsec.kub.internal` does the same deletion with a button, from a phone, and
-lists the alert behind the ban. It needs no Grafana: it reads the LAPI directly.
-
 ## Rotate a bouncer key
 
 The LAPI registers a bouncer key once per name, and it never replaces one. Its start-up script — the
@@ -609,15 +602,8 @@ called the AppSec API — the Traefik pod — because upstream labels them with 
 A per-source WAF count therefore names the router, and the same number can split across Traefik pods
 after a rollout. The address that matters is in the alert instead: the plugin sends the visitor's
 address in `X-Crowdsec-Appsec-Ip`, and the scenario that raises the alert records it as the event's
-source, which is the IP a decision would target. Read alerts (the LAPI's list or the web UI) to learn
+source, which is the IP a decision would target. Read alerts (the LAPI's list) to learn
 who a CRS rule caught; read the `cs_appsec_*` families only for volume.
-
-The web UI shows the same numbers on its Metrics tab, and it needs the endpoint named for that: its
-AppSec, parser and scenario sections only display what the `/metrics` URLs it is given publish, and
-the LAPI publishes none of those families. The chart lists the LAPI and `crowdsec-appsec-service:6060`
-(`CONFIG_INSTANCES_0_METRICS_0` and `_1`). The agents' parser and bucket counters are deliberately not
-listed: the one Service in front of the DaemonSet round-robins each scrape between two engines that
-read different logs, so those counts would jump from pod to pod — Prometheus keeps them per pod.
 
 The one path that is **not** fail-open is the plugin's own load. If the module cannot be read, or the
 static configuration is malformed, the middleware cannot be built and the route that references it

@@ -126,15 +126,6 @@ creates it; it disappeared from the cluster during the pass, and its last
 Prometheus sample is 2026-11-22T02:59Z, so there is nothing left to remove. The
 GPU operator's own NFD (`v0.20.1`, in `gpu-operator`) sets no CPU limit.
 
-## Measured on 2026-12-11
-
-The 16 days since `crowdsec-web-ui` first ran on 2026-11-25, the same method as
-the earlier passes.
-
-| Chart | p95 / peak | Request was → now | Limit was → now | Why |
-|---|---|---|---|---|
-| `security/crowdsec-web-ui` | 374Mi / 389Mi | 128Mi → **384Mi** | 512Mi → **640Mi** | First measurement since the app's first day. The old 128Mi request was 34 % of p95 and the old 512Mi limit 1.3× the peak, below the method's 1.5×; the new limit is peak × 1.5 (583.5Mi) rounded up |
-
 ## Enforced by the method, not by these numbers
 
 No CPU limit anywhere, and CPU requests stay at 10–100m. CPU is compressible: a limit throttles the
