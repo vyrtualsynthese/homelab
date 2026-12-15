@@ -1,11 +1,11 @@
 # Every procedure
 
-> **In one line.** The shelf: every runbook this repository has, the tab that lists it, and what each
-> one has proved — so that nobody runs a guess with a title, and a pending procedure says it is
-> pending.
+> **In one line.** The shelf: every runbook and recovery explanation this repository has, the tab
+> that lists it, and what each one has proved — so that nobody runs a guess with a title, and a
+> pending procedure says it is pending.
 >
 > **Use it when** a routine operation needs its procedure, or you want to know whether a restore has
-> ever been rehearsed · **Verified** 2026-12-12 · **Kind:** reference
+> ever been rehearsed · **Verified** 2026-12-15 · **Kind:** reference
 >
 > **Sources** `mkdocs.yml`, the files in `docs/runbooks/`, `docs/backup/`, `docs/security/` and
 > `docs/running-it/`
@@ -14,7 +14,8 @@ A runbook counts as proved only after it has been performed at least once; a pro
 is a guess with a title. Every file below exists, and its status is the date it was proved or the fact
 that it has not been. Five are completed records, kept because each is the only write-up of something
 that happened once — four of them are listed in History, and the fifth, the board's shape, is a
-procedure the Running it tab still sends you to.
+procedure the Running it tab still sends you to. One is an explanation rather than a procedure —
+`argocd.md`, whose rebuild has never been run — and its row says so.
 
 Each procedure is read where it is used, so the tab column is the route: Backups for anything that
 puts data back, Security for identity and certificates, Running it for the rest.
@@ -31,7 +32,7 @@ puts data back, Security for identity and certificates, Running it for the rest.
 | [`postgres-restore.md`](postgres-restore.md) | Backups | pending — the dumps were verified 2026-11-13, the restore itself has not been run | a database is lost, or the drill that proves the dumps restore is due. |
 | [`last-resort.md`](last-resort.md) | Backups | proved 2026-11-22 from a laptop with no cluster, values out of Bitwarden; not yet run from a second machine | the cluster is gone, the house is not available, or the bucket has to be proved from outside before a rebuild. |
 | [`backup-mirror.md`](backup-mirror.md) | Backups | proved 2026-12-10: the four mirrors created and filled (18/23/26/45 snapshots, 9.46 GiB stored), the prune run, and a versioning drill on `nodes-nas` | the mirror has to be created or recreated, the copy job is red on a stream that has no mirror, or the versioning drill is due. |
-| [`argocd.md`](argocd.md) | Running it | pending — the rebuild has not been run | the controller is down, or Argo CD must be rebuilt from nothing since it became self-managed on 2026-11-19. |
+| [`argocd.md`](argocd.md) | Running it | explanation — the rebuild has never been run, so it is not a proved procedure | the controller is down, or Argo CD must be rebuilt from nothing since it became self-managed on 2026-11-19, and you need what a by-hand rebuild would involve. |
 | [`release.md`](release.md) | Running it | proved 2026-11-26 — `v1.1.0` went out through the two merge-commit pull requests, #1623 and its sync #1624 | `develop` holds work that has to count as released, or a release pull request shows hundreds of files it should not: checks on the shipping tree, the merge, the tag, the written body, then `main` back into `develop`. |
 | [`traefik-release.md`](traefik-release.md) | Running it | proved 2026-11-21 (chart `20.3.1` → `25.0.3` → `27.0.2` → `42.4.1`, Traefik `2.9.4` → `3.7.19`); Application committed 2026-11-23 and synced by ArgoCD on its own since at least 2026-12-02 | the Traefik release has to move to a newer chart, its values change, it has to be inspected or rolled back, or the `traefik` Application has to be synced by hand or taken back out of ArgoCD. The chart is `cluster/helm/platform/traefik`; the live Application is automated, so a merge to `develop` is an apply — the CRDs go in before the merge. |
 | [`crowdsec.md`](crowdsec.md) | Running it | pending — proof 5 proved 2026-11-27 and re-checked 2026-12-08; proofs 8 and 9 proved 2026-12-10; proofs 1–4, 6 and 7 not run | Chatty addresses are being refused at the firewall, a legit visitor was banned, the sign-in page is hammered, or `SecurityStackBlind` fired. |

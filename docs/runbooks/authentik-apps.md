@@ -157,7 +157,7 @@ and `POST /api/account/login` with a password answers
 Argo CD runs its bundled Dex, so the redirect address is `/api/dex/callback`. Since 2026-11-19 it is
 an Application in this repository, not a hand-run release: `cluster/argocd/projects/platform/argocd.yaml`
 syncs the wrapper chart at `cluster/helm/argocd`, and that chart's values carry the connector, RBAC
-and ingress. Rebuilding it from nothing is [`argocd.md`](argocd.md).
+and ingress. What a rebuild from nothing would involve is [`argocd.md`](argocd.md).
 
 **The scheme is part of the address.** Argo CD compares the SSO return URL against its own
 `configs.cm.url` and answers `Invalid redirect URL: the protocol and host (including port) must
