@@ -1,0 +1,147 @@
+"""Operator and agent CLI for the Minecraft server.
+
+Usage:
+  python3 hack/minecraft_ops.py rcon "say bonjour"
+  python3 hack/minecraft_ops.py bootstrap [--dry-run]
+
+Connection settings come from the environment, never from arguments:
+  MINECRAFT_RCON_HOST      default 192.168.1.46 (the streaming node)
+  MINECRAFT_RCON_PORT      default 30575 (the LAN-only NodePort)
+  MINECRAFT_RCON_PASSWORD  required; matches Secret minecraft-rcon key password
+
+`bootstrap` applies the generated RCON-safe lists (worlds, Towny worlds,
+LuckPerms groups and permissions). `bootstrap/farm-spawn.txt` and
+`bootstrap/docs-signs.txt` are player-run because Towny's NPC-mayor town needs
+a player sender and `/setblock` needs a player in the target Multiverse world.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import pathlib
+import sys
+from collections.abc import Iterator, Mapping
+
+import yaml
+
+HERE = pathlib.Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+from minecraft_rcon import RconClient, RconError  # noqa: E402
+
+ROOT = HERE.parent
+CHART = ROOT / "cluster/helm/minecraft/minecraft-server"
+DEFAULT_HOST = "192.168.1.46"
+DEFAULT_PORT = 30575
+
+
+def strip_slash(command: str) -> str:
+    command = command.strip()
+    return command[1:] if command.startswith("/") else command
+
+
+def command_lines(path: pathlib.Path) -> Iterator[str]:
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        yield line
+
+
+def roles_from_map(chart: pathlib.Path = CHART) -> list[str]:
+    data = yaml.safe_load((chart / "automation/map.yml").read_text(encoding="utf-8"))
+    return [str(role) for role in (data.get("roles") or [])]
+
+
+def bootstrap_commands(chart: pathlib.Path = CHART) -> Iterator[str]:
+    """The RCON-safe bootstrap in order; player-run lists are excluded."""
+    yield from command_lines(chart / "bootstrap/worlds.txt")
+    yield from command_lines(chart / "bootstrap/towny-worlds.txt")
+    for role in roles_from_map(chart):
+        yield f"lp creategroup {role}"
+    yield from command_lines(chart / "bootstrap/luckperms.txt")
+
+
+def connection_settings(env: Mapping[str, str]) -> tuple[str, int, str]:
+    password = env.get("MINECRAFT_RCON_PASSWORD", "")
+    if not password:
+        raise RconError(
+            "MINECRAFT_RCON_PASSWORD is not set; export it from the secret store first"
+        )
+    host = env.get("MINECRAFT_RCON_HOST", DEFAULT_HOST) or DEFAULT_HOST
+    raw_port = env.get("MINECRAFT_RCON_PORT", str(DEFAULT_PORT)) or str(DEFAULT_PORT)
+    try:
+        port = int(raw_port)
+    except ValueError as exc:
+        raise RconError(f"MINECRAFT_RCON_PORT is not a number: {raw_port!r}") from exc
+    if not 1 <= port <= 65535:
+        raise RconError(f"MINECRAFT_RCON_PORT is out of range: {port}")
+    return host, port, password
+
+
+def main(argv: list[str] | None = None, env: Mapping[str, str] | None = None) -> int:
+    if env is None:
+        env = os.environ
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="action", required=True)
+
+    rcon_parser = sub.add_parser("rcon", help="send one console command over RCON")
+    rcon_parser.add_argument(
+        "command",
+        nargs=argparse.REMAINDER,
+        help="command text (leading slash is optional)",
+    )
+
+    bootstrap_parser = sub.add_parser(
+        "bootstrap", help="apply the generated world/Towny/LuckPerms command lists"
+    )
+    bootstrap_parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="print the command sequence without connecting",
+    )
+
+    args = parser.parse_args(argv)
+    if args.action == "rcon":
+        command = " ".join(args.command).strip()
+        if not command:
+            parser.error("rcon needs a command")
+        try:
+            host, port, password = connection_settings(env)
+            with RconClient(host, port, password) as client:
+                response = client.command(strip_slash(command))
+        except RconError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+        if response:
+            print(response)
+        return 0
+
+    commands = list(bootstrap_commands(CHART))
+    if args.dry_run:
+        for command in commands:
+            print(command)
+        print(
+            "# player-run lists are not sent over RCON: bootstrap/farm-spawn.txt, bootstrap/docs-signs.txt",
+            file=sys.stderr,
+        )
+        return 0
+    try:
+        host, port, password = connection_settings(env)
+        with RconClient(host, port, password) as client:
+            for command in commands:
+                response = client.command(strip_slash(command))
+                print(f"> {command}")
+                if response:
+                    print(response)
+    except RconError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    print(f"sent {len(commands)} bootstrap commands")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

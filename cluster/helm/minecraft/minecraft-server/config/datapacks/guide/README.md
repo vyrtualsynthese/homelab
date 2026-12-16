@@ -1,0 +1,16 @@
+# guide — aide en jeu (Paper 26.2)
+
+Datapack serveur généré depuis `automation/guide.yml`. Il ne demande aucun mod
+client et n'ajoute aucun plugin Java.
+
+- À la première connexion d'un joueur, le pack envoie le message de bienvenue
+  puis ouvre le menu.
+- `/trigger aide` ouvre le menu ; les boutons cliquables lancent
+  `/trigger aide set <page>` pour afficher les pages French.
+- Les pages sont : `menu`, `regles`, `mondes`, `claims`, `mort`, `ressources`, `commandes`.
+- `bootstrap/docs-signs.txt` place les panneaux déclarés dans
+  `automation/guide.yml` avec `/setblock` ; les coordonnées sont explicites car
+  le point de spawn sûr dépend de la carte générée.
+
+Le pack est copié avec tous les autres datapacks dans
+`/data/world/datapacks/guide` à chaque démarrage du pod (idempotent).

@@ -1,0 +1,25 @@
+{{- if .Values.rcon.enabled }}
+{{- /*
+  The RCON console is a separate LAN-only NodePort. Paper RCON is plaintext
+  and grants full console authority, so it is never attached to a Traefik
+  route and no router forward may point at this nodePort.
+*/}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "app.fullname" . }}-rcon
+  labels:
+    {{- include "app.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.rcon.service.type }}
+  ports:
+    - name: rcon
+      port: {{ .Values.rcon.port }}
+      targetPort: rcon
+      protocol: TCP
+      {{- if .Values.rcon.service.nodePort }}
+      nodePort: {{ .Values.rcon.service.nodePort }}
+      {{- end }}
+  selector:
+    {{- include "app.selectorLabels" . | nindent 4 }}
+{{- end }}

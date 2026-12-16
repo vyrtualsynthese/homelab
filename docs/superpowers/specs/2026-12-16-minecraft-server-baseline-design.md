@@ -65,6 +65,99 @@ once the rules below are proven.
   chunks; without it only claimed plots are editable.
 - The old world is gone; no migration is needed.
 
+## Automation, in-game documentation and merged chat decisions (2026-12-16 amendment)
+
+The operator asked that operating the server be automated as far as possible, that an agent be
+able to send commands to it, and that map configuration plus in-game documentation (chat and
+signs) be generated rather than hand-maintained. They approved a **LAN-only NodePort for RCON**
+and asked that the settled `playful-wolf` party/chat decisions be merged into this branch before
+the first server start.
+
+### Agent command path: Paper RCON over a LAN-only NodePort
+
+- Paper's built-in RCON is enabled through the itzg image variables `ENABLE_RCON=TRUE`,
+  `RCON_PORT=25575` and `BROADCAST_RCON_TO_OPS=FALSE`. `RCON_PASSWORD` comes from the existing
+  Kubernetes Secret `minecraft-rcon` key `password` through `secretKeyRef`; the chart renders no
+  Secret and no literal password. A missing Secret or key stops the pod at
+  `CreateContainerConfigError`, as for every other chart Secret.
+- A separate Service `<fullname>-rcon` is the only NodePort (`30575` → `25575`). The game Service
+  stays `ClusterIP`. RCON is never behind Traefik or an Ingress and the Livebox must never forward
+  `30575` or `25575`. RCON is plaintext on the LAN and grants full console authority; the password
+  is stored in the vault as `homelab-k8s-minecraft-minecraft-rcon` and in
+  `~/.config/secrets/homelab.env` as `MINECRAFT_RCON_PASSWORD`, and rotates by updating both plus
+  the Secret and restarting the pod.
+- `hack/minecraft_rcon.py` implements the standard RCON packet client with no third-party
+  dependency; `hack/minecraft_ops.py rcon "<command>"` sends one console command and prints the
+  reply. Connection settings come only from `MINECRAFT_RCON_HOST` (default `192.168.1.46`),
+  `MINECRAFT_RCON_PORT` (default `30575`) and `MINECRAFT_RCON_PASSWORD`; the password is never a
+  command-line argument.
+- `hack/minecraft_ops.py bootstrap [--dry-run]` sends the ordered RCON-safe generated lists:
+  worlds, Towny worlds, `lp creategroup` for each role, then LuckPerms permissions. Individual
+  command errors (such as re-creating an existing world) are reported and do not stop the run; a
+  connection or authentication failure exits non-zero. Re-running converges the settings.
+- Two lists stay player-run because of server API limits and are excluded from the RCON helper:
+  `farm-spawn.txt` (Towny's `/townyadmin town new <name> npc` requires a Player sender) and
+  `docs-signs.txt` (a vanilla `/setblock` acts in the sender's current Multiverse world, and
+  console has no world selector for Multiverse worlds). An agent can still send any other RCON
+  command directly.
+
+### Single source of truth for the map and the guide
+
+- `cluster/helm/minecraft/minecraft-server/automation/map.yml` owns the lobby list and aliases,
+  role access, the farm season (`farm_s<season>`), the farm alias/spawn town and the border
+  values. `python3 hack/minecraft_automation.py render` rewrites every dependent file:
+  `bootstrap/{worlds,towny-worlds,luckperms,farm-spawn,docs-signs}.txt`,
+  `config/plugins/Multiverse-Inventories/groups.yml`, `Multiverse-NetherPortals/links.yml`,
+  `MailboxGUI/config.yml`, `GravesX/config/grave.yml`, `Strings/channels.yml`, the full
+  per-lobby-world Ore-Control config tree, and the `config/datapacks/guide/` datapack. `check`
+  fails when a generated file differs and runs in the test suite. A new season is a one-line
+  `season` bump, `render`, and applying the regenerated bootstrap; no hand edits to the 369
+  Ore-Control files or per-plugin world lists.
+- `automation/guide.yml` owns the French player guide pages, welcome text and optional sign
+  locations. The guide datapack registers scoreboard objectives `guide_joined` (first join) and
+  `aide` (trigger), sends the welcome and clickable menu once per player, and serves pages with
+  `/trigger aide` and clickable `/trigger aide set <page>` buttons. It uses only vanilla
+  functions, no Java plugin. `config-copy` copies every datapack directory under `datapacks/`
+  (`lobby-strip`, `guide`) into `/data/world/datapacks/<name>` on every pod start; the chat guide
+  is therefore live from the chart with no RCON command.
+- Signs are generated from `guide.yml` as `/setblock x y z <wood>_sign[rotation=N]{front_text:…}`
+  with JSON text components. Coordinates are explicit because the safe spot at spawn depends on
+  the generated map; the file is empty (`signs: []`) until the operator edits it, renders and has
+  an in-game admin run each block in the named overworld. The agent edits `guide.yml` and renders;
+  the in-game placement is the one step vanilla commands do not let RCON automate safely.
+
+### Party and text chat decisions merged from `playful-wolf`
+
+- The other session had no commits or edits; its settled decisions were folded into this branch:
+  Donut Team 2.0.2 for parties/team chat, Strings 1.8.0 plus StringsModeration 1.8.0 for
+  proximity-default text chat, whisper, world/global channels, broadcast and anti-spam, all
+  player-facing config in French, and no Simple Voice Chat because voice needs a client mod and a
+  UDP port (excluded by the no-required-client-mod rule).
+- Donut Team is stripped to the party basics: levels, bank, shared chest, allies/enemies, stats,
+  ally chat, update check, metrics, join/offline notifications and sounds are off; officer/member
+  roles drop homes, bank, chest and diplomacy; homes are denied in LuckPerms for
+  `viewer`/`vip`/`friend` (admin keeps the node for administration). Leaderboards have no switch
+  and no admin board is created. Messages and menus are French, with disabled-feature messages
+  left empty so no English default is sent.
+- Strings' default channel is proximity (3D, 100 blocks, same world, priority 10). A per-world
+  `monde_<id>` channel (scope exactly that world, priority 5) keeps world chat inside the current
+  world, and `global` (priority 1) stays available; players switch with `/channel <name>`. Whisper
+  (`/msg`, `/r`), `/ignore`, `/broadcast`, mentions, `/rules`, helpop and French join/leave text
+  remain. StringsModeration enables cooldown (`3s`), repetition blocking, URL blocking with a
+  small whitelist and banned-word filtering on proximity/world/global; bypass nodes are not
+  granted. No resource pack or emoji pack is forced (`resource-pack: false`). Death messages stay
+  Minecraft's translatable keys (`custom: false`) rather than fixed English plugin text.
+- **Ruling — `/tc` and town chat.** The `playful-wolf` conversation assumed Towny core ships
+  `/tc` and `/nc`; pinned Towny 0.103.3.1 has no chat command in `plugin.yml` or source (TownyChat
+  is a separate addon). The branch therefore leaves `/tc` to Donut Team for party chat, installs
+  no TownyChat, and records the gap: real town/nation chat later means adding TownyChat with its
+  `Channels.yml` commands remapped to `/tchat` and `/nchat` so it cannot collide with Donut Team.
+  Cost if wrong: players who expected town chat do not get it in this baseline and a follow-up
+  plugin/config change is needed.
+- All three jars are pinned by exact URL in `env.PLUGINS` (now seventeen plugins), with managed
+  French configs in the chart ConfigMap and contract tests for pins, features, channels,
+  moderation, French text, no voice plugin and no forced resource pack.
+
 ## Approaches considered
 
 1. **Single Paper with Multiverse and Towny (chosen).** One JVM, one claim, one plugin set.

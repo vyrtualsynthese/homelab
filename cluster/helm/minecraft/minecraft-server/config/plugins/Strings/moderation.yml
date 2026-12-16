@@ -1,0 +1,18 @@
+# StringsModeration 1.8.0 : cooldown, liens et mots interdits.
+# Les canaux proximity/monde/global activent cooldown, block-urls et
+# filter-profanity dans channels.yml ; les joueurs contournent avec les
+# permissions strings.chat.bypasscooldown / strings.chat.filterbypass.
+cooldown-time: 3s
+forbid-repetition: true
+ignore-spaces: true
+repetition-cooldown: 5m
+url-whitelist:
+  - "minecraft.net"
+  - "apple.com"
+  - "wiicart.net"
+banned-words:
+  - "%mzungu@yupo$3sfe"
+fuzzy: true
+max-percentage: 0.2
+asterisks: true
+filter-signs: true

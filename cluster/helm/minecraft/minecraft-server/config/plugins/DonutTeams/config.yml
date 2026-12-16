@@ -1,0 +1,90 @@
+# Donut Teams 2.0.2 — configuration minimale du serveur (équipes, invitations,
+# chat d'équipe, dégâts entre équipiers). Les niveaux, la banque, le coffre
+# d'équipe, les alliés/ennemis, les statistiques et le chat d'alliance sont
+# désactivés ; les maisons d'équipe sont retirées des rôles et refusées par
+# LuckPerms (sauf admin). Le plugin complète les clés absentes avec ses défauts.
+config-version: 2
+storage:
+  type: SQLITE
+  sqlite:
+    file: teams.db
+teams:
+  name-min: 3
+  name-max: 16
+  tag-min: 2
+  tag-max: 6
+  blocked-names: [admin, staff, owner, moderator, server, console, moderateur, serveur]
+  create-cost: 0
+  default-open: false
+  max-members-cap: 50
+  invite-expire-seconds: 300
+  request-expire-seconds: 300
+  disabled-home-worlds: []
+roles:
+  officer:
+    permissions: [INVITE, KICK, SPEAK, PVP, SETTINGS]
+  member:
+    permissions: [SPEAK]
+levels:
+  enabled: false
+homes:
+  warmup-seconds: 3
+  cancel-on-move: true
+  cancel-on-damage: true
+  cooldown-seconds: 0
+  title: true
+  particles: true
+chat:
+  enabled: true
+  ally-chat: false
+  quick-prefix: ""
+  ally-quick-prefix: ""
+  log-to-console: true
+pvp:
+  default-friendly-fire: false
+  default-ally-friendly-fire: false
+relations:
+  allies: false
+  enemies: false
+  max-allies: 0
+  request-expire-seconds: 300
+bank:
+  enabled: false
+  max-balance: 0
+  history-size: 0
+chest:
+  enabled: false
+  autosave-seconds: 60
+stats:
+  enabled: false
+leaderboard:
+  refresh-seconds: 30
+  board-refresh-seconds: 30
+  board-rows: 10
+  board-scale: 1.5
+notifications:
+  member-online: false
+  member-offline: false
+  motd-on-join: false
+menus:
+  dialogs: true
+  click-cooldown-ms: 150
+sounds:
+  menu-click: ""
+  team-created: ""
+  team-joined: ""
+  team-disbanded: ""
+  invite-received: ""
+  notify: ""
+  chat: ""
+  home-tick: ""
+  home-teleport: ""
+  level-up: ""
+  bank: ""
+  chest-open: ""
+  chest-close: ""
+  error: ""
+update-check:
+  enabled: false
+metrics:
+  enabled: false

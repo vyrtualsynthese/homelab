@@ -51,6 +51,7 @@ and that rule is not applied.
 | Deployment | `<fullname>` (init `config-copy`, the server, and the `-monitor` sidecar) |
 | ConfigMap | `<fullname>-config`, the managed `config/` tree |
 | Service | `<fullname>`, ClusterIP, port `25565` |
+| Service (RCON) | `<fullname>-rcon`, LAN-only NodePort `30575` → `25575` |
 | ServiceAccount | `<fullname>`, token not mounted |
 | PersistentVolumeClaim | `<fullname>-data`, `local-path`, `20Gi` |
 | IngressRouteTCP | `<fullname>-public`, entryPoint `mc` |
@@ -78,6 +79,96 @@ no floating tag) and was checked against Paper 26.2 on 2026-12-16:
 | WorldEdit | 7.4.6 | WorldGuard dependency |
 | WorldGuard | 7.0.19 | farm-world `blocked-cmds` filter for `/mb register` |
 | Ore-Control | 2026.08.23 | disables all ores in the nine lobby worlds only |
+| Donut Teams | 2.0.2 | party invitations, team chat (`/tc`), friendly-fire toggle |
+| Strings | 1.8.0 | proximity-default French chat, world channels, whisper, broadcast, ignore |
+| StringsModeration | 1.8.0 | chat cooldown, link filter and banned-word filter |
+
+**Party and text chat (merged from the playful-wolf session).** Donut Teams 2.0.2
+is stripped to the party basics: `levels.enabled`, `bank.enabled`,
+`chest.enabled`, `relations.allies`, `relations.enemies`, `stats.enabled`,
+`chat.ally-chat`, `update-check.enabled`, `metrics.enabled` and notifications
+are all false; sounds are empty; officer/member roles drop homes, bank, chest
+and diplomacy. Homes have no switch in Donut Team, so `HOME`/`SETHOME` are
+removed from the roles and LuckPerms denies `donutteams.home` for
+`viewer`/`vip`/`friend` (admin keeps it for administration). Leaderboards have
+no off switch; no admin board is created. French `messages.yml` and
+`menus.yml` are delivered under `config/plugins/DonutTeams/`; disabled feature
+messages are empty so no English default is sent. Donut Team registers `/tc`
+(team chat) for the party; the Towny core jar in this stack does **not** ship a
+town/nation chat command — that is the separate TownyChat addon, which is not
+installed. If town/nation chat is wanted later, add TownyChat and remap its
+`commands` list away from `/tc` (`/tchat`, `/nchat`) rather than colliding with
+Donut Team.
+
+Strings 1.8.0 uses French `config.yml`, `messages.yml`, `channels.yml`,
+`moderation.yml`, `death-messages.yml`, `broadcasts.yml` and
+`emojis/emoji-config.yml`. Proximity (3D, 100 blocks, same world) is the
+default channel (priority 10, all twelve playable worlds). One `monde_<id>`
+world channel per world (priority 5, scope exactly that world, so messages stay
+in the current world) and `global` (priority 1) remain selectable with
+`/channel <name>`. Whisper `/msg`, `/r`, `/ignore`, `/broadcast`, mentions,
+`/rules` and helpop stay available; custom join/leave text is French, MOTD is
+off because the guide datapack welcomes players, and no resource pack or emoji
+pack is forced (`resource-pack: false`, `replacement` only for text). Strings
+Moderation enables a 3-second cooldown, repetition block, URL block with a
+small whitelist and banned-word filtering on proximity/world/global; bypass
+permissions are not granted. The plugin template leaves some disabled-feature
+strings empty rather than English. Voice proximity (Simple Voice Chat) is
+explicitly **not installed**: it requires every player to install a client mod
+and a UDP port, so text chat covers voice-free play; voice needs a recorded
+operator waiver and its own change.
+
+**No client mod is required.** The server is vanilla-playable; optional
+client-side mods for ease of use and accessibility are accepted. A required
+client mod/modpack (including Simple Voice Chat) needs an explicit recorded
+operator waiver before adoption.
+
+## Agent command access: Paper RCON
+
+Paper's built-in RCON runs on port `25575` and is published by the separate
+Service `<fullname>-rcon` as NodePort `30575` on the cluster nodes, for LAN/VPN
+use only. The game Service stays `ClusterIP`, RCON is not behind Traefik and
+the Livebox must never forward `30575` or `25575`. RCON is plaintext and grants
+full console authority, so treat `MINECRAFT_RCON_PASSWORD` like an admin
+password.
+
+The chart renders no Secret and no literal password. Before the pod starts,
+create the existing Secret `minecraft-rcon` in namespace `minecraft` with key
+`password` (a long random value; keep the same value in the operator's secret
+store and `~/.config/secrets/homelab.env` as `MINECRAFT_RCON_PASSWORD`):
+
+```bash
+kubectl -n minecraft create secret generic minecraft-rcon \
+  --from-literal=password="$(openssl rand -hex 32)"
+```
+
+A missing Secret or key stops the pod at `CreateContainerConfigError`. The
+Deployment maps `ENABLE_RCON=TRUE`, `RCON_PORT=25575`,
+`BROADCAST_RCON_TO_OPS=FALSE` and `RCON_PASSWORD` from
+`secretKeyRef: {name: minecraft-rcon, key: password}`; it never prints the
+value. Rotate by updating the Secret, the secret store and `homelab.env`, then
+restarting the pod (the server saves on SIGTERM). The helper reads connection
+settings only from the environment:
+
+```bash
+export MINECRAFT_RCON_HOST=192.168.1.46      # default: streaming node
+export MINECRAFT_RCON_PORT=30575             # default: LAN NodePort
+export MINECRAFT_RCON_PASSWORD=...           # required; never an argument
+python3 hack/minecraft_ops.py rcon "list"
+python3 hack/minecraft_ops.py rcon "/say Bonjour"
+python3 hack/minecraft_ops.py bootstrap --dry-run
+python3 hack/minecraft_ops.py bootstrap
+```
+
+`rcon` sends one command (leading slash optional) and prints Paper's reply.
+`bootstrap --dry-run` prints the ordered worlds → Towny worlds → LuckPerms
+groups → LuckPerms permissions sequence without credentials; `bootstrap` sends
+the same sequence over one RCON connection, creating the role groups before
+their permissions. The player-run lists (`farm-spawn.txt`, `docs-signs.txt`)
+are excluded from the RCON helper because Towny's NPC-mayor town needs a
+player sender and a vanilla `/setblock` executes in the sender's current
+Multiverse world. An agent can still run RCON commands directly, and the
+operator runs the two player lists in game.
 
 **Lobby stripping (per-world where possible).** All nine lobby worlds
 (`friends`, `community`, `vip` and their `_nether`/`_the_end`) are created with
@@ -278,10 +369,37 @@ false`, `readOnlyRootFilesystem: true` and the runtime seccomp profile. The
 server container still mounts only the world claim at `/data`.
 
 The files under `config/` carry the managed Multiverse-Core primary-world
-config, the managed plugin configs, the per-world Ore-Control lobby configs,
-the GravesX config and French locale, and the minimal `lobby-strip` datapack.
-No placeholder config remains. The complete baseline rules are on
+config, the managed plugin configs (Towny, Multiverse links/groups, MailboxGUI,
+SpawnProtection, GravesX, NoCure, Donut Teams, Strings and StringsModeration),
+the per-world Ore-Control lobby configs, and the two managed datapacks:
+`lobby-strip` (no dungeon feature) and `guide` (French `/trigger aide` chat
+pages). No placeholder config remains. The complete baseline rules are on
 [`docs/how-it-works/minecraft.md`](../../../../docs/how-it-works/minecraft.md).
+
+**Generated map and guide source.** `automation/map.yml` is the single source
+of truth for the world set, season (`farm_s<season>`), aliases, role access
+and borders; `automation/guide.yml` owns the French chat pages and optional sign
+locations. One renderer rewrites every dependent file:
+
+```bash
+python3 hack/minecraft_automation.py render
+python3 hack/minecraft_automation.py check   # fails if generated files drift
+uv run --with-requirements hack/tests/requirements.txt python -m pytest -q hack/tests/test_minecraft_automation.py
+```
+
+Generated outputs are `bootstrap/worlds.txt`, `towny-worlds.txt`,
+`luckperms.txt`, `farm-spawn.txt`, `docs-signs.txt`,
+`config/plugins/Multiverse-Inventories/groups.yml`,
+`Multiverse-NetherPortals/links.yml`, `MailboxGUI/config.yml`,
+`GravesX/config/grave.yml`, `Strings/channels.yml`, the whole lobby
+Ore-Control `configs/` tree, and `config/datapacks/guide/`. A new season is a
+one-line `season` bump plus `render`: worlds, links, permissions, inventory
+groups, MailboxGUI whitelist, GravesX world filter, Strings world channels and
+the farm spawn town text follow. `check` is part of the test suite.
+
+The `config-copy` init container copies every directory under `datapacks/`
+(`lobby-strip`, `guide`) into `/data/world/datapacks/<name>` on every pod start
+(idempotently), never per world.
 
 The `config-copy` init container is idempotent: it overwrites every managed
 file (including `plugins/Multiverse-Core/config.yml` and
@@ -290,43 +408,46 @@ files or plugin databases. `/data/world` is the primary save and the global
 datapack host, and its game world `world` is non-playable; never grant access
 to it or teleport a player there.
 
-## Bootstrap commands (operator-run, never auto-executed)
+## Bootstrap commands (generated, agent-run over RCON or player-run in game)
 
-The four files under `bootstrap/` are command lists, not init jobs; the chart
-never runs them.
+The files under `bootstrap/` are generated command lists, never chart init
+jobs. Re-render after editing `automation/map.yml` or `automation/guide.yml`.
 
-- `bootstrap/worlds.txt` — run once from the server console after the first
-  start has generated the plugin configs, and **before adding any account to
-  the whitelist or letting anyone join** (until `community` exists, first
-  spawn cannot resolve and a new player would stay in `world`). It re-asserts
-  the managed Multiverse-Core config (`enforce-access true`,
-  `first-spawn-override true`, `first-spawn-location community`), locks down
-  the non-playable primary world `world` (French alias, PvP/hunger off,
-  respawn `community`, `keep_inventory true`), creates the twelve playable
-  worlds (nine lobby worlds with `--no-structures`, three farm worlds), the
-  French display aliases, per-base respawn worlds, Nether/End links, initial
-  world borders, per-world `keep_inventory`, and the WorldGuard `blocked-cmds`
-  filter on the three `farm_s1*` worlds. Re-running a create on an existing
-  world reports an error and changes nothing. Verify links with `/mvnp list`
-  and the primary-world settings with `/mv config enforce-access`,
-  `/mv config first-spawn-override` and `/mv config first-spawn-location`.
-- `bootstrap/towny-worlds.txt` — run once on the console after Multiverse has
-  created the worlds: enables Towny and claims per world, disables war, enables
-  `revertunclaim`, sets PvP off in the nine lobby worlds and on in `farm_s1*`.
-- `bootstrap/luckperms.txt` — create the `viewer`, `vip`, `friend` and `admin`
-  groups first, then run the list; it grants lobby/farm access, explicitly
-  denies `multiverse.access.world` for all four roles and `default`, grants
-  `towny.wild.*` per world, the one-way mailbox permissions and denies grave
-  teleport. Assign each whitelisted player exactly one role group, never leave
-  them in `default`, and never grant `multiverse.access.world` or
-  `multiverse.access.*` to a player.
-- `bootstrap/farm-spawn.txt` — run as an in-game admin player (not the console)
-  standing at `farm_s1` spawn: creates the NPC-mayor town `spawn_ferme`, claims
-  the spawn buffer and locks its plot flags. Verify with `/plot perm` and
-  `/town spawn_ferme`.
+- `bootstrap/worlds.txt`, `bootstrap/towny-worlds.txt` and
+  `bootstrap/luckperms.txt` are RCON-safe: run them in order with
+  `python3 hack/minecraft_ops.py bootstrap` after the first start has generated
+  the plugin configs, and **before adding any account to the whitelist or
+  letting anyone join** (until `community` exists, first spawn cannot resolve
+  and a new player would stay in `world`). The helper sends worlds, Towny
+  worlds, `lp creategroup` for every role, then the LuckPerms permissions.
+  Re-running a create on an existing world reports an error and changes
+  nothing; the other lines converge. It re-asserts the managed Multiverse-Core
+  config (`enforce-access true`, `first-spawn-override true`,
+  `first-spawn-location community`), locks down the non-playable primary world
+  `world`, creates the twelve playable worlds (nine lobby worlds with
+  `--no-structures`, three farm worlds), the French aliases, respawn worlds,
+  Nether/End links, initial borders, the WorldGuard `blocked-cmds` filter on the
+  farm worlds and per-world `keep_inventory`; enables Towny/claims and sets PvP
+  per world; and applies all role permissions (access, `towny.wild.*`, one-way
+  mailbox, plot PvP toggle, Donut Team home denial, `multiverse.access.world`
+  deny for every role and `default`). Assign each whitelisted player exactly
+  one role group, never leave them in `default`, and never grant
+  `multiverse.access.world` or `multiverse.access.*` to a player.
+- `bootstrap/farm-spawn.txt` is **player-run**: an in-game admin stands at
+  `farm_s1` spawn and runs it (Towny's NPC-mayor town needs a player sender),
+  creating the `spawn_ferme` claim and locking its plot flags. Verify with
+  `/plot perm` and `/town spawn_ferme`.
+- `bootstrap/docs-signs.txt` is **player-run**: after choosing the safe sign
+  spot at spawn, set its coordinates in `automation/guide.yml` under `signs`,
+  run `render`, then an in-game admin runs each generated `/setblock` block in
+  the named overworld. A vanilla `/setblock` runs in the sender's Multiverse
+  world, which is why this list is not sent over RCON; the chat guide itself
+  (`/trigger aide` and first-join welcome) is delivered automatically by the
+  `guide` datapack in the ConfigMap.
 
-Every new season world (`farm_sN`, `farm_sN_nether`, `farm_sN_the_end`) needs
-the same create/link/border/WorldGuard/Towny-world lines with its new name.
+Changing `season` in `automation/map.yml` and running `render` regenerates
+every season-dependent file and command list; the `check` test keeps the
+checked-in output honest.
 
 ## Beta whitelist and online mode
 
@@ -375,8 +496,8 @@ opens; no environment value may disable either setting.
   paths. Adding it while the claim is `Pending` breaks `prepare.py` and the
   nightly `nodes-streaming` job.
 - **Known fact — ConfigMap size (measured 2026-12-16):** the rendered
-  `minecraft-server-config` ConfigMap holds 385 keys and 185,736 bytes of
-  key+value data (204,065 bytes as rendered YAML; max key length 96). That is
+  `minecraft-server-config` ConfigMap holds 409 keys and 255,411 bytes of
+  key+value data (max key length 96). That is
   well under Kubernetes' 1 MiB ConfigMap limit, and
   `hack/tests/test_minecraft_chart.py` enforces a 700,000-byte ceiling; split
   the tree before it crosses that ceiling.
@@ -386,7 +507,7 @@ opens; no environment value may disable either setting.
   `info` and Loki receives it unfiltered. Recorded here rather than hidden.
 - The heap (`MAX_MEMORY: 6G`), the memory reservation and the Meowice JVM flags are
   **unmeasured**. The server has not run since the Longhorn failure.
-- The fourteen plugin URLs are pinned by hand. Renovate does not follow them.
+- The seventeen plugin URLs are pinned by hand. Renovate does not follow them.
 - The managed config files under `config/` are complete, but SpawnProtection
   1.5 hardcodes some English player strings and GravesX has no keep-equipment
   on respawn; both gaps are recorded above and for the Task 7 beta check.
@@ -403,7 +524,10 @@ runs the `develop` chart (no `minecraft-server-config` ConfigMap, no pod,
 `minecraft-server-data` Pending, Deployment at `replicaCount: 0`). The operator
 runs this sequence from an admin session:
 
-1. **Start the beta in a temporary branch.** Set `replicaCount: 1` in
+1. **Create the RCON Secret and start the beta in a temporary branch.**
+   Create `minecraft-rcon` in namespace `minecraft` with key `password` and
+   export `MINECRAFT_RCON_PASSWORD` as described under [Agent command access:
+   Paper RCON](#agent-command-access-paper-rcon). Then set `replicaCount: 1` in
    `values.yaml` on a temporary beta branch/PR merged to `develop` (or apply it
    through the operator's approved path). Keep `replicaCount: 0` on the feature
    branch itself. If any step below fails, set it back to `0`.
@@ -414,23 +538,26 @@ runs this sequence from an admin session:
    `CreateContainerConfigError`. The `WaitForFirstConsumer` claim binds on the
    first pod that mounts it on `streaming`; confirm PV/PVC are Bound, no volume
    is `Terminating`, and `/mnt/ssd0` holds the claim directory.
-3. **Run the four bootstrap lists in order before any player joins**
-   (never auto-executed): `bootstrap/worlds.txt` from the console **before
-   adding any account to the whitelist or letting anyone join** — it re-asserts
-   the managed Multiverse config (`enforce-access true`, `first-spawn-override
-   true`, `first-spawn-location community`), locks down the non-playable
-   primary world `world`, creates the twelve playable worlds, aliases,
-   respawns, links, borders, `keep_inventory` and WorldGuard farm filters.
-   Until `community` exists, first spawn cannot resolve and a first join would
-   land in `world`. Then run `bootstrap/towny-worlds.txt` on the console, then
-   create the `viewer`, `vip`, `friend` and `admin` groups and run
-   `bootstrap/luckperms.txt` (assign each whitelisted player exactly one role
-   group, never leave them in `default`), then `bootstrap/farm-spawn.txt` as an
-   in-game admin at `farm_s1` spawn and read `/plot perm` and
-   `/town spawn_ferme` back. Confirm `/mvnp list` shows one linked Nether and
-   End per base, `/mv config enforce-access` shows `true`,
-   `/mv config first-spawn-location` shows `community`, and only then add
-   whitelisted players.
+3. **Apply the generated bootstrap lists in order before any player joins**
+   (never auto-executed): run `python3 hack/minecraft_ops.py bootstrap --dry-run`
+   to inspect the generated worlds → Towny worlds → LuckPerms groups →
+   LuckPerms permissions order, then `python3 hack/minecraft_ops.py bootstrap`
+   **before adding any account to the whitelist or letting anyone join** —
+   worlds re-asserts the managed Multiverse config (`enforce-access true`,
+   `first-spawn-override true`, `first-spawn-location community`), locks down
+   the non-playable primary world `world`, creates the twelve playable worlds,
+   aliases, respawns, links, borders, `keep_inventory` and WorldGuard farm
+   filters. Until `community` exists, first spawn cannot resolve and a first
+   join would land in `world`. The helper then creates the `viewer`, `vip`,
+   `friend` and `admin` groups and applies `bootstrap/luckperms.txt` (assign
+   each whitelisted player exactly one role group, never leave them in
+   `default`), then an in-game admin at `farm_s1` spawn runs
+   `bootstrap/farm-spawn.txt` and reads `/plot perm` and `/town spawn_ferme`
+   back. Sign placement (`bootstrap/docs-signs.txt`) follows once coordinates
+   are set in `automation/guide.yml` and rendered; it is player-run in the named
+   world. Confirm `/mvnp list` shows one linked Nether and End per base,
+   `/mv config enforce-access` shows `true`, `/mv config first-spawn-location`
+   shows `community`, and only then add whitelisted players.
 4. **Run the beta matrix with two test accounts** (a friend and a viewer/VIP)
    on a disposable map:
    - whitelist and primary world: an unlisted account is refused at join; a
@@ -509,7 +636,8 @@ temporary beta boot in step 1 of the checklist uses the same sequence.
 
 1. Only after the beta verification matrix and the card #423 gate (anti-cheat,
    anti-grief, backup and access work) are accepted.
-2. Set `replicaCount: 1` in `values.yaml`.
+2. Create the `minecraft-rcon` Secret (key `password`) and set `replicaCount: 1`
+   in `values.yaml`.
 3. The claim `minecraft-server-data` binds on the first pod that uses it
    (`WaitForFirstConsumer`), so the pod must schedule on `streaming` for the
    claim to exist. There is no old pod to compete with: the previous one has
@@ -518,12 +646,13 @@ temporary beta boot in step 1 of the checklist uses the same sequence.
    the server starts, and the startup probe allows ten minutes. Downloading the
    plugin jars needs egress to github.com, download.luckperms.net and
    cdn.modrinth.com.
-5. Run the four `bootstrap/` command lists in the order under
-   [Bootstrap commands](#bootstrap-commands-operator-run-never-auto-executed)
-   **before adding any player to the whitelist**: worlds and links from the
-   console (including the primary world `world` lockdown and first-spawn to
-   `community`), then Towny worlds, LuckPerms (explicit `multiverse.access.world`
-   deny), and `farm-spawn.txt` as an in-game admin at `farm_s1` spawn.
+5. Run the generated `bootstrap/` command lists in the order under
+   [Bootstrap commands](#bootstrap-commands-generated-agent-run-over-rcon-or-player-run-in-game)
+   **before adding any player to the whitelist**: `python3 hack/minecraft_ops.py
+   bootstrap` for worlds/links, Towny worlds and LuckPerms (including the
+   explicit `multiverse.access.world` deny and role groups), then
+   `farm-spawn.txt` as an in-game admin at `farm_s1` spawn, then
+   `docs-signs.txt` in the named overworld once coordinates are rendered.
 6. Confirm uid 1000 owns what it writes:
    `kubectl -n minecraft exec deploy/minecraft-server -c minecraft-server -- ls -ln /data`
 7. Join from the LAN through the `mc` entryPoint. `OPS` names `vsynthese`; set
