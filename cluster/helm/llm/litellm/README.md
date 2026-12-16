@@ -59,8 +59,9 @@ curl -sG --cacert ~/.config/secrets/kub-local/local-ca.pem \
 
 `files/config.yaml` holds one model group per OpenCode lane. Each group lists its deployments
 with `order`: writers go free twin, Generic Go, CommandCode, metered DeepSeek; the reader lanes
-`review`, `deep` and `audit` are paid-only and go CommandCode, Go, metered; `opus` goes Console
-Opus, CommandCode Opus. There are no `router_settings.fallbacks` or
+`review`, `deep` and `audit` are paid-only and go CommandCode, Go, metered; `opus` is the
+OpenCode Console endpoint alone, the only wallet that serves it on this account. There are no
+`router_settings.fallbacks` or
 `context_window_fallbacks` lists: `order` and `enable_pre_call_checks` replace them, so a prompt
 too large for the 200k free twin skips it before dispatch, and a provider's 429 or quota refusal
 moves to the next order. Every deployment cools down for 60 seconds and the request timeout is

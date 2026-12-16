@@ -58,7 +58,6 @@ EXPECTED_LANES = {
     ],
     "opus": [
         "openai/claude-opus-5-5",
-        "openai/claude-opus-5-5",
     ],
 }
 
@@ -106,15 +105,15 @@ class GatewayConfigTests(unittest.TestCase):
                     expected,
                 )
 
-    def test_opus_keeps_console_first_then_commandcode(self):
-        deployments = self.deployments_by_lane()["opus"]
-        deployments.sort(key=lambda d: d["litellm_params"]["order"])
+    def test_opus_is_served_only_by_the_opencode_console_endpoint(self):
+        (deployment,) = self.deployments_by_lane()["opus"]
         self.assertEqual(
-            [d["litellm_params"]["api_base"] for d in deployments],
-            [
-                "https://opencode.ai/inference/openai/v1",
-                "https://api.commandcode.ai/provider/v1",
-            ],
+            deployment["litellm_params"]["api_base"],
+            "https://opencode.ai/inference/openai/v1",
+        )
+        self.assertEqual(
+            deployment["litellm_params"]["api_key"],
+            "os.environ/OPENCODE_GO_KEY",
         )
 
     def test_free_deployments_cap_their_cooldown(self):
