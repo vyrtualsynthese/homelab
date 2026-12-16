@@ -7,10 +7,13 @@ These tests render the chart with `helm template`, so a broken template fails
 here rather than at ArgoCD sync time.
 """
 
+import json
 import math
 import pathlib
 import re
+import shutil
 import subprocess
+import tempfile
 import unittest
 
 import yaml
@@ -90,8 +93,13 @@ MANAGED_PATHS = (
     "plugins/Multiverse-Inventories/groups.yml",
     "plugins/Multiverse-NetherPortals/links.yml",
     "plugins/GravesX/config/grave.yml",
+    "plugins/NoCure/config.yml",
     "datapacks/lobby-strip/pack.mcmeta",
     "datapacks/lobby-strip/README.md",
+    "datapacks/lobby-strip/data/lobby_strip/worldgen/configured_feature/no_op.json",
+    "datapacks/lobby-strip/data/minecraft/worldgen/structure_set/villages.json",
+    "datapacks/lobby-strip/data/minecraft/worldgen/placed_feature/ore_diamond.json",
+    "datapacks/lobby-strip/data/minecraft/worldgen/biome/plains.json",
 )
 
 
@@ -1054,6 +1062,427 @@ class MinecraftWorldTests(unittest.TestCase):
                 nether_radius(BORDER_B0) if dimension == "nether" else BORDER_B0
             )
             self.assertEqual(diameter, 2 * radius, world)
+
+
+DATAPACK = CHART / "config/datapacks/lobby-strip"
+NOCURE_CONFIG = CHART / "config/plugins/NoCure/config.yml"
+
+VANILLA_STRUCTURE_SETS = {
+    "ancient_cities",
+    "buried_treasures",
+    "desert_pyramids",
+    "end_cities",
+    "igloos",
+    "jungle_temples",
+    "mineshafts",
+    "nether_complexes",
+    "nether_fossils",
+    "ocean_monuments",
+    "ocean_ruins",
+    "pillager_outposts",
+    "ruined_portals",
+    "shipwrecks",
+    "strongholds",
+    "swamp_huts",
+    "trail_ruins",
+    "trial_chambers",
+    "villages",
+    "woodland_mansions",
+}
+
+# Tokens from the brief's forbidden list, plus the actual 26.2 IDs they name
+# (monster_room is the dungeon feature; monument/mansion are the structures
+# inside ocean_monuments/woodland_mansions; zombie_villager is the spawner).
+FORBIDDEN_TOKENS = (
+    "dungeon",
+    "monster_room",
+    "village",
+    "trial_chambers",
+    "mineshaft",
+    "stronghold",
+    "fortress",
+    "bastion",
+    "end_city",
+    "buried_treasure",
+    "shipwreck",
+    "ruined_portal",
+    "desert_pyramid",
+    "jungle_pyramid",
+    "swamp_hut",
+    "igloo",
+    "ocean_monument",
+    "monument",
+    "woodland_mansion",
+    "mansion",
+    "ancient_city",
+    "pillager_outpost",
+    "trail_ruin",
+    "ocean_ruin",
+    "nether_fossil",
+    "zombie_villager",
+)
+
+# Natural stone/dirt/clay/gravel/nether-ground terrain generators kept on
+# purpose in lobby worlds; everything else in the vanilla 26.2 ore_* set is a
+# progression resource and must be neutralised.
+NATURAL_TERRAIN_ALLOWLIST = {
+    "ore_andesite_lower",
+    "ore_andesite_upper",
+    "ore_diorite_lower",
+    "ore_diorite_upper",
+    "ore_granite_lower",
+    "ore_granite_upper",
+    "ore_dirt",
+    "ore_gravel",
+    "ore_clay",
+    "ore_tuff",
+    "ore_blackstone",
+    "ore_gravel_nether",
+    "ore_magma",
+    "ore_soul_sand",
+}
+
+VANILLA_ORE_PLACED_FEATURES = NATURAL_TERRAIN_ALLOWLIST | {
+    "ore_ancient_debris_large",
+    "ore_coal_lower",
+    "ore_coal_upper",
+    "ore_copper",
+    "ore_copper_large",
+    "ore_debris_small",
+    "ore_diamond",
+    "ore_diamond_buried",
+    "ore_diamond_large",
+    "ore_diamond_medium",
+    "ore_emerald",
+    "ore_gold",
+    "ore_gold_deltas",
+    "ore_gold_extra",
+    "ore_gold_lower",
+    "ore_gold_nether",
+    "ore_infested",
+    "ore_iron_middle",
+    "ore_iron_small",
+    "ore_iron_upper",
+    "ore_lapis",
+    "ore_lapis_buried",
+    "ore_quartz_deltas",
+    "ore_quartz_nether",
+    "ore_redstone",
+    "ore_redstone_lower",
+}
+
+# Verified from the 26.2 client jar: biomes whose spawners list includes
+# minecraft:zombie_villager.
+ZOMBIE_VILLAGER_BIOMES = {
+    "badlands",
+    "bamboo_jungle",
+    "beach",
+    "birch_forest",
+    "cherry_grove",
+    "cold_ocean",
+    "dark_forest",
+    "deep_cold_ocean",
+    "deep_frozen_ocean",
+    "deep_lukewarm_ocean",
+    "deep_ocean",
+    "desert",
+    "dripstone_caves",
+    "eroded_badlands",
+    "flower_forest",
+    "forest",
+    "frozen_ocean",
+    "frozen_peaks",
+    "frozen_river",
+    "grove",
+    "ice_spikes",
+    "jagged_peaks",
+    "jungle",
+    "lukewarm_ocean",
+    "lush_caves",
+    "mangrove_swamp",
+    "meadow",
+    "ocean",
+    "old_growth_birch_forest",
+    "old_growth_pine_taiga",
+    "old_growth_spruce_taiga",
+    "pale_garden",
+    "plains",
+    "river",
+    "savanna",
+    "savanna_plateau",
+    "snowy_beach",
+    "snowy_plains",
+    "snowy_slopes",
+    "snowy_taiga",
+    "sparse_jungle",
+    "stony_peaks",
+    "stony_shore",
+    "sulfur_caves",
+    "sunflower_plains",
+    "swamp",
+    "taiga",
+    "warm_ocean",
+    "windswept_forest",
+    "windswept_gravelly_hills",
+    "windswept_hills",
+    "windswept_savanna",
+    "wooded_badlands",
+}
+
+
+def json_strings(node):
+    if isinstance(node, str):
+        yield node
+    elif isinstance(node, dict):
+        for value in node.values():
+            yield from json_strings(value)
+    elif isinstance(node, list):
+        for value in node:
+            yield from json_strings(value)
+
+
+class MinecraftLobbyDatapackTests(unittest.TestCase):
+    def test_lobby_datapack_is_valid_json_and_has_no_loot_structures(self):
+        pack_meta = json.loads(
+            (DATAPACK / "pack.mcmeta").read_text(encoding="utf-8")
+        )
+        pack = pack_meta["pack"]
+        # 26.2 data-pack format, as the built-in packs in the 26.2 client jar
+        # declare it (version.json data_major 107, data_minor 1).
+        self.assertEqual(pack.get("min_format"), [107, 1])
+        self.assertEqual(pack.get("max_format"), 107)
+        self.assertNotIn("placeholder", pack.get("description", "").lower())
+
+        json_files = sorted(DATAPACK.rglob("*.json"))
+        self.assertGreater(len(json_files), 0)
+        for path in json_files:
+            with self.subTest(path=str(path.relative_to(DATAPACK))):
+                data = json.loads(path.read_text(encoding="utf-8"))
+                for value in json_strings(data):
+                    lowered = value.lower()
+                    for token in FORBIDDEN_TOKENS:
+                        self.assertNotIn(
+                            token,
+                            lowered,
+                            f"{path} references forbidden {token!r} via {value!r}",
+                        )
+
+        structure_sets = sorted(
+            (DATAPACK / "data/minecraft/worldgen/structure_set").glob("*.json")
+        )
+        self.assertEqual(
+            {path.stem for path in structure_sets}, VANILLA_STRUCTURE_SETS
+        )
+        for path in structure_sets:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(data["structures"], [], path.name)
+            self.assertIn("placement", data, path.name)
+        # Every village structure set is emptied; the only one in 26.2 is
+        # villages, covering all five village biomes.
+        villages = json.loads(
+            (
+                DATAPACK
+                / "data/minecraft/worldgen/structure_set/villages.json"
+            ).read_text(encoding="utf-8")
+        )
+        self.assertEqual(villages["structures"], [])
+
+    def test_lobby_datapack_is_copied_to_each_lobby_world(self):
+        pod = pod_spec()
+        init = next(c for c in pod["initContainers"] if c["name"] == "config-copy")
+        script = "\n".join([*init.get("command", []), *init.get("args", [])])
+        body = "\n".join(init.get("args", []))
+        self.assertRegex(
+            script,
+            r"(?m)^\s*for\s+world\s+in\s+friends\s+community\s+vip\s*;?\s*do\b",
+        )
+        self.assertNotIn("farm_s1", script)
+        self.assertRegex(script, r"\$world/datapacks/lobby-strip")
+        self.assertRegex(script, r"\$world.*datapacks")
+
+        # Execute the rendered init script against throwaway directories with
+        # roots redirected and chown stubbed out; it must deliver the datapack
+        # to the three lobby worlds only and leave existing world data alone.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            src_root = root / "config-template"
+            dst_root = root / "data"
+            shutil.copytree(CHART / "config", src_root)
+            (dst_root / "farm_s1").mkdir(parents=True)
+            sentinel = dst_root / "farm_s1/level.dat"
+            sentinel.write_text("existing-world", encoding="utf-8")
+            (dst_root / "friends").mkdir(parents=True)
+            (dst_root / "friends/level.dat").write_text(
+                "existing-friends", encoding="utf-8"
+            )
+            rendered = body
+            rendered = rendered.replace(
+                "src_root=/config-template", f"src_root={src_root}"
+            )
+            rendered = rendered.replace("dst_root=/data", f"dst_root={dst_root}")
+            rendered = rendered.replace("chown 1000:1000", ":")
+            subprocess.run(
+                ["sh", "-ec", rendered],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+
+            for world in ("friends", "community", "vip"):
+                pack_dst = dst_root / world / "datapacks/lobby-strip"
+                self.assertEqual(
+                    (pack_dst / "pack.mcmeta").read_text(encoding="utf-8"),
+                    (DATAPACK / "pack.mcmeta").read_text(encoding="utf-8"),
+                )
+                self.assertEqual(
+                    (
+                        pack_dst
+                        / "data/minecraft/worldgen/structure_set/villages.json"
+                    ).read_text(encoding="utf-8"),
+                    (
+                        DATAPACK
+                        / "data/minecraft/worldgen/structure_set/villages.json"
+                    ).read_text(encoding="utf-8"),
+                )
+            self.assertFalse((dst_root / "farm_s1/datapacks").exists())
+            self.assertEqual(sentinel.read_text(encoding="utf-8"), "existing-world")
+            self.assertEqual(
+                (dst_root / "friends/level.dat").read_text(encoding="utf-8"),
+                "existing-friends",
+            )
+            self.assertFalse(
+                (dst_root / "datapacks").exists(),
+                "datapack must not be copied to a global /data/datapacks",
+            )
+            self.assertTrue((dst_root / "plugins/NoCure/config.yml").is_file())
+
+    def test_no_ore_features_remain(self):
+        placed_dir = (
+            DATAPACK / "data/minecraft/worldgen/placed_feature"
+        )
+        overrides = {path.stem: path for path in placed_dir.glob("*.json")}
+        expected_stripped = VANILLA_ORE_PLACED_FEATURES - NATURAL_TERRAIN_ALLOWLIST
+        for name in sorted(expected_stripped):
+            with self.subTest(feature=name):
+                self.assertIn(name, overrides, f"missing override for {name}")
+                data = json.loads(overrides[name].read_text(encoding="utf-8"))
+                self.assertEqual(data["feature"], "lobby_strip:no_op")
+                self.assertEqual(
+                    data["placement"],
+                    [{"type": "minecraft:count", "count": 0}],
+                )
+        for name in sorted(NATURAL_TERRAIN_ALLOWLIST):
+            self.assertNotIn(
+                name, overrides, f"natural terrain feature must stay: {name}"
+            )
+        self.assertTrue(
+            NATURAL_TERRAIN_ALLOWLIST <= VANILLA_ORE_PLACED_FEATURES
+        )
+
+        # No placed/configured feature file in the datapack may reference a
+        # vanilla ore feature ID any more.
+        for path in sorted(placed_dir.glob("*.json")):
+            data = json.loads(path.read_text(encoding="utf-8"))
+            for value in json_strings(data):
+                self.assertNotRegex(
+                    value, r"^minecraft:ore_", f"{path.name} references {value}"
+                )
+        for path in sorted((DATAPACK / "data").rglob("*.json")):
+            if "configured_feature" not in path.parts:
+                continue
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if path.parts[-4] != "lobby_strip":
+                self.fail(f"unexpected configured_feature override: {path}")
+            for value in json_strings(data):
+                self.assertNotRegex(value, r"^minecraft:ore_")
+        no_op = json.loads(
+            (
+                DATAPACK
+                / "data/lobby_strip/worldgen/configured_feature/no_op.json"
+            ).read_text(encoding="utf-8")
+        )
+        self.assertEqual(
+            no_op, {"type": "minecraft:no_op", "config": {}}
+        )
+
+        # Every natural allowlist entry is documented in the README.
+        readme = (DATAPACK / "README.md").read_text(encoding="utf-8").lower()
+        for name in sorted(NATURAL_TERRAIN_ALLOWLIST):
+            self.assertIn(name, readme, f"README omits allowlist item {name}")
+
+    def test_no_villager_shortcut_remains(self):
+        # The pinned villager-block plugin is installed on the server.
+        urls = [
+            url.strip()
+            for url in env_map()["PLUGINS"].split(",")
+            if url.strip()
+        ]
+        self.assertIn(PINNED_PLUGINS["NoCure"][1], urls)
+
+        # NoCure 1.2.1 is global-only and its jar declares exactly these keys:
+        # the config must not invent a world filter or spawn toggle. Its cure
+        # cancellation is unconditional in every world (curing is blocked in
+        # lobby worlds, farm impact documented in the datapack README).
+        config = load_yaml_file(NOCURE_CONFIG)
+        self.assertEqual(set(config), {"notifications"})
+        notifications = config["notifications"]
+        self.assertTrue(
+            set(notifications)
+            <= {
+                "console",
+                "operators",
+                "discordsrv",
+                "discordsrv-channel",
+                "cooldown-seconds",
+            },
+            "NoCure 1.2.1 has no other config keys",
+        )
+        self.assertIs(notifications["console"], True)
+        # 1.2.1 hardcodes an English notification line; keep it out of player
+        # chat, console logging stays on.
+        self.assertIs(notifications["operators"], False)
+        self.assertIs(notifications["discordsrv"], False)
+        self.assertIsInstance(notifications["cooldown-seconds"], int)
+
+        # Datapack removes the zombie-villager spawn path in every biome that
+        # spawns it in vanilla 26.2.
+        biomes = sorted(
+            (DATAPACK / "data/minecraft/worldgen/biome").glob("*.json")
+        )
+        overridden = {path.stem for path in biomes}
+        self.assertTrue(
+            ZOMBIE_VILLAGER_BIOMES <= overridden,
+            "missing biome overrides: "
+            + repr(sorted(ZOMBIE_VILLAGER_BIOMES - overridden)),
+        )
+        for path in biomes:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            for category, entries in data.get("spawners", {}).items():
+                self.assertIsInstance(entries, list, path.name)
+                for entry in entries:
+                    self.assertNotEqual(
+                        entry.get("type"),
+                        "minecraft:zombie_villager",
+                        f"{path.name} still spawns zombie_villager in {category}",
+                    )
+
+        # The datapack removes every village structure set (all structure sets
+        # are emptied in test_lobby_datapack_is_valid_json... and checked here
+        # for the villager path explicitly).
+        structure_sets = {
+            path.stem: json.loads(path.read_text(encoding="utf-8"))
+            for path in (
+                DATAPACK / "data/minecraft/worldgen/structure_set"
+            ).glob("*.json")
+        }
+        self.assertIn("villages", structure_sets)
+        for name, data in structure_sets.items():
+            self.assertEqual(data["structures"], [], name)
+
+        # Global-only NoCure and its farm impact are recorded in the README.
+        readme = (DATAPACK / "README.md").read_text(encoding="utf-8")
+        for token in ("NoCure", "farm_s1", "guérison", "zombie_villager"):
+            self.assertIn(token, readme)
 
 
 if __name__ == "__main__":
