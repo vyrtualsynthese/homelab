@@ -121,27 +121,30 @@
 - [ ] **Step 4: Run tests; expect PASS.**
 - [ ] **Step 5: Commit** `🚀 feat(minecraft): add lobby and farm worlds, one-way mail and borders`.
 
-### Task 4: Lobby worldgen stripping datapack
+### Task 4: Lobby worldgen stripping (per-world structures/ores, global dungeon feature)
 
 **Files:**
-- Create: `cluster/helm/minecraft/minecraft-server/config/datapacks/lobby-strip/pack.mcmeta`
-- Create: `cluster/helm/minecraft/minecraft-server/config/datapacks/lobby-strip/data/minecraft/worldgen/...` (structure sets, configured features, placed features as required for 26.2)
-- Modify: `cluster/helm/minecraft/minecraft-server/templates/deployment.yaml` (init copy of datapack into lobby world folders before first generation)
-- Test: `hack/tests/test_minecraft_chart.py`
+- Replace: `cluster/helm/minecraft/minecraft-server/config/datapacks/lobby-strip/` with a small global feature pack disabling only the `monster_room` dungeon feature (pack.mcmeta + minimal JSON + README listing the accepted farm cost and reset requirement)
+- Create/modify: Ore Control plugin config under `config/plugins/Ore-Control/...` (from the verified pinned jar; disable ores in lobby worlds only)
+- Modify: `values.yaml` (pin Ore Control 26.2-compatible release), `bootstrap/worlds.txt` (add `--no-structures` to all 9 lobby world creates; never farm), `files/config-copy.sh` (copy global feature pack to the primary `/data/world/datapacks/`, not per-lobby-world), and `config/plugins/NoCure/...` as needed
+- Modify: `hack/tests/test_minecraft_chart.py`
 
 **Interfaces:**
-- The datapack overrides/empties all loot-bearing structures and resource features for lobby dimensions: ores, chests, spawners, villages, trial chambers, dungeons, mineshafts, strongholds, fortresses, bastions, end cities and zombie-villager spawning/curing sources; it leaves normal terrain, trees, stone, dirt and sand. The exact 26.2 JSON IDs are listed in `config/datapacks/lobby-strip/README.md` (or in the task commit message), not invented in this plan.
-- The init script copies `lobby-strip` into each lobby world's `datapacks/` folder before first boot; a world already generated without it must be reset and rescanned.
+- **Structures:** all 9 lobby worlds (`friends`, `community`, `vip` × ``, `_nether`, `_the_end`) are created with Multiverse `--no-structures`; farm worlds (`farm_s1*`) keep structures. This removes villages, trial chambers, mineshafts, strongholds, fortresses, bastions, end cities and all loot-bearing structures in lobby only.
+- **Ores:** Ore Control 26.2 release disables all ore generation in every lobby world only; farm worlds keep default ores. Its config is based on the pinned jar's generated schema and tested for lobby-only scope.
+- **Dungeons:** one small global 26.2 data pack overrides the `monster_room` configured/placed feature to no-op and is copied to the primary server world `/data/world/datapacks/lobby-strip` before first boot; it applies server-wide (accepted cost: farm loses dungeon spawners/chests; natural villages/mineshafts/fortresses/bastions/trial chambers/ancient cities/end cities remain in farm). Data packs are loaded from the primary save, not per Multiverse world; never copy it to per-lobby-world folders.
+- **Villagers:** pinned NoCure 1.2.1 blocks zombie-villager curing globally (recorded limitation); lobby has no villages from `--no-structures`. The data pack does not need to remove zombie-villager spawn if curing is blocked; test NoCure config and lobby structures.
+- Any already-generated lobby world must be reset and rescanned; old chunks keep what they generated.
 
 - [ ] **Step 1: Add failing tests**:
-  - `test_lobby_datapack_is_valid_json_and_has_no_loot_structures`: parse every `.json` under the datapack; assert valid JSON and assert no structure set or feature file references the forbidden lists (dungeon, village, trial_chambers, mineshaft, stronghold, fortress, bastion, end_city, buried_treasure, shipwreck, ruined_portal, desert_pyramid, jungle_pyramid, swamp_hut, igloo, ocean_monument, woodland_mansion, ancient_city).
-  - `test_lobby_datapack_is_copied_to_each_lobby_world`: assert the init config-copy command loops over `friends`, `community`, `vip` and copies `lobby-strip` into `/data/<world>/datapacks/`, not into `farm_s1`.
-  - `test_no_ore_features_remain`: assert every `placed_feature`/`configured_feature` referencing vanilla ore IDs is overridden or absent from the datapack's enabled feature set; keep a documented allowlist for natural stone/dirt/sand/wood features.
-  - `test_no_villager_shortcut_remains`: assert the pinned villager-block plugin/config prevents zombie-villager spawning or curing (or the datapack removes both spawn and cure paths), and the datapack removes every village structure set.
+  - `test_lobby_worlds_created_without_structures`: parse `bootstrap/worlds.txt`; assert `/mv create <lobby world> ... --no-structures` for all 9 lobby worlds and no `--no-structures` for `farm_s1*`.
+  - `test_ore_control_disables_lobby_ores_only`: assert Ore Control is pinned in `env.PLUGINS` to a verified 26.2 release, its config disables every vanilla ore in the 9 lobby worlds, leaves farm worlds at default enabled, and no economy or client asset is involved.
+  - `test_global_dungeon_datapack_is_minimal_and_copied_once`: parse `config/datapacks/lobby-strip`; assert valid `pack.mcmeta` 26.2 format and valid JSON that overrides `monster_room` to no-op; assert the init script copies it to `/data/world/datapacks/lobby-strip` and not to per-world folders or farm only. The old full biome/structure datapack overrides are removed.
+  - `test_no_villager_shortcut_remains`: assert pinned NoCure 1.2.1 config blocks zombie-villager curing and `bootstrap/worlds.txt` removes villages from lobby via `--no-structures`; record the farm curing limitation.
 - [ ] **Step 2: Run tests; expect FAIL.**
-- [ ] **Step 3: Write the datapack against the 26.2 data-pack format.** Include `pack.mcmeta` with the 26.2 pack format and the minimal worldgen overrides that remove the listed features/structures; configure the pinned villager-block plugin (chosen in Task 1) for zombie-villager spawn/cure removal in lobby worlds; do not add client-side assets. Add a short README naming the blocked structures/features, the villager-block setting and the reset requirement for old chunks.
-- [ ] **Step 4: Copy into all three lobby worlds in the init script; run tests; expect PASS.**
-- [ ] **Step 5: Commit** `🚀 feat(minecraft): strip progression shortcuts from lobby worldgen`.
+- [ ] **Step 3: Implement the hybrid stripping.** Pin Ore Control (verified 26.2, exact release URL; inspect its jar for config/commands and world-scoped disable-all-ores setup); add `--no-structures` to the 9 lobby `/mv create` lines; replace the big datapack tree with the minimal `monster_room` no-op pack; update the init copy for `/data/world/datapacks/lobby-strip`; update NoCure docs; keep tests and READMEs honest about the farm dungeon/curing sacrifices.
+- [ ] **Step 4: Run tests; expect PASS.**
+- [ ] **Step 5: Commit** `🐛 fix(minecraft): strip lobby progression per world without global stripping` (or `🚀` feature commit; update README/report).
 
 ### Task 5: Death, grave, spawn protection and claim safety
 
