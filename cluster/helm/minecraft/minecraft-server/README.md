@@ -51,8 +51,9 @@ the gate (`ONLINE_MODE: "TRUE"`, `ENABLE_WHITELIST: "TRUE"`,
 `ENFORCE_WHITELIST: "TRUE"`, query off), supported by Paper's `packet-limiter`
 (card #418), the `minecraft` NetworkPolicy and the CrowdSec firewall bouncer on
 `streaming`, which drops banned addresses on forwarded ports but does not inspect
-Minecraft traffic. RCON is a LAN-only NodePort (`30575`), never forwarded by the
-router and never behind Traefik. There is no proxy or tunnel (no Velocity). See
+Minecraft traffic. RCON is a cluster-only ClusterIP Service (`25575`), never a
+NodePort (`30575` is gone, card #1701), never forwarded by the router and never
+behind Traefik. There is no proxy or tunnel (no Velocity). See
 [the exposure runbook](../../../../docs/runbooks/minecraft-exposure.md).
 
 ## What it renders
@@ -74,27 +75,28 @@ Nothing here is exposed over HTTP.
 Every plugin is pinned to an exact release URL in `env.PLUGINS` (no `latest`,
 no floating tag) and was checked against Paper 26.2 on 2026-12-16:
 
-| Plugin | Release | Role |
-|---|---|---|
-| Multiverse-Core | 5.8.3 | per-world maps and access |
-| Multiverse-Portals | 5.3.0 | portal destinations |
-| Multiverse-NetherPortals | 5.1.0 | Nether/End links |
-| Multiverse-Inventories | 5.3.7 | separate lobby/farm inventories |
-| LuckPerms | 5.5.96 | groups and world contexts |
-| Towny | 0.103.3.1 | claims, plots, tiers, slow revert |
-| Prism | 4.5 (paper) | block/container logging and rollback |
-| SpawnProtection | 1.5 | PvP-only respawn protection |
-| MailboxGUI | 6.1.0 | one-way farm→lobby packages |
-| GravesX | 2026.4.9.3 | owner-only farm graves |
-| NoCure | 1.2.1 | blocks zombie-villager curing in the lobby |
-| WorldEdit | 7.4.6 | WorldGuard dependency |
-| WorldGuard | 7.0.19 | farm-world `blocked-cmds` filter for `/mb register` |
-| Ore-Control | 2026.08.23 | disables all ores in the nine lobby worlds only |
-| Donut Teams | 2.0.2 | party invitations, team chat (`/tc`), friendly-fire toggle |
-| Strings | 1.8.0 | proximity-default French chat, world channels, whisper, broadcast, ignore |
-| StringsModeration | 1.8.0 | chat cooldown, link filter and banned-word filter |
-| TownyChat | 0.122 | town/nation chat (`/vchat`, `/nchat`) with remapped commands |
-| LibertyBans | 1.1.4 | ban, mute, warn, kick, history and undo with French messages |
+| Plugin | Release | Role | Source (pinned URL) | SHA-256 |
+|---|---|---|---|---|
+| Multiverse-Core | 5.8.3 | per-world maps and access | [GitHub](https://github.com/Multiverse/Multiverse-Core/releases/download/5.8.3/multiverse-core-5.8.3.jar) | `7d573bcf796960f9d389a5e686a427e59205d199d817c95a80590f144751efa2` |
+| Multiverse-Portals | 5.3.0 | portal destinations | [GitHub](https://github.com/Multiverse/Multiverse-Portals/releases/download/5.3.0/multiverse-portals-5.3.0.jar) | `345f0f296bb54e1fd98494260f93fb1ab97ba92f8ad7f6bfba129ea90021ea8d` |
+| Multiverse-NetherPortals | 5.1.0 | Nether/End links | [GitHub](https://github.com/Multiverse/Multiverse-NetherPortals/releases/download/5.1.0/multiverse-netherportals-5.1.0.jar) | `a4b3750970b5b710aa942baaff07a8fcef56802cf286b9dcda7e69dd904492cc` |
+| Multiverse-Inventories | 5.3.7 | separate lobby/farm inventories | [GitHub](https://github.com/Multiverse/Multiverse-Inventories/releases/download/5.3.7/multiverse-inventories-5.3.7.jar) | `6e0c19a4bca45f8da1a231a3df0b8a9154708ea55d6fc0d8f4a2e3053b4d5a9f` |
+| LuckPerms | 5.5.96 | groups and world contexts | [LuckPerms](https://download.luckperms.net/1683/bukkit/loader/LuckPerms-Bukkit-5.5.96.jar) | `7434ccd9e69dd8443f6c8ff1411f54c869058ec6d049cfcec856589c57f6e0cc` |
+| Towny | 0.103.3.1 | claims, plots, tiers, slow revert | [GitHub](https://github.com/TownyAdvanced/Towny/releases/download/0.103.3.1/towny-0.103.3.1.jar) | `cf0832394162ff62e1f4d7b1d42950753866cb65e3848d8e1ec98dfc1eedab0c` |
+| Prism | 4.5 (paper) | block/container logging and rollback | [GitHub](https://github.com/prism/prism/releases/download/v4.5/prism-paper-v4.5.jar) | `d0d205ba092e7af10fbf3957dd7df71c28e496d2fe75082da7e4197045f2aa43` |
+| SpawnProtection | 1.5 | PvP-only respawn protection | [Modrinth](https://cdn.modrinth.com/data/dl7Te7dw/versions/20GgUcNT/SpawnProtection.jar) | `bd554d86169c336ee87ec27684b3a9e18ac9ebd66747230402b2acc6ae46106d` |
+| MailboxGUI | 6.1.0 | one-way farm→lobby packages | [Modrinth](https://cdn.modrinth.com/data/34j7WS4b/versions/S1jlWfPu/MailboxGUI-6.1.0.jar) | `8f138f2047e5e14b93dc259db4d018ac44a0cf04b53353eb2e89d984b2833007` |
+| GravesX | 2026.4.9.3 | owner-only farm graves | [Modrinth](https://cdn.modrinth.com/data/vCFaodCy/versions/4n77mgrV/GravesX-2026.4.9.3.jar) | `c88c52ea8ce83e57c26db6d65244b6f16e26e76b0f86c533440c638dab5e6c2c` |
+| NoCure | 1.2.1 | blocks zombie-villager curing in the lobby | [Modrinth](https://cdn.modrinth.com/data/t8uQzGuv/versions/XXQYfh32/NoCure-1.2.1.jar) | `584054efe0a286d32134da8a3dc87a7838d87dc219f6afa23ebb125b8a1802b5` |
+| WorldEdit | 7.4.6 | WorldGuard dependency | [Modrinth](https://cdn.modrinth.com/data/1u6JkXh5/versions/YFnqiUlL/worldedit-bukkit-7.4.6.jar) | `e0ce67d870ad1fef8a40dd9d7926360caf3bb44722438545d6b20b55f82a0c91` |
+| WorldGuard | 7.0.19 | farm-world `blocked-cmds` filter for `/mb register` | [Modrinth](https://cdn.modrinth.com/data/DKY9btbd/versions/TtfwTyi6/worldguard-bukkit-7.0.19.jar) | `396df065f1cf38bab9878a0f53a776d5a085ebbf3c41813938b73f95d4eaca03` |
+| Ore-Control | 2026.08.23 | disables all ores in the nine lobby worlds only | [GitHub](https://github.com/DerFrZocker/Ore-Control/releases/download/v2026.08.23/ore-control-2026.08.23.jar) | `106fe03f37f7d6d3eefe70aa6e79576dd4bc5617b0c291ea0f3c67762c2a8254` |
+| Donut Teams | 2.0.2 | party invitations, team chat (`/tc`), friendly-fire toggle | [Modrinth](https://cdn.modrinth.com/data/W75KfqfW/versions/noH5GMA9/DonutTeams-2.0.2.jar) | `14b455f82cd0e73852de3a33fafb00d6a9dc4e6ad751ecf7d73e0ead86da13be` |
+| Strings | 1.8.0 | proximity-default French chat, world channels, whisper, broadcast, ignore | [Modrinth](https://cdn.modrinth.com/data/I0GlpBxu/versions/LnUuAFYe/strings-bukkit-1.8.0.jar) | `253f2895032b3ffdc567944527edb60f8add0e65214662c39b06fe5d727a7c79` |
+| StringsModeration | 1.8.0 | chat cooldown, link filter and banned-word filter | [Modrinth](https://cdn.modrinth.com/data/LYIgkhBF/versions/A2HzSnDp/strings-moderation-1.8.0.jar) | `3f730b012dff7706ef06a596697deba7a231e15a8ab326ca5fa64f180615c499` |
+| TownyChat | 0.122 | town/nation chat (`/vchat`, `/nchat`) with remapped commands | [GitHub](https://github.com/TownyAdvanced/TownyChat/releases/download/0.122/TownyChat-0.122.jar) | `725669475433d685febb12a5b5c7aa753c79d4f356f6e6d70105d26226836b8e` |
+| LibertyBans | 1.1.4 | ban, mute, warn, kick, history and undo with French messages | [Modrinth](https://cdn.modrinth.com/data/PgXAUxLZ/versions/7WLjonzv/LibertyBans_Release-1.1.4.jar) | `57303df011ff49747856af4ed818546f19b5dd84b8c627a6666431d0df962634` |
+| GrimAC | 2.3.75-a5e8a5d | simulation anticheat for reach, freecam, movement and combat | [Modrinth](https://cdn.modrinth.com/data/LJNGWSvH/versions/8UNOqvp2/grimac-bukkit-2.3.75-a5e8a5d.jar) | `2b9353dc305b323c72be82288e35f3aed783578f17c560cab42a3a58efa4398e` |
 
 **Party and text chat (merged from the playful-wolf session).** Donut Teams 2.0.2
 is stripped to the party basics: `levels.enabled`, `bank.enabled`,
@@ -152,6 +154,83 @@ operator waiver and its own change.
 client-side mods for ease of use and accessibility are accepted. A required
 client mod/modpack (including Simple Voice Chat) needs an explicit recorded
 operator waiver before adoption.
+
+## Anti-cheat, Paper hardening and metadata
+
+**GrimAC 2.3.75-a5e8a5d.** Pinned from its official Modrinth release (built
+from `GrimAnticheat/Grim` commit `a5e8a5d`, GPL-3.0, published 2026-12-16;
+source and SHA-256 in the table above). It starts from the config the plugin
+generates at `/data/plugins/GrimAC/config.yml`: no chart override is managed
+because the defaults already alert and log without auto-punishing —
+`alerts.print-to-console: true`, and the default `punishments.yml` runs
+`[alert]` and `[log]` on a flag (the webhook/proxy actions have no target
+configured). The console alerts land in Loki under `{namespace="minecraft"}`;
+staff keep `grim.*` at operator level until a moderation card grants a narrower
+node. The beta probe joins with a reach/freecam test client and confirms the
+flag appears in the console/Loki log (and `/grim history` for the operator);
+this is recorded on the beta checklist below.
+
+**Paper anti-xray and packet limiter in the managed ConfigMap.**
+`config/config/paper-world-defaults.yml` enables anti-xray `engine-mode: 2`
+following Paper's recommended configuration (`engine-mode: 2` example in the
+Paper docs): `max-block-height: 64` — because `air` is in `hidden-blocks`,
+raising the height above the ground would fill surface air with fake ores, so
+ores generated above y=64 (some coal/emerald) stay visible and are recorded as
+a limit. `hidden-blocks` holds `air`, every overworld and Nether ore, and the
+raw-metal blocks that generate in large veins (`raw_copper_block`,
+`raw_gold_block`, `raw_iron_block`); Paper's example puts the block-entity
+containers and spawners (chest, trapped chest, ender chest, barrel, spawner,
+trial spawner, vault) in `replacement-blocks` because they cannot go in
+`hidden-blocks` in mode 2, and replaces each listed block with a random hidden
+block. The trade-off is cosmetic: the global list includes Nether ores, so fake
+ancient debris/quartz can appear in overworld stone, and `air` can cost client
+FPS on weak devices; both are accepted for hiding cave faces. The global
+`config/config/paper-global.yml` keeps the `packet-limiter` defaults
+(`all-packets`: 500 packets / 7 s → `KICK`; `place_recipe`: 5 / 4 s → `DROP`)
+and adds `minecraft:ping_request` and `minecraft:status_request` per-connection
+overrides (5 / 7 s → `DROP`) so one connection spamming server-list status or
+ping is dropped instead of answered. Paper's limiter is per connection; a flood
+across fresh connections is not governed by these overrides (recorded limit).
+Both files are Paper 26.2 build 135 (`_version: 31`) defaults with only those
+changes and were loaded by a local Paper 26.2 start. `unsupported-settings` was
+reviewed and all safe defaults kept: headless pistons, permanent block-break
+exploits, piston duplication and unsafe end-portal teleportation are off,
+username validation and equipment updates stay on, `dont-sanitize` is empty,
+world ticking and end-crystal exploit fix stay at their safe values.
+
+**Metadata surface, hiding and what cannot be hidden.** `ENABLE_QUERY: "FALSE"`
+disables the GameSpy4 query listener; `ENABLE_STATUS: "TRUE"` keeps the server
+list entry readable for the beta probe; `HIDE_ONLINE_PLAYERS: "TRUE"` removes
+the player-sample names from the ping response. LuckPerms denies
+`bukkit.command.plugins`, `bukkit.command.version` and `bukkit.command.paper`
+to `viewer`, `vip`, `friend`, `moderator` and `default` (the `admin` group
+keeps them for maintenance; `OPS` still names only `vsynthese`). What remains
+visible by protocol: the server list ping still reports the MOTD, the exact
+Paper version/protocol number and online/max player counts, which stock Paper
+cannot hide without a proxy or plugin; `/help` and tab completion still expose
+command names. `ENFORCE_SECURE_PROFILE: "FALSE"` means clients are not required
+to sign chat and vanilla clients stop signing for Mojang reporting; the server
+keeps its own moderation evidence (LibertyBans, Prism, Loki and the Discord
+report channel). A modified client can still sign and upload chat, and there
+is no Paper config switch that blocks the client report UI — that needs a
+proxy or plugin and is recorded as a limit.
+
+**RCON exposure check (2026-12-16, re-checked 2026-12-17).** The chart renders
+exactly one RCON service, `minecraft-server-rcon`, as `ClusterIP` on port
+`25575` (the template hardcodes `ClusterIP`; the LAN NodePort `30575` was
+removed by card #1701), and the game Service stays `ClusterIP: 25565`. No
+rendered `Ingress`/`IngressRoute`/`IngressRouteTCP` references the RCON service,
+and Traefik's live Service ports are only `web/80`, `websecure/443`, `mc/25565`,
+`sttcp+studp/22000` and `stdiscovery/21027` — no 30575 or 25575. The Livebox's
+`Firewall/getPortForwarding` (queried through `http://192.168.1.1/ws` on
+2026-12-16) returned seven forwards: 80, 443, 21027, 22000, 25565 to
+`192.168.1.46` and 51821/51822 to the edge Pis; it has no 30575 or 25575
+forward, and there is no DMZ host. The namespace NetworkPolicy admits port
+25575 only from the backup pod's RCON snapshot guard and carries no LAN
+`ipBlock` peer; an administrator reaches RCON through
+`kubectl -n minecraft port-forward svc/minecraft-server-rcon 25575:25575` from
+an admin kubeconfig. The beta checklist still confirms from outside that no
+RCON port answers.
 
 ## Moderation, reports and appeals
 
@@ -647,14 +726,24 @@ opens; no environment value may disable either setting.
   flush succeeds, saves are back on and the database files are consistent is
   still pending on the running server (card #422).
 - **Known fact — ConfigMap size (measured 2026-12-17):** the rendered
-  `minecraft-server-config` ConfigMap holds 415 keys and 264,478 bytes of
+  `minecraft-server-config` ConfigMap holds 417 keys and 278,919 bytes of
   key+value data (max key length 96). That is
   well under Kubernetes' 1 MiB ConfigMap limit, and
   `hack/tests/test_minecraft_chart.py` enforces a 700,000-byte ceiling; split
   the tree before it crosses that ceiling.
+- **Paper config dumps freeze the reviewed defaults.** `paper-global.yml` and
+  `paper-world-defaults.yml` are complete Paper 26.2 build 135 files
+  (`_version: 31`); a Paper image bump must be re-diffed against the new
+  generated defaults before merging, or the old defaults silently persist for
+  every key not named here.
+- **Anti-xray above y=64 and per-connection ping limits.** Hidden ores above
+  y=64 (high coal/emerald) are not obfuscated because `air` in `hidden-blocks`
+  would otherwise fill surface air; the pitfall is per connection, so a ping
+  flood from many fresh connections waits on a proxy or a `rate-limit`/firewall
+  layer.
 - The heap (`MAX_MEMORY: 6G`), the memory reservation and the Meowice JVM flags are
   **unmeasured**. The server has not run since the Longhorn failure.
-- The nineteen plugin URLs are pinned by hand. Renovate does not follow them.
+- The twenty plugin URLs are pinned by hand for Paper 26.2; Renovate does not follow them. GrimAC's generated config is not managed in the ConfigMap (defaults are used); if a later change needs a GrimAC setting, add a managed `plugins/GrimAC/config.yml` and a chart test rather than editing `/data` by hand.
 - The managed config files under `config/` are complete, but SpawnProtection
   1.5 hardcodes some English player strings and GravesX has no keep-equipment
   on respawn; both gaps are recorded above and for the Task 7 beta check.
@@ -777,13 +866,27 @@ runs this sequence from an admin session:
      from outside the LAN — a status ping returns version `26.2`, an unlisted
      account is refused, a whitelisted friend/VIP joins and lands in
      `community`, a bounded ping flood stays bounded by Paper's packet-limiter
-     without pinning CPU, and port `30575` (RCON) is not reachable from the
-     internet. Record the commands and results on card #423.
+     without pinning CPU, and no RCON port (`30575` is no longer a NodePort,
+     `25575` is ClusterIP-only) is reachable from the internet. Record the
+     commands and results on card #423.
    - logging: after a join/leave, a player command and a moderation command,
      query Loki `{namespace="minecraft"}` and confirm the join/leave, command
      and moderation lines plus WARN/ERROR arrived while INFO startup chatter
      did not; confirm `/data/log4j2.xml` matches the rendered ConfigMap key; record
      the query and result on card `/tasks/1699`.
+   - anti-cheat and hardening: join with a test client using reach/freecam and
+     confirm GrimAC alerts in the console/Loki (`{namespace="minecraft"}`) and
+     `/grim history` for the operator, that `/data/plugins/GrimAC/config.yml`
+     is the generated defaults, and that Paper accepted the two managed configs
+     without a warning; probe fresh chunks with an X-ray client and confirm
+     fake ores appear (anti-xray engine mode 2 active), send more than five
+     server-list status/ping requests in 7 s **on one connection** and confirm
+     the excess is dropped without pinning CPU, confirm a ping response hides
+     player sample names and that a query probe on UDP 25565 is refused, and
+     confirm `viewer`/`vip`/`friend` accounts are refused `/plugins`,
+     `/version` and `/paper`. Confirm RCON over `kubectl port-forward` with an
+     admin kubeconfig, and that the ExternalIP/NodePort and Traefik paths
+     remain closed.
 5. **Create `backup-minecraft-rcon` and add the backup row after the claim binds and is measured.**
    First create the RCON snapshot Secret in the `backup` namespace with the same
    `password` value as `minecraft/minecraft-rcon`:
@@ -814,8 +917,9 @@ temporary beta boot in step 1 of the checklist uses the same sequence.
 
 1. Only after the beta verification matrix and the card #423 gate (anti-cheat,
    anti-grief, backup, access and exposure work) are accepted. The router
-   already forwards `25565/TCP` as the direct beta door; keep the RCON NodePort
-   `30575` out of every router rule and Traefik route.
+   already forwards `25565/TCP` as the direct beta door; RCON is cluster-only
+   (`ClusterIP` `25575`, no NodePort), so keep 30575/25575 out of every router
+   rule and Traefik route.
 2. Create the `minecraft-rcon` Secret (key `password`) and set `replicaCount: 1`
    in `values.yaml`.
 3. The claim `minecraft-server-data` binds on the first pod that uses it

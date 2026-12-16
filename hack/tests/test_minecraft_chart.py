@@ -104,6 +104,35 @@ PINNED_PLUGINS = {
         "1.1.4",
         "https://cdn.modrinth.com/data/PgXAUxLZ/versions/7WLjonzv/LibertyBans_Release-1.1.4.jar",
     ),
+    "GrimAC": (
+        "2.3.75-a5e8a5d",
+        "https://cdn.modrinth.com/data/LJNGWSvH/versions/8UNOqvp2/grimac-bukkit-2.3.75-a5e8a5d.jar",
+    ),
+}
+
+# SHA-256 of each pinned jar recorded in the chart README's plugin table, so a
+# first boot can be checked offline against what the author verified.
+PLUGIN_SHA256 = {
+    "Multiverse-Core": "7d573bcf796960f9d389a5e686a427e59205d199d817c95a80590f144751efa2",
+    "Multiverse-Portals": "345f0f296bb54e1fd98494260f93fb1ab97ba92f8ad7f6bfba129ea90021ea8d",
+    "Multiverse-NetherPortals": "a4b3750970b5b710aa942baaff07a8fcef56802cf286b9dcda7e69dd904492cc",
+    "Multiverse-Inventories": "6e0c19a4bca45f8da1a231a3df0b8a9154708ea55d6fc0d8f4a2e3053b4d5a9f",
+    "LuckPerms": "7434ccd9e69dd8443f6c8ff1411f54c869058ec6d049cfcec856589c57f6e0cc",
+    "Towny": "cf0832394162ff62e1f4d7b1d42950753866cb65e3848d8e1ec98dfc1eedab0c",
+    "Prism": "d0d205ba092e7af10fbf3957dd7df71c28e496d2fe75082da7e4197045f2aa43",
+    "SpawnProtection": "bd554d86169c336ee87ec27684b3a9e18ac9ebd66747230402b2acc6ae46106d",
+    "MailboxGUI": "8f138f2047e5e14b93dc259db4d018ac44a0cf04b53353eb2e89d984b2833007",
+    "GravesX": "c88c52ea8ce83e57c26db6d65244b6f16e26e76b0f86c533440c638dab5e6c2c",
+    "NoCure": "584054efe0a286d32134da8a3dc87a7838d87dc219f6afa23ebb125b8a1802b5",
+    "WorldEdit": "e0ce67d870ad1fef8a40dd9d7926360caf3bb44722438545d6b20b55f82a0c91",
+    "WorldGuard": "396df065f1cf38bab9878a0f53a776d5a085ebbf3c41813938b73f95d4eaca03",
+    "Ore-Control": "106fe03f37f7d6d3eefe70aa6e79576dd4bc5617b0c291ea0f3c67762c2a8254",
+    "DonutTeams": "14b455f82cd0e73852de3a33fafb00d6a9dc4e6ad751ecf7d73e0ead86da13be",
+    "Strings": "253f2895032b3ffdc567944527edb60f8add0e65214662c39b06fe5d727a7c79",
+    "StringsModeration": "3f730b012dff7706ef06a596697deba7a231e15a8ab326ca5fa64f180615c499",
+    "TownyChat": "725669475433d685febb12a5b5c7aa753c79d4f356f6e6d70105d26226836b8e",
+    "LibertyBans": "57303df011ff49747856af4ed818546f19b5dd84b8c627a6666431d0df962634",
+    "GrimAC": "2b9353dc305b323c72be82288e35f3aed783578f17c560cab42a3a58efa4398e",
 }
 
 # Managed paths under the chart's config/ tree that this task must deliver. A
@@ -112,6 +141,8 @@ PINNED_PLUGINS = {
 # replaced by `-` and the volume's `items` list restores the directory tree.
 MANAGED_PATHS = (
     "log4j2.xml",
+    "config/paper-global.yml",
+    "config/paper-world-defaults.yml",
     "plugins/Multiverse-Core/config.yml",
     "commands.yml",
     "plugins/LibertyBans/config.yml",
@@ -203,6 +234,17 @@ class MinecraftChartTests(unittest.TestCase):
                 version in expected_url or "/versions/" in expected_url,
                 f"{expected_name} URL does not name release {version}: {expected_url}",
             )
+
+    def test_readme_plugin_table_records_version_source_and_checksum(self):
+        readme = CHART_README.read_text(encoding="utf-8")
+        rows = {line.split("|")[1].strip(): line for line in readme.splitlines()
+                if line.startswith("| ") and line.count("|") >= 4}
+        for name, (version, url) in PINNED_PLUGINS.items():
+            row = rows.get(name) or rows.get(name.replace("DonutTeams", "Donut Teams"))
+            self.assertIsNotNone(row, f"README plugin table has no row for {name}")
+            self.assertIn(version, row, f"README row for {name} omits {version}")
+            self.assertIn(f"]({url})", row, f"README row for {name} does not link its pinned URL")
+            self.assertIn(PLUGIN_SHA256[name], row, f"README row for {name} omits its SHA-256")
 
     def test_configmap_contains_managed_files(self):
         data = configmap().get("data", {})
@@ -592,7 +634,17 @@ class MinecraftChartTests(unittest.TestCase):
         # The itzg image maps ENABLE_QUERY to server.properties enable-query.
         self.assertEqual(env.get("ENABLE_QUERY"), "FALSE")
         self.assertNotIn("velocity", env["PLUGINS"].lower())
-        self.assertNotIn("velocity", json.dumps(render()).lower())
+        rendered = render()
+        proxies = [
+            d["metadata"]["name"]
+            for d in rendered
+            if d["kind"] in ("Deployment", "StatefulSet", "Service")
+            and "velocity" in d["metadata"]["name"].lower()
+        ]
+        self.assertEqual(proxies, [], "no Velocity proxy workload is installed")
+        # Paper's full default config carries the disabled velocity proxy block.
+        paper_global = load_yaml_file(CHART / "config/config/paper-global.yml")
+        self.assertFalse(paper_global["proxies"]["velocity"]["enabled"])
 
         # The direct front door is one TCP route on Traefik's `mc` entry point,
         # with no HTTP route and no RCON port behind it.
@@ -2567,6 +2619,155 @@ class MinecraftDocsTests(unittest.TestCase):
 MODERATION_CONFIG = CHART / "config/plugins/LibertyBans/config.yml"
 COMMANDS_CONFIG = CHART / "config/commands.yml"
 MODERATION_RUNBOOK = ROOT / "docs/runbooks/minecraft-moderation.md"
+
+
+class MinecraftHardeningTests(unittest.TestCase):
+    def test_paper_global_config_hardens_packets_metadata_and_unsupported_settings(self):
+        config = load_yaml_file(CHART / "config/config/paper-global.yml")
+        self.assertEqual(config["_version"], 31)
+        self.assertIn(key_for("config/paper-global.yml"), configmap()["data"])
+
+        limiter = config["packet-limiter"]
+        self.assertEqual(limiter["all-packets"]["action"], "KICK")
+        self.assertEqual(limiter["all-packets"]["interval"], 7.0)
+        self.assertEqual(limiter["all-packets"]["max-packet-rate"], 500.0)
+        overrides = limiter["overrides"]
+        self.assertEqual(overrides["minecraft:place_recipe"]["action"], "DROP")
+        for packet in ("minecraft:ping_request", "minecraft:status_request"):
+            self.assertIn(packet, overrides, f"server-list {packet} has no packet-limiter override")
+            limit = overrides[packet]
+            self.assertEqual(limit["action"], "DROP")
+            self.assertEqual(limit["interval"], 7.0)
+            self.assertLessEqual(limit["max-packet-rate"], 5.0)
+
+        proxies = config["proxies"]
+        self.assertFalse(proxies["proxy-protocol"])
+        self.assertFalse(proxies["velocity"]["enabled"])
+        self.assertTrue(proxies["bungee-cord"]["online-mode"])
+
+        unsupported = config["unsupported-settings"]
+        for key in (
+            "allow-headless-pistons",
+            "allow-permanent-block-break-exploits",
+            "allow-piston-duplication",
+            "allow-unsafe-end-portal-teleportation",
+            "skip-tripwire-hook-placement-validation",
+            "skip-vanilla-damage-tick-when-shield-blocked",
+        ):
+            self.assertFalse(unsupported[key], f"unsafe unsupported setting {key} is enabled")
+        self.assertTrue(unsupported["perform-username-validation"])
+        self.assertTrue(unsupported["update-equipment-on-player-actions"])
+        self.assertEqual(unsupported["oversized-item-component-sanitizer"]["dont-sanitize"], [])
+
+        env = env_map()
+        self.assertEqual(env["ENABLE_QUERY"], "FALSE")
+        self.assertEqual(env["ENABLE_STATUS"], "TRUE")
+        self.assertEqual(env["HIDE_ONLINE_PLAYERS"], "TRUE")
+        self.assertEqual(env["ENFORCE_SECURE_PROFILE"], "FALSE")
+        self.assertEqual(env["ONLINE_MODE"], "TRUE")
+        self.assertEqual(env["OPS"], "vsynthese")
+
+    def test_paper_world_defaults_enable_anti_xray_and_safe_unsupported_settings(self):
+        config = load_yaml_file(CHART / "config/config/paper-world-defaults.yml")
+        self.assertEqual(config["_version"], 31)
+        self.assertIn(key_for("config/paper-world-defaults.yml"), configmap()["data"])
+
+        anti_xray = config["anticheat"]["anti-xray"]
+        self.assertTrue(anti_xray["enabled"])
+        self.assertEqual(anti_xray["engine-mode"], 2)
+        self.assertEqual(anti_xray["max-block-height"], 64)
+        self.assertEqual(anti_xray["update-radius"], 2)
+        self.assertFalse(anti_xray["lava-obscures"])
+        self.assertFalse(anti_xray["use-permission"])
+        hidden = set(anti_xray["hidden-blocks"])
+        for block in (
+            "air",
+            "coal_ore", "deepslate_coal_ore",
+            "copper_ore", "deepslate_copper_ore", "raw_copper_block",
+            "diamond_ore", "deepslate_diamond_ore",
+            "emerald_ore", "deepslate_emerald_ore",
+            "gold_ore", "deepslate_gold_ore", "raw_gold_block",
+            "iron_ore", "deepslate_iron_ore", "raw_iron_block",
+            "lapis_ore", "deepslate_lapis_ore",
+            "redstone_ore", "deepslate_redstone_ore",
+            "ancient_debris", "nether_gold_ore", "nether_quartz_ore",
+        ):
+            self.assertIn(block, hidden, f"anti-xray hidden-blocks lacks {block}")
+        replacement = set(anti_xray["replacement-blocks"])
+        for block in (
+            "chest", "trapped_chest", "ender_chest", "barrel",
+            "spawner", "trial_spawner", "vault",
+            "stone", "deepslate", "oak_planks",
+            "amethyst_block", "budding_amethyst", "calcite",
+            "smooth_basalt", "tuff", "andesite", "diorite", "granite", "dirt", "gravel",
+        ):
+            self.assertIn(block, replacement, f"anti-xray replacement-blocks lacks {block}")
+
+        unsupported = config["unsupported-settings"]
+        self.assertFalse(unsupported["disable-world-ticking-when-empty"])
+        self.assertTrue(unsupported["fix-invulnerable-end-crystal-exploit"])
+        self.assertTrue(unsupported["ticking"]["chunks"])
+        self.assertTrue(unsupported["ticking"]["block-entities"])
+
+    def test_grimac_is_pinned_with_its_release_and_default_catches_are_documented(self):
+        urls = [url.strip() for url in env_map()["PLUGINS"].split(",") if url.strip()]
+        self.assertIn(PINNED_PLUGINS["GrimAC"][1], urls)
+        readme = CHART_README.read_text(encoding="utf-8")
+        self.assertIn("GrimAC", readme)
+        self.assertIn("2.3.75-a5e8a5d", readme)
+        self.assertIn("alerts.print-to-console: true", readme)
+        self.assertIn("punishments.yml", readme)
+        self.assertIn("`[alert]`", readme)
+        self.assertIn("`[log]`", readme)
+        self.assertIn("without auto-punishing", readme)
+        self.assertIn("reach/freecam", readme)
+
+    def test_player_roles_cannot_list_plugins_version_or_hold_op(self):
+        grants = luckperms_permissions()
+        for role in (*LUCKPERMS_ROLES, "default"):
+            for node in ("*", "op", "minecraft.command.op", "luckperms.*"):
+                self.assertFalse(
+                    grants.get((role, node, None)),
+                    f"{role} must not hold {node}",
+                )
+            for (role_key, node, _context), value in grants.items():
+                if role_key == role and value and node.endswith("*"):
+                    self.assertIn(
+                        node,
+                        {"libertybans.*", "prism.*", "towny.wild.*"},
+                        f"{role} must not hold wildcard {node}",
+                    )
+        for role in ("viewer", "vip", "friend", "moderator"):
+            for node in (
+                "bukkit.command.plugins",
+                "bukkit.command.version",
+                "bukkit.command.paper",
+            ):
+                self.assertIs(
+                    grants.get((role, node, None)),
+                    False,
+                    f"{role} must not run /{node.rsplit('.', 1)[-1]}",
+                )
+        for node in ("bukkit.command.plugins", "bukkit.command.version", "bukkit.command.paper"):
+            self.assertIs(grants.get(("default", node, None)), False)
+
+    def test_rcon_exposure_check_is_recorded_and_never_routed(self):
+        rendered = render()
+        services = {d["metadata"]["name"]: d for d in rendered if d["kind"] == "Service"}
+        rcon = services[f"{RELEASE}-rcon"]
+        self.assertEqual(rcon["spec"]["type"], "ClusterIP")
+        self.assertEqual(rcon["spec"]["ports"][0]["port"], 25575)
+        self.assertNotIn("nodePort", rcon["spec"]["ports"][0])
+        for doc in rendered:
+            if doc["kind"] in ("Ingress", "IngressRoute", "IngressRouteTCP", "IngressRouteUDP"):
+                self.assertNotIn(f"{RELEASE}-rcon", json.dumps(doc))
+        readme = CHART_README.read_text(encoding="utf-8")
+        self.assertIn("getPortForwarding", readme)
+        self.assertIn("port-forward svc/minecraft-server-rcon", readme)
+        self.assertRegex(readme, r"(?i)no `?30575`? or `?25575`?\s+forward")
+        explanation = MINECRAFT_DOCS_PAGE.read_text(encoding="utf-8")
+        self.assertIn("30575", explanation)
+        self.assertIn("port-forward", explanation)
 
 
 class MinecraftModerationTests(unittest.TestCase):

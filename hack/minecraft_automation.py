@@ -398,6 +398,20 @@ def _render_luckperms(map_doc: dict[str, Any], rows: list[dict[str, Any]]) -> st
     lines.extend(
         [
             "",
+            "# Server metadata: /plugins, /version and /paper reveal the plugin and",
+            "# server versions, which players do not need. Deny them to player roles",
+            "# and default; the admin group keeps them for maintenance.",
+        ]
+    )
+    for role in roles:
+        if role != "admin":
+            for node in ("bukkit.command.plugins", "bukkit.command.version", "bukkit.command.paper"):
+                lines.append(f"lp group {role} permission set {node} false")
+    for node in ("bukkit.command.plugins", "bukkit.command.version", "bukkit.command.paper"):
+        lines.append(f"lp group default permission set {node} false")
+    lines.extend(
+        [
+            "",
             "# Moderation: LibertyBans records bans, mutes, warns and kicks in",
             "# plugins/LibertyBans; Prism lookup and rollback read the block log.",
             "# Only moderator and admin may use them. Moderator cannot target IPs,",

@@ -380,6 +380,25 @@ lp group admin permission set towny.chat.nation true
 lp group admin permission set towny.chat.general false
 lp group default permission set towny.chat.general false
 
+# Server metadata: /plugins, /version and /paper reveal the plugin and
+# server versions, which players do not need. Deny them to player roles
+# and default; the admin group keeps them for maintenance.
+lp group viewer permission set bukkit.command.plugins false
+lp group viewer permission set bukkit.command.version false
+lp group viewer permission set bukkit.command.paper false
+lp group vip permission set bukkit.command.plugins false
+lp group vip permission set bukkit.command.version false
+lp group vip permission set bukkit.command.paper false
+lp group friend permission set bukkit.command.plugins false
+lp group friend permission set bukkit.command.version false
+lp group friend permission set bukkit.command.paper false
+lp group moderator permission set bukkit.command.plugins false
+lp group moderator permission set bukkit.command.version false
+lp group moderator permission set bukkit.command.paper false
+lp group default permission set bukkit.command.plugins false
+lp group default permission set bukkit.command.version false
+lp group default permission set bukkit.command.paper false
+
 # Moderation: LibertyBans records bans, mutes, warns and kicks in
 # plugins/LibertyBans; Prism lookup and rollback read the block log.
 # Only moderator and admin may use them. Moderator cannot target IPs,
