@@ -107,9 +107,27 @@ progression:
   tools, chests and minimal shelter;
 - set Multiverse `hunger: false` in lobby worlds; players do not need food there.
 
-The stripping is a server-side worldgen datapack plus configuration; Ore Control is an
-optional existing plugin for ore generation only, but structures/loot need a datapack or
-a worldgen plugin. It is not a custom Java plugin.
+The stripping is **per-world where the stock plugins allow it, plus one small global
+feature data pack**, not a full per-world worldgen data pack (Minecraft loads worldgen
+data packs from the primary save shared by every Multiverse world, so a global strip
+would strip the farming world too):
+
+- **Structures:** create every lobby world (all three dimensions) with Multiverse's
+  `--no-structures` flag, so villages, trial chambers, mineshafts, strongholds,
+  fortresses, bastions, end cities and every loot-bearing structure are off in lobby
+  worlds only; the farm worlds keep vanilla structures.
+- **Ores:** a maintained per-world ore-control plugin (Ore Control, verified for 26.2)
+  disables all ore generation in lobby worlds only; farm worlds keep vanilla ores.
+- **Dungeons (monster rooms):** the one global server-side feature data pack disables
+  the dungeon feature everywhere, because no maintained plugin found can remove it per
+  world. Accepted cost: farm worlds also lose dungeon spawners/loot chests; they keep
+  villages, mineshafts, fortresses, bastions, trial chambers, ancient cities and end
+  cities as resource/spawner sources. A later per-world dungeon control may replace this.
+- **Villagers:** NoCure 1.2.1 blocks zombie-villager curing globally (lobby has no
+  villages from `--no-structures`; farm keeps natural villages; curing discounts are
+  lost in farm too); recorded as the plugin's limitation.
+
+It is not a custom Java plugin.
 
 ### Farming season loop
 
