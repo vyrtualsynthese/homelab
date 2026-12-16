@@ -21,6 +21,36 @@ image:
   tag: "2026.12.0-java25-alpine@sha256:2a03ba5b5a036806378cfda088ddfdddb7420f056ceacfb64c57aafc44ffec7e"
   pullPolicy: IfNotPresent
 
+# The config tree in `config/` is rendered into a ConfigMap and copied into
+# `/data` by one init container before the server starts. Busybox is pinned; it
+# runs as root only for cp/chown, with the minimum capabilities that needs.
+configCopy:
+  image:
+    repository: busybox
+    # renovate: datasource=docker depName=busybox
+    tag: "1.38.0"
+    pullPolicy: IfNotPresent
+  securityContext:
+    runAsUser: 0
+    runAsGroup: 0
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop:
+        - ALL
+      add:
+        - CHOWN
+        - FOWNER
+        - DAC_OVERRIDE
+    seccompProfile:
+      type: RuntimeDefault
+  resources:
+    requests:
+      cpu: 10m
+      memory: 16Mi
+    limits:
+      memory: 32Mi
+
 monitor:
   image:
     repository: itzg/mc-monitor
@@ -120,11 +150,17 @@ env:
   # -- Heap. Keep it at least ~2 GiB below resources.limits.memory: the JVM also
   # needs metaspace, direct buffers and off-heap structures.
   MAX_MEMORY: "6G"
-  # -- Multiverse + LuckPerms. Pinned to exact release URLs so a first boot does
-  # not silently install a newer major. Renovate does not see these.
-  # One line on purpose: the image splits on commas, and a folded block would put a
-  # space at each line break, in front of the next URL.
-  PLUGINS: "https://github.com/Multiverse/Multiverse-Core/releases/download/5.8.1/multiverse-core-5.8.1.jar,https://github.com/Multiverse/Multiverse-Portals/releases/download/5.3.0/multiverse-portals-5.3.0.jar,https://github.com/Multiverse/Multiverse-NetherPortals/releases/download/5.1.0/multiverse-netherportals-5.1.0.jar,https://download.luckperms.net/1668/bukkit/loader/LuckPerms-Bukkit-5.5.81.jar"
+  # -- Beta is whitelist-only. `ENABLE_WHITELIST` sets `white-list=true` in
+  # server.properties; `ENFORCE_WHITELIST` applies whitelist commands immediately.
+  # Both are the itzg image's documented server-property mappings, and
+  # `ONLINE_MODE` above keeps Mojang authentication on.
+  ENABLE_WHITELIST: "TRUE"
+  ENFORCE_WHITELIST: "TRUE"
+  # -- Every plugin release verified for Paper 26.2 and pinned to an exact URL
+  # so a first boot does not silently install a newer major. Renovate does not
+  # see these. One line on purpose: the image splits on commas, and a folded
+  # block would put a space at each line break, in front of the next URL.
+  PLUGINS: "https://github.com/Multiverse/Multiverse-Core/releases/download/5.8.3/multiverse-core-5.8.3.jar,https://github.com/Multiverse/Multiverse-Portals/releases/download/5.3.0/multiverse-portals-5.3.0.jar,https://github.com/Multiverse/Multiverse-NetherPortals/releases/download/5.1.0/multiverse-netherportals-5.1.0.jar,https://github.com/Multiverse/Multiverse-Inventories/releases/download/5.3.7/multiverse-inventories-5.3.7.jar,https://download.luckperms.net/1683/bukkit/loader/LuckPerms-Bukkit-5.5.96.jar,https://github.com/TownyAdvanced/Towny/releases/download/0.103.3.1/towny-0.103.3.1.jar,https://github.com/prism/prism/releases/download/v4.5/prism-paper-v4.5.jar,https://cdn.modrinth.com/data/dl7Te7dw/versions/20GgUcNT/SpawnProtection.jar,https://cdn.modrinth.com/data/34j7WS4b/versions/S1jlWfPu/MailboxGUI-6.1.0.jar,https://cdn.modrinth.com/data/vCFaodCy/versions/4n77mgrV/GravesX-2026.4.9.3.jar,https://cdn.modrinth.com/data/t8uQzGuv/versions/XXQYfh32/NoCure-1.2.1.jar"
 
 service:
   # -- No NodePort and no LoadBalancer: the Traefik TCP route is the only way in.

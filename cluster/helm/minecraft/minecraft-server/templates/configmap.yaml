@@ -1,0 +1,18 @@
+{{- /*
+  Every managed file under `config/` becomes one ConfigMap key. Kubernetes
+  restricts data keys to alphanumerics, `-`, `_` and `.` (no `/`), so the key is
+  the path with `/` replaced by `-`, and the volume in deployment.yaml rebuilds
+  the directory tree with `items`. The init container then copies only those
+  paths into /data.
+*/}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "app.fullname" . }}-config
+  labels:
+    {{- include "app.labels" . | nindent 4 }}
+data:
+{{- range $path, $_ := .Files.Glob "config/**" }}
+  {{ trimPrefix "config/" $path | replace "/" "-" | quote }}: |
+{{ $.Files.Get $path | indent 4 }}
+{{- end }}

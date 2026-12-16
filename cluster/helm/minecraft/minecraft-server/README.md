@@ -38,13 +38,84 @@ and that rule is not applied.
 
 | Object | Name |
 |---|---|
-| Deployment | `<fullname>` (the server plus the `-monitor` sidecar) |
+| Deployment | `<fullname>` (init `config-copy`, the server, and the `-monitor` sidecar) |
+| ConfigMap | `<fullname>-config`, the managed `config/` tree |
 | Service | `<fullname>`, ClusterIP, port `25565` |
 | ServiceAccount | `<fullname>`, token not mounted |
 | PersistentVolumeClaim | `<fullname>-data`, `local-path`, `20Gi` |
 | IngressRouteTCP | `<fullname>-public`, entryPoint `mc` |
 
 Nothing here is exposed over HTTP.
+
+## Plugin stack, verified for Paper 26.2
+
+Every plugin is pinned to an exact release URL in `env.PLUGINS` (no `latest`,
+no floating tag) and was checked against Paper 26.2 on 2026-12-16:
+
+| Plugin | Release | Role |
+|---|---|---|
+| Multiverse-Core | 5.8.3 | per-world maps and access |
+| Multiverse-Portals | 5.3.0 | portal destinations |
+| Multiverse-NetherPortals | 5.1.0 | Nether/End links |
+| Multiverse-Inventories | 5.3.7 | separate lobby/farm inventories |
+| LuckPerms | 5.5.96 | groups and world contexts |
+| Towny | 0.103.3.1 | claims, plots, tiers, slow revert |
+| Prism | 4.5 (paper) | block/container logging and rollback |
+| SpawnProtection | 1.5 | PvP-only respawn protection |
+| MailboxGUI | 6.1.0 | one-way farm→lobby packages |
+| GravesX | 2026.4.9.3 | owner-only farm graves |
+| NoCure | 1.2.1 | blocks zombie-villager curing in the lobby |
+
+**Grave rule adjustment.** The approved rule is owner-only, no killer access,
+lava/void-safe relocation, configurable expiry, no `/grave tp`, and keep
+equipment with half XP lost. GraveChestNO 1.4.0 was considered, but its
+download is Spigot-only and its KILLER access mode gives the killer loot; the
+maintained GravesX jar has an immutable Modrinth release URL and can be
+configured for `protection.enabled: true`, `protection.time: -1`,
+`open.owner: true`, `open.killer: false`, `open.other: false`,
+`teleport.enabled: false`, `placement.void: true`, `placement.lava-top: true`
+and `placement.lava-smart: true`. GravesX has no per-slot
+keep-armour/weapons/tools-on-respawn switch: it stores everything in the
+owner-only grave, so the closest achievable rule is the full inventory in the
+grave plus `experience.store: 0.5` (half the XP kept in the grave, the rest lost).
+Task 5 owns the real `GravesX/config/grave.yml` values and must verify the rule
+on the beta server.
+
+**Villager block.** NoCure 1.2.1 is a Paper 26.2 plugin that blocks curing a
+zombie villager. With the lobby datapack removing village structures and the
+lobby border stripping structures, no villager or trading hall can be obtained
+there; Task 4 owns NoCure's config and the datapack.
+
+## Managed config delivery
+
+`config/` is the only source of managed server files. The chart renders each
+file as a key in `<fullname>-config`; because a ConfigMap key cannot contain
+`/`, the key is the path with `/` replaced by `-` and the volume's `items`
+list restores the directory tree at `/config-template`. A pod annotation
+`checksum/config` is the sha256 of the ConfigMap template, so changing a
+managed file rolls the pod.
+
+The `config-copy` init container (`busybox:1.38.0`, pinned; script at
+`files/config-copy.sh`, inlined into the container args because Helm lint
+refuses `.sh` under `templates/`) runs as root only to `mkdir`, `cp` and
+`chown 1000:1000` each copied file and its managed directories. It copies only the files in `/config-template` and never runs a
+recursive copy or `chown -R /data`, so world region files, plugin databases
+and unmanaged files in `/data` survive a restart. It drops all capabilities
+except `CHOWN`, `FOWNER` and `DAC_OVERRIDE`, with `allowPrivilegeEscalation:
+false`, `readOnlyRootFilesystem: true` and the runtime seccomp profile. The
+server container still mounts only the world claim at `/data`.
+
+The files under `config/` are placeholders in this task: Tasks 2–5 supply the
+Towny, inventory, mailbox, datapack, spawn-protection and grave values. The
+datapack's `pack.mcmeta` format and worldgen files are Task 4's.
+
+## Beta whitelist and online mode
+
+The beta is whitelist-only: `ENABLE_WHITELIST: "TRUE"` and `ENFORCE_WHITELIST:
+"TRUE"` are the itzg image's server-property mappings (`white-list=true` and
+`enforce-whitelist=true` in `server.properties`), and `ONLINE_MODE: "TRUE"`
+keeps Mojang authentication on. Add players to the whitelist before opening
+the router port; no environment value may disable either setting.
 
 ## Deviations from the contract, and why
 
@@ -83,7 +154,9 @@ Nothing here is exposed over HTTP.
   `info` and Loki receives it unfiltered. Recorded here rather than hidden.
 - The heap (`MAX_MEMORY: 6G`), the memory reservation and the Meowice JVM flags are
   **unmeasured**. The server has not run since the Longhorn failure.
-- The four plugin URLs are pinned by hand. Renovate does not follow them.
+- The eleven plugin URLs are pinned by hand. Renovate does not follow them.
+- The managed config files under `config/` are placeholders until Tasks 2–5 land
+  the real Towny, inventory, mailbox, datapack, spawn-protection and grave values.
 - `mc-monitor` polls the server over the pod loopback; the exporter is scraped on
   port 8080 by the annotation-based `kubernetes-pods` job. It does not watch
   multiple servers, and it has no per-player detail beyond what the server list
@@ -96,8 +169,10 @@ Nothing here is exposed over HTTP.
 3. The claim binds on the first pod that uses it (`WaitForFirstConsumer`), so the
    pod must schedule on `streaming` for the claim to exist. There is no old pod to
    compete with: the previous one has been Pending since 2026-08-28.
-4. Watch the first boot: the startup probe allows ten minutes. A world download of
-   the plugin jars needs egress to github.com and download.luckperms.net.
+4. Watch the first boot: the `config-copy` init container must finish before
+   the server starts, and the startup probe allows ten minutes. Downloading the
+   plugin jars needs egress to github.com, download.luckperms.net and
+   cdn.modrinth.com.
 5. Confirm uid 1000 owns what it writes:
    `kubectl -n minecraft exec deploy/minecraft-server -c minecraft-server -- ls -ln /data`
 6. Join from the LAN through the `mc` entryPoint. `OPS` names `vsynthese`; set the
@@ -110,6 +185,7 @@ Nothing here is exposed over HTTP.
 helm lint . --namespace minecraft
 helm template minecraft-server . --namespace minecraft | kubeconform -strict -summary
 ./hack/check-exposure.sh --only minecraft
+uv run --with-requirements hack/tests/requirements.txt python -m pytest -q hack/tests/test_minecraft_chart.py
 ```
 
 `kubeconform` has no schema for `traefik.io/v1alpha1`, so it reports
