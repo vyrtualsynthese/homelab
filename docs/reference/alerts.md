@@ -21,7 +21,7 @@ The overview — what runs where, its sizing, and how to query the stack:
 
 Grafana unified alerting, folder `Homelab`, **two rule groups split by cadence
 on 2026-11-18**: `homelab-core-fast` at **60 s** (39 rules) and `homelab-core` at
-**300 s** (45 rules). **84 rules**, **two contact points**, and four child routes: two by severity and
+**300 s** (50 rules). **89 rules**, **two contact points**, and four child routes: two by severity and
 two on `board=card` — one to each contact point.
 
 The split rule is the `for` duration: a rule sits in the fast group when its `for`
@@ -37,11 +37,11 @@ a counter that only moves when a delivery fails, so five times the checks buys
 nothing. Everything else is
 checked every five minutes: `CertificateExpiring`, `CloudTlsCertificateExpiring`,
 `RestoreDrillOverdue` and `ArgoAppAutoSyncOff` (all `for: 1h`), the three disk-fill predictions (`for: 30m`), the temperature and
-SLO-ish checks (`for: 10m` and above). The slowest ratio is the `for: 10m` rules in
-`homelab-core`: half their own `for` between checks, so an alert is delayed by up to five
-minutes and never by more than that. At 84 rules (measured 2026-12-15 in the live database,
-`DeploymentDown` and `SecurityCapiLanBan` included) the load is **48.0 evaluations a
-minute** — 39 rules every 60 s plus 45 every 300 s — just above 35.0 when the split was made, with
+SLO-ish checks (`for: 10m` and above). The slowest ratio is the `for: 15m` LiteLLM rules in
+`homelab-core`: a third of their own `for` between checks, so an alert is delayed by up to five
+minutes and never by more than that. At 89 rules (read back 2026-12-16 in the live database,
+`DeploymentDown`, `SecurityCapiLanBan` and the five LiteLLM rules included) the load is **49.0 evaluations a
+minute** — 39 rules every 60 s plus 50 every 300 s — just above 35.0 when the split was made, with
 all 35 rules of that day on the fast cadence.
 
 **Delivery**: contact point `discord-homelab` (type `discord`).
@@ -186,6 +186,11 @@ it was written with, confirmed by the first read-back):**
 | `TraefikConfigReloadFailing` | at least one Traefik configuration-error line in Loki over 15 min | 10m | warning, `board: card` | inactive |
 | `TraefikPluginDisabled` | at least one `Plugins are disabled…` line in Loki in the last hour | 10m | warning, `board: card` | inactive |
 | `TraefikProviderNotDelivering` | reload age above 30 min, with the canary successful in the last 30 min | 10m | warning, `board: card` | inactive |
+| `LiteLLMGatewayErrorRate` | failed requests above 10 % of gateway requests over 20 min, with at least 2 failures and 10 requests | 15m | warning | inactive |
+| `LiteLLMGatewayLatencyHigh` | p95 time to first token above 15 s over 20 min, with at least 5 requests | 15m | warning | inactive |
+| `LiteLLMFallbackStorm` | successful fallbacks above 80 % of deployment attempts over 20 min, with at least 10 attempts | 15m | warning | inactive |
+| `LiteLLMDeploymentUnavailable` | a lane with at least 2 failed deployment attempts and no successful response in 20 min | 15m | warning | inactive |
+| `LiteLLMKeyBudgetLow` | a virtual key's remaining spend budget under 10 USD (dormant while the gauge reads `+Inf`) | 15m | warning | inactive |
 | `PodCrashLooping` | CrashLoopBackOff | 15m | warning | **firing, silenced** ×3 |
 | `PodPending` | Pending, created <2 h ago | 15m | warning | **firing** on `databases/pgadmin-67c5f5c85` (missing Secret, 2026-11-14) |
 | `PodNotStarting` | Scheduled, container still not started, older than 2 h | 5m | warning | inactive |
@@ -1153,7 +1158,56 @@ on will notify.
 A silence changes notification delivery, not alert state. A silenced rule still
 reports `firing` on the Health dashboard.
 
+**The five LiteLLM rules joined on 2026-12-16** (card 1687) and all sit in `homelab-core` with
+`for: 15m`, `severity: warning`, `noDataState: OK` and `execErrState: OK`, because the target is
+scraped every 5 minutes and the lane is a ticket, not a page. Every rate window is 20 minutes — four
+scrape intervals — so the expression has enough samples to mean anything. Each was exercised through
+Grafana's evaluation pipeline as a muted `TEST:` copy in the fast group: all five went `pending` to
+`firing` and back to inactive when the expression was cleared, with the label-carrying summaries
+rendering (`build` for the deployment rule, `opencode` for the budget rule), and the copies were
+deleted afterwards. The live rules evaluate to no data on the healthy gateway (`inactive`, `health:
+ok`).
+
+- **`LiteLLMGatewayErrorRate`** reads `litellm_proxy_failed_requests_metric_total` divided by
+  `litellm_proxy_total_requests_metric_total`, not failed over failed-plus-total: the total counter is
+  incremented in the failure hook as well as the success path, so failed is already a subset of it.
+  The share threshold is 10 %, with floors of 2 failures and 10 requests in 20 minutes. Measured over
+  the 24 hours to 2026-12-16: the largest 20-minute failure count was 4.25 and the largest share on
+  a window with at least 10 requests was 0; without the floors, one failed request among five would
+  read 20 %. A caller 4xx counts here too, so the description tells the reader to check the exception
+  class.
+- **`LiteLLMGatewayLatencyHigh`** alerts on p95 time to first token above 15 s, not on whole-request
+  latency: a streaming generation legitimately runs minutes (measured p95 of whole-request latency
+  median 60 s, 90th percentile 132 s, peak 291 s over 24 h), while time to first token had p95
+  median 6.4 s, 90th percentile 10 s and peak 23 s in one short midday episode. The 15 s line is a
+  little over twice the median, with a floor of 5 requests in 20 minutes; the dashboard still charts
+  whole-request p95/p99 beside it for context.
+- **`LiteLLMFallbackStorm`** fires when successful fallbacks exceed 80 % of deployment attempts over
+  20 minutes with at least 10 attempts. The free twin's 429 is routine and the router falls back by
+  design; measured peak fallback share over 24 h was 52.7 %, so 80 % means nearly every attempt is
+  being carried by a later wallet.
+- **`LiteLLMDeploymentUnavailable`** is the no-healthy-deployment signal per lane: at least 2 failed
+  deployment attempts and zero successful responses in 20 minutes. It reads the attempt and failure
+  counters by `requested_model` rather than `litellm_deployment_state`, because that gauge is set from
+  the last event and keeps a stale outage value on one of two label series for the same deployment;
+  the traffic-based condition reports what a caller feels.
+- **`LiteLLMKeyBudgetLow`** reads the remaining virtual-key budget gauge and stays inactive while it
+  is `+Inf`. No key has a spend budget configured today, so it is dormant by design; it is the hook
+  for the card's "key approaches its budget" case. The calendar-line half of that request is not
+  built: the wallet pacing CronJob was removed in `d11f2346`, provider accounts cap themselves, and
+  LiteLLM holds no monthly spend limit to alert against.
+
 ## Known gaps
+
+- **LiteLLM has no wallet calendar-line or provider-quota alert, and its gateway rules are silent
+  while no request flows.** The pacing job and its calendar line were removed in `d11f2346`; LiteLLM
+  only knows what it has spent (the in-process counters reset on a pod restart and the dashboard sums
+  them over 24 h) and the provider wallets publish no quota metric. `LiteLLMKeyBudgetLow` is dormant
+  because no virtual key carries a budget. `LiteLLMGatewayErrorRate` and
+  `LiteLLMGatewayLatencyHigh` need requests in their 20-minute window, so an idle gateway cannot fire
+  them; a dead pod is covered by `DeploymentDown` and `PodCrashLooping`, and the scrape target by
+  `ScrapeTargetDown`. LiteLLM logs only at `WARNING`, so INFO request history exists only in the
+  admin UI and its PostgreSQL spend log, not in Loki.
 
 - **The host journal reaches Loki, and the node is not a label.** Since 2026-11-25 Fluent Bit reads
   each node's own journal, selected to `sshd` (`unit="ssh"`) and to kernel messages (`unit="kernel"`,

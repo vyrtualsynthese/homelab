@@ -630,7 +630,9 @@ Liveness is LiteLLM's `/health/liveliness` and readiness its `/health/readiness`
 different endpoints because readiness follows PostgreSQL while liveness only proves the process
 serves. The image's Prometheus callback is enabled in `files/config.yaml`, which mounts `/metrics`
 on the gateway port; the chart adds the `kubernetes-pods-slow` scrape annotations and the network
-policy admits Prometheus on 4000. The route on `litellm.kub.internal` carries `lan-only` alone and no
+policy admits Prometheus on 4000. The same block sets `prometheus_exclude_labels` (19 unread caller
+and deployment labels) and `prometheus_exclude_metrics` (41 unread families), leaving 12 families
+for Homelab · LiteLLM and its rules; `docs/reference/metrics.md` lists what stays and why. The route on `litellm.kub.internal` carries `lan-only` alone and no
 forward-auth gate: the Admin UI signs in through LiteLLM's own OIDC provider (blueprint
 `app-litellm`, Admins only, local password form disabled), root and `/ui` send the browser to
 authentik, and `/metrics` and `/openapi.json` are negated from the router. Bearer-key API clients on

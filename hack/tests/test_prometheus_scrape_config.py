@@ -58,6 +58,26 @@ class ArgocdDropTests(unittest.TestCase):
             and "argocd;" in (rule.get("regex") or "")
         ]
 
+    def litellm_drop(self, job):
+        return [
+            rule
+            for rule in self.configs[job]["metric_relabel_configs"]
+            if rule.get("action") == "drop"
+            and rule.get("source_labels") == ["namespace", "__name__"]
+            and (rule.get("regex") or "").startswith("litellm;")
+        ]
+
+    def test_pods_slow_job_drops_litellm_metadata_and_unemitted_series(self):
+        entries = self.litellm_drop("kubernetes-pods-slow")
+        self.assertEqual(len(entries), 1)
+        regex = entries[0]["regex"]
+        for family in (
+            "litellm_.*_created",
+            "litellm_active_users",
+            "litellm_request_total_latency_metric_(count|sum)",
+        ):
+            self.assertIn(family, regex)
+
     def test_both_service_endpoint_jobs_drop_the_argocd_runtime_families(self):
         for job in JOBS:
             with self.subTest(job=job):

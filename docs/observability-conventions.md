@@ -275,13 +275,13 @@ endpoint answer `500`. The boards are rendered with Playwright against the real 
 ```bash
 source ~/.config/secrets/homelab.env
 npx --yes playwright@1.65.2 install chromium   # once, if the browser is missing
-node hack/render-dashboards.mjs                # all twelve, into out/wip/dashboard-renders
+node hack/render-dashboards.mjs                # all thirteen, into out/wip/dashboard-renders
 node hack/render-dashboards.mjs homelab-health # one board
 ```
 
 [`hack/render-dashboards.mjs`](../hack/render-dashboards.mjs) sends `GRAFANA_TOKEN` as an
 `Authorization` header, so no browser sign-in is needed. `PW_CHROME` names a specific Chromium
-binary; `OUT_DIR` moves the output. The twelve dashboards all live in the `Homelab` folder, which is
+binary; `OUT_DIR` moves the output. The thirteen dashboards all live in the `Homelab` folder, which is
 what lets the MCP service account read them.
 
 ## How metrics get in
@@ -374,6 +374,15 @@ what lets the MCP service account read them.
   Both alert reads request 1,001 rows and past 1,000 keep the previous detail snapshot rather than
   undercount a spray or blind the posture and CAPI gauges; a pod restart re-emits the 24-hour
   alerts, which can double a Loki count until the old lines age out of the 24 h window.
+- **LiteLLM's Prometheus callback is annotation discovery on the slow pod job.** Its `/metrics` on
+  port 4000 carries `prometheus.io/scrape` and `prometheus.io/scrape_slow`, so it is scraped every
+  5 minutes by `kubernetes-pods-slow`; the LAN route negates `/metrics`, and the network policy admits
+  only Prometheus on 4000. On 2026-12-16 the target exposed 1,080 series across 77 families (5,544
+  stored across all pod generations in 24 h). Its own `prometheus_exclude_labels` and
+  `prometheus_exclude_metrics` in `cluster/helm/llm/litellm/files/config.yaml` keep 12 families and
+  drop 19 unread labels; the `kubernetes-pods-slow` job drops the remaining `_created` metadata and
+  three gauges the exclusion list cannot name. The kept families and why are in
+  [`reference/metrics.md`](reference/metrics.md#exporter-quirks).
 - **Argo CD's three components are annotation discovery since 2026-11-22**, on their **metrics
   Services** — controller 8082, repo-server 8084, server 8083 — not on the pods.
   `global.addPrometheusAnnotations` stamps the annotation; `controller.metrics` and
