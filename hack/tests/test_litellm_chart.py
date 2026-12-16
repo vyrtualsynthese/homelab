@@ -130,6 +130,36 @@ class GatewayConfigTests(unittest.TestCase):
                 deployments.sort(key=lambda d: d["litellm_params"]["order"])
                 self.assertTrue(deployments[-1]["litellm_params"]["model"].startswith("deepseek/"))
 
+    def test_prometheus_excludes_unread_labels_and_metrics(self):
+        labels = set(self.config["litellm_settings"]["prometheus_exclude_labels"])
+        metrics = set(self.config["litellm_settings"]["prometheus_exclude_metrics"])
+        for label in ("client_ip", "user_agent", "hashed_api_key", "model_id", "api_base"):
+            self.assertIn(label, labels)
+        for label in ("requested_model", "model", "api_key_alias", "exception_status", "exception_class"):
+            self.assertNotIn(label, labels)
+        for metric in (
+            "litellm_deployment_state",
+            "litellm_llm_api_latency_metric",
+            "litellm_requests_metric",
+            "litellm_overhead_latency_metric",
+        ):
+            self.assertIn(metric, metrics)
+        for metric in (
+            "litellm_proxy_total_requests_metric",
+            "litellm_proxy_failed_requests_metric",
+            "litellm_request_total_latency_metric",
+            "litellm_llm_api_time_to_first_token_metric",
+            "litellm_deployment_total_requests",
+            "litellm_deployment_failure_responses",
+            "litellm_deployment_successful_fallbacks",
+            "litellm_deployment_cooled_down",
+            "litellm_in_flight_requests",
+            "litellm_spend_metric",
+            "litellm_total_tokens_metric",
+            "litellm_remaining_api_key_budget_metric",
+        ):
+            self.assertNotIn(metric, metrics)
+
     def test_router_relies_on_order_not_fallback_lists(self):
         router = self.config["router_settings"]
         self.assertNotIn("fallbacks", router)

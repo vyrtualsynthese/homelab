@@ -7,13 +7,13 @@
 > log's field list on 2026-11-25.
 >
 > **Use it when** a panel is blank or a metric reads wrong, before trusting a series or volume count
-> or a retention claim, or before proposing a new metric · **Verified** 2026-12-15 · **Kind:** reference
+> or a retention claim, or before proposing a new metric · **Verified** 2026-12-16 · **Kind:** reference
 >
 > **Sources** `cluster/helm/monitoring/prometheus/values.yaml`,
 > `cluster/helm/monitoring/loki/values.yaml`, `cluster/helm/monitoring/fluent-bit/values.yaml`,
 > `cluster/helm/monitoring/prometheus-smartctl/values.yaml`,
 > `cluster/helm/monitoring/blackbox-exporter/values.yaml`, `cluster/helm/renovate/`,
-> `cluster/helm/platform/traefik/values.yaml`, and the charts under `cluster/helm/media-stack/`,
+> `cluster/helm/platform/traefik/values.yaml`, `cluster/helm/llm/litellm/`, and the charts under `cluster/helm/media-stack/`,
 > with the two edge Pis' writers in `ansible/pi/hosts-pi.sh`.
 > The live Prometheus and Loki APIs were read on 2026-11-19, 2026-11-21, 2026-11-25 and 2026-11-29.
 
@@ -132,6 +132,42 @@ person needs to know to add a panel:
   `flaresolverr_request_total{result="solved"}` is the only numeric record
   left of what the solver did. 15 series, scraped every 5 minutes.
 
+**LiteLLM** (`ghcr.io/berriai/litellm`, metrics `litellm_*`, scraped by
+`kubernetes-pods-slow` every 5 minutes on port 4000 `/metrics`). Measured 2026-12-16: the target
+exposed **1,080 series across 77 families** in the current pod, and Prometheus held **5,544 series
+across 79 names** counting earlier pod generations. The callback's own exclusions in
+`cluster/helm/llm/litellm/files/config.yaml` keep **12 families** and drop **19 labels** no panel or
+rule reads at the source, so the proxy's own metric state does not grow with callers:
+
+- **Kept families:** `litellm_proxy_total_requests_metric_total` and
+  `litellm_proxy_failed_requests_metric_total` (client requests and their failed subset — the total
+  is incremented on the failure path too, so the failed share divides failed by total, not
+  failed-plus-total); `litellm_request_total_latency_metric_bucket` and
+  `litellm_llm_api_time_to_first_token_metric_bucket` (only the `_bucket` series: histogram_quantile
+  does not need `_sum` or `_count`); `litellm_deployment_total_requests_total`,
+  `litellm_deployment_failure_responses_total`, `litellm_deployment_successful_fallbacks_total` and
+  `litellm_deployment_cooled_down_total` (fallback share and lane health);
+  `litellm_in_flight_requests`; `litellm_spend_metric_total` and
+  `litellm_total_tokens_metric_total` (spend and tokens by lane and provider model); and
+  `litellm_remaining_api_key_budget_metric` (the dormant key-budget rule).
+- **Dropped labels:** `client_ip`, `user_agent`, `user`, `user_email`, `end_user`, `team`,
+  `team_alias`, `org_id`, `org_alias`, `service_tier`, `hashed_api_key`, `api_provider`, `api_base`,
+  `fallback_model`, `litellm_model_name`, `model_group`, `model_id`, `route` and `status_code`. The
+  kept dimensions are `requested_model` (lane), `model` (the billed model, which names the wallet
+  hop), `api_key_alias` (budget rule), `exception_status`/`exception_class` (failure table) and `le`.
+  Dropping the others lets LiteLLM's Python counters aggregate labels at the source rather than
+  leaving per-caller and per-deployment series to be merged later.
+- **The job drops what the exclusion list cannot name.** `prometheus_exclude_metrics` validates its
+  names against LiteLLM's fixed family list, so the client library's `_created` metadata counters,
+  the `litellm_active_users`/`litellm_teams_count`/`litellm_total_users` gauges and the kept
+  histograms' `_count`/`_sum` series are dropped by one `kubernetes-pods-slow` rule instead.
+- **Two semantics to remember:** LiteLLM's counters live in the process and reset on pod restart, so
+  `increase()` treats the drop as a counter reset and sums across it; `litellm_deployment_state` is
+  the last reported state (0 healthy, 1 partial outage, 2 complete outage) on up to two label series
+  per deployment and is not a current-health signal — the lane alerts read the traffic counters
+  instead. Logs are at `WARNING` (`LITELLM_LOG`), so Loki holds warnings, errors and OIDC stack
+  traces, not one line per request.
+
 **qBittorrent** (`martabal/qbittorrent-exporter`, metrics `qbittorrent_*`):
 qBittorrent 5.2 answers `/api/v2/auth/login` with `204 No Content` and sets a
 `QBT_SID_<webui port>` cookie, so the exporter needs
@@ -238,9 +274,9 @@ individually: they include Vikunja's database file and n8n's encryption key.
 ## What Prometheus throws away before storing
 
 A scrape returns everything an exporter publishes; Prometheus stores what something reads. Since
-2026-11-18 ten `metric_relabel_configs` entries in `cluster/helm/monitoring/prometheus/values.yaml`
-— one regex widened, nine added — drop the rest at the scrape, so those series never reach the
-head, the WAL or the SSD. Every family below was checked against every dashboard's PromQL and every
+2026-11-18 the `metric_relabel_configs` entries in `cluster/helm/monitoring/prometheus/values.yaml`
+— one regex widened, nine added, and LiteLLM's own rule added on 2026-12-16 — drop the rest at the
+scrape, so those series never reach the head, the WAL or the SSD. Every family below was checked against every dashboard's PromQL and every
 rule's expression first; none of them appears in either. The check was repeated on 2026-11-21 with the
 eleven dashboards and 42 rules that existed then, and it took `traefik_.*_bucket` **off** the list: the
 new Traefik board's p95 is the first reader those buckets ever had, which is why the pods row below
@@ -253,6 +289,7 @@ says they stay.
 | `kubernetes-nodes-cadvisor` | 17 `container_*` families (`tasks_state`, `memory_failures_total`, `memory_failcnt`, `memory_max_usage_bytes`, `memory_mapped_file`, `memory_swap`, `memory_kernel_usage`, `memory_cache`, `blkio_device_usage_total`, `fs_reads_total`, `fs_writes_total`, `cpu_load_average_10s`, `file_descriptors`, `processes`, `sockets`, `threads`, `threads_max`) | 10,058 | the Applications board reads CPU and memory only; the identity and limit families stay |
 | `kubernetes-service-endpoints` | `kube_secret_*`, `kube_pod_tolerations`, `kube_replicaset_*`, `kube_pod_status_qos_class`, and Argo CD's `go_*`, `process_*`, `grpc_server_*`, `argocd_kubectl_*`, `workqueue_*`, `controller_runtime_*`, `certwatcher_*` | 6,156 + up to 3,034 | one series per object: 421 Secrets, and the replica panels read Deployments and StatefulSets; the 350 Argo CD series the rule keeps are the Application, repository, cluster, git and redis families, of which `argocd_app_condition` is the one a rule reads today, and the gRPC matrix is 1,938 series that stay at zero |
 | `kubernetes-pods` | `qbittorrent_torrent_*` (17 fields × 365 torrents), `n8n_*_bucket` | 7,850 | the Media board reads the four `qbittorrent_global_*` totals; Traefik's buckets stay because the Traefik board's p95 reads them |
+| `kubernetes-pods-slow` | LiteLLM's `_created` metadata, `litellm_active_users`, `litellm_teams_count`, `litellm_total_users`, and the two kept histograms' `_count`/`_sum` | 1,080 → about 350 in the current pod | LiteLLM's own `prometheus_exclude_metrics` drops 41 unread base families at the source; this rule catches the client metadata and three gauges the exclusion list cannot name (2026-12-16) |
 | `grafana`, `loki`, `prometheus` | each job's own histogram buckets | 6,968 | the two stack rules read counters, which are kept |
 
 `kubernetes-pods-slow` and `kubernetes-service-endpoints-slow` carry the same two rules as their

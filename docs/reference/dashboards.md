@@ -1,6 +1,6 @@
-# Dashboards: the twelve Homelab screens
+# Dashboards: the thirteen Homelab screens
 
-> **In one line.** The twelve Grafana dashboards in the `Homelab` folder, what each is for, and the API
+> **In one line.** The thirteen Grafana dashboards in the `Homelab` folder, what each is for, and the API
 > calls that change one.
 >
 > **Use it when** you need to know where to look, are adding or editing a panel, or are explaining why
@@ -13,7 +13,7 @@
 
 ## Dashboards
 
-All twelve live in the **Homelab** folder, created through the HTTP API. Health, Applications,
+All thirteen live in the **Homelab** folder, created through the HTTP API. Health, Applications,
 Backups, Logs, Media, Showcase and Cloud were moved in from the default `General` folder on
 2026-12-10, so the MCP service account's `dashboards:read` on `folders:uid:homelab` covers every
 screen:
@@ -26,12 +26,13 @@ screen:
 | Homelab · Network | `homelab-network` | 9 | Switches: reachability, CPU temperature, SFP faults, throughput, port errors, optics and linked ports; a closing row for each Pi-hole client's query rate |
 | Homelab · Logs | `homelab-logs` | 8 + rows | Volume, errors and warnings by container, log volume by node, ingest rate, compression and rejected writes, live stream |
 | Homelab · Disks | `homelab-disks` | 6 | SMART per drive: three counts, then the fleet table with verdict, life, temperature and sectors, then the two trends that move (temperature, reallocated and pending) |
-| Homelab · Showcase | `homelab-showcase` | 24 | Presentation screen to talk through: the rack, six headline numbers, containers per namespace, traffic, the machines, storage, the GPU, the house's own day (DNS, blocking, devices, internet), reliability, and a closing note on how it is built |
+| Homelab · Showcase | `homelab-showcase` | 27 | Presentation screen to talk through: the rack, six headline numbers, containers per namespace, traffic, the machines, storage, the GPU, the house's own day (DNS, blocking, devices, internet), reliability, the AI gateway, and a closing note on how it is built |
 | Homelab · Media | `homelab-media` | 9 + rows | Media stack: app health issues, queues, missing items, indexers, release intake, qBittorrent transfer, Plex sessions and library |
 | Cloud | `cloud-services` | 6 | Internet-facing side: endpoints answering, DNS checks passing, days to the earliest certificate, per-probe success and latency, every check in one table |
 | Homelab · Backups | `homelab-backups` | 7 | Backup health: stream age, repository size, snapshot count, each server's etcd upload age, the second copy's age, estimated monthly cost, failed jobs |
 | Homelab · Traefik | `homelab-traefik` | 14 + rows | The router in front of everything: traffic by router and by entry point, status classes, p95/p99, 5xx share, bytes and open connections by entry point, failed and slow requests from the access log, the certificate store, config reloads, the CrowdSec plugin's load failures, scrape health |
 | Homelab · Security | `homelab-security` | 21 | Danger state, bans, posture; the CrowdSec detector's own decisions, alerts, hits, LAPI callers, heartbeat table and WAF; the CrowdSec detail row (bans by scenario and country, a world map of alert origins, top cities in 24 h, recent alerts and decisions); the CAPI guard on the LAN; volume, rejected share, top addresses, sign-in outcomes, host blocks |
+| Homelab · LiteLLM | `homelab-litellm` | 13 + rows | Model gateway and inference: failed-request share, request rate by lane, p95/p99 request latency and time to first token, fallbacks and cool-downs, deployment failures, spend and tokens by lane and wallet, gateway warnings and errors |
 
 On 2026-12-10 the watched screens were brought back to the skill's panel budget: Health reads as
 three labelled rows (needs attention, workloads, capacity and logs) with three panels each, Showcase is
@@ -167,7 +168,7 @@ zero on both fault bits, and all 13 linked ports on both switches with their spe
 
 **Showcase is the board to present the homelab with**, rebuilt on 2026-12-10 at the operator's request and twice revised. It carries no media-stack content by request, and it is deliberately longer than one screen: it is walked, section by section, rather than glanced at, so the 6–9 panel budget the other screens follow does not apply to it.
 
-Ten sections, twenty-four panels:
+Eleven sections, twenty-seven panels:
 
 1. **The rack** — a canvas drawing Internet → Router → Switch → the six machines, each box bordered and faintly filled in its role's colour (storage teal, media and GPU amber, apps blue, control plane slate, the edge Pis green), with a title strip above.
 2. **At a glance** — six numbers in one strip: machines online of six, containers running, Argo CD Applications, Services, drives healthy of eighteen, bytes stored.
@@ -178,7 +179,8 @@ Ten sections, twenty-four panels:
 7. **Graphics** — GPU utilisation and temperature as two large radial gauges.
 8. **The house today** — the daily life of the house rather than the cluster: names the two Pi-holes resolved since midnight, adverts and trackers the filter refused, distinct devices that asked, the share of the last day the public names answered their probes, and the day's DNS activity as a line. It is the section a non-technical audience asks about.
 9. **Reliability** — days up, apps crash-looping, days before the soonest certificate expires.
-10. **How it is built** — a short text panel: K3s on six machines, git as the only way in, encrypted backups to two French providers.
+10. **The AI gateway** (added 2026-12-16) — requests and tokens processed in the last 24 hours, and a bar gauge of requests by lane. It reads the same `litellm_*` metrics as Homelab · LiteLLM but speaks in the house's terms rather than the gateway's: tokens are glossed as roughly how much text the assistant read and wrote, and lanes are named for the work they do (build, review, deep, title, summary, opus).
+11. **How it is built** — a short text panel: K3s on six machines, git as the only way in, encrypted backups to two French providers.
 
 The plain-language filter is the point: section titles say what a person sees ("The machines", "What runs here"), the gauges carry their thresholds visibly, and the numbers that would only mean something to an operator (queue depths, restart counts, error rates) stay on Health and Applications. Every panel carries a description that explains its number in one sentence, for the tooltip and for whoever is talking.
 
@@ -188,7 +190,7 @@ One data problem the second pass found is not a dashboard defect: the bouncer's 
 *local bans* beside a blank *blocklist*. The panel renders the gap truthfully; `ScrapeTargetDown` is
 firing for it.
 
-All twelve refresh on a one-minute cadence or faster — Traefik every 30 s, the rest every 1 m — and
+All thirteen refresh on a one-minute cadence or faster — Traefik every 30 s, the rest every 1 m — and
 hold a 6 h–24 h default range, except Homelab · Backups: it refreshes
 every 30 minutes over 7 days, because a backup ages in hours and the panels read the verifier's
 nightly log lines rather than a scrape.
@@ -447,6 +449,44 @@ observed gap is therefore **below the measurement floor**, and the rule waits **
 that floor, and still far shorter than an outage anyone would tolerate silently. Over the following
 day the quietest ten-minute window actually observed held **50 lines** — more than the two-minute
 rhythm extrapolates, because quiet stretches do not last ten minutes in a row.
+
+## Homelab · LiteLLM
+
+**Homelab · LiteLLM** was added on 2026-12-16 with the gateway, because the LiteLLM callback was
+publishing metrics and logs that no panel or rule read. It is a triage board, thirteen panels in five
+rows plus a log panel, with a 24 h default range because the gateway carries little traffic:
+
+- **Needs attention** — failed request share over one hour, requests in flight now, and spend over
+  24 hours. The failed-share tile is blank when no request arrived in the hour; the alert also
+  requires 2 failures and 10 requests in 20 minutes, because one failure among a handful reads high.
+- **Traffic and errors** — request rate by lane and failed request share over 20 minutes. The target
+  is scraped every 5 minutes, so every rate uses a 20-minute window; the card's other option, moving
+  litellm to the fast job, was not taken: 1,080 series at 1 minute would add about 14 samples/s to
+  1,289 and the ticket lane does not need it. `litellm_proxy_total_requests_metric_total` already
+  includes failed requests, so the share divides failed by total, not failed by failed-plus-total.
+- **Latency** — request latency p95 and p99 beside time to first token p95 and p99, both from 20-minute
+  rate windows. Whole-answer latency legitimately runs minutes on a streaming generation (measured p95
+  median 60 s, peak 291 s over 24 h), so the latency alert reads time to first token instead; the
+  total-latency panel is context.
+- **Deployments and fallbacks** — successful fallbacks and cool-downs per 20 minutes, the fallback
+  share of deployment attempts, and a one-hour table of deployment failures by lane, provider status
+  and exception class. A free-twin 429 and its fallback are normal; the peak fallback share measured
+  over 24 h was 53 %, which is why the alert line is 80 % with a 10-attempt floor.
+- **Spend and tokens** — two tables by lane and the provider model that billed the work (the wallet
+  hop), over 24 hours, zero rows hidden. LiteLLM's counters are in-process, so a pod restart resets
+  them; `increase()` treats the reset as a counter reset and sums across it. The remaining key-budget
+  gauge reads `+Inf` because no key has a budget yet, so no budget panel is drawn; the alert is
+  dormant until one is set.
+- **Logs** — the gateway's WARNING-and-above lines from Loki, `{namespace="litellm",
+  container="litellm"} | detected_level=~"error|warn"`. LiteLLM runs at `LITELLM_LOG=WARNING`, so
+  INFO request lines are not stored and the panel is sparse; the default 24 h range shows the
+  occasional stack traces and SSO failures. A 6 h render window can legitimately be empty.
+
+The tables use two `organize` transforms: rename the label columns first, then set column order by
+the final names, because one organize applies index and rename in an order that left *Spend* and
+*Tokens* off the phone-width view. Column widths fit a 390 px screen; a long exception class or
+wallet model name truncates rather than widening the table. The board was rendered at 1600 px and
+390 px on 2026-12-16.
 
 ## Changing things
 

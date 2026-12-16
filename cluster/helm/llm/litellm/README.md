@@ -133,8 +133,11 @@ The Traefik rule negates `/metrics` and `/openapi.json`, so the LAN hostname ans
 though Prometheus needs the metrics. The Prometheus callback in `files/config.yaml` still serves
 `/metrics` on port 4000, and Prometheus scrapes the pod directly through the
 `kubernetes-pods-slow` job by annotation; the metrics carry hashed key ids and model labels, never a
-key value. The readiness endpoint reports PostgreSQL reachability, while liveness asks only whether
-the process answers, so a database blip does not restart the gateway.
+key value. The callback excludes 19 unread caller/deployment labels and 41 unread families at the
+source (`prometheus_exclude_labels` / `prometheus_exclude_metrics`), leaving the 12 families read by
+Homelab · LiteLLM and its alerts; `docs/reference/metrics.md` is the list. The readiness endpoint
+reports PostgreSQL reachability, while liveness asks only whether the process answers, so a database
+blip does not restart the gateway.
 
 ## Backup
 

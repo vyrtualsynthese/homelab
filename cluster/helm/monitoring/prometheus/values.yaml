@@ -414,6 +414,21 @@ prometheus:
             - __name__
           separator: ";"
           regex: "media-stack;autobrr_(feed_(last_run|next_run)_timestamp_seconds|irc_channel_.*)"
+        # LiteLLM trims its own metrics and labels at the source
+        # (prometheus_exclude_metrics / prometheus_exclude_labels in
+        # cluster/helm/llm/litellm/files/config.yaml). The families below are
+        # outside that setting: the client library adds `_created` metadata to
+        # every counter and histogram, three gauges are not in LiteLLM's
+        # exclusion list, and the kept histograms' `_count` and `_sum` have no
+        # reader — histogram_quantile needs only `_bucket`. Measured 2026-12-16:
+        # the target exposed 1,080 series across 77 families; the 12 kept
+        # families and their labels are in docs/reference/metrics.md.
+        - action: drop
+          source_labels:
+            - namespace
+            - __name__
+          separator: ";"
+          regex: "litellm;(litellm_.*_created|litellm_active_users|litellm_teams_count|litellm_total_users|litellm_request_total_latency_metric_(count|sum)|litellm_llm_api_time_to_first_token_metric_(count|sum))"
     rbp0:
       enabled: true
       static_configs:
