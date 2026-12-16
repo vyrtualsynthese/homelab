@@ -150,12 +150,58 @@ new_world_settings:
       block_whitelist: []
 
 default_perm_flags:
+  # Owner-only resident plots: the owner and explicit plot-trusted players
+  # remain allowed; other town residents, nation, allies and outsiders denied.
+  resident:
+    friend:
+      build: false
+      destroy: false
+      item_use: false
+      switch: false
+    town:
+      build: false
+      destroy: false
+      item_use: false
+      switch: false
+    ally:
+      build: false
+      destroy: false
+      item_use: false
+      switch: false
+    outsider:
+      build: false
+      destroy: false
+      item_use: false
+      switch: false
   town:
+    # Town plots (roads, spawn): residents may build/use, outsiders/nation/
+    # allies denied. Farm plot defaults: PvP/fire/explosion off until the owner
+    # toggles them, mobs allowed in plots.
     default:
       pvp: "false"
       fire: "false"
       explosion: "false"
-      mobs: "false"
+      mobs: "true"
+    resident:
+      build: true
+      destroy: true
+      item_use: true
+      switch: true
+    nation:
+      build: false
+      destroy: false
+      item_use: false
+      switch: false
+    ally:
+      build: false
+      destroy: false
+      item_use: false
+      switch: false
+    outsider:
+      build: false
+      destroy: false
+      item_use: false
+      switch: false
 
 claiming:
   distance_rules:

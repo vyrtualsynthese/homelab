@@ -126,6 +126,76 @@ zombie villager. Its jar has no world filter and its config only holds
 admin). Lobby villages are removed by `--no-structures`; no villager or trading
 hall can be obtained in the lobby worlds.
 
+### Death, graves and spawn protection
+
+**Lobby worlds keep inventory.** `bootstrap/worlds.txt` sets the vanilla 26.2
+`keep_inventory` gamerule per world through Multiverse-Core 5.8.3
+`/mv gamerule set keep_inventory true <lobby>` for all nine lobby worlds and
+`false` for the three `farm_s1*` worlds. Verified from decompiled
+`GameruleCommand` (`<gamerule> <value> [worlds|*]`, permission
+`multiverse.core.gamerule.set`) and the 26.2 gamerule ID `keep_inventory`.
+Lobby death costs only the respawn; GravesX also skips grave creation when
+`keep_inventory` is on, and its world filter lists only `farm_s1`,
+`farm_s1_nether` and `farm_s1_the_end`.
+
+**Farm grave rule (adjusted).** GravesX 2026.4.9.3 lives at
+`config/plugins/GravesX/config/` (`grave.yml`, `config.yml`,
+`language/fr-FR.yml`); the generated `grave.yml` is delivered in full. It has
+no per-slot keep-armour/weapons/tools-on-respawn switch: everything on the
+player drops into the grave. The closest maintained rule is therefore the whole
+inventory (including armour, weapons and tools) stored in a grave that lasts
+forever (`grave.time: -1`), locked forever to its owner
+(`protection.enabled: true`, `protection.time: -1`, `open.owner: true`,
+`open.killer: false`, `open.other: false`), with void/lava-safe placement
+(`placement.void`, `lava-top`, `lava-smart` true), no GUI teleport
+(`teleport.enabled: false`, and `graves.teleport.command` denied for every role
+in LuckPerms) and `experience.store: 0.5` with `store-in-grave: true`. Verified
+semantics: the plugin zeroes dropped XP and stores `floor(total XP points ×
+0.5)` in the grave; the other half of XP points is lost, not dropped. On
+respawn the player keeps nothing in inventory and must open the owner-only grave
+to recover the items plus that half of the XP points; the grave protects the
+remaining half from loss. This adjustment and its cost (no keep-on-respawn of
+equipment; respawn is a corpse run) are recorded for the beta review.
+
+**SpawnProtection 1.5 (PvP-only, fixed 180 s).**
+`config/plugins/SpawnProtection/config.yml` is the full generated schema with
+`protection.default-seconds: 180` (inside the required 120–180 s window),
+`restart-when-dying: true`, `mob-protection.enabled: false` and
+`mob-protection.on-death: false` (its mob shield is the only PvE-blocking
+feature, so PvE, TNT and lava still damage), `claim.enabled: false` (the daily
+claim would add 1800 s), tab-list and proximity warnings on, and no daily claim
+or escalation/kill-count option (none exists in 1.5). No PvPManager jar is
+installed. SpawnProtection has **no world filter**, so its PvP-only protection
+applies in every world; lobby PvP is off through Towny world settings, so it is
+harmless there. Configurable `messages.*` are French.
+
+**Farm spawn admin claim.** `bootstrap/farm-spawn.txt` is an operator-run,
+never auto-executed list: an in-game admin at `farm_s1` spawn creates the
+NPC-owned town `spawn_ferme` with `/townyadmin town new spawn_ferme npc`
+(verified `TownyAdminCommand.parseAdminNewTownCommand`: an NPC mayor is only
+created when the sender is a player), claims the ring of town-owned plots with
+`/townyadmin set plot spawn_ferme rect 4` (verified `adminSetPlot`), then sets
+the spawn plot flags (`/plot toggle pvp|fire|explosion off`, `mobs on`,
+`/plot set perm outsider|ally|nation … off`) and verifies with `/plot perm` and
+`/town spawn_ferme`. Towny plot defaults in `settings/config.yml` are PvP,
+fire and explosion off, mobs on (farm plots allow mobs/spawners), resident-plot
+town/ally/outsider build/destroy/item_use/switch denied (owner-only plus
+explicit plot trust), and town plots residents-allowed / outsiders-denied.
+LuckPerms grants `towny.command.plot.toggle.pvp` only in farm-world contexts
+and denies it in all nine lobby worlds.
+
+**French text and hardcoded English gaps.** GravesX ships a managed
+`config/language/fr-FR.yml`, sets `settings.language.default: fr-FR`, and
+translates its visible hologram, compass, obituary, head, zombie and GUI text.
+SpawnProtection configurable `messages.*` are French, but SpawnProtection 1.5
+hardcodes many English player messages in `ProtectionListener` and
+`SpawnProtectionCommand` (PvP attack warnings, `/spawnprotection` replies); it
+has no locale file or keys for them, so those hardcoded English strings cannot
+be translated in config and are recorded as a gap for Task 7 beta review.
+NoCure 1.2.1 likewise hardcodes an English notification line, kept off operators
+so players never see it. Any remaining English plugin output observed in the
+Task 7 French beta pass is recorded there rather than ignored.
+
 ## Managed config delivery
 
 `config/` is the only source of managed server files. The chart renders each
@@ -146,8 +216,8 @@ false`, `readOnlyRootFilesystem: true` and the runtime seccomp profile. The
 server container still mounts only the world claim at `/data`.
 
 The files under `config/` carry the managed plugin configs, the per-world
-Ore-Control lobby configs and the minimal `lobby-strip` datapack. Any remaining
-placeholder belongs to a later task.
+Ore-Control lobby configs, the GravesX config and French locale, and the
+minimal `lobby-strip` datapack. No placeholder config remains.
 
 ## Beta whitelist and online mode
 
@@ -195,8 +265,9 @@ the router port; no environment value may disable either setting.
 - The heap (`MAX_MEMORY: 6G`), the memory reservation and the Meowice JVM flags are
   **unmeasured**. The server has not run since the Longhorn failure.
 - The fourteen plugin URLs are pinned by hand. Renovate does not follow them.
-- The managed config files under `config/` are placeholders until Tasks 2–5 land
-  the real Towny, inventory, mailbox, datapack, spawn-protection and grave values.
+- The managed config files under `config/` are complete, but SpawnProtection
+  1.5 hardcodes some English player strings and GravesX has no keep-equipment
+  on respawn; both gaps are recorded above and for the Task 7 beta check.
 - `mc-monitor` polls the server over the pod loopback; the exporter is scraped on
   port 8080 by the annotation-based `kubernetes-pods` job. It does not watch
   multiple servers, and it has no per-player detail beyond what the server list

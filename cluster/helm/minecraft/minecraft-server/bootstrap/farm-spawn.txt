@@ -1,0 +1,59 @@
+# Farm spawn claim bootstrap for Towny 0.103.3.1.
+#
+# NEVER auto-executed by the chart. Run these commands manually as an in-game
+# admin player (not from the console) standing on the exact respawn point of
+# farm_s1, with Towny admin permissions (towny.admin covers
+# towny.command.townyadmin.town.new, towny.command.townyadmin.set.plot,
+# towny.command.plot.toggle.* and towny.command.plot.set.*). The operator
+# makes the claim before opening the farm season to players.
+#
+# Verified against pinned Towny 0.103.3.1 source:
+# - TownyAdminCommand.parseAdminNewTownCommand: `/townyadmin town new <name> npc`
+#   creates a fresh NPC resident as mayor only when the sender is a Player and
+#   the mayor argument is `npc` (console cannot create the NPC). The new town's
+#   home chunk is claimed town-owned at the player's current location and that
+#   location becomes the town spawn.
+# - TownyAdminCommand.adminSetPlot: `/townyadmin set plot <town> rect <radius>`
+#   claims the surrounding chunk selection as town-owned plots for <town>.
+# - PlotCommand: `/plot toggle <pvp|fire|explosion|mobs> <on|off>` and
+#   `/plot set perm <outsider|ally|nation> <build|destroy|item_use|switch>
+#   <on|off>` act on the plot where the admin stands.
+#
+# Stand at farm_s1 spawn first; do not move while claiming the home chunk:
+/townyadmin town new spawn_ferme npc
+# Claim a 4-chunk square around spawn as town-owned plots (lava/trap/build
+# buffer around respawn). Increase the radius if the beta spawn plaza is wider.
+/townyadmin set plot spawn_ferme rect 4
+#
+# Lock the spawn plot flags explicitly (the Towny config defaults already set
+# these values for new towns): PvP/fire/explosion off, mobs allowed per farm
+# plot defaults, outsiders denied build/destroy/item_use/switch.
+/plot toggle pvp off
+/plot toggle fire off
+/plot toggle explosion off
+/plot toggle mobs on
+/plot set perm outsider build off
+/plot set perm outsider destroy off
+/plot set perm outsider item_use off
+/plot set perm outsider switch off
+/plot set perm ally build off
+/plot set perm ally destroy off
+/plot set perm ally item_use off
+/plot set perm ally switch off
+/plot set perm nation build off
+/plot set perm nation destroy off
+/plot set perm nation item_use off
+/plot set perm nation switch off
+#
+# Beta verification (in-game as admin at spawn, then once as a non-admin test
+# account):
+#   /plot perm            -> PvP OFF, explosions OFF, firespread OFF, mobs ON;
+#                            outsider build/destroy/item_use/switch OFF
+#   /town spawn_ferme     -> mayor is an NPC resident (admin-owned town),
+#                            homeblock covers the spawn chunk
+#   place lava/trap/block as a non-admin outsider -> denied
+#
+# SpawnProtection 1.5 has no world filter: its PvP-only fixed protection runs
+# in every world, including lobbies where Towny world PvP is off, so it cannot
+# be restricted to farm worlds. Beta verification: a visitor cannot damage a
+# fresh respawn in farm_s1, but PvE/TNT/lava still damages them.

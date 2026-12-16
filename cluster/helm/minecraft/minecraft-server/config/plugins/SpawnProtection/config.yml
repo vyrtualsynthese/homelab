@@ -1,1 +1,59 @@
-# Placeholder managed config. Task 5 owns the spawn protection settings.
+# SpawnProtection 1.5 full generated schema with beta policy values.
+# Verified from the pinned jar: PvP-only (mob protection disabled), fixed 180 s,
+# restarts on death, tab-list and proximity warnings on, no daily claim,
+# no escalation or kill-count option exists in 1.5. Config messages are French;
+# several hardcoded English plugin strings remain and are recorded in README.
+protection:
+  default-seconds: 180 # Fixed 120-180 s respawn protection; no escalation
+  first-join-seconds: 180 # Fixed first-join PvP protection; no escalation
+  protection-display: actionbar # Possible values: actionbar, bossbar
+  restart-when-dying: true # Restart the fixed PvP protection on every death
+  continue-offline: false
+  disable-attack-confirm: false
+
+mob-protection: # Protects players from mobs/monsters for a while after they join the server for the first time
+  enabled: false # PvP-only: mobs, TNT and lava must still harm players
+  first-join-seconds: 300 # In seconds. Time after the first join during which mobs/monsters can't attack the player
+  on-death: false # If true, mob protection is also granted when a player dies
+  on-death-seconds: 300 # In seconds. Duration of mob protection granted on death
+  protection-display: bossbar # How the remaining mob protection is shown as a cooldown. Possible values: actionbar, bossbar
+
+tab-list:
+  enabled: true
+  prefix: "§3(S)"
+
+claim: # Daily claim would exceed the fixed 120-180 s window
+  enabled: false
+  duration: 1800 # In seconds
+  required-online-seconds: 900 # Required online seconds to claim spawnprotection
+
+proximity-detection:
+  radius: 52
+  min-time-seconds: 120
+
+death-effects: # Gives players potion effects when they die (applied on respawn)
+  enabled: false
+  effects:
+    weakness:
+      enabled: true
+      type: WEAKNESS # Any valid Bukkit PotionEffectType, e.g. WEAKNESS, SLOWNESS, BLINDNESS, REGENERATION...
+      duration-seconds: 30
+      amplifier: 0 # Effect level, 0 = level 1
+      ambient: true # Whether the effect uses the translucent particle style
+      particles: true # Whether particles are shown at all
+      icon: true # Whether the effect icon is shown in the inventory
+    slowness:
+      enabled: false
+      type: SLOWNESS
+      duration-seconds: 30
+      amplifier: 1
+      ambient: true
+      particles: true
+      icon: true
+
+messages:
+  protection-ended: "&aVotre protection de spawn est terminée."
+  protected-nearby: "&eVous êtes trop près de joueurs qui pourraient vous blesser !"
+  aggressor-nearby: "&cNe poursuis pas les joueurs protégés à leur apparition !"
+  mob-protection-started: "&aLes monstres ne peuvent pas vous attaquer pendant &e%time%&a après votre première connexion."
+  mob-protection-ended: "&aLa protection contre les monstres est terminée."

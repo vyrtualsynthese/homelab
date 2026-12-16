@@ -143,3 +143,21 @@
 /rg flag -w farm_s1 __global__ blocked-cmds /mailbox register,/mailbox inscrire,/mailbox admin register,/mailbox admin inscrire,/mailbox administration register,/mailbox administration inscrire,/mb register,/mb inscrire,/mb admin register,/mb admin inscrire,/mb administration register,/mb administration inscrire,/mailboxgui register,/mailboxgui inscrire,/mailboxgui admin register,/mailboxgui admin inscrire,/mailboxgui administration register,/mailboxgui administration inscrire,/boîteauxlettres register,/boîteauxlettres inscrire,/boîteauxlettres admin register,/boîteauxlettres admin inscrire,/boîteauxlettres administration register,/boîteauxlettres administration inscrire,/bal register,/bal inscrire,/bal admin register,/bal admin inscrire,/bal administration register,/bal administration inscrire,/mba register,/mba inscrire,/mailboxadmin register,/mailboxadmin inscrire,/boîteauxlettresadmin register,/boîteauxlettresadmin inscrire,/bala register,/bala inscrire
 /rg flag -w farm_s1_nether __global__ blocked-cmds /mailbox register,/mailbox inscrire,/mailbox admin register,/mailbox admin inscrire,/mailbox administration register,/mailbox administration inscrire,/mb register,/mb inscrire,/mb admin register,/mb admin inscrire,/mb administration register,/mb administration inscrire,/mailboxgui register,/mailboxgui inscrire,/mailboxgui admin register,/mailboxgui admin inscrire,/mailboxgui administration register,/mailboxgui administration inscrire,/boîteauxlettres register,/boîteauxlettres inscrire,/boîteauxlettres admin register,/boîteauxlettres admin inscrire,/boîteauxlettres administration register,/boîteauxlettres administration inscrire,/bal register,/bal inscrire,/bal admin register,/bal admin inscrire,/bal administration register,/bal administration inscrire,/mba register,/mba inscrire,/mailboxadmin register,/mailboxadmin inscrire,/boîteauxlettresadmin register,/boîteauxlettresadmin inscrire,/bala register,/bala inscrire
 /rg flag -w farm_s1_the_end __global__ blocked-cmds /mailbox register,/mailbox inscrire,/mailbox admin register,/mailbox admin inscrire,/mailbox administration register,/mailbox administration inscrire,/mb register,/mb inscrire,/mb admin register,/mb admin inscrire,/mb administration register,/mb administration inscrire,/mailboxgui register,/mailboxgui inscrire,/mailboxgui admin register,/mailboxgui admin inscrire,/mailboxgui administration register,/mailboxgui administration inscrire,/boîteauxlettres register,/boîteauxlettres inscrire,/boîteauxlettres admin register,/boîteauxlettres admin inscrire,/boîteauxlettres administration register,/boîteauxlettres administration inscrire,/bal register,/bal inscrire,/bal admin register,/bal admin inscrire,/bal administration register,/bal administration inscrire,/mba register,/mba inscrire,/mailboxadmin register,/mailboxadmin inscrire,/boîteauxlettresadmin register,/boîteauxlettresadmin inscrire,/bala register,/bala inscrire
+
+# --- keep_inventory per world (vanilla 26.2 gamerule ID: keep_inventory) ---
+# Multiverse-Core 5.8.3 GameruleCommand: `/mv gamerule set <gamerule> <value> [worlds|*]`
+# (decompiled syntax `<gamerule> <value> [worlds|*]`, permission
+# multiverse.core.gamerule.set). Lobby worlds keep inventory and XP on death;
+# farm worlds drop into the owner-only GravesX grave and lose half XP.
+/mv gamerule set keep_inventory true friends
+/mv gamerule set keep_inventory true friends_nether
+/mv gamerule set keep_inventory true friends_the_end
+/mv gamerule set keep_inventory true community
+/mv gamerule set keep_inventory true community_nether
+/mv gamerule set keep_inventory true community_the_end
+/mv gamerule set keep_inventory true vip
+/mv gamerule set keep_inventory true vip_nether
+/mv gamerule set keep_inventory true vip_the_end
+/mv gamerule set keep_inventory false farm_s1
+/mv gamerule set keep_inventory false farm_s1_nether
+/mv gamerule set keep_inventory false farm_s1_the_end
