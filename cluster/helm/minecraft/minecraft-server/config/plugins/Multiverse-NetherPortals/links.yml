@@ -1,0 +1,35 @@
+# Multiverse-NetherPortals 5.1.0 portal links.
+# Generated schema: <world>: {nether: <destination>, end: <destination>}.
+# Every overworld links to its own Nether/End world and each dimension links
+# back; no lobby dimension links to the farm or to another lobby triplet.
+friends:
+  nether: friends_nether
+  end: friends_the_end
+friends_nether:
+  nether: friends
+friends_the_end:
+  end: friends
+
+community:
+  nether: community_nether
+  end: community_the_end
+community_nether:
+  nether: community
+community_the_end:
+  end: community
+
+vip:
+  nether: vip_nether
+  end: vip_the_end
+vip_nether:
+  nether: vip
+vip_the_end:
+  end: vip
+
+farm_s1:
+  nether: farm_s1_nether
+  end: farm_s1_the_end
+farm_s1_nether:
+  nether: farm_s1
+farm_s1_the_end:
+  end: farm_s1
