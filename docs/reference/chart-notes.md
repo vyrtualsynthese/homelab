@@ -614,20 +614,17 @@ service on the workstation out of `~/projets/scripts/litellm`. The image is pinn
 `v1.113.5@sha256:…`, the user is the image's own uid 65532, capabilities are dropped, the pod has a
 runtime seccomp profile and AppArmor `Unconfined` (Ubuntu 26.04's container profile denies a process
 signalling its own child, which left Prisma's `migrate deploy` schema-engine child alive and the pod
-unready; same exception as `postgres` and `flaresolverr`, removed by card #750). It has no claim: `config.yaml`, the lanes and fallbacks (with no secret in
+unready; same exception as `postgres` and `flaresolverr`, removed by card #750). It has no claim: `config.yaml`, the ordered lane groups (with no secret in
 it, only `os.environ/` references), is rendered into a ConfigMap and mounted at `/app/config.yaml`
 through a `subPath`, and the state lives in its own database on the shared PostgreSQL instance. The
 Deployment carries a `checksum/config` annotation, so a config change rolls the pod automatically.
 The `litellm` Secret holds the master key, wallet keys and (now inert) admin UI env credentials;
 `litellm-oidc` holds the authentik OIDC client secret for the Admin UI; `litellm-db` holds the
 database password and feeds the discrete `DATABASE_*` variables the image assembles into
-`DATABASE_URL`. The `litellm-pace` Secret holds the virtual key and Discord webhook for the pacing
-CronJob `litellm-pace`, which runs `files/pace.py` every ten minutes in `Europe/Paris`, pinned to
-`nuc0`, with a 128Mi memory limit and no Kubernetes API token. Its pacing state lives in the virtual
-key's LiteLLM metadata in PostgreSQL, so the CronJob keeps no claim and adds no backup row. The
-script is carried in the ConfigMap `litellm-pace-script`, and the `checksum/pace-script` annotation
-rolls the pod template when it changes; the network policy admits the pace pod to the gateway on
-4000 and HTTPS 443 outside the cluster and the LAN.
+`DATABASE_URL`. Each OpenCode lane is one model group whose deployments carry `order`; there are
+no `fallbacks` or `context_window_fallbacks` lists and no pacing CronJob. The provider accounts cap
+themselves, and LiteLLM moves to the next order on a refusal and cools a failed deployment for one
+minute. The old `litellm-pace` Secret is no longer read by a workload.
 
 Liveness is LiteLLM's `/health/liveliness` and readiness its `/health/readiness`; they are
 different endpoints because readiness follows PostgreSQL while liveness only proves the process

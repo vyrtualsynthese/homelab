@@ -1,4 +1,4 @@
-"""The LiteLLM chart carries the pacing CronJob and its network policy."""
+"""The LiteLLM chart renders one ordered model group per lane and no pacing job."""
 
 import pathlib
 import subprocess
@@ -9,6 +9,58 @@ import yaml
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 CHART = ROOT / "cluster/helm/llm/litellm"
 NETWORK_POLICY = ROOT / "cluster/helm/platform/network-policy"
+
+EXPECTED_LANES = {
+    "build": [
+        "openai/deepseek-v4.1-flash-free",
+        "openai/deepseek-v4.1-flash",
+        "openai/deepseek/deepseek-v4.1-flash",
+        "deepseek/deepseek-flash",
+    ],
+    "general": [
+        "openai/mimo-v2.6-flash-free",
+        "openai/mimo-v2.6-flash",
+        "openai/xiaomi/mimo-v2.6-flash",
+        "deepseek/deepseek-flash",
+    ],
+    "summary": [
+        "openai/mimo-v2.6-flash-free",
+        "openai/mimo-v2.6-flash",
+        "openai/xiaomi/mimo-v2.6-flash",
+        "deepseek/deepseek-flash",
+    ],
+    "search": [
+        "openai/deepseek-v4.1-flash-free",
+        "openai/iceman-contributor-free",
+        "openai/mimo-v2.6-flash",
+        "deepseek/deepseek-flash",
+    ],
+    "title": [
+        "openai/deepseek-v4.1-flash-free",
+        "openai/iceman-contributor-free",
+        "openai/mimo-v2.6-flash",
+        "deepseek/deepseek-flash",
+    ],
+    "review": [
+        "openai/xiaomi/mimo-v2.6-pro",
+        "openai/mimo-v2.6-pro",
+        "deepseek/deepseek-v4-pro",
+    ],
+    "deep": [
+        "openai/xiaomi/mimo-v2.6-pro",
+        "openai/mimo-v2.6-pro",
+        "deepseek/deepseek-v4-pro",
+    ],
+    "audit": [
+        "openai/xiaomi/mimo-v2.6-pro",
+        "openai/mimo-v2.6-pro",
+        "deepseek/deepseek-v4-pro",
+    ],
+    "opus": [
+        "openai/claude-opus-5-5",
+        "openai/claude-opus-5-5",
+    ],
+}
 
 
 def render(chart: pathlib.Path, *extra: str) -> list[dict]:
@@ -21,83 +73,110 @@ def render(chart: pathlib.Path, *extra: str) -> list[dict]:
     return [doc for doc in yaml.safe_load_all(out) if doc]
 
 
-class PaceCronJobTests(unittest.TestCase):
+class GatewayConfigTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        docs = render(CHART)
+        config = next(
+            d for d in docs
+            if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "litellm-config"
+        )
+        cls.config = yaml.safe_load(config["data"]["config.yaml"])
+
+    def deployments_by_lane(self):
+        lanes: dict[str, list[dict]] = {}
+        for entry in self.config["model_list"]:
+            lanes.setdefault(entry["model_name"], []).append(entry)
+        return lanes
+
+    def test_only_the_opencode_lanes_are_model_groups(self):
+        self.assertEqual(set(self.deployments_by_lane()), set(EXPECTED_LANES))
+
+    def test_each_lane_has_its_expected_deployments_in_priority_order(self):
+        for lane, expected in EXPECTED_LANES.items():
+            with self.subTest(lane=lane):
+                deployments = self.deployments_by_lane()[lane]
+                deployments.sort(key=lambda d: d["litellm_params"]["order"])
+                self.assertEqual(
+                    [d["litellm_params"]["order"] for d in deployments],
+                    list(range(1, len(expected) + 1)),
+                )
+                self.assertEqual(
+                    [d["litellm_params"]["model"] for d in deployments],
+                    expected,
+                )
+
+    def test_opus_keeps_console_first_then_commandcode(self):
+        deployments = self.deployments_by_lane()["opus"]
+        deployments.sort(key=lambda d: d["litellm_params"]["order"])
+        self.assertEqual(
+            [d["litellm_params"]["api_base"] for d in deployments],
+            [
+                "https://opencode.ai/inference/openai/v1",
+                "https://api.commandcode.ai/provider/v1",
+            ],
+        )
+
+    def test_free_deployments_cap_their_cooldown(self):
+        for entry in self.config["model_list"]:
+            model = entry["litellm_params"]["model"]
+            if "free" in model or model.endswith(":free"):
+                with self.subTest(model=model):
+                    self.assertEqual(entry["model_info"].get("cooldown_time"), 60)
+
+    def test_metered_hops_use_the_deepseek_adapter(self):
+        for lane in ("build", "general", "summary", "search", "title"):
+            with self.subTest(lane=lane):
+                deployments = self.deployments_by_lane()[lane]
+                deployments.sort(key=lambda d: d["litellm_params"]["order"])
+                self.assertTrue(deployments[-1]["litellm_params"]["model"].startswith("deepseek/"))
+
+    def test_router_relies_on_order_not_fallback_lists(self):
+        router = self.config["router_settings"]
+        self.assertNotIn("fallbacks", router)
+        self.assertNotIn("context_window_fallbacks", router)
+        self.assertTrue(router["enable_pre_call_checks"])
+        self.assertEqual(router["cooldown_time"], 60)
+        self.assertEqual(router["num_retries"], 0)
+        self.assertEqual(router["allowed_fails"], 0)
+
+    def test_cooldown_and_timeout_fit_the_client_budget(self):
+        self.assertLess(self.config["litellm_settings"]["request_timeout"], 120)
+        self.assertEqual(self.config["litellm_settings"]["num_retries"], 0)
+
+    def test_gateway_still_supports_db_models_and_forwarded_session_header(self):
+        general = self.config["general_settings"]
+        self.assertTrue(general["store_model_in_db"])
+        self.assertTrue(general["forward_client_headers_to_llm_api"])
+
+
+class ChartWithoutPaceTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.docs = render(CHART)
-        cls.cronjob = next(d for d in cls.docs if d["kind"] == "CronJob")
 
-    def test_schedule_is_every_ten_minutes_paris_time(self):
-        spec = self.cronjob["spec"]
-        self.assertEqual(spec["schedule"], "*/10 * * * *")
-        self.assertEqual(spec["timeZone"], "Europe/Paris")
-        self.assertEqual(spec["concurrencyPolicy"], "Forbid")
-
-    def test_job_has_no_api_token_and_is_pinned_with_memory_limits(self):
-        pod = self.cronjob["spec"]["jobTemplate"]["spec"]["template"]["spec"]
-        self.assertFalse(pod["automountServiceAccountToken"])
-        self.assertEqual(pod["nodeSelector"], {"kubernetes.io/hostname": "nuc0"})
-        container = pod["containers"][0]
-        self.assertIn("limits", container["resources"])
-        self.assertIn("memory", container["resources"]["limits"])
-        self.assertIn("requests", container["resources"])
-        self.assertIn("memory", container["resources"]["requests"])
-
-    def test_script_is_mounted_from_a_configmap_and_its_checksum_rolls_the_job(self):
-        pod_template = self.cronjob["spec"]["jobTemplate"]["spec"]["template"]
-        self.assertIn("checksum/pace-script", pod_template["metadata"]["annotations"])
-        pod = pod_template["spec"]
-        mounts = pod["containers"][0]["volumeMounts"]
-        script = next(m for m in mounts if m["mountPath"] == "/scripts")
-        volume = next(v for v in pod["volumes"] if v["name"] == script["name"])
-        configmap = next(
-            d for d in self.docs
-            if d["kind"] == "ConfigMap" and d["metadata"]["name"] == volume["configMap"]["name"]
-        )
-        self.assertEqual(
-            configmap["data"]["pace.py"],
-            (CHART / "files/pace.py").read_text(),
-        )
-
-    def test_pod_reads_its_secrets_and_gateway_url(self):
-        pod = self.cronjob["spec"]["jobTemplate"]["spec"]["template"]["spec"]
-        container = pod["containers"][0]
-        env = {e["name"]: e for e in container["env"]}
-        self.assertEqual(
-            env["LITELLM_MASTER_KEY"]["valueFrom"]["secretKeyRef"],
-            {"name": "litellm", "key": "LITELLM_MASTER_KEY"},
-        )
-        self.assertEqual(
-            env["DEEPSEEK_KEY"]["valueFrom"]["secretKeyRef"],
-            {"name": "litellm", "key": "DEEPSEEK_KEY"},
-        )
-        self.assertEqual(
-            env["DISCORD_WEBHOOK_URL"]["valueFrom"]["secretKeyRef"],
-            {"name": "litellm-pace", "key": "DISCORD_WEBHOOK_URL"},
-        )
-        self.assertEqual(
-            env["LITELLM_OPENCODE_KEY"]["valueFrom"]["secretKeyRef"],
-            {"name": "litellm-pace", "key": "LITELLM_OPENCODE_KEY"},
-        )
-        self.assertIn("litellm.litellm.svc.cluster.local", env["LITELLM_GATEWAY"]["value"])
-
-    def test_pace_image_is_pinned_by_digest(self):
-        pod = self.cronjob["spec"]["jobTemplate"]["spec"]["template"]["spec"]
-        image = pod["containers"][0]["image"]
-        self.assertIn("@sha256:", image)
+    def test_chart_renders_no_pacing_cronjob_or_script_configmap(self):
+        self.assertEqual([d for d in self.docs if d["kind"] == "CronJob"], [])
+        names = {d["metadata"]["name"] for d in self.docs if d["kind"] == "ConfigMap"}
+        self.assertEqual(names, {"litellm-config"})
+        self.assertFalse((CHART / "files/pace.py").exists())
+        self.assertFalse((CHART / "templates/cronjob-pace.yaml").exists())
+        self.assertFalse((CHART / "templates/configmap-pace.yaml").exists())
 
     def test_service_selects_only_the_gateway_pod(self):
         service = next(d for d in self.docs if d["kind"] == "Service")
-        selector = service["spec"]["selector"]
-        self.assertEqual(selector.get("app.kubernetes.io/component"), "gateway")
-        pace_labels = self.cronjob["spec"]["jobTemplate"]["spec"]["template"]["metadata"]["labels"]
-        self.assertFalse(
-            all(pace_labels.get(k) == v for k, v in selector.items()),
-            "the Service selector must not match the pacing CronJob pods",
-        )
+        self.assertEqual(service["spec"]["selector"].get("app.kubernetes.io/component"), "gateway")
+
+    def test_gateway_pod_is_pinned_with_memory_limits(self):
+        deployment = next(d for d in self.docs if d["kind"] == "Deployment")
+        pod = deployment["spec"]["template"]["spec"]
+        self.assertEqual(pod["nodeSelector"], {"kubernetes.io/hostname": "nuc0"})
+        container = pod["containers"][0]
+        self.assertIn("memory", container["resources"]["limits"])
+        self.assertIn("memory", container["resources"]["requests"])
 
 
-class PaceNetworkPolicyTests(unittest.TestCase):
+class NetworkPolicyTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.docs = render(
@@ -112,38 +191,33 @@ class PaceNetworkPolicyTests(unittest.TestCase):
             if d["kind"] == "NetworkPolicy" and d["metadata"]["name"] == name
         )
 
-    def test_pace_pod_reaches_the_gateway_and_the_internet_on_443(self):
-        policy = self.policy("allow-egress-litellm-pace")
-        self.assertEqual(
-            policy["spec"]["podSelector"]["matchLabels"].get("app.kubernetes.io/component"),
-            "pace",
-        )
-        peers = [rule["to"][0] for rule in policy["spec"]["egress"]]
-        self.assertTrue(any("podSelector" in p for p in peers))
-        self.assertTrue(any(p.get("ipBlock", {}).get("cidr") == "0.0.0.0/0" for p in peers))
+    def test_no_pacing_policy_remains(self):
+        names = {d["metadata"]["name"] for d in self.docs if d["kind"] == "NetworkPolicy"}
+        self.assertNotIn("allow-egress-litellm-pace", names)
+        for doc in self.docs:
+            text = yaml.safe_dump(doc)
+            with self.subTest(name=doc["metadata"]["name"]):
+                self.assertNotIn("component: pace", text)
 
-    def test_gateway_rules_do_not_also_select_the_pace_pod(self):
+    def test_gateway_rules_select_only_the_gateway_pod(self):
         gateway_egress = self.policy("allow-egress-litellm")["spec"]["podSelector"]["matchLabels"]
         self.assertEqual(gateway_egress.get("app.kubernetes.io/component"), "gateway")
         gateway_ingress = self.policy("allow-litellm")["spec"]["podSelector"]["matchLabels"]
         self.assertEqual(gateway_ingress.get("app.kubernetes.io/component"), "gateway")
-        peer = self.policy("allow-egress-litellm-pace")["spec"]["egress"][0]["to"][0]
-        self.assertEqual(peer["podSelector"]["matchLabels"].get("app.kubernetes.io/component"), "gateway")
 
-    def test_gateway_ingress_admits_the_pace_pod_on_4000(self):
+    def test_gateway_ingress_admits_only_traefik_and_prometheus_on_4000(self):
         rules = self.policy("allow-litellm")["spec"]["ingress"]
-        pace_peers = [
-            (peer, rule.get("ports") or [])
-            for rule in rules
-            for peer in rule.get("from") or []
-            if (peer.get("podSelector") or {}).get("matchLabels", {}).get(
-                "app.kubernetes.io/component"
+        peers = [peer for rule in rules for peer in rule.get("from") or []]
+        labels = [(p.get("namespaceSelector") or {}).get("matchLabels", {}) for p in peers]
+        self.assertIn("kube-system", {l.get("kubernetes.io/metadata.name") for l in labels})
+        self.assertIn("monitoring", {l.get("kubernetes.io/metadata.name") for l in labels})
+        for peer in peers:
+            self.assertNotEqual(
+                (peer.get("podSelector") or {}).get("matchLabels", {}).get(
+                    "app.kubernetes.io/component"
+                ),
+                "pace",
             )
-            == "pace"
-        ]
-        self.assertEqual(len(pace_peers), 1)
-        _, ports = pace_peers[0]
-        self.assertEqual(ports, [{"protocol": "TCP", "port": 4000}])
 
     def test_gateway_can_reach_authentik_for_oidc_sign_in(self):
         policy = self.policy("allow-egress-litellm")
@@ -223,11 +297,6 @@ class GatewaySsoAndRouteTests(unittest.TestCase):
         self.assertEqual(env["ROOT_REDIRECT_URL"]["value"], "/ui/")
         config = yaml.safe_load(self.config["data"]["config.yaml"])
         self.assertIs(config["general_settings"]["disable_password_login_when_sso_enabled"], True)
-
-    def test_router_cooldown_and_timeout_fit_the_client_budget(self):
-        config = yaml.safe_load(self.config["data"]["config.yaml"])
-        self.assertEqual(config["router_settings"]["cooldown_time"], 60)
-        self.assertLess(config["litellm_settings"]["request_timeout"], 120)
 
     def test_traefik_route_keeps_lan_only_and_blocks_metrics_and_openapi(self):
         self.assertEqual({d["metadata"]["name"] for d in self.ingress}, {"litellm", "litellm-redirect"})

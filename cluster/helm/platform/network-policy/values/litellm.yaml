@@ -5,9 +5,7 @@
 # carries lan-only, not a forward-auth gate: the Admin UI signs in through
 # LiteLLM's own OIDC provider and API clients send a bearer key the gateway
 # checks itself. Prometheus scrapes the /metrics endpoint mounted on the same
-# port, directly against the pod. The chart also runs a short-lived pacing CronJob in
-# this namespace: `app.kubernetes.io/component: pace` separates it from the
-# gateway (`component: gateway`) so neither inherits the other's grants.
+# port, directly against the pod.
 defaultDeny: true
 accept:
   - name: litellm
@@ -23,11 +21,6 @@ accept:
         podSelector:
           app.kubernetes.io/name: prometheus
           app.kubernetes.io/component: server
-        ports: [4000]
-      # The pacing CronJob in this namespace calls the gateway's admin API.
-      - podSelector:
-          app.kubernetes.io/name: litellm
-          app.kubernetes.io/component: pace
         ports: [4000]
 
 egress:
@@ -61,24 +54,6 @@ egress:
           podSelector:
             app.kubernetes.io/name: traefik
           ports: [8000, 8443]
-        - cidr: 0.0.0.0/0
-          except:
-            - 10.42.0.0/16
-            - 10.43.0.0/16
-            - 192.168.1.0/24
-          ports: [443]
-    # The pacing CronJob runs in the same namespace but is not the gateway: it
-    # reaches the gateway Service on 4000, DeepSeek's balance API and the Discord
-    # webhook over HTTPS 443, and nothing else.
-    - name: litellm-pace
-      podSelector:
-        app.kubernetes.io/name: litellm
-        app.kubernetes.io/component: pace
-      to:
-        - podSelector:
-            app.kubernetes.io/name: litellm
-            app.kubernetes.io/component: gateway
-          ports: [4000]
         - cidr: 0.0.0.0/0
           except:
             - 10.42.0.0/16

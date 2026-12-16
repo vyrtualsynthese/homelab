@@ -212,33 +212,3 @@ probes:
     periodSeconds: 15
     timeoutSeconds: 5
     failureThreshold: 3
-
-# Wallet pacing CronJob, the in-cluster copy of the workstation's pace.py and
-# litellm-pace.timer. Every ten minutes in Paris time it reads the gateway's
-# spend logs, closes or reopens the virtual key's wallet hops, blocks or unblocks
-# the reader deployments in Postgres and posts a transition to Discord.
-pace:
-  schedule: "*/10 * * * *"
-  timeZone: "Europe/Paris"
-  concurrencyPolicy: Forbid
-  # A missed run while the controller is down is dropped rather than queued as
-  # a burst; the next ten-minute pass catches up.
-  startingDeadlineSeconds: 120
-  # Several 15-second HTTP timeouts can add up on a degraded gateway; 180s
-  # bounds the run without cutting a slow failure path short.
-  activeDeadlineSeconds: 180
-  backoffLimit: 1
-  successfulJobsHistoryLimit: 3
-  failedJobsHistoryLimit: 3
-  gateway: "http://litellm.litellm.svc.cluster.local:4000"
-  image:
-    repository: python
-    # renovate: datasource=docker depName=python
-    tag: "3.12-alpine@sha256:bc21b0346f531d55bcf3759f1f03df668fa0f0ba6bb1f5fa50f395f9dd680ea7"
-    pullPolicy: IfNotPresent
-  resources:
-    requests:
-      cpu: 10m
-      memory: 32Mi
-    limits:
-      memory: 128Mi
