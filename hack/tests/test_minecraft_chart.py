@@ -52,6 +52,10 @@ PINNED_PLUGINS = {
         "0.103.3.1",
         "https://github.com/TownyAdvanced/Towny/releases/download/0.103.3.1/towny-0.103.3.1.jar",
     ),
+    "NBTAPI": (
+        "2.16.2",
+        "https://cdn.modrinth.com/data/nfGCP9fk/versions/YbFHnngu/item-nbt-api-plugin-2.16.2.jar",
+    ),
     "Prism": (
         "4.5",
         "https://github.com/prism/prism/releases/download/v4.5/prism-paper-v4.5.jar",
@@ -119,6 +123,7 @@ PLUGIN_SHA256 = {
     "Multiverse-Inventories": "6e0c19a4bca45f8da1a231a3df0b8a9154708ea55d6fc0d8f4a2e3053b4d5a9f",
     "LuckPerms": "7434ccd9e69dd8443f6c8ff1411f54c869058ec6d049cfcec856589c57f6e0cc",
     "Towny": "cf0832394162ff62e1f4d7b1d42950753866cb65e3848d8e1ec98dfc1eedab0c",
+    "NBTAPI": "5808e514107bc6c0b62a71f1bfa0a605e5467c7983c70bae2f41ff31b17e4ef4",
     "Prism": "d0d205ba092e7af10fbf3957dd7df71c28e496d2fe75082da7e4197045f2aa43",
     "SpawnProtection": "bd554d86169c336ee87ec27684b3a9e18ac9ebd66747230402b2acc6ae46106d",
     "MailboxGUI": "8f138f2047e5e14b93dc259db4d018ac44a0cf04b53353eb2e89d984b2833007",
@@ -146,6 +151,8 @@ MANAGED_PATHS = (
     "plugins/Multiverse-Core/config.yml",
     "commands.yml",
     "plugins/LibertyBans/config.yml",
+    "plugins/prism/prism.conf",
+    "plugins/prism/storage.conf",
     "plugins/Towny/settings/config.yml",
     "plugins/Towny/settings/townyperms.yml",
     "plugins/SpawnProtection/config.yml",
@@ -240,7 +247,8 @@ class MinecraftChartTests(unittest.TestCase):
         rows = {line.split("|")[1].strip(): line for line in readme.splitlines()
                 if line.startswith("| ") and line.count("|") >= 4}
         for name, (version, url) in PINNED_PLUGINS.items():
-            row = rows.get(name) or rows.get(name.replace("DonutTeams", "Donut Teams"))
+            display = name.replace("DonutTeams", "Donut Teams").replace("NBTAPI", "NBT API")
+            row = rows.get(name) or rows.get(display)
             self.assertIsNotNone(row, f"README plugin table has no row for {name}")
             self.assertIn(version, row, f"README row for {name} omits {version}")
             self.assertIn(f"]({url})", row, f"README row for {name} does not link its pinned URL")
@@ -718,6 +726,14 @@ def luckperms_permissions():
 
 
 class MinecraftTownyTests(unittest.TestCase):
+    def test_towny_config_pins_version_to_skip_migrations(self):
+        # Towny treats a config without version.version as 0.97.5.10 and walks
+        # its migration chain, which StackOverflows on Paper 26.2 and leaves the
+        # plugin disabled; pin both keys to the plugin version.
+        config = load_yaml_file(TOWNY_CONFIG)
+        self.assertEqual(str(config["version"]["version"]), "0.103.3.1")
+        self.assertEqual(str(config["version"]["last_run_version"]), "0.103.3.1")
+
     def test_towny_disables_economy_war_and_overclaim(self):
         config = load_yaml_file(TOWNY_CONFIG)
         self.assertIs(config["economy"]["using_economy"], False)
@@ -992,7 +1008,7 @@ class MinecraftWorldTests(unittest.TestCase):
         for raw in text.splitlines():
             line = raw.strip()
             match = re.match(
-                r"^/mv\s+create\s+(\S+)\s+(normal|nether|end)(?:\s|$)", line
+                r"^/mv\s+create\s+(\S+)\s+(normal|nether|THE_END)(?:\s|$)", line
             )
             if match:
                 creates[match.group(1)] = match.group(2)
@@ -1001,7 +1017,7 @@ class MinecraftWorldTests(unittest.TestCase):
             expected = {
                 "normal": "normal",
                 "nether": "nether",
-                "end": "end",
+                "end": "THE_END",
             }[world_dimension(world)]
             self.assertEqual(environment, expected, world)
 
@@ -1533,6 +1549,10 @@ class MinecraftLobbyStrippingTests(unittest.TestCase):
                 1,
                 f"{world} must carry exactly one --no-structures flag",
             )
+        for base in BETA_BASE_WORLDS:
+            self.assertEqual(creates[base][0], "normal")
+            self.assertEqual(creates[f"{base}_nether"][0], "nether")
+            self.assertEqual(creates[f"{base}_the_end"][0], "THE_END")
         for world in FARM_WORLDS:
             self.assertNotIn("--no-structures", creates[world][1], world)
         # Verified in pinned Multiverse-Core 5.8.3 CreateCommand: flag name
@@ -2938,6 +2958,36 @@ class MinecraftModerationTests(unittest.TestCase):
         self.assertIn("minecraft-moderation.md", chart_readme)
         shelf = (ROOT / "docs/runbooks/README.md").read_text(encoding="utf-8")
         self.assertIn("minecraft-moderation.md", shelf)
+
+
+class MinecraftPrismTests(unittest.TestCase):
+    def test_prism_uses_sqlite_on_the_world_claim_and_30_day_retention(self):
+        storage = (CHART / "config/plugins/prism/storage.conf").read_text(
+            encoding="utf-8"
+        )
+        self.assertRegex(storage, r"(?m)^primary-storage-type=SQLITE\s*$")
+        sqlite_block = storage.split("sqlite {", 1)[1].split("}", 1)[0]
+        self.assertRegex(sqlite_block, r'(?m)^\s*path="\."\s*$')
+        self.assertRegex(sqlite_block, r"(?m)^\s*database=prism\s*$")
+
+        prism = (CHART / "config/plugins/prism/prism.conf").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn('command="prism purge start before:30d --nodefaults"', prism)
+        purge_block = prism.split("purges {", 1)[1].split("\n}", 1)[0]
+        self.assertIn("enabled=true", purge_block)
+        self.assertNotIn("before:6w", prism)
+        for action in (
+            "block-break=true",
+            "block-place=true",
+            "item-insert=true",
+            "item-remove=true",
+        ):
+            self.assertRegex(prism, rf"(?m)^\s*{re.escape(action)}\s*$")
+
+    def test_nbt_api_dependency_is_pinned_for_prism(self):
+        self.assertIn("NBTAPI", PINNED_PLUGINS)
+        self.assertIn(PINNED_PLUGINS["NBTAPI"][1], env_map()["PLUGINS"])
 
 
 if __name__ == "__main__":

@@ -275,6 +275,10 @@ class MinecraftAutomationRenderTests(unittest.TestCase):
         )
         self.assertLess(first_create_group, first_permission)
         self.assertIn("/mv create community normal --no-structures", commands)
+        # Multiverse-Core 5.8.3 rejects `end`; its environment token is THE_END.
+        self.assertIn("/mv create friends_the_end THE_END --no-structures", commands)
+        self.assertIn("/mv create farm_s1_the_end THE_END", commands)
+        self.assertFalse(any(command.endswith(" end --no-structures") for command in commands))
         self.assertFalse(any("townyadmin" in command for command in commands))
         self.assertEqual(commands[0], "/mv config enforce-access true")
 

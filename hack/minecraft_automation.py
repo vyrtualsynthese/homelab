@@ -32,6 +32,14 @@ DIMENSIONS = (
     ("_the_end", "end", " - End"),
 )
 
+# Multiverse-Core 5.8.3 `/mv create` takes THE_END, not `end`; its parser
+# rejects `end` with "Please specify one of (NORMAL, NETHER, THE_END, CUSTOM)".
+MULTIVERSE_ENVIRONMENTS = {
+    "normal": "normal",
+    "nether": "nether",
+    "end": "THE_END",
+}
+
 BLOCKED_MAILBOX_COMMANDS = (
     "/mailbox register,/mailbox inscrire,/mailbox admin register,/mailbox admin inscrire,"
     "/mailbox administration register,/mailbox administration inscrire,/mb register,"
@@ -196,7 +204,8 @@ def _render_worlds(map_doc: dict[str, Any], rows: list[dict[str, Any]]) -> str:
     ]
     for row in rows:
         flag = " --no-structures" if row["kind"] == "lobby" else ""
-        lines.append(f"/mv create {row['id']} {row['dimension']}{flag}")
+        environment = MULTIVERSE_ENVIRONMENTS[row["dimension"]]
+        lines.append(f"/mv create {row['id']} {environment}{flag}")
     lines.extend(["", "# --- French display aliases ---"])
     for row in rows:
         lines.append(f'/mv modify {row["id"]} set alias "{row["alias"]}"')
