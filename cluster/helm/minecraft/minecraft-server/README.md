@@ -82,6 +82,7 @@ no floating tag) and was checked against Paper 26.2 on 2026-12-16:
 | Donut Teams | 2.0.2 | party invitations, team chat (`/tc`), friendly-fire toggle |
 | Strings | 1.8.0 | proximity-default French chat, world channels, whisper, broadcast, ignore |
 | StringsModeration | 1.8.0 | chat cooldown, link filter and banned-word filter |
+| TownyChat | 0.122 | town/nation chat (`/vchat`, `/nchat`) with remapped commands |
 
 **Party and text chat (merged from the playful-wolf session).** Donut Teams 2.0.2
 is stripped to the party basics: `levels.enabled`, `bank.enabled`,
@@ -94,11 +95,28 @@ removed from the roles and LuckPerms denies `donutteams.home` for
 no off switch; no admin board is created. French `messages.yml` and
 `menus.yml` are delivered under `config/plugins/DonutTeams/`; disabled feature
 messages are empty so no English default is sent. Donut Team registers `/tc`
-(team chat) for the party; the Towny core jar in this stack does **not** ship a
-town/nation chat command — that is the separate TownyChat addon, which is not
-installed. If town/nation chat is wanted later, add TownyChat and remap its
-`commands` list away from `/tc` (`/tchat`, `/nchat`) rather than colliding with
-Donut Team.
+(team chat), with `/tchat` as its alias, and `/ac`/`/achat` for ally chat;
+`chat.ally-chat` is off. Those commands stay Donut Team's.
+
+TownyChat 0.122 supplies town and nation chat through the managed
+`config/plugins/Towny/settings/Channels.yml` and `ChatConfig.yml`. Its two
+useful channels are non-focusable direct-message commands: `/vchat <message>`
+reaches the player's town and `/nchat <message>` their nation, while TownyChat
+cancels a message from a player with no town or nation and honours the
+`towny.chat.town`/`towny.chat.nation` permissions LuckPerms grants to every
+role. It deliberately avoids every command owned by the other chat plugins:
+`/tc` is Donut Teams party chat and `/tchat` is its alias for that same command,
+`/ac` is Donut Teams ally chat, and `/nc` is left unused. The
+only TownyChat channel marked `default` is a placeholder whose
+`towny.chat.general` permission is denied for every role and for `default`, so
+login never focuses a TownyChat channel. `ChatConfig.yml` sets
+`modify_chat.enable: false`, so TownyChat formats only its TOWN and NATION
+channels and normal chat falls through to Strings; its channel tags and
+formats are French and its player messages use Towny's `fr-FR` keys.
+TownyChat's hard-coded `/channel` command overlaps Strings' `/channel`; players
+use Strings' `/c` alias for Strings channel management (the in-game guide and
+this page use `/c`), and no player needs TownyChat's channel-management command
+because `/vchat` and `/nchat` speak directly.
 
 Strings 1.8.0 uses French `config.yml`, `messages.yml`, `channels.yml`,
 `moderation.yml`, `death-messages.yml`, `broadcasts.yml` and
@@ -106,7 +124,7 @@ Strings 1.8.0 uses French `config.yml`, `messages.yml`, `channels.yml`,
 default channel (priority 10, all twelve playable worlds). One `monde_<id>`
 world channel per world (priority 5, scope exactly that world, so messages stay
 in the current world) and `global` (priority 1) remain selectable with
-`/channel <name>`. Whisper `/msg`, `/r`, `/ignore`, `/broadcast`, mentions,
+`/c <name>`. Whisper `/msg`, `/r`, `/ignore`, `/broadcast`, mentions,
 `/rules` and helpop stay available; custom join/leave text is French, MOTD is
 off because the guide datapack welcomes players, and no resource pack or emoji
 pack is forced (`resource-pack: false`, `replacement` only for text). Strings
@@ -370,8 +388,9 @@ server container still mounts only the world claim at `/data`.
 
 The files under `config/` carry the managed Multiverse-Core primary-world
 config, the managed plugin configs (Towny, Multiverse links/groups, MailboxGUI,
-SpawnProtection, GravesX, NoCure, Donut Teams, Strings and StringsModeration),
-the per-world Ore-Control lobby configs, and the two managed datapacks:
+SpawnProtection, GravesX, NoCure, Donut Teams, Strings, StringsModeration and
+TownyChat), the per-world Ore-Control lobby configs, and the two managed
+datapacks:
 `lobby-strip` (no dungeon feature) and `guide` (French `/trigger aide` chat
 pages). No placeholder config remains. The complete baseline rules are on
 [`docs/how-it-works/minecraft.md`](../../../../docs/how-it-works/minecraft.md).
@@ -429,7 +448,8 @@ jobs. Re-render after editing `automation/map.yml` or `automation/guide.yml`.
   Nether/End links, initial borders, the WorldGuard `blocked-cmds` filter on the
   farm worlds and per-world `keep_inventory`; enables Towny/claims and sets PvP
   per world; and applies all role permissions (access, `towny.wild.*`, one-way
-  mailbox, plot PvP toggle, Donut Team home denial, `multiverse.access.world`
+  mailbox, plot PvP toggle, Donut Team home denial, TownyChat town/nation
+  permissions and placeholder default denial, `multiverse.access.world`
   deny for every role and `default`). Assign each whitelisted player exactly
   one role group, never leave them in `default`, and never grant
   `multiverse.access.world` or `multiverse.access.*` to a player.
@@ -496,7 +516,7 @@ opens; no environment value may disable either setting.
   paths. Adding it while the claim is `Pending` breaks `prepare.py` and the
   nightly `nodes-streaming` job.
 - **Known fact — ConfigMap size (measured 2026-12-16):** the rendered
-  `minecraft-server-config` ConfigMap holds 409 keys and 255,411 bytes of
+  `minecraft-server-config` ConfigMap holds 411 keys and 258,744 bytes of
   key+value data (max key length 96). That is
   well under Kubernetes' 1 MiB ConfigMap limit, and
   `hack/tests/test_minecraft_chart.py` enforces a 700,000-byte ceiling; split
@@ -507,7 +527,7 @@ opens; no environment value may disable either setting.
   `info` and Loki receives it unfiltered. Recorded here rather than hidden.
 - The heap (`MAX_MEMORY: 6G`), the memory reservation and the Meowice JVM flags are
   **unmeasured**. The server has not run since the Longhorn failure.
-- The seventeen plugin URLs are pinned by hand. Renovate does not follow them.
+- The eighteen plugin URLs are pinned by hand. Renovate does not follow them.
 - The managed config files under `config/` are complete, but SpawnProtection
   1.5 hardcodes some English player strings and GravesX has no keep-equipment
   on respawn; both gaps are recorded above and for the Task 7 beta check.
@@ -609,9 +629,12 @@ runs this sequence from an admin session:
      links stay within each base; run one `/mv worldborder` line from
      `worlds.txt` and read it back with `/mv worldborder get`, and confirm the
      `B0` monotonic formula;
-   - French: observe join/MOTD, Towny, MailboxGUI, grave/SpawnProtection and
-     spawn-sign text with the French client; record every English-only output
-     as a gap (SpawnProtection 1.5's hardcoded strings are already known).
+   - French and chat: observe join/MOTD, Towny, MailboxGUI,
+     grave/SpawnProtection, Strings and TownyChat `/vchat`/`/nchat` and
+     spawn-sign text with the French client; confirm `/vchat`/`/nchat` stay
+     inside the player's town/nation, `/tc` stays Donut Teams party chat and
+     `/c` manages Strings channels; record every English-only output as a gap
+     (SpawnProtection 1.5's hardcoded strings are already known).
 5. **Add the backup row after the claim binds and is measured.** Under
    `nodes.streaming` in `cluster/helm/backup/values.yaml`, add
    `- {claim: minecraft-server-data, namespace: minecraft, kind: sqlite, db:

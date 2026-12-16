@@ -95,6 +95,10 @@ PINNED_PLUGINS = {
         "1.8.0",
         "https://cdn.modrinth.com/data/LYIgkhBF/versions/A2HzSnDp/strings-moderation-1.8.0.jar",
     ),
+    "TownyChat": (
+        "0.122",
+        "https://github.com/TownyAdvanced/TownyChat/releases/download/0.122/TownyChat-0.122.jar",
+    ),
 }
 
 # Managed paths under the chart's config/ tree that this task must deliver. A
@@ -2071,6 +2075,8 @@ class MinecraftChatAndPartyTests(unittest.TestCase):
             "plugins/Strings/moderation.yml",
             "plugins/Strings/death-messages.yml",
             "plugins/Strings/emojis/emoji-config.yml",
+            "plugins/Towny/settings/Channels.yml",
+            "plugins/Towny/settings/ChatConfig.yml",
         )
         for path in paths:
             self.assertIn(key_for(path), data, f"ConfigMap lacks {path}")
@@ -2163,6 +2169,80 @@ class MinecraftChatAndPartyTests(unittest.TestCase):
         emoji = self._yaml("Strings/emojis/emoji-config.yml")
         self.assertIs(emoji["resource-pack"], False)
         self.assertIn("Menu des émojis", emoji["command-header"])
+
+    def test_townychat_remaps_town_and_nation_chat_without_collisions(self):
+        channels = self._yaml("Towny/settings/Channels.yml")["Channels"]
+        self.assertEqual(set(channels), {"general", "town", "nation"})
+
+        town = channels["town"]
+        nation = channels["nation"]
+        self.assertEqual(town["type"], "TOWN")
+        self.assertEqual(town["commands"], ["vchat"])
+        self.assertEqual(town["permission"], "towny.chat.town")
+        self.assertIs(town["focusable"], False)
+        self.assertEqual(float(town["range"]), -1)
+        self.assertIn("Ville", town["channeltag"])
+        self.assertFalse(town.get("default", False))
+
+        self.assertEqual(nation["type"], "NATION")
+        self.assertEqual(nation["commands"], ["nchat"])
+        self.assertEqual(nation["permission"], "towny.chat.nation")
+        self.assertIs(nation["focusable"], False)
+        self.assertEqual(float(nation["range"]), -1)
+        self.assertIn("Nation", nation["channeltag"])
+
+        # Normal chat must stay in Strings: the one default TownyChat channel
+        # is a permission-denied placeholder so login never focuses a player.
+        general = channels["general"]
+        self.assertIs(general["default"], True)
+        self.assertEqual(general["permission"], "towny.chat.general")
+        self.assertIs(general["focusable"], False)
+
+        # /tc and /tchat belong to Donut Teams; /ac is its ally-chat alias;
+        # /channel and /c belong to Strings and /ch to TownyChat. None of
+        # those names may be claimed by a TownyChat channel command.
+        commands = {
+            str(command).strip().lower()
+            for channel in channels.values()
+            for command in channel["commands"]
+        }
+        self.assertTrue(commands.isdisjoint({"tc", "tchat", "ac", "achat", "channel", "ch", "c"}))
+
+        config = self._yaml("Towny/settings/ChatConfig.yml")
+        self.assertIs(config["modify_chat"]["enable"], False)
+        self.assertIs(config["modify_chat"]["alone_message"], False)
+        self.assertIs(config["display_channel_join_message_on_joining_the_server"], False)
+        self.assertIs(config["allow_exclamation_point_to_shout"], False)
+        self.assertIn("{channelTag}", config["channel_formats"]["town"])
+        self.assertIn("{msgcolour}", config["channel_formats"]["town"])
+        self.assertIn("{channelTag}", config["channel_formats"]["nation"])
+
+        perms = (CHART / "bootstrap/luckperms.txt").read_text(encoding="utf-8")
+        for role in ("viewer", "vip", "friend", "admin"):
+            self.assertIn(f"lp group {role} permission set towny.chat.town true", perms)
+            self.assertIn(f"lp group {role} permission set towny.chat.nation true", perms)
+            self.assertIn(f"lp group {role} permission set towny.chat.general false", perms)
+        self.assertIn("lp group default permission set towny.chat.general false", perms)
+
+        guide = load_yaml_file(CHART / "automation/guide.yml")
+        commands_page = next(page for page in guide["pages"] if page["id"] == "commandes")
+        lines = "\n".join(commands_page["lines"])
+        self.assertIn("/vchat <message>", lines)
+        self.assertIn("/nchat <message>", lines)
+        self.assertIn("/c list", lines)
+        self.assertNotIn("/channel", lines)
+
+        for path in (CHART_README, MINECRAFT_DOCS_PAGE):
+            text = path.read_text(encoding="utf-8")
+            lower = text.lower()
+            self.assertIn("townychat", lower, path.name)
+            self.assertIn("/vchat", text, path.name)
+            self.assertIn("/nchat", text, path.name)
+            self.assertNotRegex(
+                lower,
+                r"townychat.{0,120}not installed",
+                f"{path.name} must not record TownyChat as uninstalled",
+            )
 
     def test_donut_messages_and_menus_are_french(self):
         messages = self._yaml("DonutTeams/messages.yml")
