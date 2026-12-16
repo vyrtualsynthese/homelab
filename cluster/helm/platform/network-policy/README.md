@@ -112,7 +112,7 @@ The nineteen namespaces added on 2026-12-15 admit only what the cluster calls th
 | `docs` | Traefik on 8080; the builder job accepts nothing. |
 | `gpu-operator` | Prometheus on the operator's 8080 and the DCGM exporter's 9400; the NFD pods coordinate through the API server. |
 | `koillection` | Traefik on 80. |
-| `litellm` | Traefik and Prometheus on 4000. |
+| `litellm` | Traefik, Prometheus and the pacing CronJob on 4000 for the gateway pod; the pacing CronJob accepts nothing. |
 | `kube-node-lease`, `kube-public` | nothing; no pod runs there today and the floor is ready for one. |
 | `kube-system` | per pod: CoreDNS on 53 TCP and UDP from every pod in every namespace, and Prometheus on 9153; metrics-server on 10250 from the three control-plane nodes' flannel addresses (`10.42.2.0`, `10.42.3.0`, `10.42.4.0`), the SNAT source a node-originated Service call has; Traefik on its public entry points (8000, 8443, 25565, 22000 TCP and UDP, 21027 UDP) from any source and on 9100 from Prometheus; `svclb-traefik` on its six hostPorts from any source. |
 | `minecraft` | Traefik on 25565 and Prometheus on the mc-monitor sidecar's 8080. |
@@ -164,7 +164,7 @@ What each namespace allows outbound, and why:
 | `filebrowser` | the NFS server on `192.168.1.41:2049` (every claim is mounted with `nfsvers=4.2`, so there is no portmapper), and the OIDC provider on Traefik's LAN address — OIDC is the only login, so the provider is load-bearing. |
 | `gpu-operator` | the API server in both shapes for every pod in the namespace: the operator, NFD, GFD, mig-manager, the validator and the toolkit/DCGM/device-plugin readers all reconcile against it. Device and kubelet traffic use host-mounted Unix sockets, not the network. |
 | `koillection` | PostgreSQL in `databases`, and the NFS server on `192.168.1.41:2049` for its `stash-nfs` uploads claim. Its gate is Traefik's, not an app-level OIDC hop. |
-| `litellm` | PostgreSQL in `databases`, and HTTPS 443 to the model providers, short of the cluster and the LAN. |
+| `litellm` | The gateway reaches PostgreSQL in `databases` and the model providers on HTTPS 443, short of the cluster and the LAN. The pacing CronJob (`app.kubernetes.io/component: pace`) reaches the gateway on 4000 and DeepSeek and Discord on HTTPS 443, short of the cluster and the LAN. |
 | `kube-node-lease` | nothing beyond DNS; no workload runs here today and the floor is in place for one added later. |
 | `kube-public` | nothing beyond DNS; no workload runs here today and the floor is in place for one added later. |
 | `kube-system` | per pod: CoreDNS to the API server and the two edge Pi-holes on 53; metrics-server to the API server and every kubelet on 10250; Traefik to the API server, the pod and Service ranges it routes to, the NFS server holding `acme.json`, and the internet on 53/443 for OVH, ACME and DNS-01 propagation; `svclb-traefik` to the four node addresses on its six NodePorts; the traefik-nfs provisioner to the API and the NFS server; the provider canary to the API server. |

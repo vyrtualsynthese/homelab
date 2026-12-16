@@ -180,8 +180,8 @@ reaches the routed web ports, Prometheus reaches the annotated scrape ports, `ku
 open to every pod on 53 TCP and UDP and its public entry points open, and a namespace for a workload
 with no listener (`backup`, `renovate`, `system-upgrade`, `default`, `kube-node-lease`, `kube-public`)
 admits nothing at all. `litellm` adds Traefik and Prometheus on 4000, and outbound its PostgreSQL
-peer and HTTPS 443 to the model providers. The chart's README holds the per-namespace matrix and the
-probe.
+peer and HTTPS 443 to the model providers; its pacing CronJob reaches the gateway on 4000 and HTTPS
+443 to DeepSeek and Discord. The chart's README holds the per-namespace matrix and the probe.
 
 The egress side names its outbound destinations in the same values file: the chart renders
 `default-deny-egress`, one `allow-egress-<name>` per pod that needs to leave, and one namespace-wide

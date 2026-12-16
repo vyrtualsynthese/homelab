@@ -620,7 +620,13 @@ through a `subPath`, and the state lives in its own database on the shared Postg
 Deployment carries a `checksum/config` annotation, so a config change rolls the pod automatically.
 The `litellm` Secret holds the master key, wallet keys and admin UI login; `litellm-db` holds the
 database password and feeds the discrete `DATABASE_*` variables the image assembles into
-`DATABASE_URL`.
+`DATABASE_URL`. The `litellm-pace` Secret holds the virtual key and Discord webhook for the pacing
+CronJob `litellm-pace`, which runs `files/pace.py` every ten minutes in `Europe/Paris`, pinned to
+`nuc0`, with a 128Mi memory limit and no Kubernetes API token. Its pacing state lives in the virtual
+key's LiteLLM metadata in PostgreSQL, so the CronJob keeps no claim and adds no backup row. The
+script is carried in the ConfigMap `litellm-pace-script`, and the `checksum/pace-script` annotation
+rolls the pod template when it changes; the network policy admits the pace pod to the gateway on
+4000 and HTTPS 443 outside the cluster and the LAN.
 
 Liveness is LiteLLM's `/health/liveliness` and readiness its `/health/readiness`; they are
 different endpoints because readiness follows PostgreSQL while liveness only proves the process

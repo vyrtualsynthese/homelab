@@ -21,6 +21,9 @@ spec:
         {{- end }}
       labels:
         {{- include "app.labels" . | nindent 8 }}
+        # The network policy selects the gateway by this label; the pacing
+        # CronJob in the same chart carries app.kubernetes.io/component: pace.
+        app.kubernetes.io/component: gateway
         {{- with .Values.podLabels }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
