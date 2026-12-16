@@ -5,7 +5,7 @@
 > answers.
 >
 > **Use it when** you are adding a route, an app answers `403` or serves the wrong certificate, or you
-> need to know whether a hostname is reachable from outside · **Verified** 2026-12-15 ·
+> need to know whether a hostname is reachable from outside · **Verified** 2026-12-16 ·
 > **Kind:** explanation
 >
 > **Sources** `cluster/helm/**/templates/*.yaml`, `cluster/argocd/projects/**/*.yaml`,
@@ -13,6 +13,7 @@
 > `cluster/helm/platform/network-policy/`, `ansible/roles/resolver/`,
 > `ansible/inventory/hosts.yml`, `hack/check_host_addresses.py`,
 > `ansible/playbooks/templates/runners/unbound.conf`, `hack/check_exposure.py`,
+> `docs/how-it-works/minecraft.md`,
 > [the DNS4EU record](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-27-public-dns-is-dns4eu-unfiltered.md), and the router's own
 > rules in [the Livebox record](../audit/livebox-2026-11-26.md)
 
@@ -25,7 +26,11 @@ Kubernetes `LoadBalancer` Service in
 (TCP), 25565 (TCP), 22000 (TCP and UDP) and 21027 (UDP) to **one** cluster address, `192.168.1.46`
 (`streaming`), which is also what the edge Pi-hole answers for `*.kub.internal`. The 25565 and
 22000/21027 entries are Minecraft and Syncthing, which Traefik owns as entry points; the 25565 rule
-was narrowed to TCP on 2026-11-26, because the `Service` publishes nothing on UDP.
+was narrowed to TCP on 2026-11-26, because the `Service` publishes nothing on UDP. For Minecraft the
+`25565/TCP` forward is the chosen direct beta front door for whitelisted players, with no proxy or
+tunnel; the application gate, the firewall controls and the outside verification are
+[in the Minecraft page](minecraft.md#beta-exposure-the-direct-front-door) and
+[the exposure runbook](../runbooks/minecraft-exposure.md).
 
 The router's other two rules are the WireGuard pair, one per Pi: `51821/udp` to `rbp0` and `51822/udp`
 to `rbp1`, measured on 2026-12-10. The pair already answers on one address, `192.168.1.9`, which
