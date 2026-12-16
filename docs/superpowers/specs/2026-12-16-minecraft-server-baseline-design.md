@@ -57,7 +57,7 @@ once the rules below are proven.
   `usingtowny`/`claimable`, plot claim caps, outposts, plot PvP toggles, and a native
   slow `revert_on_unclaim` from a pre-claim snapshot.
 - Towny room for abuse exists in defaults: mayors can have `towny.claimed.owntown.*` access
-  to residents' plots and can evict; the safer setting is `towny.claimed.townnowned.*` for
+  to residents' plots and can evict; the safer setting is `towny.claimed.townowned.*` for
   town-owned land only.
 - Towny's `towny.wild.*` permission controls whether players can build/break in unclaimed
   chunks; without it only claimed plots are editable.
@@ -189,7 +189,7 @@ a worldgen plugin. It is not a custom Java plugin.
 
 ### Mayor, leaving, eviction and ownership
 
-- Mayors get town-owned plot permissions (`towny.claimed.townnowned.*`), not resident-plot
+- Mayors get town-owned plot permissions (`towny.claimed.townowned.*`), not resident-plot
   access (`towny.claimed.owntown.*`). Remove resident-plot unclaim, eviction, town delete
   and `plot asmayor` from normal mayors; forced eviction/town deletion remains admin-only.
 - Voluntary leaving: `/town set mayor <resident>` transfers the town first (the target must
