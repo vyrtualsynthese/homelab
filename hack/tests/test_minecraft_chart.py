@@ -263,6 +263,7 @@ class MinecraftChartTests(unittest.TestCase):
         # sets white-list=true in server.properties (and its start script also
         # enforces the whitelist), while ONLINE_MODE keeps mojang auth on.
         self.assertEqual(env.get("ENABLE_WHITELIST"), "TRUE")
+        self.assertEqual(env.get("ENFORCE_WHITELIST"), "TRUE")
         self.assertEqual(env.get("ONLINE_MODE"), "TRUE")
         for key, value in env.items():
             upper = key.upper()
