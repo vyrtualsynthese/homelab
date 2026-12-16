@@ -1,15 +1,18 @@
 # litellm — the model gateway.
 #
-# One pod, one listener on 4000. It reads PostgreSQL in `databases` and calls
-# the model providers over HTTPS; nothing else may reach it. The route carries
-# lan-only, not an authentik gate, because every client sends a bearer key the
-# gateway checks itself. Prometheus scrapes the /metrics endpoint mounted on
-# the same port.
+# One gateway pod, one listener on 4000. It reads PostgreSQL in `databases` and
+# calls the model providers over HTTPS; nothing else may reach it. The route
+# carries lan-only, not an authentik gate, because every client sends a bearer
+# key the gateway checks itself. Prometheus scrapes the /metrics endpoint
+# mounted on the same port. The chart also runs a short-lived pacing CronJob in
+# this namespace: `app.kubernetes.io/component: pace` separates it from the
+# gateway (`component: gateway`) so neither inherits the other's grants.
 defaultDeny: true
 accept:
   - name: litellm
     podSelector:
       app.kubernetes.io/name: litellm
+      app.kubernetes.io/component: gateway
     from:
       - namespace: kube-system
         podSelector:
@@ -20,6 +23,11 @@ accept:
           app.kubernetes.io/name: prometheus
           app.kubernetes.io/component: server
         ports: [4000]
+      # The pacing CronJob in this namespace calls the gateway's admin API.
+      - podSelector:
+          app.kubernetes.io/name: litellm
+          app.kubernetes.io/component: pace
+        ports: [4000]
 
 egress:
   defaultDeny: true
@@ -27,11 +35,30 @@ egress:
     - name: litellm
       podSelector:
         app.kubernetes.io/name: litellm
+        app.kubernetes.io/component: gateway
       to:
         - namespace: databases
           podSelector:
             app: postgres
           ports: [5432]
+        - cidr: 0.0.0.0/0
+          except:
+            - 10.42.0.0/16
+            - 10.43.0.0/16
+            - 192.168.1.0/24
+          ports: [443]
+    # The pacing CronJob runs in the same namespace but is not the gateway: it
+    # reaches the gateway Service on 4000, DeepSeek's balance API and the Discord
+    # webhook over HTTPS 443, and nothing else.
+    - name: litellm-pace
+      podSelector:
+        app.kubernetes.io/name: litellm
+        app.kubernetes.io/component: pace
+      to:
+        - podSelector:
+            app.kubernetes.io/name: litellm
+            app.kubernetes.io/component: gateway
+          ports: [4000]
         - cidr: 0.0.0.0/0
           except:
             - 10.42.0.0/16

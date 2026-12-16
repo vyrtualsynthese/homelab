@@ -17,8 +17,9 @@ shared PostgreSQL instance in `databases`.
 
 Not with `helm install`. ArgoCD renders it from `cluster/argocd/projects/llm/litellm.yaml`, using
 the chart in this directory and `values.yaml` next to it. The release name is the Application name,
-`litellm`, so the objects are the Service and ServiceAccount `litellm`, the ConfigMap
-`litellm-config`, and the two hand-made Secrets `litellm` and `litellm-db` in namespace `litellm`.
+`litellm`, so the objects are the Service and ServiceAccount `litellm`, the ConfigMaps
+`litellm-config` and `litellm-pace-script`, the Deployment `litellm`, the CronJob `litellm-pace`,
+and the three hand-made Secrets `litellm`, `litellm-db` and `litellm-pace` in namespace `litellm`.
 
 ```bash
 helm template litellm cluster/helm/llm/litellm --namespace litellm
@@ -40,6 +41,7 @@ helm template litellm cluster/helm/llm/litellm --namespace litellm
 | `probes.*` | Startup and liveness on `/health/liveliness`, readiness on `/health/readiness`. | enabled |
 | `securityContext` | Runs as the image's own uid 65532, drops all capabilities, no privilege escalation, runtime seccomp; pod AppArmor `Unconfined` for the Prisma child stop. | non-root |
 | `resources` | Scheduler reservation and memory limit. | request 768Mi, limit 2Gi |
+| `pace.*` | Wallet pacing CronJob: schedule, timezone, gateway URL, pinned image, limits and history. | every 10 minutes `Europe/Paris`, `http://litellm.litellm.svc.cluster.local:4000`, python 3.12-alpine by digest, request 32Mi, limit 128Mi |
 
 The workload is pinned to `nuc0` because it is a small network service with no GPU or large disk
 need, next to authentik, Vikunja and Koillection. The gateway is memory-hungry rather than
@@ -64,12 +66,13 @@ The chart renders it as ConfigMap `litellm-config` and mounts it at `/app/config
 pod roll; the Deployment's `checksum/config` annotation makes that roll automatic on the next sync.
 Restart the pod after editing the ConfigMap by hand.
 
-Two Secrets are expected in namespace `litellm`, created by hand and never committed:
+Three Secrets are expected in namespace `litellm`, created by hand and never committed:
 
 | Secret | Keys | Read by |
 |---|---|---|
-| `litellm` | `LITELLM_MASTER_KEY`, `OPENCODE_GO_KEY`, `COMMANDCODE_KEY`, `DEEPSEEK_KEY`, `KILO_KEY`, `UI_USERNAME`, `UI_PASSWORD` | the pod's `envFrom` |
+| `litellm` | `LITELLM_MASTER_KEY`, `OPENCODE_GO_KEY`, `COMMANDCODE_KEY`, `DEEPSEEK_KEY`, `KILO_KEY`, `UI_USERNAME`, `UI_PASSWORD` | the gateway pod's `envFrom`; the pacing CronJob reads `LITELLM_MASTER_KEY` and `DEEPSEEK_KEY` through `secretKeyRef` |
 | `litellm-db` | `password` | `DATABASE_PASSWORD` through `secretKeyRef` |
+| `litellm-pace` | `LITELLM_OPENCODE_KEY`, `DISCORD_WEBHOOK_URL` | the pacing CronJob's `LITELLM_OPENCODE_KEY` and `DISCORD_WEBHOOK_URL` through `secretKeyRef` |
 
 The values are the same ones the workstation `.env` held. `LITELLM_OPENCODE_KEY` is not a
 server-side key: it is the virtual key OpenCode presents and lives in the OpenCode environment and
@@ -88,8 +91,32 @@ removes it once the host profile is fixed.
 The reader lanes `review`, `deep` and `audit` are DB-stored deployments rather than config entries
 so the pacing job can block one wallet's copy; on a fresh database run `seed_reader_models.py`
 from `~/projets/scripts/litellm` against the cluster gateway once (or restore the workstation's
-LiteLLM database). The pacing script and its systemd timer also need their base URL changed from
-`127.0.0.1:4000` to `https://litellm.kub.internal`; until then pacing still polls the workstation.
+LiteLLM database).
+
+## Wallet pacing CronJob
+
+`files/pace.py` runs in the CronJob `litellm-pace` every ten minutes (`Europe/Paris`, pinned to
+`nuc0`, 128Mi memory limit, no Kubernetes API token). It reads `GET /spend/logs` from the gateway at
+`http://litellm.litellm.svc.cluster.local:4000`, compares each wallet with its calendar line, and
+keeps the pacing behaviour the workstation timer had: a wallet at or above the line loses its hops
+from the virtual key's `models` list and its reader deployments are blocked in Postgres; the metered
+DeepSeek valve is never removed; any error exits non-zero and leaves the key untouched. It recreates
+a missing virtual key from `LITELLM_OPENCODE_KEY`, posts one Discord message per transition and
+DeepSeek low-balance change, and keeps its small pacing state in the virtual key's LiteLLM metadata
+so a fresh CronJob pod needs no claim, no state file and no Kubernetes API token. The gateway
+database's backup therefore covers the state too; no row is added to the backup matrix. A change to
+the script rolls the next run through the `checksum/pace-script` annotation. Tests live in
+`hack/tests/test_litellm_pace.py`.
+
+Each run is a short-lived pod, and the namespace's policy admits it to the gateway on 4000 and to
+HTTPS 443 outside the cluster and the LAN (DeepSeek's balance API and Discord); the gateway's ingress
+rule admits the pace pod back on 4000. Its pod label `app.kubernetes.io/component: pace` separates it
+from the gateway (`component: gateway`), so neither pod inherits the other's network grants.
+
+The workstation timer (`~/projets/scripts/litellm/litellm-pace.timer`) may stay enabled until the
+cluster CronJob has succeeded twice; while both run they keep separate previous state, so a wallet
+transition or DeepSeek bucket change can post its Discord message twice. The key and block writes are
+idempotent. Disable and remove the workstation timer once the cluster runs are proven.
 
 ## Route and gate
 

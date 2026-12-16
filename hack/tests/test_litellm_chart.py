@@ -1,0 +1,145 @@
+"""The LiteLLM chart carries the pacing CronJob and its network policy."""
+
+import pathlib
+import subprocess
+import unittest
+
+import yaml
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+CHART = ROOT / "cluster/helm/llm/litellm"
+NETWORK_POLICY = ROOT / "cluster/helm/platform/network-policy"
+
+
+def render(chart: pathlib.Path, *extra: str) -> list[dict]:
+    out = subprocess.run(
+        ["helm", "template", "litellm", str(chart), "--namespace", "litellm", *extra],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    return [doc for doc in yaml.safe_load_all(out) if doc]
+
+
+class PaceCronJobTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.docs = render(CHART)
+        cls.cronjob = next(d for d in cls.docs if d["kind"] == "CronJob")
+
+    def test_schedule_is_every_ten_minutes_paris_time(self):
+        spec = self.cronjob["spec"]
+        self.assertEqual(spec["schedule"], "*/10 * * * *")
+        self.assertEqual(spec["timeZone"], "Europe/Paris")
+        self.assertEqual(spec["concurrencyPolicy"], "Forbid")
+
+    def test_job_has_no_api_token_and_is_pinned_with_memory_limits(self):
+        pod = self.cronjob["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+        self.assertFalse(pod["automountServiceAccountToken"])
+        self.assertEqual(pod["nodeSelector"], {"kubernetes.io/hostname": "nuc0"})
+        container = pod["containers"][0]
+        self.assertIn("limits", container["resources"])
+        self.assertIn("memory", container["resources"]["limits"])
+        self.assertIn("requests", container["resources"])
+        self.assertIn("memory", container["resources"]["requests"])
+
+    def test_script_is_mounted_from_a_configmap_and_its_checksum_rolls_the_job(self):
+        pod_template = self.cronjob["spec"]["jobTemplate"]["spec"]["template"]
+        self.assertIn("checksum/pace-script", pod_template["metadata"]["annotations"])
+        pod = pod_template["spec"]
+        mounts = pod["containers"][0]["volumeMounts"]
+        script = next(m for m in mounts if m["mountPath"] == "/scripts")
+        volume = next(v for v in pod["volumes"] if v["name"] == script["name"])
+        configmap = next(
+            d for d in self.docs
+            if d["kind"] == "ConfigMap" and d["metadata"]["name"] == volume["configMap"]["name"]
+        )
+        self.assertEqual(
+            configmap["data"]["pace.py"],
+            (CHART / "files/pace.py").read_text(),
+        )
+
+    def test_pod_reads_its_secrets_and_gateway_url(self):
+        pod = self.cronjob["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+        container = pod["containers"][0]
+        env = {e["name"]: e for e in container["env"]}
+        self.assertEqual(
+            env["LITELLM_MASTER_KEY"]["valueFrom"]["secretKeyRef"],
+            {"name": "litellm", "key": "LITELLM_MASTER_KEY"},
+        )
+        self.assertEqual(
+            env["DEEPSEEK_KEY"]["valueFrom"]["secretKeyRef"],
+            {"name": "litellm", "key": "DEEPSEEK_KEY"},
+        )
+        self.assertEqual(
+            env["DISCORD_WEBHOOK_URL"]["valueFrom"]["secretKeyRef"],
+            {"name": "litellm-pace", "key": "DISCORD_WEBHOOK_URL"},
+        )
+        self.assertEqual(
+            env["LITELLM_OPENCODE_KEY"]["valueFrom"]["secretKeyRef"],
+            {"name": "litellm-pace", "key": "LITELLM_OPENCODE_KEY"},
+        )
+        self.assertIn("litellm.litellm.svc.cluster.local", env["LITELLM_GATEWAY"]["value"])
+
+    def test_pace_image_is_pinned_by_digest(self):
+        pod = self.cronjob["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+        image = pod["containers"][0]["image"]
+        self.assertIn("@sha256:", image)
+
+
+class PaceNetworkPolicyTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.docs = render(
+            NETWORK_POLICY,
+            "-f",
+            str(NETWORK_POLICY / "values/litellm.yaml"),
+        )
+
+    def policy(self, name):
+        return next(
+            d for d in self.docs
+            if d["kind"] == "NetworkPolicy" and d["metadata"]["name"] == name
+        )
+
+    def test_pace_pod_reaches_the_gateway_and_the_internet_on_443(self):
+        policy = self.policy("allow-egress-litellm-pace")
+        self.assertEqual(
+            policy["spec"]["podSelector"]["matchLabels"].get("app.kubernetes.io/component"),
+            "pace",
+        )
+        peers = [rule["to"][0] for rule in policy["spec"]["egress"]]
+        self.assertTrue(any("podSelector" in p for p in peers))
+        self.assertTrue(any(p.get("ipBlock", {}).get("cidr") == "0.0.0.0/0" for p in peers))
+
+    def test_gateway_rules_do_not_also_select_the_pace_pod(self):
+        gateway_egress = self.policy("allow-egress-litellm")["spec"]["podSelector"]["matchLabels"]
+        self.assertEqual(gateway_egress.get("app.kubernetes.io/component"), "gateway")
+        gateway_ingress = self.policy("allow-litellm")["spec"]["podSelector"]["matchLabels"]
+        self.assertEqual(gateway_ingress.get("app.kubernetes.io/component"), "gateway")
+        peer = self.policy("allow-egress-litellm-pace")["spec"]["egress"][0]["to"][0]
+        self.assertEqual(peer["podSelector"]["matchLabels"].get("app.kubernetes.io/component"), "gateway")
+
+    def test_gateway_ingress_admits_the_pace_pod_on_4000(self):
+        rules = self.policy("allow-litellm")["spec"]["ingress"]
+        pace_peers = [
+            (peer, rule.get("ports") or [])
+            for rule in rules
+            for peer in rule.get("from") or []
+            if (peer.get("podSelector") or {}).get("matchLabels", {}).get(
+                "app.kubernetes.io/component"
+            )
+            == "pace"
+        ]
+        self.assertEqual(len(pace_peers), 1)
+        _, ports = pace_peers[0]
+        self.assertEqual(ports, [{"protocol": "TCP", "port": 4000}])
+
+    def test_gateway_pod_carries_the_component_label(self):
+        deployment = next(d for d in render(CHART) if d["kind"] == "Deployment")
+        labels = deployment["spec"]["template"]["metadata"]["labels"]
+        self.assertEqual(labels.get("app.kubernetes.io/component"), "gateway")
+
+
+if __name__ == "__main__":
+    unittest.main()
