@@ -6,7 +6,10 @@
 # Players connect inbound through Traefik's 25565 entry point.
 # Ingress floor: players reach the server through Traefik's mc entry point on
 # 25565, and Prometheus scrapes the mc-monitor sidecar on 8080 (the pod
-# template's prometheus.io annotation).
+# template's prometheus.io annotation). RCON on 25575 is cluster-only: no LAN
+# ipBlock peer is admitted, because RCON is plaintext console authority and
+# administrators reach it through kubectl port-forward from an admin session.
+# It is never behind Traefik and never forwarded by the router.
 defaultDeny: true
 accept:
   - name: minecraft-server

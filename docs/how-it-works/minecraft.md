@@ -279,10 +279,13 @@ générés depuis `automation/map.yml` (`python3 hack/minecraft_automation.py re
 `season` passe la ferme à `farm_s2` et met à jour mondes, liens, permissions, inventaires, boîte
 aux lettres, tombes, canaux de monde et la liste de commandes de spawn.
 
-L'agent conduit le serveur par RCON sur un NodePort réservé au LAN (`30575` → `25575`), jamais
-derrière Traefik ni le routeur. Le mot de passe vit dans le Secret `minecraft-rcon` et dans
-`MINECRAFT_RCON_PASSWORD`, jamais dans git. `python3 hack/minecraft_ops.py rcon "<commande>"`
-envoie une commande ; `bootstrap` applique les listes mondes, Towny et LuckPerms. Deux listes
+L'agent conduit le serveur par RCON sur le Service `minecraft-server-rcon` (ClusterIP, port
+`25575`), accessible uniquement depuis le cluster : jamais en NodePort, jamais derrière Traefik ni
+le routeur. Un administrateur ouvre `kubectl -n minecraft port-forward svc/minecraft-server-rcon
+25575:25575` depuis une session admin, puis `python3 hack/minecraft_ops.py rcon "<commande>"`
+(envoie une commande, `127.0.0.1:25575` par défaut) ; `bootstrap` applique les listes mondes,
+Towny et LuckPerms. Le mot de passe vit dans le Secret `minecraft-rcon` et dans
+`MINECRAFT_RCON_PASSWORD`, jamais dans git. Deux listes
 restent jouées en jeu par un administrateur : `farm-spawn.txt` (la ville NPC de Towny exige un
 joueur) et `docs-signs.txt` (`/setblock` agit dans le monde Multiverse du joueur).
 
@@ -345,8 +348,8 @@ a `finally` block, so the server pod never runs the backup and the world files a
 half-written. The job reads the password from Secret `backup-minecraft-rcon` in the `backup`
 namespace (same value as `minecraft/minecraft-rcon`; create it before the first snapshot) and reaches
 the RCON Service directly on port `25575`, never through the router. If a job is killed mid-snapshot
-and saving is left off, recover with `python3 hack/minecraft_ops.py rcon "save-on"` and confirm the
-reply says saving is enabled. The beta evidence that flush and re-enable work on the running server
+and saving is left off, recover from an admin session with the RCON port-forward running and
+`python3 hack/minecraft_ops.py rcon "save-on"`, then confirm the reply says saving is enabled. The beta evidence that flush and re-enable work on the running server
 is still pending with card #422.
 
 ## What the chart delivers, and what the operator runs once
@@ -365,8 +368,8 @@ data, plugin databases or unmanaged files. A checksum annotation on the pod roll
 managed file changes.
 
 The `bootstrap/` files are generated from `automation/map.yml` and `automation/guide.yml`; worlds,
-Towny and LuckPerms lists are applied by an agent over RCON with `hack/minecraft_ops.py bootstrap`,
-never automatically by the chart:
+Towny and LuckPerms lists are applied from an admin session over the RCON port-forward with
+`hack/minecraft_ops.py bootstrap`, never automatically by the chart:
 
 1. `worlds.txt` runs once from the console after the server has generated its plugin configs and
    **before anyone is whitelisted or joins**: it re-asserts the Multiverse-Core settings, locks down
@@ -388,8 +391,10 @@ never automatically by the chart:
    sent over RCON.
 
 Before the first boot, create the Secret `minecraft-rcon` with key `password`; the chart maps it to
-Paper's `RCON_PASSWORD` and never renders a literal. The RCON NodePort is LAN-only; never forward it
-at the router and never add a Traefik route for it.
+Paper's `RCON_PASSWORD` and never renders a literal. The RCON Service is cluster-only (ClusterIP,
+port `25575`): never expose it as a NodePort, never forward it at the router and never add a Traefik
+route for it. From an admin session, `kubectl -n minecraft port-forward svc/minecraft-server-rcon
+25575:25575` is the approved path.
 
 ## Known limits
 

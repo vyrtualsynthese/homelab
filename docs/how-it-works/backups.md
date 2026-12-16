@@ -277,15 +277,16 @@ blind copy of its claim can catch a half-written world. The backup job on `strea
 automatic saving around the snapshot instead of stopping the server: it sends `save-off`, then
 `save-all flush` over RCON, stages the SQLite copies inside that window, runs restic with saving
 still off, and always sends `save-on` in a `finally` block, including when preparation or restic
-fails. The server pod is never the backup runner; the job reaches the RCON Service directly on
-port `25575`, which stays LAN-only and is never routed from the internet. Stopping the server was
+fails. The server pod is never the backup runner; the job reaches the cluster-only RCON Service
+directly on port `25575`, which is never routed from the internet. Stopping the server was
 rejected because it would take the world offline every night for the backup.
 
 The job reads its password from the `backup` namespace's Secret `backup-minecraft-rcon`, which holds
 the same `password` value as `minecraft/minecraft-rcon`; Secrets do not cross namespaces. If the
 job is killed mid-snapshot before its `finally` runs, saving stays off until the operator turns it
-back on with `python3 hack/minecraft_ops.py rcon "save-on"` and confirms the reply says saving is
-enabled. A failed `save-off` or flush stops the job before restic reads the claim, so no
+back on from an admin session (with `kubectl -n minecraft port-forward svc/minecraft-server-rcon
+25575:25575` running) with `python3 hack/minecraft_ops.py rcon "save-on"` and confirms the reply
+says saving is enabled. A failed `save-off` or flush stops the job before restic reads the claim, so no
 inconsistent snapshot is written as a success. The hook's happy and failure paths are covered by
 `hack/tests/test_backup_rcon.py`, and `python3 cluster/helm/backup/files/rcon_hook.py --dry-run pre`
 prints the two pre-snapshot commands without connecting.

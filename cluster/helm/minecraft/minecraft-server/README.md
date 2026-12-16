@@ -62,7 +62,7 @@ router and never behind Traefik. There is no proxy or tunnel (no Velocity). See
 | Deployment | `<fullname>` (init `config-copy`, the server, and the `-monitor` sidecar) |
 | ConfigMap | `<fullname>-config`, the managed `config/` tree |
 | Service | `<fullname>`, ClusterIP, port `25565` |
-| Service (RCON) | `<fullname>-rcon`, LAN-only NodePort `30575` → `25575` |
+| Service (RCON) | `<fullname>-rcon`, ClusterIP `25575`, cluster-only |
 | ServiceAccount | `<fullname>`, token not mounted |
 | PersistentVolumeClaim | `<fullname>-data`, `local-path`, `20Gi` |
 | IngressRouteTCP | `<fullname>-public`, entryPoint `mc` |
@@ -189,11 +189,14 @@ bypass.
 
 ## Agent command access: Paper RCON
 
-Paper's built-in RCON runs on port `25575` and is published by the separate
-Service `<fullname>-rcon` as NodePort `30575` on the cluster nodes, for LAN/VPN
-use only. The game Service stays `ClusterIP`, RCON is not behind Traefik and
-the Livebox must never forward `30575` or `25575`. RCON is plaintext and grants
-full console authority, so treat `MINECRAFT_RCON_PASSWORD` like an admin
+Paper's built-in RCON runs on port `25575` in the separate Service
+`<fullname>-rcon`. The Service is **ClusterIP**, cluster-only: it is not a
+NodePort, not behind Traefik, and the Livebox must never forward `25575`.
+RCON is plaintext and grants full console authority, so the namespace
+NetworkPolicy admits only the `backup` nodes-streaming pod to it (card #1700)
+and no LAN `ipBlock` peer (card #1701). Administrators reach it through
+`kubectl port-forward` from an admin kubeconfig (the read-only agent shells get
+`403` on `port-forward`); treat `MINECRAFT_RCON_PASSWORD` like an admin
 password.
 
 The chart renders no Secret and no literal password. Before the pod starts,
@@ -211,18 +214,20 @@ Deployment maps `ENABLE_RCON=TRUE`, `RCON_PORT=25575`,
 `BROADCAST_RCON_TO_OPS=FALSE` and `RCON_PASSWORD` from
 `secretKeyRef: {name: minecraft-rcon, key: password}`; it never prints the
 value. Rotate by updating the Secret, the secret store and `homelab.env`, then
-restarting the pod (the server saves on SIGTERM). The helper reads connection
-settings only from the environment:
+restarting the pod (the server saves on SIGTERM). In an admin session, forward
+the RCON Service and point the helper at localhost (its defaults):
 
 ```bash
-export MINECRAFT_RCON_HOST=192.168.1.46      # default: streaming node
-export MINECRAFT_RCON_PORT=30575             # default: LAN NodePort
+kubectl -n minecraft port-forward svc/minecraft-server-rcon 25575:25575 &
 export MINECRAFT_RCON_PASSWORD=...           # required; never an argument
 python3 hack/minecraft_ops.py rcon "list"
 python3 hack/minecraft_ops.py rcon "/say Bonjour"
 python3 hack/minecraft_ops.py bootstrap --dry-run
 python3 hack/minecraft_ops.py bootstrap
 ```
+
+`MINECRAFT_RCON_HOST` (default `127.0.0.1`) and `MINECRAFT_RCON_PORT` (default
+`25575`) override the forward when needed.
 
 `rcon` sends one command (leading slash optional) and prints Paper's reply.
 `bootstrap --dry-run` prints the ordered worlds → Towny worlds → LuckPerms
@@ -245,12 +250,13 @@ or restic fails. The server pod never runs the backup. The job reads
 `backup` (same `password` value as `minecraft-rcon`; Secrets do not cross
 namespaces) and reaches the RCON Service directly on port `25575`; the
 NetworkPolicy allows only the `nodes-streaming` backup pod to that port, and the
-router must never forward `25575` or `30575`.
+router must never forward `25575`.
 
 A failed `save-off` or flush stops the job before restic reads the claim. If the
 pod is killed after `save-off` and before its `finally` block, saving stays off:
-recover with `python3 hack/minecraft_ops.py rcon "save-on"` and confirm the reply
-says saving is enabled. The hook's happy and failure paths are tested offline in
+with an admin `kubectl -n minecraft port-forward svc/minecraft-server-rcon
+25575:25575` running, recover with `python3 hack/minecraft_ops.py rcon "save-on"`
+and confirm the reply says saving is enabled. The hook's happy and failure paths are tested offline in
 `hack/tests/test_backup_rcon.py`; `python3
 cluster/helm/backup/files/rcon_hook.py --dry-run pre` prints the pre-snapshot
 commands without connecting.
@@ -742,7 +748,8 @@ runs this sequence from an admin session:
    run `backup-node-streaming` manually (or wait for the nightly job), confirm
    `backup-verify` names it, the `mc-monitor` scrape works, the job log shows
    the RCON guard ran (`save-off`, `save-all flush`, `save-on` without an error),
-   and `python3 hack/minecraft_ops.py rcon "save-on"` confirms saving is enabled
+   and `python3 hack/minecraft_ops.py rcon "save-on"` (from an admin session with the RCON
+   port-forward running) confirms saving is enabled
    afterwards. Record that beta evidence on card #422. Never add the row while
    the PVC is `Pending`, and never use `kind: files` for live SQLite databases
    unless consistency is documented.

@@ -118,6 +118,24 @@ class SecurityValuesTests(unittest.TestCase):
             }},
         }])
 
+    def test_minecraft_rcon_admits_no_lan_peer(self):
+        minecraft = render(CHART / "values/minecraft.yaml", "minecraft")
+        accept = policy(minecraft, "allow-minecraft-server")["spec"]["ingress"]
+        peers = [peer for rule in accept for peer in rule["from"]]
+        self.assertFalse(
+            any("ipBlock" in peer for peer in peers),
+            "Minecraft RCON is cluster-only; no LAN ipBlock peer may admit it",
+        )
+        rcon_peers = [peer for rule in accept if
+                      any(p.get("port") == 25575 for p in rule.get("ports", []))
+                      for peer in rule["from"]]
+        self.assertEqual(len(rcon_peers), 1)
+        self.assertEqual(
+            (rcon_peers[0].get("namespaceSelector") or {}).get("matchLabels", {}).get(
+                "kubernetes.io/metadata.name"),
+            "backup",
+        )
+
     def test_every_values_file_renders(self):
         for values_file in sorted((CHART / "values").glob("*.yaml")):
             with self.subTest(values_file=values_file.name):
