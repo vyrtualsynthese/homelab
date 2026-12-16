@@ -82,24 +82,28 @@
 # A border update never shrinks an existing border; the manual floor is B_manual:
 #   B_new = max(B_current, B_target, B_manual)
 # The Nether radius is ceil(B/8) and the End radius is B.
-# Multiverse-Core's `/mv worldborder set <size>` takes the border width
-# (diameter), so the initial size is 2*B0 = 4000 for overworld/End worlds and
+# Verified Multiverse-Core 5.8.3 syntax (WorldBorderCommand):
+#   /mv worldborder set <size> [time] [world]
+# where <size> is the border width (diameter), [time] is a TickDuration such as
+# `0s` for an immediate change, and [world] is the loaded world name. The
+# console lines below pass the explicit `0s` time so the world argument is
+# unambiguous. Initial size is 2*B0 = 4000 for overworld/End worlds and
 # 2*ceil(B0/8) = 500 for Nether worlds. When the manual formula raises the
 # overworld radius to B_new, apply `2*B_new` to the overworld and End worlds and
 # `2*ceil(B_new/8)` to its Nether world; never lower an existing size.
 # Example: P*=15, A*=300 gives B_target=2525 and Nether radius ceil(2525/8)=316.
-/mv worldborder set 4000 friends
-/mv worldborder set 500 friends_nether
-/mv worldborder set 4000 friends_the_end
+/mv worldborder set 4000 0s friends
+/mv worldborder set 500 0s friends_nether
+/mv worldborder set 4000 0s friends_the_end
 
-/mv worldborder set 4000 community
-/mv worldborder set 500 community_nether
-/mv worldborder set 4000 community_the_end
+/mv worldborder set 4000 0s community
+/mv worldborder set 500 0s community_nether
+/mv worldborder set 4000 0s community_the_end
 
-/mv worldborder set 4000 vip
-/mv worldborder set 500 vip_nether
-/mv worldborder set 4000 vip_the_end
+/mv worldborder set 4000 0s vip
+/mv worldborder set 500 0s vip_nether
+/mv worldborder set 4000 0s vip_the_end
 
-/mv worldborder set 4000 farm_s1
-/mv worldborder set 500 farm_s1_nether
-/mv worldborder set 4000 farm_s1_the_end
+/mv worldborder set 4000 0s farm_s1
+/mv worldborder set 500 0s farm_s1_nether
+/mv worldborder set 4000 0s farm_s1_the_end

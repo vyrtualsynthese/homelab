@@ -259,6 +259,33 @@ class MinecraftChartTests(unittest.TestCase):
         for account in service_accounts:
             self.assertIs(account.get("automountServiceAccountToken"), False)
 
+    def test_server_motd_is_french(self):
+        env = env_map()
+        # Verified in the itzg image's files/property-definitions.json:
+        # `motd` is mapped from the MOTD environment variable.
+        motd = env.get("MOTD")
+        self.assertIsNotNone(motd, "MOTD env is missing")
+        cleaned = re.sub(r"&[0-9a-fk-or]", "", motd)
+        cleaned = re.sub(r"§[0-9a-fk-or]", "", cleaned).strip()
+        self.assertGreater(len(cleaned), 0)
+        self.assertNotEqual(cleaned.lower(), "a minecraft server")
+        self.assertNotIn("a minecraft server", cleaned.lower())
+        french_tokens = (
+            "bienvenue",
+            "serveur",
+            "survie",
+            "bon jeu",
+            "joueurs",
+            "français",
+            "rejoignez",
+        )
+        self.assertTrue(
+            any(token in cleaned.lower() for token in french_tokens),
+            f"MOTD does not look French: {motd!r}",
+        )
+        # SERVER_NAME is the itzg mapping for server-name and stays a neutral proper noun.
+        self.assertEqual(env.get("SERVER_NAME"), "ashulab")
+
     def test_beta_whitelist_is_enabled(self):
         env = env_map()
         # Verified against the pinned itzg image documentation: ENABLE_WHITELIST
@@ -765,6 +792,44 @@ class MinecraftWorldTests(unittest.TestCase):
             if ("force" in lowered or "require" in lowered) and "pack" in lowered:
                 self.assertNotIn(value, (True, "true", "on", "yes"), key)
 
+    def test_physical_mailbox_access_points_are_disabled(self):
+        config = load_yaml_file(MAILBOX_CONFIG)
+        # Verified in MailboxGUI 6.1.0: public access mailboxes are guarded by
+        # public-mailbox.enabled / public-mailbox.mailboxes.enabled and
+        # mailboxgui.player.postoffice.pobox; Post Office NPCs by
+        # mailboxgui.player.postoffice.npc. The public access point and starter
+        # mailbox kit paths are disabled so no shared/open-access mailbox can be
+        # placed or opened in a farm world.
+        public = config["public-mailbox"]
+        self.assertIs(public["enabled"], False)
+        self.assertIs(public["mailboxes"]["enabled"], False)
+        self.assertIs(public["mailboxes"]["allow-any-player-open"], False)
+        self.assertIs(config["mailbox"]["kit"]["enabled"], False)
+        # Player mailboxes are capped to one and commands remain the only
+        # one-way path: /mb open lobby-only, /mb send package farm-only.
+        self.assertEqual(config["mailbox"]["max-mailboxes-per-player"], 1)
+        self.assertIs(config["mailbox"]["command-open"]["enabled"], True)
+        self.assertEqual(
+            set(config["mailbox"]["command-open"]["worlds"]["whitelist"]),
+            set(LOBBY_WORLDS),
+        )
+        self.assertEqual(
+            set(config["package"]["player-command-send"]["worlds"]["whitelist"]),
+            set(FARM_WORLDS),
+        )
+
+        grants = luckperms_permissions()
+        for role in LUCKPERMS_ROLES:
+            for node in (
+                "mailboxgui.player.postoffice.npc",
+                "mailboxgui.player.postoffice.pobox",
+            ):
+                self.assertIs(
+                    grants.get((role, node, None)),
+                    False,
+                    f"{role} must not open a public mailbox access point: {node}",
+                )
+
     def test_world_aliases_are_french(self):
         text = self._worlds_text()
         aliases = {}
@@ -823,11 +888,14 @@ class MinecraftWorldTests(unittest.TestCase):
         )
         self.assertRegex(text, r"ceil\(B/8\)")
 
+        # Verified against Multiverse-Core 5.8.3 WorldBorderCommand:
+        # `/mv worldborder set <size> [time] [world]`; the console command
+        # names the explicit `0s` time so the world argument is unambiguous.
         sizes = {}
         for raw in text.splitlines():
             line = raw.strip()
             match = re.match(
-                r"^/mv\s+worldborder\s+set\s+(\d+)\s+(\S+)\s*$", line
+                r"^/mv\s+worldborder\s+set\s+(\d+)\s+0s\s+(\S+)\s*$", line
             )
             if match:
                 sizes[match.group(2)] = int(match.group(1))
