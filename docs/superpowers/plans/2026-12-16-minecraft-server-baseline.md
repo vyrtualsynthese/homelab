@@ -175,30 +175,31 @@
 ### Task 6: Backups, docs and checks
 
 **Files:**
-- Modify: `cluster/helm/backup/values.yaml` (add `minecraft-server-data` row under `nodes.streaming`, with `db` patterns for Prism/Towny/LuckPerms SQLite files or `kind: files` after checking `prepare.py`; measure size in beta and update comment)
-- Modify/Create: `docs/how-it-works/minecraft.md` (banner, one-line summary, how worlds/Towny/death/one-way/borders/backups work, beta/reset caveat)
+- Create: `docs/how-it-works/minecraft.md` (banner, one-line summary, how worlds/Towny/death/one-way/borders/backups work, beta/reset caveat)
 - Modify: `mkdocs.yml` (nav entry under How it works or Media; keep docs rule)
 - Modify: `docs/how-it-works/applications.md` only via `hack/gen_docs.py` if it is generated; do not hand-edit generated output
 - Modify: `cluster/helm/minecraft/minecraft-server/README.md` (plugin stack, init config tree, bootstrap commands, beta-first-start order, known verification items)
-- Test: `hack/tests/test_minecraft_chart.py` and existing `hack/tests/test_backup_chart.py` as needed
+- Test: `hack/tests/test_minecraft_chart.py`
 
 **Interfaces:**
-- Backup row: `- {claim: minecraft-server-data, namespace: minecraft, kind: sqlite, db: ["plugins/**/*.db", "plugins/**/*.sqlite"]}` if `prepare.py` supports those patterns; otherwise explicitly list the generated DB paths from the running beta server and keep the row `kind: sqlite`; never use `kind: files` for live databases without noting consistency.
+- **Backup row timing ruling:** the claim `minecraft-server-data` is `Pending` while `replicaCount: 0` and no claim directory exists under `/mnt/ssd0`, so adding the row in Task 6 would fail `prepare.py` (`no directory matching *_minecraft_minecraft-server-data`) and break the nightly `nodes-streaming` job. Add the `minecraft-server-data` row in **Task 7 Step 5 after first boot**, when the claim binds and the measured size and actual plugin SQLite paths exist; keep Task 6 docs/README noting this order.
 - Docs page includes the approved rules: no economy/war, solo towns by default, claim/outpost formula, slow revert and accepted claim race, no permanent ruins, lobby wilderness unbuildable, farm grave/corpse run, one-way mailbox, border formula, French player-facing server text, client-mod policy (vanilla-playable by default; optional client-side mods for ease of use/accessibility accepted and encouraged; any required client mod/modpack only under an explicit recorded operator waiver), reset procedure and the fact that `replicaCount` is still 0 until verification.
 
-- [ ] **Step 1: Add failing backup/doc checks** to `test_minecraft_chart.py`: `test_backup_matrix_has_minecraft_row` asserts the `streaming.claims` row exists with namespace `minecraft`, claim `minecraft-server-data`, and a `kind`/`db` matching the actual DB paths; assert `docs/how-it-works/minecraft.md` exists and `mkdocs.yml` names it; assert the chart README states `replicaCount: 0` until the beta gate and no `latest`.
+- [ ] **Step 1: Add failing doc checks** to `test_minecraft_chart.py`: assert `docs/how-it-works/minecraft.md` exists and `mkdocs.yml` names it; assert the chart README states `replicaCount: 0` until the beta gate and no `latest`; assert README notes the backup row is added after first boot when the claim binds. (Do not add the backup-row presence test yet.)
 - [ ] **Step 2: Run tests; expect FAIL.**
-- [ ] **Step 3: Add the backup row and docs/README**; run `hack/check-docs.sh --base origin/develop` and fix links/nav/banner/staleness.
+- [ ] **Step 3: Add the docs/README**; run `hack/check-docs.sh --base origin/develop` and fix links/nav/banner/staleness.
 - [ ] **Step 4: Run the full chart suite** (`hack/check-charts.sh --only minecraft`, `hack/check-charts.sh --only backup`, `hack/check-pod-labels.sh`, and `uv run --with-requirements hack/tests/requirements.txt python -m pytest -q hack/tests`); expect exit 0.
-- [ ] **Step 5: Commit** `📝 docs(minecraft): add baseline page, backup row and chart notes`.
+- [ ] **Step 5: Commit** `📝 docs(minecraft): add baseline page and chart notes`.
 
 ### Task 7: Beta boot, verification matrix and gate
 
 **Files:**
-- No new source files except the beta checklist in `cluster/helm/minecraft/minecraft-server/README.md` (and any fix required by a failed check).
-- Test: `hack/tests/test_minecraft_chart.py` plus recorded verification in the chart README / PR body.
+- Modify: `cluster/helm/backup/values.yaml` (add the `minecraft-server-data` row after first boot when the claim binds and the measured size/DB paths exist) and `hack/tests/test_minecraft_chart.py` (`test_backup_matrix_has_minecraft_row`)
+- Modify: `cluster/helm/minecraft/minecraft-server/README.md` (beta checklist and measured facts)
+- No other source files except fixes for failed checks.
 
 **Interfaces:**
+- Backup row after claim binds: `- {claim: minecraft-server-data, namespace: minecraft, kind: sqlite, db: [<actual plugin SQLite paths under plugins/...>]}` with measured size comment; verify `prepare.py` accepts the row only now that `/mnt/ssd0` holds the claim directory. Never `kind: files` for live SQLite databases unless consistency is documented; never add the row while PVC is Pending.
 - The beta runs against the live cluster only after the previous tasks render and lint; use two test Minecraft accounts (a friend and a viewer/VIP) and a disposable beta map; the final map is reset after verification.
 - First start order: set `replicaCount: 1` only in a temporary beta branch after tasks 1–6 pass, confirm claim binds on `streaming`, run bootstrap commands, then verify; return to `0` if any gate fails. Card #423 keeps router `25565` closed until anti-cheat, anti-grief and backup acceptance.
 
@@ -218,6 +219,6 @@
   - lobby worldgen fresh chunks show no ores, loot chests, spawners, villages, chest loot or villagers/zombie-villager curing; wood/stone/sand remain; no hunger loss; Nether/End links only within each world; friends/VIP isolation and one-way mailbox; run one `/mv worldborder` line from `worlds.txt` and read the border back (`/mv worldborder get`) to confirm the command name/arguments are accepted, and confirm borders at `B0` and monotonic formula manually.
   - physical mailbox access in a farm world is refused/absent (no access point registration or open in farm), so a farm player cannot pull lobby-sent stock via a physical mailbox; try `/mb register`, `/mailboxgui:mb register`, `/boîteauxlettres inscrire` and `/bala register` in farm and expect denial, `/rg flags -w farm_s1 __global__` lists the 38-entry `blocked-cmds`, farm `/mb send package` still works and lobby `/mb open` works; mailboxes work in lobby worlds.
   - player-facing in-game text observed in French with the French client (join/MOTD, Towny messages and plot feedback, MailboxGUI, death/grave/SpawnProtection messages, spawn signs); any English-only plugin output is recorded as a gap and translated via config/plugin locale if supported.
-- [ ] **Step 5: Verify backups and observability**: `backup-node-streaming` job includes the claim row; restore drill or `backup-verify` names the claim; `mc-monitor` scrape works; record measured claim size and update the backup row comment and the chart README. Confirm `PV`/`PVC` on `streaming`, no `Terminating` volume.
+- [ ] **Step 5: Verify backups and observability**: after the claim binds and is measured, add the `minecraft-server-data` row to `cluster/helm/backup/values.yaml` with actual SQLite paths and size comment, add `test_backup_matrix_has_minecraft_row` and run the focused chart/backup tests; run `backup-node-streaming` manually (or wait for the nightly job) and confirm the claim row resolves and `backup-verify` names it; `mc-monitor` scrape works. Confirm `PV`/`PVC` on `streaming`, no `Terminating` volume. Commit this with Step 7.
 - [ ] **Step 6: Run the final local gate again**, reset the beta map if the final world is still disposable, set `replicaCount` per the agreed gate (leave `0` until the operator accepts the beta; only then `1` and open the router port per card #423), push, open the PR against `develop`, and hand over with the verification lines.
-- [ ] **Step 7: Commit** `📝 docs(minecraft): record beta verification and gate results`.
+- [ ] **Step 7: Commit** `📝 docs(minecraft): record beta verification, gate results and backup row`.
