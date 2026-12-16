@@ -682,6 +682,15 @@ The beta is whitelist-only: `ENABLE_WHITELIST: "TRUE"` and `ENFORCE_WHITELIST:
 keeps Mojang authentication on. Add players to the whitelist before the beta
 opens; no environment value may disable either setting.
 
+The access model, the add/remove procedure over RCON, the five role groups
+(`viewer`, `vip`, `friend`, `moderator`, `admin`) and the staff rules are in
+[the Minecraft access runbook](../../../../docs/runbooks/minecraft-access.md).
+The `moderator` staff role and its moderation commands are in
+[the moderation runbook](../../../../docs/runbooks/minecraft-moderation.md);
+`OPS` stays limited to the named person in `env.OPS` (`vsynthese` today), and
+a server operator bypasses the whitelist and holds console authority, so never
+grant `OPS` as a shortcut for player access.
+
 ## Deviations from the contract, and why
 
 - **The claim is `-data`, not `-config`, and it is `20Gi`.** It holds a Minecraft
