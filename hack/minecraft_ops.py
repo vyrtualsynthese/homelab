@@ -5,9 +5,12 @@ Usage:
   python3 hack/minecraft_ops.py bootstrap [--dry-run]
 
 Connection settings come from the environment, never from arguments:
-  MINECRAFT_RCON_HOST      default 192.168.1.46 (the streaming node)
-  MINECRAFT_RCON_PORT      default 30575 (the LAN-only NodePort)
+  MINECRAFT_RCON_HOST      default 127.0.0.1 (a kubectl port-forward)
+  MINECRAFT_RCON_PORT      default 25575 (the cluster-only RCON Service)
   MINECRAFT_RCON_PASSWORD  required; matches Secret minecraft-rcon key password
+
+Start the port-forward in an admin session first:
+  kubectl -n minecraft port-forward svc/minecraft-server-rcon 25575:25575
 
 `bootstrap` applies the generated RCON-safe lists (worlds, Towny worlds,
 LuckPerms groups and permissions). `bootstrap/farm-spawn.txt` and
@@ -33,8 +36,8 @@ from minecraft_rcon import RconClient, RconError  # noqa: E402
 
 ROOT = HERE.parent
 CHART = ROOT / "cluster/helm/minecraft/minecraft-server"
-DEFAULT_HOST = "192.168.1.46"
-DEFAULT_PORT = 30575
+DEFAULT_HOST = "127.0.0.1"
+DEFAULT_PORT = 25575
 
 
 def strip_slash(command: str) -> str:

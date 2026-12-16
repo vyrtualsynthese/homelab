@@ -4,8 +4,9 @@ The protocol is the standard Valve/Source RCON packet format used by Paper:
 little-endian int32 length, request id and type, a NUL-terminated UTF-8 body,
 and a second NUL byte. Authentication is type 3 and commands are type 2.
 
-The agent path uses the server's LAN-only NodePort Service. The password is
-read by the caller from the environment and is never printed or logged here.
+The agent path uses the server's cluster-only RCON Service through a kubectl
+port-forward. The password is read by the caller from the environment and is
+never printed or logged here.
 
 The backup chart carries a chart-local copy of the same protocol in
 `cluster/helm/backup/files/rcon_hook.py`, because Helm can only read files

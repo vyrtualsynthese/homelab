@@ -145,8 +145,9 @@ means.
 > Its snapshot is taken under the RCON guard described in
 > [Backups](../how-it-works/backups.md#pausing-minecraft-saves-around-the-snapshot): if a restore is
 > exercised, stop the server, put the restored claim in place and confirm `python3
-> hack/minecraft_ops.py rcon "save-on"` reports saving enabled before trusting the world; a backup
-> killed between `save-off` and `save-on` is recovered with the same command.
+> hack/minecraft_ops.py rcon "save-on"` (with an admin `kubectl -n minecraft port-forward
+> svc/minecraft-server-rcon 25575:25575` running) reports saving enabled before trusting the world;
+> a backup killed between `save-off` and `save-on` is recovered with the same command.
 
 Two kinds of claim, and the difference decides which path to restore; a `sqlite` one is
 written in two places:

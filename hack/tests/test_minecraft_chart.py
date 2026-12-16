@@ -367,7 +367,7 @@ class MinecraftChartTests(unittest.TestCase):
             "the chart values must not carry a literal RCON password",
         )
 
-    def test_rcon_service_is_lan_only_nodeport(self):
+    def test_rcon_service_is_clusterip_only(self):
         rendered = render()
         services = {d["metadata"]["name"]: d for d in rendered if d["kind"] == "Service"}
         game = services[RELEASE]
@@ -379,20 +379,20 @@ class MinecraftChartTests(unittest.TestCase):
         rcon_name = f"{RELEASE}-rcon"
         self.assertIn(rcon_name, services)
         rcon = services[rcon_name]
-        self.assertEqual(rcon["spec"]["type"], "NodePort")
+        self.assertEqual(rcon["spec"]["type"], "ClusterIP")
         port = rcon["spec"]["ports"][0]
         self.assertEqual(port["name"], "rcon")
         self.assertEqual(port["port"], 25575)
         self.assertEqual(port["targetPort"], "rcon")
         self.assertEqual(port["protocol"], "TCP")
-        self.assertEqual(port["nodePort"], 30575)
+        self.assertNotIn("nodePort", port, "RCON is cluster-only; no NodePort")
 
         server = next(c for c in pod_spec()["containers"] if c["name"] == "minecraft-server")
         rcon_port = next(p for p in server["ports"] if p["name"] == "rcon")
         self.assertEqual(rcon_port["containerPort"], 25575)
         self.assertEqual(rcon_port["protocol"], "TCP")
 
-        # RCON is a raw LAN NodePort: never behind Traefik or an HTTP ingress.
+        # RCON is cluster-only: never behind Traefik or an HTTP ingress.
         ingresses = [d for d in rendered if d["kind"] in ("Ingress", "IngressRoute", "IngressRouteTCP")]
         for route in ingresses:
             self.assertNotIn(rcon_name, json.dumps(route), "RCON must not be exposed through Traefik")

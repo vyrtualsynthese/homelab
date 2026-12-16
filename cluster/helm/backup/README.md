@@ -79,7 +79,8 @@ the four the cluster writes; the two edge repositories are their hosts' to copy.
    `backup-minecraft-rcon` in the `backup` namespace (Secrets do not cross namespaces; it holds the
    same value as `minecraft/minecraft-rcon`) and reaches the RCON Service directly on port `25575`,
    never through the router. If the job pod is killed mid-snapshot, saving stays off: the recovery is
-   `python3 hack/minecraft_ops.py rcon "save-on"`. The hook's failure paths are tested in
+   `python3 hack/minecraft_ops.py rcon "save-on"` (with the admin RCON port-forward running).
+   The hook's failure paths are tested in
    `hack/tests/test_backup_rcon.py`; `python3 cluster/helm/backup/files/rcon_hook.py --dry-run pre`
    prints the two pre commands without connecting.
 
@@ -147,6 +148,8 @@ measurement plus the churn of the retained tail. The living page is
 - A failed job's log names the row that failed; fix the row, not the job. `kubectl -n backup get
   cronjob` and `kubectl -n backup logs job/<name>` are the two commands that answer most questions.
 - If `backup-node-streaming` fails after `save-off` (including a pod killed mid-snapshot), check the
-  server's saving state and turn it back on: `python3 hack/minecraft_ops.py rcon "save-on"`. The job
+  server's saving state and turn it back on from an admin session with the RCON port-forward
+  running (`kubectl -n minecraft port-forward svc/minecraft-server-rcon 25575:25575`):
+  `python3 hack/minecraft_ops.py rcon "save-on"`. The job
   itself always tries `save-on` on a normal failure; the manual command covers a hard kill, and the
   reply must say saving is enabled before the next night is considered healthy.

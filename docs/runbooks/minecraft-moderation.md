@@ -84,7 +84,8 @@ not optional: a rollback changes real blocks and preview is the check before it.
   answer true. An operator grants the role from the console or an admin account with
   `lp user <joueur> parent set moderator` (this replaces the player's previous role group; a
   moderator does not also keep `viewer`/`vip`/`friend`), then re-runs `python3 hack/minecraft_ops.py
-  bootstrap` if the role perms are not yet present.
+  bootstrap` from an admin session with `kubectl -n minecraft port-forward svc/minecraft-server-rcon
+  25575:25575` running if the role perms are not yet present.
 - You can see the Discord server and its two staff-visible channels, `#signalements-minecraft` for
   reports and `#appels-minecraft` for appeals. These are operator-owned channels, not files in this
   repository; create them before opening the beta and put the handoff message below in the
@@ -208,7 +209,8 @@ the undo, and a `/history` line for each action with the moderator as operator. 
 can still talk on a TownyChat channel, record the limitation above and do not mark this page
 proved until it is fixed. If a non-admin moderator sees a permission refusal, compare
 `bootstrap/luckperms.txt` with the live groups and rerun `python3 hack/minecraft_ops.py bootstrap`
-with an operator session; do not grant op as a workaround.
+with an operator session (admin kubeconfig and the RCON port-forward running); do not grant op as a
+workaround.
 
 ## Rollback
 

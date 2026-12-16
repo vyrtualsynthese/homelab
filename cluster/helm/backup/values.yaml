@@ -278,8 +278,8 @@ nodes:
     # databases open. Around staging and restic the job sends save-off, save-all flush, and
     # always save-on in a finally block (card #1700). The Secret is in `backup` because
     # Secrets do not cross namespaces; create it with the same password as
-    # `minecraft/minecraft-rcon` before the first snapshot. The service is the LAN-only RCON
-    # Service, reached inside the cluster; port 25575 is never forwarded by the router.
+    # `minecraft/minecraft-rcon` before the first snapshot. The service is the cluster-only
+    # RCON Service, reached inside the cluster; port 25575 is never forwarded by the router.
     rcon:
       enabled: true
       host: minecraft-server-rcon.minecraft.svc.cluster.local

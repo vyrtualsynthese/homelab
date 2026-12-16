@@ -196,21 +196,17 @@ service:
   # -- One value drives the container port, the Service and the TCP route.
   port: 25565
 
-# Paper's built-in RCON console for agents and operators on the LAN. The
-# password comes from an existing Secret created by hand (never rendered from
-# chart values, never committed); missing Secret/key stops the pod with
-# CreateContainerConfigError. This Service is a raw NodePort on purpose: it is
-# never put behind Traefik and the Livebox must never forward it.
+# Paper's built-in RCON console, cluster-only. The password comes from an
+# existing Secret created by hand (never rendered from chart values, never
+# committed); missing Secret/key stops the pod with CreateContainerConfigError.
+# The Service is ClusterIP on purpose: RCON is plaintext and grants full console
+# authority, so it is never a NodePort, never put behind Traefik and never
+# forwarded by the Livebox. Administrators reach it through kubectl port-forward.
 rcon:
-  # -- Enable the RCON listener and its LAN-only NodePort Service.
+  # -- Enable the RCON listener and its cluster-only Service.
   enabled: true
   # -- Container/Service port for Paper RCON (`RCON_PORT`).
   port: 25575
-  service:
-    # -- NodePort keeps RCON reachable from a workstation on the LAN/VPN.
-    type: NodePort
-    # -- Fixed LAN port; matches MINECRAFT_RCON_PORT used by the helper.
-    nodePort: 30575
   # -- Secret holding the RCON password; create it before the first start.
   existingSecret: minecraft-rcon
   # -- Key inside `existingSecret` mapped to `RCON_PASSWORD`.
