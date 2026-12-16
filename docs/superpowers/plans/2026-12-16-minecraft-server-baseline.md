@@ -100,7 +100,7 @@
 - Create: `cluster/helm/minecraft/minecraft-server/bootstrap/worlds.txt`
 - Create/modify: `cluster/helm/minecraft/minecraft-server/config/plugins/Multiverse-Inventories/groups.yml`
 - Create/modify: `cluster/helm/minecraft/minecraft-server/config/plugins/MailboxGUI/config.yml`
-- Create: `cluster/helm/minecraft/minecraft-server/config/plugins/Multiverse-NetherPortals/config.yml` (after inspecting the generated file)
+- Create: `cluster/helm/minecraft/minecraft-server/config/plugins/Multiverse-NetherPortals/links.yml` (verified 5.1.0 stores links here; `config.yml` holds generated defaults)
 - Test: `hack/tests/test_minecraft_chart.py`
 
 **Interfaces:**
@@ -117,7 +117,7 @@
   - `test_world_aliases_are_french`: parse `bootstrap/worlds.txt`; assert each lobby/farm world gets a French alias (`Amis`, `Communauté`, `VIP`, `Ferme` or documented French alias) while commands and config keys keep internal world IDs.
   - `test_border_formula_never_shrinks_and_scales_nether`: extract the documented formula from `worlds.txt` or a small Python helper in the test; with `(B_current=2200, B_target=2100, B_manual=0)` expect `2200`; with `P*=15, A*=300` expect radius `ceil(2000+64*sqrt(15)+16*sqrt(300)) = 2525` and Nether radius `ceil(2525/8) = 316`.
 - [ ] **Step 2: Run tests; expect FAIL.**
-- [ ] **Step 3: Write `bootstrap/worlds.txt`** with the beta commands, `config/plugins/Multiverse-Inventories/groups.yml` and `MailboxGUI/config.yml` based on the generated files from a temporary 26.2 install; add the border commands/documentation and verify `/mvnp list` links after bootstrap.
+- [ ] **Step 3: Write `bootstrap/worlds.txt`** with the beta commands, `config/plugins/Multiverse-Inventories/groups.yml`, `config/plugins/MailboxGUI/config.yml` and `config/plugins/Multiverse-NetherPortals/links.yml` based on the generated files from a temporary 26.2 install; add the border commands/documentation and verify `/mvnp list` links after bootstrap.
 - [ ] **Step 4: Run tests; expect PASS.**
 - [ ] **Step 5: Commit** `🚀 feat(minecraft): add lobby and farm worlds, one-way mail and borders`.
 
