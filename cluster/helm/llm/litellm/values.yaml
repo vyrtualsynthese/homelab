@@ -135,7 +135,7 @@ env:
   GENERIC_USER_LAST_NAME_ATTRIBUTE: "family_name"
   GENERIC_ROLE_MAPPINGS_GROUP_CLAIM: "groups"
   GENERIC_ROLE_MAPPINGS_ROLES: '{"proxy_admin": ["authentik Admins"]}'
-  GENERIC_ROLE_MAPPINGS_DEFAULT_ROLE: "internal_user_view_only"
+  GENERIC_ROLE_MAPPINGS_DEFAULT_ROLE: "internal_user_viewer"
   # A browser landing on /ui/login goes straight to /sso/key/generate, which
   # redirects to authentik; the local password form is disabled in
   # files/config.yaml. Root / redirects to the UI instead of serving the Scalar

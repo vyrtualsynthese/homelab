@@ -190,6 +190,7 @@ class GatewaySsoAndRouteTests(unittest.TestCase):
         self.assertEqual(env["GENERIC_USER_ID_ATTRIBUTE"]["value"], "sub")
         self.assertEqual(env["GENERIC_ROLE_MAPPINGS_GROUP_CLAIM"]["value"], "groups")
         self.assertIn("authentik Admins", env["GENERIC_ROLE_MAPPINGS_ROLES"]["value"])
+        self.assertEqual(env["GENERIC_ROLE_MAPPINGS_DEFAULT_ROLE"]["value"], "internal_user_viewer")
 
     def test_browser_surface_redirects_to_sso_and_docs_are_off(self):
         env = self.gateway_env()
