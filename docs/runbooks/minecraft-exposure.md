@@ -4,11 +4,13 @@
 > `192.168.1.46`, with Mojang online mode, an enforced whitelist, query off and Paper's
 > packet limiter as the gate; this procedure records the controls and proves from outside the
 > LAN that a status ping answers, an unlisted account is refused, a whitelisted friend or VIP
-> joins and a bounded ping flood does not pin the server's CPU, while RCON stays on the LAN.
+> joins and a bounded ping flood does not pin the server's CPU, while RCON stays cluster-only
+> behind `kubectl port-forward`.
 >
 > **Use it when** the beta is about to be exposed or re-verified, a whitelist or router change
 > is suspected, or you need the recorded front-door controls and the outside checks ·
-> **Verified** 2026-12-16 for the chart, router table, cluster objects and regression tests; the
+> **Verified** 2026-12-17 for the cluster-only RCON docs against the chart, router table and
+> regression tests (2026-12-16 for the rest); the
 > outside client checks are **pending** the beta boot (`replicaCount: 0`) · **Kind:** how-to
 >
 > **Sources** `cluster/helm/minecraft/minecraft-server/values.yaml`,
@@ -38,7 +40,7 @@ account check; the whitelist is Paper's approved-account list.
 | Host firewall | CrowdSec's nftables bouncer on `streaming` drops a banned address on every forwarded port, including `25565`; it does **not** inspect Minecraft traffic, so its protection is the shared blocklist and protocol-native controls | [CrowdSec runbook](crowdsec.md#what-the-agent-does-not-see-the-non-http-ports) |
 | Server gate | `ONLINE_MODE: "TRUE"`, `ENABLE_WHITELIST: "TRUE"`, `ENFORCE_WHITELIST: "TRUE"`; query off with `ENABLE_QUERY: "FALSE"` → `enable-query=false` | `cluster/helm/minecraft/minecraft-server/values.yaml`, `test_minecraft_chart.py` |
 | Rate limits | Paper `packet-limiter` (per-connection packet-rate limit) and other Paper protections in the managed `config/paper-global.yml` | Card #418 owns that config; confirm it on the running beta below |
-| RCON | `minecraft-server-rcon` NodePort `30575` → `25575`, LAN-only, never in a Traefik route and never forwarded by the router | `templates/service-rcon.yaml`, router table, `test_minecraft_chart.py` |
+| RCON | `minecraft-server-rcon` ClusterIP `25575`, cluster-only; no NodePort (`30575` removed by card #1701), never in a Traefik route and never forwarded by the router; admins reach it through `kubectl -n minecraft port-forward svc/minecraft-server-rcon 25575:25575` | `templates/service-rcon.yaml`, `values/minecraft.yaml`, router table, `test_minecraft_chart.py`, `test_network_policy_chart.py` |
 
 There is no layer-3 flood scrubbing (the provider is the answer to a volume flood, per
 [the security detection design](../superpowers/specs/2026-11-25-security-detection-design.md));
@@ -50,8 +52,10 @@ the server's CPU.
 - Livebox `Firewall/getPortForwarding` listed seven enabled rules; the Minecraft rule is
   `minecraft`, protocol `6` (TCP), `25565` → `25565`, destination `192.168.1.46`. No rule names
   `30575` or `25575`; `Firewall/getDMZ` returned `{}`.
-- Cluster read: `deployment.apps/minecraft-server` at `0/0`, `service/minecraft-server` ClusterIP
-  `25565/TCP`, `service/minecraft-server-rcon` NodePort `25575:30575/TCP`,
+- Cluster read on 2026-12-16: `deployment.apps/minecraft-server` at `0/0`,
+  `service/minecraft-server` ClusterIP `25565/TCP`, `service/minecraft-server-rcon` then still
+  NodePort `25575:30575/TCP` (changed to ClusterIP `25575` by card #1701, see
+  `cluster/helm/minecraft/minecraft-server/README.md`),
   `ingressroutetcp/minecraft-server-public` in namespace `minecraft`, and the four
   `network-policy-minecraft` policies present.
 - `hack/check-exposure.sh --only minecraft` passes with the TCP route on `mc`; the chart's
@@ -165,16 +169,21 @@ Run these from a machine or phone on mobile data, not from the house LAN.
    record the world name and that `lp user <compte> info` names the single role group. Remove
    the test account with `whitelist remove <compte>` after recording the result.
 
-4. **RCON is not reachable from outside.** From the outside connection:
+4. **RCON is cluster-only.** From the outside connection:
 
    ```bash
    nc -vz -w 5 minecraft.ashuvidz.com 30575
+   nc -vz -w 5 minecraft.ashuvidz.com 25575
    ```
 
-   This must fail or time out; any answer means the router or a Traefik route exposes RCON.
-   From the LAN, `nc -vz -w 5 192.168.1.46 30575` may open the NodePort, but it still requires
-   the RCON password; never put that password in a command line or a document. Never add a
-   router rule or Traefik route for `30575`/`25575`.
+   Both must fail or time out; any answer means the router or a Traefik route exposes RCON.
+   From the LAN, `nc -vz -w 5 192.168.1.46 30575` must also fail: the Service is a ClusterIP on
+   `25575` with no NodePort (card #1701). The approved admin path is an admin kubeconfig and
+   `kubectl -n minecraft port-forward svc/minecraft-server-rcon 25575:25575`, then
+   `python3 hack/minecraft_ops.py rcon "list"` against its default `127.0.0.1:25575`. Read-only
+   agent shells get `403` on `port-forward`. Never put the RCON password in a command line or
+   a document, never add a NodePort or router rule, and never add a Traefik route for
+   `30575`/`25575`.
 
 5. **Bounded ping flood.** Read the server CPU first, send 2,000 status pings over 24 parallel
    workers (a bounded burst from one outside host), then read CPU again:
@@ -212,8 +221,8 @@ Run these from a machine or phone on mobile data, not from the house LAN.
 Post the measured table, the exact commands and the results on card #423, then update the status
 line of this page only after every check above has run. The beta is ready for the gate only when
 the status ping answers `26.2`, the unlisted account is refused, the whitelisted friend/VIP joins
-`community`, RCON is unreachable from outside, and the flood check leaves CPU bounded with the
-packet limiter recorded.
+`community`, RCON is cluster-only (unreachable from outside and the LAN, with no NodePort), and
+the flood check leaves CPU bounded with the packet limiter recorded.
 
 ## Rollback
 
@@ -224,5 +233,5 @@ router rule itself has to be closed temporarily, delete only `webui_minecraft` t
 Livebox `Firewall/deletePortForwarding` call with `{"origin": "webui", "id": "webui_minecraft"}`
 and record the date and reason on card #423; restoring the forward is
 `setPortForwarding` with protocol `6`, ports `25565` → `192.168.1.46`, enabled. Remove every
-test account you added from the whitelist with `whitelist remove <compte>`. RCON's NodePort is
-not part of this path and is never forwarded.
+test account you added from the whitelist with `whitelist remove <compte>`. RCON is cluster-only
+with no NodePort; it is not part of this path and is never forwarded.
