@@ -274,6 +274,18 @@ nodes:
     schedule: "30 5 * * *"
     roots:
       - /mnt/ssd0
+    # Minecraft snapshot consistency: the server keeps world region files and plugin SQLite
+    # databases open. Around staging and restic the job sends save-off, save-all flush, and
+    # always save-on in a finally block (card #1700). The Secret is in `backup` because
+    # Secrets do not cross namespaces; create it with the same password as
+    # `minecraft/minecraft-rcon` before the first snapshot. The service is the LAN-only RCON
+    # Service, reached inside the cluster; port 25575 is never forwarded by the router.
+    rcon:
+      enabled: true
+      host: minecraft-server-rcon.minecraft.svc.cluster.local
+      port: 25575
+      secretName: backup-minecraft-rcon
+      secretKey: password
     claims:
       # Every `→` figure below is the same measurement: snapshot 7ac41aa9 of 2026-11-22, read
       # from the bucket, in MB of 10^6 bytes. It is what the row holds there — the claim with its

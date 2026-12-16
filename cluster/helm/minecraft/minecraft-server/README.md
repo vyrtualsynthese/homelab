@@ -188,6 +188,27 @@ player sender and a vanilla `/setblock` executes in the sender's current
 Multiverse world. An agent can still run RCON commands directly, and the
 operator runs the two player lists in game.
 
+### Backup snapshot guard (card #1700)
+
+The backup chart's `backup-node-streaming` job takes the Minecraft world snapshot
+without stopping the server: `backup-node.py` sends `save-off` then
+`save-all flush` over RCON, stages the SQLite copies and runs restic while saving
+stays off, and always sends `save-on` in a `finally` block even when preparation
+or restic fails. The server pod never runs the backup. The job reads
+`SNAPSHOT_RCON_PASSWORD` from Secret `backup-minecraft-rcon` in namespace
+`backup` (same `password` value as `minecraft-rcon`; Secrets do not cross
+namespaces) and reaches the RCON Service directly on port `25575`; the
+NetworkPolicy allows only the `nodes-streaming` backup pod to that port, and the
+router must never forward `25575` or `30575`.
+
+A failed `save-off` or flush stops the job before restic reads the claim. If the
+pod is killed after `save-off` and before its `finally` block, saving stays off:
+recover with `python3 hack/minecraft_ops.py rcon "save-on"` and confirm the reply
+says saving is enabled. The hook's happy and failure paths are tested offline in
+`hack/tests/test_backup_rcon.py`; `python3
+cluster/helm/backup/files/rcon_hook.py --dry-run pre` prints the pre-snapshot
+commands without connecting.
+
 **Lobby stripping (per-world where possible).** All nine lobby worlds
 (`friends`, `community`, `vip` and their `_nether`/`_the_end`) are created with
 Multiverse-Core 5.8.3 `--no-structures` in `bootstrap/worlds.txt`; farm worlds
@@ -518,6 +539,10 @@ opens; no environment value may disable either setting.
   claim binds (Task 7 Step 5), with the measured size and actual plugin SQLite
   paths. Adding it while the claim is `Pending` breaks `prepare.py` and the
   nightly `nodes-streaming` job.
+- The RCON snapshot guard (`save-off` / `save-all flush` / `save-on`) is wired
+  into `backup-node-streaming` and tested offline, but the beta evidence that
+  flush succeeds, saves are back on and the database files are consistent is
+  still pending on the running server (card #422).
 - **Known fact — ConfigMap size (measured 2026-12-16):** the rendered
   `minecraft-server-config` ConfigMap holds 411 keys and 258,744 bytes of
   key+value data (max key length 96). That is
@@ -638,16 +663,22 @@ runs this sequence from an admin session:
      inside the player's town/nation, `/tc` stays Donut Teams party chat and
      `/c` manages Strings channels; record every English-only output as a gap
      (SpawnProtection 1.5's hardcoded strings are already known).
-5. **Add the backup row after the claim binds and is measured.** Under
-   `nodes.streaming` in `cluster/helm/backup/values.yaml`, add
+5. **Create `backup-minecraft-rcon` and add the backup row after the claim binds and is measured.**
+   First create the RCON snapshot Secret in the `backup` namespace with the same
+   `password` value as `minecraft/minecraft-rcon`:
+   `kubectl -n backup create secret generic backup-minecraft-rcon --from-literal=password="$MINECRAFT_RCON_PASSWORD"`.
+   Then under `nodes.streaming` in `cluster/helm/backup/values.yaml`, add
    `- {claim: minecraft-server-data, namespace: minecraft, kind: sqlite, db:
    [<actual plugin SQLite paths under plugins/...>]}` with the measured size
    comment, add `test_backup_matrix_has_minecraft_row` in
    `hack/tests/test_minecraft_chart.py`, run the focused chart/backup tests,
    run `backup-node-streaming` manually (or wait for the nightly job), confirm
-   `backup-verify` names it and the `mc-monitor` scrape works. Never add the
-   row while the PVC is `Pending`, and never use `kind: files` for live SQLite
-   databases unless consistency is documented.
+   `backup-verify` names it, the `mc-monitor` scrape works, the job log shows
+   the RCON guard ran (`save-off`, `save-all flush`, `save-on` without an error),
+   and `python3 hack/minecraft_ops.py rcon "save-on"` confirms saving is enabled
+   afterwards. Record that beta evidence on card #422. Never add the row while
+   the PVC is `Pending`, and never use `kind: files` for live SQLite databases
+   unless consistency is documented.
 6. **Reset and open the gate.** Reset the disposable beta map, then set the
    final `replicaCount: 1` and open the router port per card #423 only after
    anti-cheat, anti-grief and backup acceptance. The measured fact stays:
@@ -685,11 +716,13 @@ temporary beta boot in step 1 of the checklist uses the same sequence.
    the whitelist only after `bootstrap/worlds.txt` has created `community`, so
    a first join lands in `community` and never in the non-playable primary
    world `world`.
-8. **After first boot, when the claim has bound**, add the
-   `minecraft-server-data` row under `nodes.streaming` in
-   `cluster/helm/backup/values.yaml` with the measured size and actual plugin
-   SQLite paths (Task 7 Step 5). Never add it while the claim is `Pending`.
-   Confirm the nightly `nodes-streaming` job succeeds with the row in place.
+8. **After first boot, when the claim has bound**, create
+   `backup-minecraft-rcon` in namespace `backup` with the same password as
+   `minecraft-rcon`, then add the `minecraft-server-data` row under
+   `nodes.streaming` in `cluster/helm/backup/values.yaml` with the measured size
+   and actual plugin SQLite paths (Task 7 Step 5). Never add it while the claim
+   is `Pending`. Confirm the nightly `nodes-streaming` job succeeds with the row
+   in place and the RCON guard left saves enabled.
 9. The world is new. Do not expect the pre-Longhorn map.
 
 ## Verification (no cluster needed)

@@ -1,5 +1,6 @@
 {{- range $node, $cfg := .Values.nodes }}
 {{- $stream := printf "nodes-%s" $node }}
+{{- $rcon := and $cfg.rcon $cfg.rcon.enabled }}
 ---
 apiVersion: batch/v1
 kind: CronJob
@@ -49,6 +50,10 @@ spec:
             - name: staging
               emptyDir:
                 sizeLimit: {{ $.Values.staging.sizeLimit }}
+            # restic is a static binary; the python image owns the orchestration and RCON hook,
+            # so the binary is copied out of the pinned restic image as in verify and copy.
+            - name: bin
+              emptyDir: {}
             - name: host-etc
               hostPath:
                 path: /etc
@@ -60,9 +65,20 @@ spec:
                 type: Directory
             {{- end }}
           initContainers:
-            - name: prepare
+            - name: restic-binary
+              image: {{ include "backup.image" (dict "root" $ "name" "restic") }}
+              command: ["cp"]
+              args: ["/usr/bin/restic", "/shared/restic"]
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: ["ALL"]
+              volumeMounts:
+                - {name: bin, mountPath: /shared}
+          containers:
+            - name: backup
               image: {{ include "backup.image" (dict "root" $ "name" "python") }}
-              command: ["python", "/scripts/prepare.py"]
+              command: ["python", "/scripts/backup-node.py"]
               args:
                 - --rows
                 - /config/rows.json
@@ -76,29 +92,6 @@ spec:
                 - --host-path
                 - {{ . }}
                 {{- end }}
-              env:
-                - name: TZ
-                  value: Europe/Paris
-              resources:
-                requests: {cpu: 10m, memory: 32Mi}
-                limits: {memory: 512Mi}
-              securityContext:
-                allowPrivilegeEscalation: false
-                capabilities:
-                  drop: ["ALL"]
-                  add: ["DAC_OVERRIDE", "DAC_READ_SEARCH"]
-              volumeMounts:
-                - {name: scripts, mountPath: /scripts, readOnly: true}
-                - {name: config, mountPath: /config, readOnly: true}
-                - {name: staging, mountPath: /staging}
-                - {name: host-etc, mountPath: /host/etc, readOnly: true}
-                {{- range $i, $root := $cfg.roots }}
-                - {name: root-{{ $i }}, mountPath: {{ $root }}, readOnly: true}
-                {{- end }}
-          containers:
-            - name: restic
-              image: {{ include "backup.image" (dict "root" $ "name" "restic") }}
-              command: ["/bin/sh", "/scripts/backup-node.sh"]
               envFrom:
                 - secretRef:
                     name: {{ $.Values.repository.secretName }}
@@ -107,12 +100,25 @@ spec:
                   value: {{ include "backup.repository" (dict "root" $ "name" $stream) | quote }}
                 - name: RESTIC_CACHE_DIR
                   value: /tmp/restic-cache
+                - name: PATH
+                  value: /shared:/usr/local/bin:/usr/bin:/bin
                 - name: STREAM
                   value: {{ $stream }}
                 - name: NODE
                   value: {{ $node }}
                 - name: TZ
                   value: Europe/Paris
+                {{- if $rcon }}
+                - name: SNAPSHOT_RCON_HOST
+                  value: {{ $cfg.rcon.host | quote }}
+                - name: SNAPSHOT_RCON_PORT
+                  value: {{ $cfg.rcon.port | quote }}
+                - name: SNAPSHOT_RCON_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ $cfg.rcon.secretName }}
+                      key: {{ $cfg.rcon.secretKey }}
+                {{- end }}
               resources:
                 requests: {cpu: 50m, memory: 128Mi}
                 limits: {memory: 1Gi}
@@ -123,7 +129,9 @@ spec:
                   add: ["DAC_OVERRIDE", "DAC_READ_SEARCH"]
               volumeMounts:
                 - {name: scripts, mountPath: /scripts, readOnly: true}
+                - {name: config, mountPath: /config, readOnly: true}
                 - {name: staging, mountPath: /staging}
+                - {name: bin, mountPath: /shared, readOnly: true}
                 - {name: host-etc, mountPath: /host/etc, readOnly: true}
                 {{- range $i, $root := $cfg.roots }}
                 - {name: root-{{ $i }}, mountPath: {{ $root }}, readOnly: true}

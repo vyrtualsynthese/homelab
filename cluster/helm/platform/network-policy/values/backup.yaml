@@ -42,3 +42,14 @@ egress:
           ports: [6443]
         - cidr: 192.168.1.48/32
           ports: [6443]
+    # The streaming node job's Minecraft snapshot guard talks to the RCON Service inside the
+    # cluster. RCON stays on its LAN-only Service and is never routed from the internet.
+    - name: backup-minecraft-rcon
+      podSelector:
+        app.kubernetes.io/name: backup
+        homelab.io/backup-stream: nodes-streaming
+      to:
+        - namespace: minecraft
+          podSelector:
+            app.kubernetes.io/name: minecraft-server
+          ports: [25575]

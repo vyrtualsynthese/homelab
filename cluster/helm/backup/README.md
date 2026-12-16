@@ -72,6 +72,16 @@ the four the cluster writes; the two edge repositories are their hosts' to copy.
    `<pvName>_<namespace>_<claimName>`, and a deleted claim leaves its directory behind. Two rows today
    match two directories for that reason (`pgadmin-config`, `calibre-web-automated-config`); the pin
    is what lets the job be exact instead of lucky.
+7. **A node may name a snapshot hook, and the hook is fail-closed.** `nodes.streaming.rcon` is the
+   Minecraft server: before staging and restic the job sends `save-off` then `save-all flush`, holds
+   saving off across both, and sends `save-on` in a `finally` block even when preparation or restic
+   fails. The server pod never runs the backup. The job reads `password` from Secret
+   `backup-minecraft-rcon` in the `backup` namespace (Secrets do not cross namespaces; it holds the
+   same value as `minecraft/minecraft-rcon`) and reaches the RCON Service directly on port `25575`,
+   never through the router. If the job pod is killed mid-snapshot, saving stays off: the recovery is
+   `python3 hack/minecraft_ops.py rcon "save-on"`. The hook's failure paths are tested in
+   `hack/tests/test_backup_rcon.py`; `python3 cluster/helm/backup/files/rcon_hook.py --dry-run pre`
+   prints the two pre commands without connecting.
 
 ## What each job does
 
@@ -83,10 +93,11 @@ the four the cluster writes; the two edge repositories are their hosts' to copy.
 | `backup-prune` | Sunday 12:00 | every repository, each with its own policy: `forget --keep-daily 7 --keep-weekly 4 --keep-monthly 12`, and on the `nfs` stream `--keep-monthly 24 --keep-yearly 10`. Each cluster stream's mirror is pruned in the same pass with the same flags: `restic copy` never removes a snapshot, so without that second `forget` the mirror would keep every one ever taken |
 | `backup-verify` | 08:30 | every repository: newest snapshot age, size against budget, each `sqlite` row's staged database, each `mustMatch` row's files, each control-plane server's own etcd upload, and each node row's `exclude` entries that matched nothing |
 
-Each node job is two containers: `prepare` (Python, stages the databases and writes the two path
-lists) and `restic` (one backup run). The copy job is two containers the other way round: an init
-container copies the pinned rclone binary out of its image into an emptyDir, and restic runs the
-copy. The prune and verify jobs own no data; they are here so the retention policy and the health
+Each node job is one Python container plus an init container that copies the pinned `restic` binary
+out of its image into an emptyDir. `backup-node.py` owns the sequence: optional RCON guard, then
+`prepare.py` (stages the databases and writes the two path lists), then one restic run, then
+`rcon_hook.py`'s `save-on` in a `finally` block. The copy job uses the same copied-binary pattern for
+rclone. The prune and verify jobs own no data; they are here so the retention policy and the health
 check live beside what they check.
 
 `backup-verify` is the only job with a service account and a token. The etcd snapshots are not in
@@ -135,3 +146,7 @@ measurement plus the churn of the retained tail. The living page is
 - The credentials: [`docs/secrets.md`](../../../docs/secrets.md).
 - A failed job's log names the row that failed; fix the row, not the job. `kubectl -n backup get
   cronjob` and `kubectl -n backup logs job/<name>` are the two commands that answer most questions.
+- If `backup-node-streaming` fails after `save-off` (including a pod killed mid-snapshot), check the
+  server's saving state and turn it back on: `python3 hack/minecraft_ops.py rcon "save-on"`. The job
+  itself always tries `save-on` on a normal failure; the manual command covers a hard kill, and the
+  reply must say saving is enabled before the next night is considered healthy.

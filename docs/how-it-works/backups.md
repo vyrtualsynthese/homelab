@@ -270,6 +270,30 @@ documents. So a stream that picks up a directory it should not have still trips 
 before the bill notices. Past its budget, raise the number deliberately; a stream hundreds of
 gigabytes over it is a directory that should not be in a row.
 
+## Pausing Minecraft saves around the snapshot
+
+The Minecraft server keeps world region files and plugin SQLite databases open while it runs, so a
+blind copy of its claim can catch a half-written world. The backup job on `streaming` pauses
+automatic saving around the snapshot instead of stopping the server: it sends `save-off`, then
+`save-all flush` over RCON, stages the SQLite copies inside that window, runs restic with saving
+still off, and always sends `save-on` in a `finally` block, including when preparation or restic
+fails. The server pod is never the backup runner; the job reaches the RCON Service directly on
+port `25575`, which stays LAN-only and is never routed from the internet. Stopping the server was
+rejected because it would take the world offline every night for the backup.
+
+The job reads its password from the `backup` namespace's Secret `backup-minecraft-rcon`, which holds
+the same `password` value as `minecraft/minecraft-rcon`; Secrets do not cross namespaces. If the
+job is killed mid-snapshot before its `finally` runs, saving stays off until the operator turns it
+back on with `python3 hack/minecraft_ops.py rcon "save-on"` and confirms the reply says saving is
+enabled. A failed `save-off` or flush stops the job before restic reads the claim, so no
+inconsistent snapshot is written as a success. The hook's happy and failure paths are covered by
+`hack/tests/test_backup_rcon.py`, and `python3 cluster/helm/backup/files/rcon_hook.py --dry-run pre`
+prints the two pre-snapshot commands without connecting.
+
+The `minecraft-server-data` row itself is still added after the first beta boot by card #422, with
+the measured size and actual plugin SQLite paths. The RCON guard is wired now so the first snapshot
+that carries the row does not need a second change.
+
 ## The five ways it fails
 
 1. **A row resolves to nothing.** The claim was renamed, deleted, or moved to another node. That
