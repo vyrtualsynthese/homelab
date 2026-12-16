@@ -67,6 +67,25 @@ no floating tag) and was checked against Paper 26.2 on 2026-12-16:
 | NoCure | 1.2.1 | blocks zombie-villager curing in the lobby |
 | WorldEdit | 7.4.6 | WorldGuard dependency |
 | WorldGuard | 7.0.19 | farm-world `blocked-cmds` filter for `/mb register` |
+| Ore-Control | 2026.08.23 | disables all ores in the nine lobby worlds only |
+
+**Lobby stripping (per-world where possible).** All nine lobby worlds
+(`friends`, `community`, `vip` and their `_nether`/`_the_end`) are created with
+Multiverse-Core 5.8.3 `--no-structures` in `bootstrap/worlds.txt`; farm worlds
+keep structures. Ore-Control 2026.08.23 disables every vanilla ore placed
+feature through per-world configs under
+`config/plugins/Ore-Control/data/configs/<lobby-world>/` (only the nine lobby
+directories exist, so `farm_s1*` keeps default ores). Ore-Control 2026.08.23 is
+the latest release; its jar selects `NMSReplacer_v26_1_base` for versions newer
+than 26.1.2 (so Paper 26.2) and logs a newer-than-built warning, to verify on
+the first beta boot. One minimal 26.2 data
+pack, `config/datapacks/lobby-strip`, is copied once to the primary world's
+`/data/world/datapacks/lobby-strip` before first boot: Paper loads worldgen
+datapacks globally from that save, so it neutralises the `monster_room` dungeon
+feature everywhere. Accepted farm cost: `farm_s1*` loses dungeon spawners and
+chests; it keeps villages, mineshafts, fortresses, bastions, trial chambers,
+ancient cities and end cities as sources. Any lobby world already generated
+without these settings must be reset and rescanned.
 
 **Grave rule adjustment.** The approved rule is owner-only, no killer access,
 lava/void-safe relocation, configurable expiry, no `/grave tp`, and keep
@@ -101,9 +120,11 @@ mailboxes, Post Office NPCs and the starter mailbox kit are also
 disabled/denied in the MailboxGUI config and LuckPerms bootstrap.
 
 **Villager block.** NoCure 1.2.1 is a Paper 26.2 plugin that blocks curing a
-zombie villager. With the lobby datapack removing village structures and the
-lobby border stripping structures, no villager or trading hall can be obtained
-there; Task 4 owns NoCure's config and the datapack.
+zombie villager. Its jar has no world filter and its config only holds
+`notifications`, so curing is blocked in every world including `farm_s1`
+(recorded limitation: farm villagers must come from generated villages or an
+admin). Lobby villages are removed by `--no-structures`; no villager or trading
+hall can be obtained in the lobby worlds.
 
 ## Managed config delivery
 
@@ -124,9 +145,9 @@ except `CHOWN`, `FOWNER` and `DAC_OVERRIDE`, with `allowPrivilegeEscalation:
 false`, `readOnlyRootFilesystem: true` and the runtime seccomp profile. The
 server container still mounts only the world claim at `/data`.
 
-The files under `config/` are placeholders in this task: Tasks 2–5 supply the
-Towny, inventory, mailbox, datapack, spawn-protection and grave values. The
-datapack's `pack.mcmeta` format and worldgen files are Task 4's.
+The files under `config/` carry the managed plugin configs, the per-world
+Ore-Control lobby configs and the minimal `lobby-strip` datapack. Any remaining
+placeholder belongs to a later task.
 
 ## Beta whitelist and online mode
 
@@ -173,7 +194,7 @@ the router port; no environment value may disable either setting.
   `info` and Loki receives it unfiltered. Recorded here rather than hidden.
 - The heap (`MAX_MEMORY: 6G`), the memory reservation and the Meowice JVM flags are
   **unmeasured**. The server has not run since the Longhorn failure.
-- The thirteen plugin URLs are pinned by hand. Renovate does not follow them.
+- The fourteen plugin URLs are pinned by hand. Renovate does not follow them.
 - The managed config files under `config/` are placeholders until Tasks 2–5 land
   the real Towny, inventory, mailbox, datapack, spawn-protection and grave values.
 - `mc-monitor` polls the server over the pod loopback; the exporter is scraped on
