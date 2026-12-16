@@ -1,10 +1,24 @@
 # MailboxGUI 6.1.0 configuration for the beta server.
 # Player-facing text is French through locale `fr`; command roots register the
-# French aliases alongside the English ones. Physical mailboxes stay in lobby
-# worlds: `/mb open` is command-enabled only for lobby worlds and `/mb send
-# package` only for the farm worlds. Money mail and Cash On Delivery are off
-# (no Vault/economy on this server), and MailboxGUI sends or requires no
-# resource pack (`gui-customization` stays off; built-in icons only).
+# French aliases alongside the English ones. `/mb open` is command-enabled only
+# for lobby worlds and `/mb send package` only for the farm worlds.
+#
+# Physical mailbox access points (verified in the 6.1.0 jar): public access
+# mailboxes are guarded by `public-mailbox.enabled` and
+# `public-mailbox.mailboxes.enabled`, public mailboxes by
+# `mailboxgui.player.postoffice.pobox`, and Post Office NPCs by
+# `mailboxgui.player.postoffice.npc` (denied in bootstrap/luckperms.txt). The
+# starter mailbox kit is disabled. MailboxGUI 6.1.0 has no world whitelist for
+# player-registered physical mailboxes: `/mb register` and physical right-click
+# open check only `mailboxgui.player.use`/ownership, not the world. That shared
+# node is required by the permitted farm `/mb send package` command, so the
+# safe configuration disables all public/kit access points and keeps the
+# one-way rule on `/mb open` and `/mb send package`; the beta check in Task 7
+# must confirm no player-registered mailbox exists in the farm worlds.
+#
+# Money mail and Cash On Delivery are off (no Vault/economy on this server),
+# and MailboxGUI sends or requires no resource pack (`gui-customization` stays
+# off; built-in icons only).
 config-version: 13
 
 gui-customization:
@@ -18,6 +32,11 @@ locale:
     auto-detect-player-locale: false
 
 mailbox:
+  # 6.1.0 clamps this to at least 1; cap registered player mailboxes and disable
+  # the starter mailbox kit so physical mailboxes are not handed out.
+  max-mailboxes-per-player: 1
+  kit:
+    enabled: false
   allow-player-self-send: true
   command-open:
     enabled: true
@@ -53,3 +72,9 @@ money:
   enabled: false
   player-command-send:
     enabled: false
+
+public-mailbox:
+  enabled: false
+  mailboxes:
+    enabled: false
+    allow-any-player-open: false

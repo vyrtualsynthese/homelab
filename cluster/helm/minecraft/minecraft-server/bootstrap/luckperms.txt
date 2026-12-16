@@ -210,3 +210,17 @@ lp group admin permission set multiverse.access.vip_the_end true
 lp group admin permission set multiverse.access.farm_s1 true
 lp group admin permission set multiverse.access.farm_s1_nether true
 lp group admin permission set multiverse.access.farm_s1_the_end true
+
+# MailboxGUI public access points: no public mailbox box or Post Office NPC
+# may be opened in any world (the chat request said physical access points are
+# lobby-only; MailboxGUI 6.1.0 has no per-world player-mailbox flag, so public
+# access points are denied everywhere and player physical mailboxes remain a
+# Task 7 beta verification item).
+lp group viewer permission set mailboxgui.player.postoffice.npc false
+lp group viewer permission set mailboxgui.player.postoffice.pobox false
+lp group vip permission set mailboxgui.player.postoffice.npc false
+lp group vip permission set mailboxgui.player.postoffice.pobox false
+lp group friend permission set mailboxgui.player.postoffice.npc false
+lp group friend permission set mailboxgui.player.postoffice.pobox false
+lp group admin permission set mailboxgui.player.postoffice.npc false
+lp group admin permission set mailboxgui.player.postoffice.pobox false
