@@ -13,6 +13,8 @@
 > `cluster/helm/minecraft/minecraft-server/bootstrap/towny-worlds.txt`,
 > `cluster/helm/minecraft/minecraft-server/bootstrap/luckperms.txt`,
 > `cluster/helm/minecraft/minecraft-server/bootstrap/farm-spawn.txt`,
+> `cluster/helm/minecraft/minecraft-server/config/config/paper-global.yml`,
+> `cluster/helm/minecraft/minecraft-server/config/config/paper-world-defaults.yml`,
 > `cluster/helm/minecraft/minecraft-server/config/plugins/Towny/settings/config.yml`,
 > `cluster/helm/minecraft/minecraft-server/config/plugins/Towny/settings/Channels.yml`,
 > `cluster/helm/minecraft/minecraft-server/config/plugins/Towny/settings/ChatConfig.yml`,
@@ -110,8 +112,9 @@ The rest of the boundary is recorded beside that door:
 - The Livebox table holds one enabled `minecraft` rule (`25565/TCP` → `192.168.1.46`), no DMZ
   host and no rule for RCON's `30575` or `25575` (measured 2026-12-16).
 - The `allow-minecraft-server` NetworkPolicy admits only Traefik on `25565`, Prometheus on `8080`
-  and the backup stream on `25575`; RCON is a LAN-only NodePort (`30575`), never behind Traefik
-  and never forwarded by the router.
+  and the backup stream on `25575`; RCON is a cluster-only ClusterIP Service on `25575` (no
+  NodePort `30575`, card #1701), reached by an administrator through `kubectl port-forward` and
+  never behind Traefik or forwarded by the router.
 - CrowdSec's firewall bouncer on `streaming` drops a banned address on every forwarded port,
   including `25565`, but it does read only HTTP; it does not inspect Minecraft connections, so
   its contribution is the shared blocklist while online mode, the whitelist and the Paper
@@ -123,6 +126,67 @@ The exact outside verification (status ping, unlisted refusal, whitelisted join,
 RCON refusal) and the commands are in
 [the exposure runbook](../runbooks/minecraft-exposure.md). Its live checks are **pending** the
 beta boot; the router table, cluster objects and chart checks were recorded on 2026-12-16.
+
+## Anti-cheat, Paper protections and metadata
+
+GrimAC 2.3.75-a5e8a5d is the simulation anticheat (the server predicts legal
+movement and flags reach, freecam, combat and movement cheats). It runs with
+the config it generates on first boot — console alerts and log entries are on,
+no automatic kick or ban is configured — because the chart does not override
+its defaults; console alerts appear in Loki and are checked by the operator
+with `/grim history`. The jar is pinned to its official Modrinth release and
+its source and SHA-256 sit in the chart README's plugin table with every other
+pinned plugin.
+
+Paper's own protections live in the managed `config/config/paper-global.yml`
+and `config/config/paper-world-defaults.yml` (Paper 26.2 build 135 defaults
+with the security fields changed):
+
+- **Anti-xray, engine mode 2.** Paper's recommended configuration: fake ores
+  hide real ores and cave faces below `max-block-height: 64` (`air`, every
+  overworld and Nether ore and the raw-metal vein blocks are in `hidden-blocks`;
+  stone, deepslate, tuff, amethyst and the block-entity chests, barrels and
+  spawners go in `replacement-blocks` as Paper's mode-2 example prescribes).
+  Keeping the height at 64 avoids filling surface air with fake ores; ores
+  generated above y=64 (some coal/emerald) stay visible. The cost is cosmetic
+  fake Nether ores in overworld stone and possible client FPS drops when `air`
+  produces many holes; both are accepted to defeat X-ray.
+- **Packet limiter.** The Paper defaults stay: 500 packets per 7 s across all
+  serverbound packets (kick), and the recipe-book override. Server-list
+  `minecraft:ping_request` and `minecraft:status_request` get a 5-per-7-s
+  `DROP` override so one connection spamming ping is ignored; Paper's limiter
+  is per connection, so a flood across fresh connections is a recorded limit.
+- **Unsupported settings.** The reviewed defaults stay safe: headless pistons,
+  permanent block-break exploits, piston duplication and unsafe end-portal
+  teleportation are off, username validation and equipment updates remain on,
+  and `dont-sanitize` is empty.
+
+**What the server still shows.** `ENABLE_QUERY: "FALSE"` closes the GameSpy4
+query listener, while `ENABLE_STATUS: "TRUE"` keeps the server-list MOTD
+answerable for the beta probe; `HIDE_ONLINE_PLAYERS: "TRUE"` removes the player
+sample names. LuckPerms denies `bukkit.command.plugins`, `bukkit.command.version`
+and `bukkit.command.paper` to every player role, `moderator` and `default`
+(the `admin` group keeps them for maintenance). The server-list ping still
+reveals the MOTD, exact Paper version/protocol and online/max counts, and
+command names remain in chat help/tab completion — stock Paper cannot hide
+those without a proxy or plugin. `ENFORCE_SECURE_PROFILE: "FALSE"` lets
+vanilla clients stop signing chat for Mojang reporting; a modified client can
+still upload signed chat, so absolute report suppression needs a proxy/plugin,
+and the server's own record is LibertyBans, Prism, Loki and the Discord report
+channel. `OPS` names only `vsynthese`; no player role holds op or a wildcard
+beyond the scoped `libertybans.*`/`prism.*` trees on `admin`.
+
+**RCON exposure (checked 2026-12-16, re-checked 2026-12-17).** RCON exists
+only on the `minecraft-server-rcon` Service as `ClusterIP` port `25575` (no
+NodePort; card #1701 removed `30575`), and the game Service is
+`ClusterIP: 25565`. No Traefik route references it, Traefik's ports do not
+include 30575/25575, and the Livebox `Firewall/getPortForwarding` table returned
+seven forwards (80, 443, 21027, 22000, 25565, 51821, 51822) with no 30575 or
+25575 forward and no DMZ host. The namespace NetworkPolicy admits 25575 only
+from the backup snapshot pod and carries no LAN `ipBlock` peer; an administrator
+reaches it through `kubectl port-forward svc/minecraft-server-rcon 25575:25575`
+from an admin kubeconfig.
+
 
 ## Land: towns, claims and leaving
 
@@ -354,14 +418,16 @@ is still pending with card #422.
 
 ## What the chart delivers, and what the operator runs once
 
-The chart renders nineteen plugin jars pinned to exact releases for Paper 26.2 (no `latest` URLs),
+The chart renders twenty plugin jars pinned to exact releases for Paper 26.2 (no `latest` URLs),
 and the managed files under `cluster/helm/minecraft/minecraft-server/config/` into a ConfigMap:
-Multiverse-Core (the primary-world access and first-spawn config), Towny, Multiverse-Inventories,
-Multiverse-NetherPortals, MailboxGUI, SpawnProtection, GravesX (including its French locale),
-NoCure, Donut Teams, Strings, StringsModeration, TownyChat, LibertyBans (French messages and the
-managed `commands.yml` alias routing), and the nine per-world Ore-Control lobby configs plus the
-`lobby-strip` and `guide` data packs. LuckPerms, WorldEdit and WorldGuard have no files under
-`config/`; their setup lives in the generated `bootstrap/` command lists. One `config-copy` init
+Paper's global and world-defaults configs, Multiverse-Core (the primary-world access and
+first-spawn config), Towny, Multiverse-Inventories, Multiverse-NetherPortals, MailboxGUI,
+SpawnProtection, GravesX (including its French locale), NoCure, Donut Teams, Strings,
+StringsModeration, TownyChat, LibertyBans (French messages and the managed `commands.yml` alias
+routing), and the nine per-world Ore-Control lobby configs plus the `lobby-strip` and `guide` data
+packs. GrimAC, LuckPerms, WorldEdit and WorldGuard have no files under
+`config/`; GrimAC runs its generated defaults and the others live in the generated `bootstrap/`
+command lists. One `config-copy` init
 container copies those files into `/data` on every pod start (idempotently), including both packs
 under `/data/world/datapacks/`, chowns each copied path to `1000:1000` and never replaces world
 data, plugin databases or unmanaged files. A checksum annotation on the pod rolls it when a
@@ -422,6 +488,15 @@ route for it. From an admin session, `kubectl -n minecraft port-forward svc/mine
   set, are the beta probes in [the moderation runbook](../runbooks/minecraft-moderation.md). The
   punishment database lives on `minecraft-server-data`, whose backup row is still pending first
   boot.
+- GrimAC runs its generated defaults and the Paper anti-xray / packet-limiter configs were loaded
+  offline by Paper 26.2 build 135, but no cheat client, X-ray client or ping-flood probe has
+  exercised them on the beta yet; those probes are in the chart README's beta checklist. Anti-xray
+  engine mode 2 with `air` can show fake Nether ores in overworld stone and cost client FPS.
+- The server-list ping still exposes version, protocol, MOTD and player counts, and a modified
+  client can still upload signed chat; both need a proxy or plugin to hide and are recorded limits.
+- RCON is cluster-only: its Service is `ClusterIP` on 25575 (the LAN NodePort 30575 was removed by
+  card #1701), the namespace NetworkPolicy admits only the backup pod on 25575, and administrators
+  reach it through `kubectl port-forward`; Traefik and the Livebox stay clear of 30575/25575.
 - The `minecraft-server-data` backup row is pending first boot as described under [Backups](#backups).
   The RCON `save-off`/`save-all flush`/`save-on` guard is implemented and covered by offline tests,
   but the beta evidence that it works against the running server is pending. The router forwards
