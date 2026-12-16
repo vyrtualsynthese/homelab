@@ -116,12 +116,19 @@ class GatewayConfigTests(unittest.TestCase):
             "os.environ/OPENCODE_GO_KEY",
         )
 
-    def test_free_deployments_cap_their_cooldown(self):
+    def test_every_deployment_caps_its_cooldown(self):
         for entry in self.config["model_list"]:
-            model = entry["litellm_params"]["model"]
-            if "free" in model or model.endswith(":free"):
-                with self.subTest(model=model):
-                    self.assertEqual(entry["model_info"].get("cooldown_time"), 60)
+            with self.subTest(
+                lane=entry["model_name"], model=entry["litellm_params"]["model"]
+            ):
+                self.assertEqual(entry["model_info"].get("cooldown_time"), 60)
+
+    def test_opus_declares_costs_the_openai_prefix_hides_from_the_cost_map(self):
+        (deployment,) = self.deployments_by_lane()["opus"]
+        info = deployment["model_info"]
+        self.assertEqual(float(info.get("input_cost_per_token")), 4e-06)
+        self.assertEqual(float(info.get("output_cost_per_token")), 2e-05)
+        self.assertEqual(float(info.get("cache_read_input_token_cost")), 2e-07)
 
     def test_metered_hops_use_the_deepseek_adapter(self):
         for lane in ("build", "general", "summary", "search", "title"):

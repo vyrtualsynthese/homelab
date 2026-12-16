@@ -64,9 +64,13 @@ OpenCode Console endpoint alone, the only wallet that serves it on this account.
 `router_settings.fallbacks` or
 `context_window_fallbacks` lists: `order` and `enable_pre_call_checks` replace them, so a prompt
 too large for the 200k free twin skips it before dispatch, and a provider's 429 or quota refusal
-moves to the next order. Every deployment cools down for 60 seconds and the request timeout is
-110 seconds (below OpenCode's 120-second chunk limit so a stalled hop fails over before the client
-gives up). It contains no secret: every key is an `os.environ/` reference.
+moves to the next order. Every deployment carries `model_info.cooldown_time: 60`, which outranks a
+provider's `Retry-After` header (the free pool advertises its next reset, up to a day) and the
+router's own `cooldown_time`, so a refused hop is skipped for one minute rather than for hours. The
+request timeout is 110 seconds (below OpenCode's 120-second chunk limit so a stalled hop fails over
+before the client gives up). `opus` declares Anthropic's token prices in `model_info` because the
+`openai/` prefix hides `claude-opus-5-5` from LiteLLM's cost map, so its spend rows would otherwise
+be zero. It contains no secret: every key is an `os.environ/` reference.
 The chart renders it as ConfigMap `litellm-config` and mounts it at `/app/config.yaml` through a
 `subPath`. A `subPath` mount does not update in place, so a config change takes effect on the next
 pod roll; the Deployment's `checksum/config` annotation makes that roll automatic on the next sync.
