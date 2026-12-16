@@ -65,6 +65,8 @@ no floating tag) and was checked against Paper 26.2 on 2026-12-16:
 | MailboxGUI | 6.1.0 | one-way farm→lobby packages |
 | GravesX | 2026.4.9.3 | owner-only farm graves |
 | NoCure | 1.2.1 | blocks zombie-villager curing in the lobby |
+| WorldEdit | 7.4.6 | WorldGuard dependency |
+| WorldGuard | 7.0.19 | farm-world `blocked-cmds` filter for `/mb register` |
 
 **Grave rule adjustment.** The approved rule is owner-only, no killer access,
 lava/void-safe relocation, configurable expiry, no `/grave tp`, and keep
@@ -80,6 +82,17 @@ owner-only grave, so the closest achievable rule is the full inventory in the
 grave plus `experience.store: 0.5` (half the XP kept in the grave, the rest lost).
 Task 5 owns the real `GravesX/config/grave.yml` values and must verify the rule
 on the beta server.
+
+**Physical mailbox enforcement.** MailboxGUI 6.1.0 has no world-aware
+permission or config for player physical mailboxes (`/mb register` checks only
+`mailboxgui.player.use`, shared with the allowed farm `/mb send package`).
+WorldGuard 7.0.19 (with WorldEdit 7.4.6) is pinned for its global
+`blocked-cmds` flag on the three `farm_s1*` worlds in `bootstrap/worlds.txt`,
+blocking every MailboxGUI register/admin-register alias; lobby worlds are
+unrestricted, so physical mailboxes remain lobby-only while commands keep the
+one-way split. Public access mailboxes, Post Office NPCs and the starter
+mailbox kit are also disabled/denied in the MailboxGUI config and LuckPerms
+bootstrap.
 
 **Villager block.** NoCure 1.2.1 is a Paper 26.2 plugin that blocks curing a
 zombie villager. With the lobby datapack removing village structures and the
@@ -154,7 +167,7 @@ the router port; no environment value may disable either setting.
   `info` and Loki receives it unfiltered. Recorded here rather than hidden.
 - The heap (`MAX_MEMORY: 6G`), the memory reservation and the Meowice JVM flags are
   **unmeasured**. The server has not run since the Longhorn failure.
-- The eleven plugin URLs are pinned by hand. Renovate does not follow them.
+- The thirteen plugin URLs are pinned by hand. Renovate does not follow them.
 - The managed config files under `config/` are placeholders until Tasks 2–5 land
   the real Towny, inventory, mailbox, datapack, spawn-protection and grave values.
 - `mc-monitor` polls the server over the pod loopback; the exporter is scraped on

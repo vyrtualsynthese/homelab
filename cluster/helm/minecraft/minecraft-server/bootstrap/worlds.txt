@@ -107,3 +107,20 @@
 /mv worldborder set 4000 0s farm_s1
 /mv worldborder set 500 0s farm_s1_nether
 /mv worldborder set 4000 0s farm_s1_the_end
+
+# --- Farm physical mailbox enforcement ---
+# MailboxGUI 6.1.0 has no world-aware permission or config for player
+# physical mailboxes: `/mb register` checks only mailboxgui.player.use (shared
+# with the allowed `/mb send package`), and right-click open checks only
+# ownership/registration. WorldEdit + WorldGuard are loaded for this filter
+# only. WorldGuard's global `blocked-cmds` flag on each farm world blocks the
+# registration subcommand and all of MailboxGUI's command aliases (including
+# admin registration) with WorldGuard's CommandFilter, which normalizes
+# whitespace and strips namespaces. Lobby worlds are not restricted, so
+# physical mailboxes remain lobby-only while `/mb send package` stays allowed
+# in farm and `/mb open` stays lobby-only. Beta check:
+#   /rg flags -w farm_s1 __global__     -> blocked-cmds lists mb register
+#   /mb register in a farm world        -> denied by WorldGuard
+/rg flag -w farm_s1 __global__ blocked-cmds /mb register,/mailbox register,/mailboxgui register,/mba register,/mb admin register,/mailbox admin register,/mailboxgui admin register,/mba admin register
+/rg flag -w farm_s1_nether __global__ blocked-cmds /mb register,/mailbox register,/mailboxgui register,/mba register,/mb admin register,/mailbox admin register,/mailboxgui admin register,/mba admin register
+/rg flag -w farm_s1_the_end __global__ blocked-cmds /mb register,/mailbox register,/mailboxgui register,/mba register,/mb admin register,/mailbox admin register,/mailboxgui admin register,/mba admin register
