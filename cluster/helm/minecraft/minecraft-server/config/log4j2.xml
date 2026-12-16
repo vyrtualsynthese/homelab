@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Managed copy of the itzg image's generated log4j2.xml for Paper 26.2.
+  The image writes this layout to /data/log4j2.xml when ENABLE_ROLLING_LOGS is
+  true; REGENERATE_LOG4J2=false in values.yaml keeps this file in place.
+
+  The file appender stays at INFO so the rotating local logs keep everything.
+  The two console appenders (the container's stdout and Paper's terminal queue)
+  log WARN and above, plus the selected INFO audit lines: joins and leaves,
+  player commands, and moderation (ban/kick/mute/warn) in English or French.
+-->
+<Configuration status="WARN">
+    <Appenders>
+        <Console name="SysOut" target="SYSTEM_OUT">
+            <Filters>
+                <ThresholdFilter level="WARN" onMatch="ACCEPT" onMismatch="NEUTRAL" />
+                <RegexFilter regex="(?is).*(joined the game|left the game|logged in with entity id|lost connection|issued server command:|\b(?:ban|banned|unban|unbanned|kick|kicked|mute|muted|unmute|unmuted|warn|warned|pardon|pardoned|whitelist|whitelisted|blacklist|blacklisted)\b|banni|bannir|expuls|muté|muter|averti|avertir|puni|punir|sanction).*" onMatch="ACCEPT" onMismatch="DENY" />
+            </Filters>
+            <PatternLayout pattern="[%d{HH:mm:ss}] [%t/%level]: %msg%n" />
+        </Console>
+        <Queue name="TerminalConsole">
+            <Filters>
+                <ThresholdFilter level="WARN" onMatch="ACCEPT" onMismatch="NEUTRAL" />
+                <RegexFilter regex="(?is).*(joined the game|left the game|logged in with entity id|lost connection|issued server command:|\b(?:ban|banned|unban|unbanned|kick|kicked|mute|muted|unmute|unmuted|warn|warned|pardon|pardoned|whitelist|whitelisted|blacklist|blacklisted)\b|banni|bannir|expuls|muté|muter|averti|avertir|puni|punir|sanction).*" onMatch="ACCEPT" onMismatch="DENY" />
+            </Filters>
+            <PatternLayout pattern="[%d{HH:mm:ss} %level]: %msg%n" />
+        </Queue>
+        <RollingRandomAccessFile name="File" fileName="logs/latest.log" filePattern="logs/%d{yyyy-MM-dd}-%i.log.gz">
+            <PatternLayout pattern="[%d{HH:mm:ss}] [%t/%level]: %msg%n" />
+            <Policies>
+                <TimeBasedTriggeringPolicy />
+                <OnStartupTriggeringPolicy />
+            </Policies>
+            <DefaultRolloverStrategy max="1000"/>
+        </RollingRandomAccessFile>
+    </Appenders>
+    <Loggers>
+        <Root level="info">
+            <filters>
+                <MarkerFilter marker="NETWORK_PACKETS" onMatch="DENY" onMismatch="NEUTRAL" />
+            </filters>
+            <AppenderRef ref="SysOut"/>
+            <AppenderRef ref="File"/>
+            <AppenderRef ref="TerminalConsole"/>
+        </Root>
+    </Loggers>
+</Configuration>

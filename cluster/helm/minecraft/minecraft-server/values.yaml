@@ -123,9 +123,13 @@ securityContext:
 # variable into `/data/plugins`, so the old `MODS` did work — but it names the jar
 # list for what it is, and it follows the image's own Paper documentation.
 #
-# There is no environment variable for Paper's own log level: it lives in
-# `/data/config/log4j2.xml`, which the image generates on first start and the chart
-# does not own. The volume that file produces is recorded as debt in the README.
+# Paper's log configuration is the chart's managed `config/log4j2.xml`, copied
+# by the config-copy init container to `/data/log4j2.xml`. The itzg image sets
+# `-Dlog4j.configurationFile=log4j2.xml` from `ENABLE_ROLLING_LOGS=true`; on its
+# own it would regenerate `/data/log4j2.xml` from its template on every start,
+# so `REGENERATE_LOG4J2=false` keeps the managed file. The console appenders
+# log at warning while keeping join/leave, command and moderation lines; the
+# rolling file stays at info. See the README's "Server logging (log4j2)" section.
 env:
   EULA: "TRUE"
   TYPE: "PAPER"
@@ -153,6 +157,9 @@ env:
   # -- The server saves its world on SIGTERM; the pod gets ten minutes for it.
   STOP_SERVER_ANNOUNCE_DELAY: "30"
   ENABLE_ROLLING_LOGS: "true"
+  # -- Keep the chart's managed /data/log4j2.xml instead of letting the image
+  # regenerate it from its own template on every start.
+  REGENERATE_LOG4J2: "false"
   INIT_MEMORY: "1G"
   # -- Heap. Keep it at least ~2 GiB below resources.limits.memory: the JVM also
   # needs metaspace, direct buffers and off-heap structures.

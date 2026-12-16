@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 
 import yaml
 
@@ -110,6 +111,7 @@ PINNED_PLUGINS = {
 # alphanumerics, `-`, `_` and `.`), so the template writes each path with `/`
 # replaced by `-` and the volume's `items` list restores the directory tree.
 MANAGED_PATHS = (
+    "log4j2.xml",
     "plugins/Multiverse-Core/config.yml",
     "commands.yml",
     "plugins/LibertyBans/config.yml",
@@ -331,6 +333,146 @@ class MinecraftChartTests(unittest.TestCase):
     def test_checksum_rolls_the_pod(self):
         annotations = deployment()["spec"]["template"]["metadata"]["annotations"]
         self.assertRegex(annotations["checksum/config"], r"^[0-9a-f]{64}$")
+
+    def test_checksum_rolls_when_log4j2_changes(self):
+        original = deployment()["spec"]["template"]["metadata"]["annotations"][
+            "checksum/config"
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            copy = pathlib.Path(tmp) / "minecraft-server"
+            shutil.copytree(CHART, copy)
+            log4j2 = copy / "config/log4j2.xml"
+            log4j2.write_text(
+                log4j2.read_text(encoding="utf-8") + "\n<!-- test change -->\n",
+                encoding="utf-8",
+            )
+            out = subprocess.run(
+                ["helm", "template", RELEASE, str(copy), "--namespace", "minecraft"],
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout
+            changed = next(
+                doc for doc in yaml.safe_load_all(out) if doc and doc["kind"] == "Deployment"
+            )
+            changed_checksum = changed["spec"]["template"]["metadata"]["annotations"][
+                "checksum/config"
+            ]
+        self.assertRegex(changed_checksum, r"^[0-9a-f]{64}$")
+        self.assertNotEqual(changed_checksum, original)
+
+    def test_log4j2_is_managed_and_image_regeneration_is_disabled(self):
+        env = env_map()
+        self.assertEqual(env["ENABLE_ROLLING_LOGS"], "true")
+        self.assertEqual(env["REGENERATE_LOG4J2"], "false")
+        log4j2 = (CHART / "config/log4j2.xml").read_text(encoding="utf-8")
+        self.assertEqual(configmap()["data"]["log4j2.xml"], log4j2)
+        volumes = {v["name"]: v for v in pod_spec()["volumes"]}
+        config_volume = next(
+            v
+            for v in volumes.values()
+            if v.get("configMap", {}).get("name") == CONFIGMAP_NAME
+        )
+        items = {item["key"]: item["path"] for item in config_volume["configMap"]["items"]}
+        self.assertEqual(items.get("log4j2.xml"), "log4j2.xml")
+        script = (CHART / "files/config-copy.sh").read_text(encoding="utf-8")
+        self.assertNotIn("rm ", script)
+        self.assertIn('cp "$src" "$dst"', script)
+
+    def test_log4j2_console_warning_keeps_audit_lines_and_file_keeps_info(self):
+        document = ET.parse(CHART / "config/log4j2.xml").getroot()
+        appenders = {
+            child.attrib["name"]: child
+            for child in document.find("Appenders")
+        }
+        self.assertIn("File", appenders)
+        self.assertEqual(appenders["File"].tag, "RollingRandomAccessFile")
+        # The local rolling file keeps the full INFO log; only the console is filtered.
+        self.assertIsNone(appenders["File"].find("Filters"))
+
+        for name in ("SysOut", "TerminalConsole"):
+            appender = appenders[name]
+            filters = appender.find("Filters")
+            self.assertIsNotNone(filters, f"{name} has no filters")
+            threshold = filters.find("ThresholdFilter")
+            self.assertIsNotNone(threshold, f"{name} has no threshold filter")
+            self.assertEqual(threshold.attrib["level"], "WARN")
+            self.assertEqual(threshold.attrib["onMatch"], "ACCEPT")
+            self.assertEqual(threshold.attrib["onMismatch"], "NEUTRAL")
+            regex = filters.find("RegexFilter")
+            self.assertIsNotNone(regex, f"{name} has no audit allowlist")
+            self.assertEqual(regex.attrib["onMatch"], "ACCEPT")
+            self.assertEqual(regex.attrib["onMismatch"], "DENY")
+            pattern = regex.attrib["regex"]
+            re.compile(pattern)
+            for token in (
+                "joined the game",
+                "left the game",
+                "logged in with entity id",
+                "issued server command:",
+                "banned",
+                "kicked",
+                "muted",
+                "warned",
+                "banni",
+                "expuls",
+            ):
+                self.assertIn(token, pattern, f"{name} allowlist drops {token!r}")
+
+        root_logger = document.find("Loggers/Root")
+        self.assertEqual(root_logger.attrib["level"], "info")
+        markers = root_logger.findall("filters/MarkerFilter")
+        self.assertEqual(
+            [(m.attrib["marker"], m.attrib["onMatch"]) for m in markers],
+            [("NETWORK_PACKETS", "DENY")],
+        )
+        refs = [child.attrib["ref"] for child in root_logger.findall("AppenderRef")]
+        self.assertEqual(refs, ["SysOut", "File", "TerminalConsole"])
+
+    def test_config_copy_preserves_world_and_databases_and_is_idempotent(self):
+        script = (CHART / "files/config-copy.sh").read_text(encoding="utf-8")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            src = root / "config-template"
+            dst = root / "data"
+            (src / "plugins/foo").mkdir(parents=True)
+            (src / "datapacks/test").mkdir(parents=True)
+            (src / "log4j2.xml").write_text("<Configuration/>", encoding="utf-8")
+            (src / "plugins/foo/config.yml").write_text("managed: true", encoding="utf-8")
+            (src / "datapacks/test/pack.mcmeta").write_text("{}", encoding="utf-8")
+            (dst / "world").mkdir(parents=True)
+            (dst / "plugins/LibertyBans").mkdir(parents=True)
+            (dst / "world/level.dat").write_text("world", encoding="utf-8")
+            (dst / "plugins/LibertyBans/libertybans.db").write_text(
+                "punishments", encoding="utf-8"
+            )
+            rewritten = script.replace(
+                "src_root=/config-template", f"src_root={src}"
+            ).replace("dst_root=/data", f"dst_root={dst}").replace(
+                "chown 1000:1000", ":"
+            )
+            script_path = root / "config-copy.sh"
+            script_path.write_text(rewritten, encoding="utf-8")
+            for _ in range(2):
+                subprocess.run(["sh", str(script_path)], check=True)
+                self.assertEqual(
+                    (dst / "log4j2.xml").read_text(encoding="utf-8"), "<Configuration/>"
+                )
+                self.assertEqual(
+                    (dst / "plugins/foo/config.yml").read_text(encoding="utf-8"),
+                    "managed: true",
+                )
+                self.assertEqual(
+                    (dst / "world/datapacks/test/pack.mcmeta").read_text(encoding="utf-8"),
+                    "{}",
+                )
+                self.assertEqual(
+                    (dst / "world/level.dat").read_text(encoding="utf-8"), "world"
+                )
+                self.assertEqual(
+                    (dst / "plugins/LibertyBans/libertybans.db").read_text(encoding="utf-8"),
+                    "punishments",
+                )
 
     def test_no_serviceaccount_token_or_new_secret(self):
         pod = pod_spec()

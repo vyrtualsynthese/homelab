@@ -117,7 +117,10 @@ Capture all three kinds of evidence in the thread, in this order:
 2. **Server log in Loki.** Open Grafana Explore on the Loki datasource, select
    `{namespace="minecraft"}` and search the player name or the time window. Loki keeps 30 days
    (`retention_period: 720h`), so read it before the 30-day window closes. `ENABLE_ROLLING_LOGS` is
-   on, but Paper's local log files are inside the pod, not the case record.
+   on, but Paper's local log files are inside the pod, not the case record. The managed
+   `log4j2.xml` sends INFO console lines only for joins/leaves, player commands and
+   moderation; other INFO lines such as ordinary chat stay in the pod-local file, so copy
+   chat into the case thread from the client rather than relying on Loki for it.
 3. **Prism block and container history.** Run `/prism lookup p:<joueur>` with the world and time
    window, and for grief check `/prism near` at the damaged place. Note the result in the thread;
    do not roll back yet. Screenshot or record the lookup result so the case still carries it if
