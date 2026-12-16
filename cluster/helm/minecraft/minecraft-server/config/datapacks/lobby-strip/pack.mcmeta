@@ -1,6 +1,6 @@
 {
   "pack": {
-    "description": "Ashulab : retire minerais, structures et villages des mondes lobby",
+    "description": "Ashulab : retire les donjons (monster_room) globalement",
     "min_format": [
       107,
       1

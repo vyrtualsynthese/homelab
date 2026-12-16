@@ -9,17 +9,20 @@
 # `/mvnpl` or `/mvnp list nether` / `/mvnp list end`.
 
 # --- Lobby worlds: friends (Amis), community (Communauté), vip (VIP) ---
-/mv create friends normal
-/mv create friends_nether nether
-/mv create friends_the_end end
+# All nine lobby worlds are created with --no-structures (verified Multiverse-Core
+# 5.8.3 CreateCommand flag, alias -a, sets generateStructures=false). Farm worlds
+# below keep structures. Villages are therefore removed from lobby only.
+/mv create friends normal --no-structures
+/mv create friends_nether nether --no-structures
+/mv create friends_the_end end --no-structures
 
-/mv create community normal
-/mv create community_nether nether
-/mv create community_the_end end
+/mv create community normal --no-structures
+/mv create community_nether nether --no-structures
+/mv create community_the_end end --no-structures
 
-/mv create vip normal
-/mv create vip_nether nether
-/mv create vip_the_end end
+/mv create vip normal --no-structures
+/mv create vip_nether nether --no-structures
+/mv create vip_the_end end --no-structures
 
 # --- Farm season 1: farm_s1 (Ferme), reset each season ---
 /mv create farm_s1 normal
