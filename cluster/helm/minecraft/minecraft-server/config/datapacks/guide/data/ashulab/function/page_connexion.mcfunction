@@ -1,0 +1,11 @@
+scoreboard players set @s aide 0
+tellraw @s [{"text":"Connexion","color":"gold","bold":true}]
+tellraw @s [{"text":"Version : Minecraft Java 26.2 (serveur Paper 26.2).","color":"white"}]
+tellraw @s [{"text":"Adresse : minecraft.ashuvidz.com — port 25565 (port par défaut).","color":"white"}]
+tellraw @s [{"text":"Accès : whitelist obligatoire ; demande sur le Discord Ashulab.","color":"white"}]
+tellraw @s [{"text":"Compte Microsoft officiel requis (mode en ligne).","color":"white"}]
+tellraw @s [{"text":"Aucun mod client n'est requis ; le client vanilla suffit.","color":"white"}]
+tellraw @s [{"text":"Mods optionnels côté client acceptés (performance, accessibilité).","color":"white"}]
+tellraw @s [{"text":"Un mod ou modpack imposé demande l'accord écrit de l'opérateur.","color":"white"}]
+tellraw @s [{"text":"Aide : /trigger aide ou le Discord Ashulab.","color":"white"}]
+tellraw @s [{"text":"[Retour au menu]","color":"aqua","clickEvent":{"action":"run_command","value":"/trigger aide set 1"},"hoverEvent":{"action":"show_text","contents":"Revenir au menu principal"}}]

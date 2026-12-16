@@ -2309,6 +2309,32 @@ class MinecraftDocsTests(unittest.TestCase):
         nav = (ROOT / "mkdocs.yml").read_text(encoding="utf-8")
         self.assertIn("how-it-works/minecraft.md", nav)
 
+    def test_player_onboarding_page_and_guide_page_state_access_facts(self):
+        onboarding = ROOT / "docs/how-it-works/minecraft-onboarding.md"
+        self.assertTrue(onboarding.is_file(), "French onboarding page is missing")
+        nav = (ROOT / "mkdocs.yml").read_text(encoding="utf-8")
+        self.assertIn("how-it-works/minecraft-onboarding.md", nav)
+        text = onboarding.read_text(encoding="utf-8")
+        for fact in (
+            "Minecraft Java 26.2",
+            "minecraft.ashuvidz.com",
+            "25565",
+            "Discord Ashulab",
+            "whitelist",
+            "Aucun mod n'est requis",
+        ):
+            self.assertIn(fact, text)
+
+        guide = yaml.safe_load((CHART / "automation/guide.yml").read_text(encoding="utf-8"))
+        page = next(page for page in guide["pages"] if page["id"] == "connexion")
+        lines = "\n".join(page["lines"])
+        self.assertIn("minecraft.ashuvidz.com", lines)
+        self.assertIn("25565", lines)
+        self.assertIn("26.2", lines)
+        self.assertIn("whitelist", lines)
+        self.assertIn("Aucun mod client n'est requis", lines)
+        self.assertIn("Discord Ashulab", lines)
+
     def test_chart_readme_states_beta_gate_no_latest_and_backup_row_order(self):
         readme = CHART_README.read_text(encoding="utf-8")
         lower = readme.lower()

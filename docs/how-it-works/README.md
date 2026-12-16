@@ -4,7 +4,7 @@
 > change (a commit on `develop`), and five rules that explain most of what looks odd at first.
 >
 > **Use it when** you want the shape of the place before opening a topic page, or you are explaining it
-> to someone · **Verified** 2026-12-15 · **Kind:** explanation
+> to someone · **Verified** 2026-12-16 · **Kind:** explanation
 >
 > **Sources** `AGENTS.md` §1, `mkdocs.yml`, the topic pages this one indexes
 
@@ -89,6 +89,7 @@ rule 4 is [Network](network.md), rule 5 is [Identity](identity.md).
 | [Identity](identity.md) | authentik, the groups, and the three ways a route can be protected |
 | [Observability](observability.md) | what watches the cluster, what alerts, and what it misses |
 | [Media](media.md) | the pipeline from indexer (a site that lists releases) to playback, and the books pair |
+| [Minecraft](minecraft-onboarding.md) | version, adresse, whitelist, règles et mods pour rejoindre le serveur (guide joueur) |
 | [Applications](applications.md) | the catalogue: every application, its node, route and protection |
 
 What is broken right now is not a page. [Every day](../running-it/every-day.md) gives the commands

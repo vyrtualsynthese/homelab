@@ -60,6 +60,7 @@ nav:
       - Observability: how-it-works/observability.md
       - Media: how-it-works/media.md
       - Minecraft server: how-it-works/minecraft.md
+      - Rejoindre Minecraft: how-it-works/minecraft-onboarding.md
       - Applications: how-it-works/applications.md
   - Running it:
       - running-it/README.md
