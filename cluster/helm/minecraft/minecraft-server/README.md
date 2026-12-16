@@ -154,7 +154,18 @@ semantics: the plugin zeroes dropped XP and stores `floor(total XP points ×
 0.5)` in the grave; the other half of XP points is lost, not dropped. On
 respawn the player keeps nothing in inventory and must open the owner-only grave
 to recover the items plus that half of the XP points; the grave protects the
-remaining half from loss. This adjustment and its cost (no keep-on-respawn of
+remaining half from loss. Anti-grief hardening verified from decompiled
+`BlockBreakListener`, `BlockPistonExtendListener` and `BlockEntityExplodeListener`:
+`grave.break: false` cancels player block breaks, `drop.piston-extend: false`
+cancels piston extend/retract of a grave, `drop.auto-loot.enabled: false` and
+`drop.auto-loot.break: false` disable sneak auto-loot, `grave.explode: false`
+stops explosions breaking a grave and `drop.explode: false` / `drop.break: false`
+ensure any destroyed grave is removed without dropping its contents into
+unclaimed farm wilderness. The owner still opens and loots the grave normally by
+right-click (`PlayerInteractListener` → `openGrave`); normal opening is unaffected.
+Residual risk: `replace-oldest: false` means a 19th death cannot create a grave
+and `failure-keep-inventory: true` keeps the inventory, so no grave-loot drop is
+left in the wilderness. This adjustment and its cost (no keep-on-respawn of
 equipment; respawn is a corpse run) are recorded for the beta review.
 
 **SpawnProtection 1.5 (PvP-only, fixed 180 s).**

@@ -19,7 +19,7 @@ settings:
         # The max amount of graves an entity can have.
         max: 18
         # Can graves be broken.
-        break: true
+        break: false
         # Can graves be blown up.
         explode: false
         # Should we replace the oldest graves with a new one when a player his the max limit? This will remove abandoned graves as well and all contents will be lost.
@@ -146,9 +146,9 @@ settings:
         # Should a grave drop its contents when destroyed for the following reasons.
         auto-loot:
           # If broken by a player, should we try to autoloot the grave's contents.
-          enabled: true
+          enabled: false
           # If not all items can be picked up when auto-looting a grave, should we break the grave anyway and drop them on the ground.
-          break: true
+          break: false
         # When a grave times out drop everything in it. If false it gets destroyed.
         timeout: true
         # When a grave times out set the grave to an abandoned state instead of dropping everything? If false, nothing changes for this behavior. Must have drop.timeout disabled.
@@ -156,9 +156,9 @@ settings:
         # Should a grave lose all of its experience when it goes abandoned?
         abandon-lose-experience: true
         # When a grave explodes drop everything in it. If false it gets destroyed.
-        explode: true
+        explode: false
         # When a grave is broken drop everything in it. If false it gets destroyed.
-        break: true
+        break: false
         # Should graves drop contents when a grave gets hit by a projectile?
         projectile:
           enabled: false
@@ -169,7 +169,7 @@ settings:
           # Should projectiles from other sources cause the grave to break? (Dispenser)
           other: false
         # Should pistons break graves?
-        piston-extend: true
+        piston-extend: false
         # Should we have an explosion effect occur on looting a grave?
         looted-explosion-effect: false
         # Should a grave drop all items if a grave is being replaced as a player reaches the maximum graves allowed?
@@ -1027,7 +1027,7 @@ settings:
         minute: "&7%minute%&fm "
         hour: "&7%hour%&fh "
         day: "&7%day%&fd "
-        infinite: "&7Forever"
+        infinite: "&7Pour toujours"
         date: "dd-MM-yyyy"
 
       #######
@@ -1047,7 +1047,7 @@ settings:
             name: "Tombe de %owner_name%"
             glow: false
             model-data: -1
-            empty: "You don't have any graves."
+            empty: "Vous n'avez aucune tombe."
             lore:
               - "&7Créée il y a %time_lived_formatted%"
 
