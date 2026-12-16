@@ -18,6 +18,7 @@
 - `replicaCount` stays `0` until the beta matrix and card #423 gate pass.
 - No secret or token is committed; the pod ServiceAccount mounts no token.
 - Beta is whitelist-only: the server whitelist is enforced from first start (`ENABLE_WHITELIST: "TRUE"` verified against the itzg image variable); no unlisted account may join; the friends world stays permission-gated for whitelisted viewers/VIPs; public access is a later operator change.
+- Player-facing server content is French: plugin locales/messages (`fr-FR` or French where the plugin supports it), server MOTD/name display, world aliases, signs and rules are French; internal world IDs/config keys/docs remain their existing internal names.
 - Keep `local-path` claim `minecraft-server-data` on `streaming`, and add `minecraft-server-data` to the backup matrix in the same change.
 - A Towny town is a claim on the map; 1 townblock is one 16×16 chunk column. Claim formulas: `R_n = n(n+1)/2`, `C(R) = 8 + 4R + floor(R²/16)`, home reserve convention `4R`, outposts `O_n = 1 + floor((n-1)/2)`.
 - Lobby world border base radius `B0=2000`, `Bmax=6000`, `B_target = min(Bmax, ceil(B0 + 64*sqrt(P*) + 16*sqrt(A*)))`, `B_new = max(B_current, B_target, B_manual)`, Nether radius `ceil(B/8)`, End radius `B`.
@@ -75,6 +76,7 @@
 
 **Interfaces:**
 - Towny world names for beta: `friends`, `community`, `vip`, `farm_s1` (and their `_nether`/`_the_end` pairs); `bootstrap/towny-worlds.txt` lists the exact `/townyworld <world> toggle ...` commands (Towny syntax uses `on`/`off`) for each.
+- All player-facing Towny text is French: `config.yml` selects the `fr-FR` language file (and enables it), and any configured messages/aliases are French; the test asserts the selected language is French, not English.
 - LuckPerms groups: `viewer`, `vip`, `friend`, `admin`; world contexts are `friends`, `community`, `vip`, `farm_s1`; `towny.wild.*` is granted only in farm worlds.
 - `config.yml` uses the actual Towny `0.103.3.1` nesting: `economy.using_economy: false`, `new_world_settings.pvp.war_allowed: "false"`, `claiming.outposts.allow_outposts: true`, `claiming.outposts.limit_outposts_using_town_and_nation_levels: true`, `claiming.distance_rules.min_plot_distance_from_town_plot: 5`, `...min_distance_from_town_homeblock: 5`, `...min_distance_for_outpost_from_plot: 5`, `...max_distance_for_outpost_from_town_plot: 32`, `claiming.overclaiming.being_overclaimed_allows_other_towns_to_steal_land: false`, and `new_world_settings.plot_management.revert_on_unclaim.enabled: true` with slow `speed: 5s` and empty `block_ignore` (or a natural-only `block_whitelist`) so valuable blocks and containers are not exempt.
 - Towny levels contain the table values from the spec: Settlement 1/12/1 outpost, Hamlet 3/20/1, Village 6/34/2, Town 10/54/2, City 15/82/3, Metropolis 21/119/3, Megalopolis 28/169/4; caps are `townBlockLimit` and `townOutpostLimit`.
@@ -86,6 +88,7 @@
   - `test_mayor_has_no_resident_plot_or_forced_evict_rights`: parse `townyperms.yml`; assert `mayor`/`assistant` groups contain no `towny.claimed.owntown.*`, `towny.command.plot.unclaim`, `towny.command.plot.asmayor`, `towny.command.plot.evict` or `towny.command.town.delete`; assert `towny.claimed.townnowned.*` is present for mayors and residents do not get forced management commands.
   - `test_luckperms_denies_wild_building_in_lobby`: read `bootstrap/luckperms.txt`; assert `towny.wild.*` is granted for `farm_s1` contexts and denied/not granted for lobby worlds; no default group receives `multiverse.access.*` (wildcard); explicit `multiverse.access.friends` is given only to `friend`/`admin`.
   - `test_luckperms_mailbox_is_one_way`: assert `mailboxgui.player.packagecommandsend` is allowed in farm context and denied in lobby context, `mailboxgui.player.open` allowed in lobby and denied in farm, and each lobby/farm context has the grant/deny pair.
+  - `test_towny_server_text_is_french`: parse `config.yml`; assert the selected/primary language is `fr-FR` (and French is enabled), not `en-US`; if the file contains configured server-facing messages/town or world aliases, assert translations exist in French rather than English.
 - [ ] **Step 2: Run tests; expect FAIL.**
 - [ ] **Step 3: Write the Towny config/townyperms/bootstrap files** with the exact values above, the war/economy/claim rules, and the permission lockdown; write `bootstrap/towny-worlds.txt` and `bootstrap/luckperms.txt` as console command lists to run once on the beta server (documented in README), not as auto-executed code.
 - [ ] **Step 4: Run tests; expect PASS.**
@@ -103,13 +106,15 @@
 **Interfaces:**
 - Worlds: `friends`, `community`, `vip` (lobby) and `farm_s1` (farm season); each has `_nether` and `_the_end` worlds created with Multiverse-Core; `worlds.txt` lists the exact `/mv create`/`/mv modify`/`/mvnp link` commands.
 - Multiverse-Inventories: lobby worlds share one inventory group; `farm_s1` is its own group for inventory, ender chest and stats.
-- MailboxGUI: physical mailboxes in lobby worlds only; `/mb send package` allowed only in farm world; `/mb open` allowed only in lobby worlds; self-addressed packages tested.
+- MailboxGUI: physical mailboxes in lobby worlds only; `/mb send package` allowed only in farm world; `/mb open` allowed only in lobby worlds; self-addressed packages tested. The MailboxGUI locale/messages are French.
+- World display aliases are French (`Amis`, `Communauté`, `VIP`, `Ferme` or equally clear French names; internal IDs stay `friends`/`community`/`vip`/`farm_s1`); server MOTD/name text is French.
 - Borders: `worlds.txt` sets the initial border at `B0` and documents the formula/manual update; `B_new` never shrinks; Nether `ceil(B/8)` and End `B`.
 
 - [ ] **Step 1: Add failing tests**:
   - `test_world_bootstrap_names_lobbies_and_farm`: assert `worlds.txt` contains creates for `friends`, `community`, `vip`, `farm_s1` and their nether/end worlds, and `/mv modify <world> set respawn-world <world>` for each overworld plus `respawn-world <farm_s1>` on farm Nether/End; assert no `/mvnp link` connects lobby Nether/End to farm or friends.
   - `test_farm_inventory_group_is_separate`: parse `groups.yml`; assert `farm_s1` is not in the lobby group and lobby worlds are in one group; assert ender chest is not shared across the farm group.
-  - `test_mailbox_config_keeps_command_access_and_no_forced_resource_pack`: parse `MailboxGUI/config.yml`; assert command access is enabled, money disabled (no Vault/economy), and no forced resource pack; the permission split is checked in Task 2's bootstrap test.
+  - `test_mailbox_config_keeps_command_access_and_no_forced_resource_pack`: parse `MailboxGUI/config.yml`; assert command access is enabled, money disabled (no Vault/economy), no forced resource pack, and the selected locale/language is French; the permission split is checked in Task 2's bootstrap test.
+  - `test_world_aliases_are_french`: parse `bootstrap/worlds.txt`; assert each lobby/farm world gets a French alias (`Amis`, `Communauté`, `VIP`, `Ferme` or documented French alias) while commands and config keys keep internal world IDs.
   - `test_border_formula_never_shrinks_and_scales_nether`: extract the documented formula from `worlds.txt` or a small Python helper in the test; with `(B_current=2200, B_target=2100, B_manual=0)` expect `2200`; with `P*=15, A*=300` expect radius `ceil(2000+64*sqrt(15)+16*sqrt(300)) = 2525` and Nether radius `ceil(2525/8) = 316`.
 - [ ] **Step 2: Run tests; expect FAIL.**
 - [ ] **Step 3: Write `bootstrap/worlds.txt`** with the beta commands, `config/plugins/Multiverse-Inventories/groups.yml` and `MailboxGUI/config.yml` based on the generated files from a temporary 26.2 install; add the border commands/documentation and verify `/mvnp list` links after bootstrap.
@@ -158,6 +163,7 @@
   - `test_grave_config_is_owner_private_and_no_teleport`: parse the chosen grave config; assert owner-only/private access (or documented equivalent key), no `/grave tp` command enabled, no expiry or configured long expiry, lava/void safety enabled, and no killer loot/access.
   - `test_lobby_keeps_inventory_and_farm_does_not`: assert the world bootstrap/settings have `keep_inventory true` on lobby worlds and `keep_inventory false` on `farm_s1`; assert Towny farm plot PvP default is off with owner toggle permission granted only in farm context.
   - `test_farm_spawn_is_admin_claim`: assert `farm-spawn.txt` creates/claims the spawn town under the admin town owner and locks outsider build/destroy/use; assert SpawnProtection is active only for farm worlds if the plugin has world filtering, otherwise document the validation.
+  - `test_death_messages_and_config_text_are_french`: assert configured player-facing messages in SpawnProtection/GravesX/NoCure (where the plugin supports custom messages or locales) are French or use a French locale; if a plugin hardcodes English-only text, record the gap in the chart README and Task 7 rather than ignoring it.
 - [ ] **Step 2: Run tests; expect FAIL.**
 - [ ] **Step 3: Write the configs and bootstrap commands**; verify the grave plugin's exact keys and adjust to the closest maintained behaviour if keep-equipment + half-XP is not all supported, recording the adjustment in the chart README and spec follow-up. Configure farm spawn protection and plot defaults; do not add any custom plugin.
 - [ ] **Step 4: Run tests; expect PASS.**
@@ -175,7 +181,7 @@
 
 **Interfaces:**
 - Backup row: `- {claim: minecraft-server-data, namespace: minecraft, kind: sqlite, db: ["plugins/**/*.db", "plugins/**/*.sqlite"]}` if `prepare.py` supports those patterns; otherwise explicitly list the generated DB paths from the running beta server and keep the row `kind: sqlite`; never use `kind: files` for live databases without noting consistency.
-- Docs page includes the approved rules: no economy/war, solo towns by default, claim/outpost formula, slow revert and accepted claim race, no permanent ruins, lobby wilderness unbuildable, farm grave/corpse run, one-way mailbox, border formula, reset procedure and the fact that `replicaCount` is still 0 until verification.
+- Docs page includes the approved rules: no economy/war, solo towns by default, claim/outpost formula, slow revert and accepted claim race, no permanent ruins, lobby wilderness unbuildable, farm grave/corpse run, one-way mailbox, border formula, French player-facing server text, reset procedure and the fact that `replicaCount` is still 0 until verification.
 
 - [ ] **Step 1: Add failing backup/doc checks** to `test_minecraft_chart.py`: `test_backup_matrix_has_minecraft_row` asserts the `streaming.claims` row exists with namespace `minecraft`, claim `minecraft-server-data`, and a `kind`/`db` matching the actual DB paths; assert `docs/how-it-works/minecraft.md` exists and `mkdocs.yml` names it; assert the chart README states `replicaCount: 0` until the beta gate and no `latest`.
 - [ ] **Step 2: Run tests; expect FAIL.**
@@ -207,6 +213,7 @@
   - admin spawn claim blocks lava/trap placement near farm spawn;
   - slow unclaim revert removes a test chest/diamond block/spawner without dropping loot; a fast re-claim stops it as accepted; an abandoned plot/town cleanup and `delete_old_residents`/succession behaviour is recorded (if stock does not auto-revert an abandoned town, record the exact gap and add an operations step or operator decision before calling the gate passed);
   - lobby worldgen fresh chunks show no ores, loot chests, spawners, villages, chest loot or villagers/zombie-villager curing; wood/stone/sand remain; no hunger loss; Nether/End links only within each world; borders at `B0` and monotonic formula tested with a manual check.
+  - player-facing in-game text observed in French with the French client (join/MOTD, Towny messages and plot feedback, MailboxGUI, death/grave/SpawnProtection messages, spawn signs); any English-only plugin output is recorded as a gap and translated via config/plugin locale if supported.
 - [ ] **Step 5: Verify backups and observability**: `backup-node-streaming` job includes the claim row; restore drill or `backup-verify` names the claim; `mc-monitor` scrape works; record measured claim size and update the backup row comment and the chart README. Confirm `PV`/`PVC` on `streaming`, no `Terminating` volume.
 - [ ] **Step 6: Run the final local gate again**, reset the beta map if the final world is still disposable, set `replicaCount` per the agreed gate (leave `0` until the operator accepts the beta; only then `1` and open the router port per card #423), push, open the PR against `develop`, and hand over with the verification lines.
 - [ ] **Step 7: Commit** `📝 docs(minecraft): record beta verification and gate results`.
