@@ -1,0 +1,210 @@
+# Minecraft server baseline — implementation plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Configure the stopped Paper chart as the approved baseline: safe stripped lobby worlds, seasonal PvP farming world, Towny land rules, one-way resource extraction, owner-only graves, backups and docs, keeping `replicaCount: 0` until the beta gate passes.
+
+**Architecture:** The existing single Paper pod at `cluster/helm/minecraft/minecraft-server` carries the whole stack. Chart-managed plugin/config files and the lobby worldgen datapack are baked into a ConfigMap, copied into `/data` by one init container before the server starts, and the pod is restarted by a config checksum when they change. Multiverse creates per-world maps and Nether/End links; LuckPerms world contexts enforce access and `towny.wild.*`; Towny, SpawnProtection, Prism, a grave plugin, Multiverse-Inventories and MailboxGUI provide the gameplay rules. No Java plugin is written and no economy, war or Velocity layer is added.
+
+**Tech Stack:** Paper `26.2` (`ghcr.io/itzg/minecraft-server`), Helm, Kubernetes ConfigMap/initContainer, Towny, Multiverse (Core/Portals/NetherPortals/Inventories), LuckPerms, Prism, SpawnProtection, MailboxGUI, a maintained grave plugin, a server-side worldgen datapack, backup restic chart and docs checks.
+
+**Spec:** `docs/superpowers/specs/2026-12-16-minecraft-server-baseline-design.md`
+
+## Global Constraints
+
+- No client mods, no custom Java plugin, no Velocity proxy in this plan.
+- No economy (`using_economy: false`), no taxes/upkeep, no war (`war_allowed: false`), no SiegeWar/event-war add-on.
+- Every image and plugin URL is pinned to an exact release supporting Paper `26.2`; never `latest`.
+- `replicaCount` stays `0` until the beta matrix and card #423 gate pass.
+- No secret or token is committed; the pod ServiceAccount mounts no token.
+- Keep `local-path` claim `minecraft-server-data` on `streaming`, and add `minecraft-server-data` to the backup matrix in the same change.
+- A Towny town is a claim on the map; 1 townblock is one 16×16 chunk column. Claim formulas: `R_n = n(n+1)/2`, `C(R) = 8 + 4R + floor(R²/16)`, home reserve convention `4R`, outposts `O_n = 1 + floor((n-1)/2)`.
+- Lobby world border base radius `B0=2000`, `Bmax=6000`, `B_target = min(Bmax, ceil(B0 + 64*sqrt(P*) + 16*sqrt(A*)))`, `B_new = max(B_current, B_target, B_manual)`, Nether radius `ceil(B/8)`, End radius `B`.
+- Commit emoji prefixes: `🚀` feature, `🐛` fix, `📝` docs, `⬆️` upgrade.
+
+## Review Focus
+
+- A plugin URL that does not support 26.2, or a missing jar, must fail first boot in beta; verify every release before pinning.
+- The init container must copy only managed config files and never overwrite world data, plugin databases, or a player's existing private config; verify a second boot keeps the world and databases.
+- The worldgen datapack only affects newly generated chunks: every lobby world needs a fresh generation test; an old chunk with ores/villages fails the beta check.
+- A wrong permission direction lets a lobby player send mail to the farm or a farm player open old lobby stock; test both directions and self-addressed packages.
+- Towny slow revert must not leave valuable blocks or containers outside claims; test `block_ignore`/`block_whitelist` with a chest, diamond block, spawner and rare item, and accept the claim-interrupt race.
+- Forced eviction/town deletion must not be available to mayors, and a voluntary leave must return plots without giving the mayor a way to loot resident plots before they leave.
+
+---
+
+### Task 1: Chart config delivery and verified plugin pins
+
+**Files:**
+- Modify: `cluster/helm/minecraft/minecraft-server/values.yaml`
+- Create: `cluster/helm/minecraft/minecraft-server/templates/configmap.yaml`
+- Create: `cluster/helm/minecraft/minecraft-server/config/` (managed config tree; subfolders per plugin/worldgen)
+- Create: `cluster/helm/minecraft/minecraft-server/templates/config-copy.sh` (init script; or inline in deployment)
+- Modify: `cluster/helm/minecraft/minecraft-server/templates/deployment.yaml`
+- Test: `hack/tests/test_minecraft_chart.py`
+
+**Interfaces:**
+- `values.yaml` has `image`, `monitor`, `securityContext`, `storage`, `service`, `ingress`, `resources`, `nodeSelector`, `replicaCount`, and `env`; keep these keys intact.
+- `env.PLUGINS` is one comma-joined string read by `ghcr.io/itzg/minecraft-server`; every URL is an exact versioned release.
+- The ConfigMap is named `{{ include "app.fullname" . }}-config`; init container `config-copy` copies its tree from `/config-template` to `/data`, runs as root only for `cp`/`chown 1000:1000`, and leaves `/data` world/database files untouched.
+- Pod annotations include `checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}`.
+
+- [ ] **Step 1: Write failing chart tests** in `hack/tests/test_minecraft_chart.py`:
+  - `test_default_replicas_stay_zero_until_beta_gate`: render chart; assert `Deployment.spec.replicas == 0`.
+  - `test_plugins_are_pinned_and_named`: read `env.PLUGINS`; assert no URL contains `latest`; assert the list includes `Multiverse-Core`, `Multiverse-Portals`, `Multiverse-NetherPortals`, `LuckPerms`, `Towny`, `Prism`, `SpawnProtection`, `Multiverse-Inventories`, `MailboxGUI`, the selected grave plugin and the selected villager-block plugin, each with an explicit version; assert no duplicate URL.
+  - `test_configmap_contains_managed_files`: render ConfigMap `minecraft-server-config`; assert keys exist for `plugins/Towny/settings/config.yml`, `plugins/Towny/settings/townyperms.yml`, `plugins/SpawnProtection/config.yml`, `plugins/MailboxGUI/config.yml`, `plugins/Multiverse-Inventories/groups.yml`, the grave config, and the datapack root files.
+  - `test_init_container_copies_config_and_chowns_only_copied_paths`: assert the deployment has an initContainer named `config-copy`, mounts `minecraft-server-config` at `/config-template` read-only and `/data` at `/data`, and runs a shell command that copies managed paths then chowns only those target paths to `1000:1000` (no recursive `chown -R /data`); assert the server container does not mount the config volume directly over `/data`.
+  - `test_checksum_rolls_the_pod`: assert pod template annotation `checksum/config` is a 64-hex sha256.
+  - `test_no_serviceaccount_token_or_new_secret`: assert `automountServiceAccountToken: false` and no Secret object is rendered.
+  - Add `test_backup_matrix_has_minecraft_row` to assert `cluster/helm/backup/values.yaml` `nodes.streaming.claims` includes `{claim: minecraft-server-data, namespace: minecraft, ...}`.
+- [ ] **Step 2: Run the tests; expect FAIL** (`uv run --with-requirements hack/tests/requirements.txt python -m pytest -q hack/tests/test_minecraft_chart.py`).
+- [ ] **Step 3: Verify and pin releases for Paper 26.2.** Check each plugin's actual release page for a 26.2/Paper build and record the exact URL in `env.PLUGINS`; for the grave plugin choose the maintained jar that supports 26.2 with owner-only, no killer access, lava/void-safe relocation, configurable expiry, no `/grave tp`, and the keep-equipment/half-XP rule or the closest documented rule; record the chosen jar and any rule adjustment in the chart README. Add `config/` directories and placeholder managed files with the values the later tasks specify.
+- [ ] **Step 4: Implement the ConfigMap and copy init container** in `templates/configmap.yaml` and `templates/deployment.yaml`; mount the ConfigMap at `/config-template`, render `.Files.Glob "config/**"` as ConfigMap keys, and make the init command copy only the managed files/directories into `/data` (creating plugin folders as needed) then `chown 1000:1000` those copied paths; use `busybox:1.38.0` or the existing image, pinned, with `allowPrivilegeEscalation: false`, dropped capabilities except `CHOWN`/`FOWNER`/`DAC_OVERRIDE` as required, and seccomp RuntimeDefault; never copy over world/region files or plugin DBs.
+- [ ] **Step 5: Run the tests; expect PASS** for Task 1 tests (some later config tests remain to be added in their tasks and will fail until then).
+- [ ] **Step 6: Commit** `🚀 feat(minecraft): add managed config and pinned baseline plugins`.
+
+### Task 2: Towny rules, tiers, permissions and access bootstrap
+
+**Files:**
+- Create: `cluster/helm/minecraft/minecraft-server/config/plugins/Towny/settings/config.yml`
+- Create: `cluster/helm/minecraft/minecraft-server/config/plugins/Towny/settings/townyperms.yml`
+- Create: `cluster/helm/minecraft/minecraft-server/bootstrap/towny-worlds.txt`
+- Create: `cluster/helm/minecraft/minecraft-server/bootstrap/luckperms.txt`
+- Test: `hack/tests/test_minecraft_chart.py`
+
+**Interfaces:**
+- Towny world names for beta: `friends`, `community`, `vip`, `farm_s1` (and their `_nether`/`_the_end` pairs); `bootstrap/towny-worlds.txt` lists the exact `/townyworld toggle` commands for each.
+- LuckPerms groups: `viewer`, `vip`, `friend`, `admin`; world contexts are `friends`, `community`, `vip`, `farm_s1`; `towny.wild.*` is granted only in farm worlds.
+- `config.yml` uses `using_economy: false`, `new_world_settings.pvp.war_allowed: false`, `allow_outposts: true`, `limit_outposts_using_town_and_nation_levels: true`, `min_plot_distance_from_town_plot: 5`, `min_distance_from_town_homeblock: 5`, `min_distance_for_outpost_from_plot: 5`, `max_distance_for_outpost_from_town_plot: 32`, `being_overclaimed_allows_other_towns_to_steal_land: false`, and `revert_on_unclaim.enabled: true` with slow speed and valuable blocks/containers excluded from `block_ignore` (or a natural-only `block_whitelist`).
+- Towny levels contain the table values from the spec: Settlement 1/12/1 outpost, Hamlet 3/20/1, Village 6/34/2, Town 10/54/2, City 15/82/3, Metropolis 21/119/3, Megalopolis 28/169/4; caps are `townBlockLimit` and `townOutpostLimit`.
+
+- [ ] **Step 1: Add failing tests** to `test_minecraft_chart.py`:
+  - `test_towny_disables_economy_war_and_overclaim`: parse `config/plugins/Towny/settings/config.yml`; assert `using_economy is False`, `new_world_settings.pvp.war_allowed == "false"`, `being_overclaimed_allows_other_towns_to_steal_land` false; assert the world bootstrap file contains `warallowed false` for every beta world.
+  - `test_towny_level_table_matches_formulas`: assert the level list contains thresholds `1, 3, 6, 10, 15, 21, 28`, claim caps `12, 20, 34, 54, 82, 119, 169`, and outpost counts `1, 1, 2, 2, 3, 3, 4`.
+  - `test_towny_claim_distance_and_revert_settings`: assert the five distance/outpost keys above, `revert_on_unclaim.enabled` true, `speed` not sub-second/instant, and `block_ignore`/`block_whitelist` do not exempt diamond blocks, chests, spawners or rare blocks (check for absence of those names in an ignore list or presence of natural-only whitelist).
+  - `test_mayor_has_no_resident_plot_or_forced_evict_rights`: parse `townyperms.yml`; assert `mayor`/`assistant` groups contain no `towny.claimed.owntown.*`, `towny.command.plot.unclaim`, `towny.command.plot.asmayor`, `towny.command.plot.evict` or `towny.command.town.delete`; assert `towny.claimed.townnowned.*` is present for mayors and residents do not get forced management commands.
+  - `test_luckperms_denies_wild_building_in_lobby`: read `bootstrap/luckperms.txt`; assert `towny.wild.*` is granted for `farm_s1` contexts and denied/not granted for lobby worlds; no default group receives `multiverse.access.*` (wildcard); explicit `multiverse.access.friends` is given only to `friend`/`admin`.
+  - `test_luckperms_mailbox_is_one_way`: assert `mailboxgui.player.packagecommandsend` is allowed in farm context and denied in lobby context, `mailboxgui.player.open` allowed in lobby and denied in farm, and each lobby/farm context has the grant/deny pair.
+- [ ] **Step 2: Run tests; expect FAIL.**
+- [ ] **Step 3: Write the Towny config/townyperms/bootstrap files** with the exact values above, the war/economy/claim rules, and the permission lockdown; write `bootstrap/towny-worlds.txt` and `bootstrap/luckperms.txt` as console command lists to run once on the beta server (documented in README), not as auto-executed code.
+- [ ] **Step 4: Run tests; expect PASS.**
+- [ ] **Step 5: Commit** `🚀 feat(minecraft): configure Towny land rules and access bootstrap`.
+
+### Task 3: Worlds, one-way resources, Nether/End links and borders
+
+**Files:**
+- Create: `cluster/helm/minecraft/minecraft-server/bootstrap/worlds.txt`
+- Create/modify: `cluster/helm/minecraft/minecraft-server/config/plugins/Multiverse-Inventories/groups.yml`
+- Create/modify: `cluster/helm/minecraft/minecraft-server/config/plugins/MailboxGUI/config.yml`
+- Create: `cluster/helm/minecraft/minecraft-server/config/plugins/Multiverse-NetherPortals/config.yml` (after inspecting the generated file)
+- Test: `hack/tests/test_minecraft_chart.py`
+
+**Interfaces:**
+- Worlds: `friends`, `community`, `vip` (lobby) and `farm_s1` (farm season); each has `_nether` and `_the_end` worlds created with Multiverse-Core; `worlds.txt` lists the exact `/mv create`/`/mv modify`/`/mvnp link` commands.
+- Multiverse-Inventories: lobby worlds share one inventory group; `farm_s1` is its own group for inventory, ender chest and stats.
+- MailboxGUI: physical mailboxes in lobby worlds only; `/mb send package` allowed only in farm world; `/mb open` allowed only in lobby worlds; self-addressed packages tested.
+- Borders: `worlds.txt` sets the initial border at `B0` and documents the formula/manual update; `B_new` never shrinks; Nether `ceil(B/8)` and End `B`.
+
+- [ ] **Step 1: Add failing tests**:
+  - `test_world_bootstrap_names_lobbies_and_farm`: assert `worlds.txt` contains creates for `friends`, `community`, `vip`, `farm_s1` and their nether/end worlds, and `/mv modify <world> set respawn-world <world>` for each overworld plus `respawn-world <farm_s1>` on farm Nether/End; assert no `/mvnp link` connects lobby Nether/End to farm or friends.
+  - `test_farm_inventory_group_is_separate`: parse `groups.yml`; assert `farm_s1` is not in the lobby group and lobby worlds are in one group; assert ender chest is not shared across the farm group.
+  - `test_mailbox_config_keeps_command_access_and_no_forced_resource_pack`: parse `MailboxGUI/config.yml`; assert command access is enabled, money disabled (no Vault/economy), and no forced resource pack; the permission split is checked in Task 2's bootstrap test.
+  - `test_border_formula_never_shrinks_and_scales_nether`: extract the documented formula from `worlds.txt` or a small Python helper in the test; with `(B_current=2200, B_target=2100, B_manual=0)` expect `2200`; with `P*=15, A*=300` expect radius `ceil(2000+64*sqrt(15)+16*sqrt(300)) = 2525` and Nether radius `ceil(2525/8) = 316`.
+- [ ] **Step 2: Run tests; expect FAIL.**
+- [ ] **Step 3: Write `bootstrap/worlds.txt`** with the beta commands, `config/plugins/Multiverse-Inventories/groups.yml` and `MailboxGUI/config.yml` based on the generated files from a temporary 26.2 install; add the border commands/documentation and verify `/mvnp list` links after bootstrap.
+- [ ] **Step 4: Run tests; expect PASS.**
+- [ ] **Step 5: Commit** `🚀 feat(minecraft): add lobby and farm worlds, one-way mail and borders`.
+
+### Task 4: Lobby worldgen stripping datapack
+
+**Files:**
+- Create: `cluster/helm/minecraft/minecraft-server/config/datapacks/lobby-strip/pack.mcmeta`
+- Create: `cluster/helm/minecraft/minecraft-server/config/datapacks/lobby-strip/data/minecraft/worldgen/...` (structure sets, configured features, placed features as required for 26.2)
+- Modify: `cluster/helm/minecraft/minecraft-server/templates/deployment.yaml` (init copy of datapack into lobby world folders before first generation)
+- Test: `hack/tests/test_minecraft_chart.py`
+
+**Interfaces:**
+- The datapack overrides/empties all loot-bearing structures and resource features for lobby dimensions: ores, chests, spawners, villages, trial chambers, dungeons, mineshafts, strongholds, fortresses, bastions, end cities and zombie-villager spawning/curing sources; it leaves normal terrain, trees, stone, dirt and sand. The exact 26.2 JSON IDs are listed in `config/datapacks/lobby-strip/README.md` (or in the task commit message), not invented in this plan.
+- The init script copies `lobby-strip` into each lobby world's `datapacks/` folder before first boot; a world already generated without it must be reset and rescanned.
+
+- [ ] **Step 1: Add failing tests**:
+  - `test_lobby_datapack_is_valid_json_and_has_no_loot_structures`: parse every `.json` under the datapack; assert valid JSON and assert no structure set or feature file references the forbidden lists (dungeon, village, trial_chambers, mineshaft, stronghold, fortress, bastion, end_city, buried_treasure, shipwreck, ruined_portal, desert_pyramid, jungle_pyramid, swamp_hut, igloo, ocean_monument, woodland_mansion, ancient_city).
+  - `test_lobby_datapack_is_copied_to_each_lobby_world`: assert the init config-copy command loops over `friends`, `community`, `vip` and copies `lobby-strip` into `/data/<world>/datapacks/`, not into `farm_s1`.
+  - `test_no_ore_features_remain`: assert every `placed_feature`/`configured_feature` referencing vanilla ore IDs is overridden or absent from the datapack's enabled feature set; keep a documented allowlist for natural stone/dirt/sand/wood features.
+  - `test_no_villager_shortcut_remains`: assert the pinned villager-block plugin/config prevents zombie-villager spawning or curing (or the datapack removes both spawn and cure paths), and the datapack removes every village structure set.
+- [ ] **Step 2: Run tests; expect FAIL.**
+- [ ] **Step 3: Write the datapack against the 26.2 data-pack format.** Include `pack.mcmeta` with the 26.2 pack format and the minimal worldgen overrides that remove the listed features/structures; configure the pinned villager-block plugin (chosen in Task 1) for zombie-villager spawn/cure removal in lobby worlds; do not add client-side assets. Add a short README naming the blocked structures/features, the villager-block setting and the reset requirement for old chunks.
+- [ ] **Step 4: Copy into all three lobby worlds in the init script; run tests; expect PASS.**
+- [ ] **Step 5: Commit** `🚀 feat(minecraft): strip progression shortcuts from lobby worldgen`.
+
+### Task 5: Death, grave, spawn protection and claim safety
+
+**Files:**
+- Create: `cluster/helm/minecraft/minecraft-server/config/plugins/SpawnProtection/config.yml`
+- Create/modify: `cluster/helm/minecraft/minecraft-server/config/plugins/<grave-plugin>/config.yml`
+- Create: `cluster/helm/minecraft/minecraft-server/bootstrap/farm-spawn.txt` (admin spawn claim + spawn protection checks)
+- Modify: `cluster/helm/minecraft/minecraft-server/config/plugins/Towny/settings/config.yml` if needed for farm plot mob/explosion flags
+- Test: `hack/tests/test_minecraft_chart.py`
+
+**Interfaces:**
+- SpawnProtection: PvP-only, `protection.default-seconds` 120–180, `restart-when-dying: true`, `mob-protection.on-death: false`, tab-list/proximity warning on, no escalation; no PvPManager installed.
+- Farm grave: owner-only, no killer access, no expiry (or maximum supported), lava/void relocation, no `/grave tp`, respawn retains armour/weapons/tools, half XP lost; no `keepInventory` in farm worlds.
+- Lobby worlds keep `keep_inventory` true and grave disabled/skipped; farm spawn is an admin-owned Towny claim with outsiders denied build/destroy/use.
+- Towny farm plot defaults: owner-only build/destroy/use, mobs allowed in plots, PvP off until owner toggles `/plot toggle pvp`, fire/explosion off unless owner enables.
+
+- [ ] **Step 1: Add failing tests**:
+  - `test_spawn_protection_is_fixed_pvp_only`: parse SpawnProtection config; assert `default-seconds` in `[120,180]`, `restart-when-dying` true, `mob-protection.on-death` false, and no escalation/kill-count option in the file; assert no `PvPManager` jar in `env.PLUGINS`.
+  - `test_grave_config_is_owner_private_and_no_teleport`: parse the chosen grave config; assert owner-only/private access (or documented equivalent key), no `/grave tp` command enabled, no expiry or configured long expiry, lava/void safety enabled, and no killer loot/access.
+  - `test_lobby_keeps_inventory_and_farm_does_not`: assert the world bootstrap/settings have `keep_inventory true` on lobby worlds and `keep_inventory false` on `farm_s1`; assert Towny farm plot PvP default is off with owner toggle permission granted only in farm context.
+  - `test_farm_spawn_is_admin_claim`: assert `farm-spawn.txt` creates/claims the spawn town under the admin town owner and locks outsider build/destroy/use; assert SpawnProtection is active only for farm worlds if the plugin has world filtering, otherwise document the validation.
+- [ ] **Step 2: Run tests; expect FAIL.**
+- [ ] **Step 3: Write the configs and bootstrap commands**; verify the grave plugin's exact keys and adjust to the closest maintained behaviour if keep-equipment + half-XP is not all supported, recording the adjustment in the chart README and spec follow-up. Configure farm spawn protection and plot defaults; do not add any custom plugin.
+- [ ] **Step 4: Run tests; expect PASS.**
+- [ ] **Step 5: Commit** `🚀 feat(minecraft): add farm death, graves and spawn protection`.
+
+### Task 6: Backups, docs and checks
+
+**Files:**
+- Modify: `cluster/helm/backup/values.yaml` (add `minecraft-server-data` row under `nodes.streaming`, with `db` patterns for Prism/Towny/LuckPerms SQLite files or `kind: files` after checking `prepare.py`; measure size in beta and update comment)
+- Modify/Create: `docs/how-it-works/minecraft.md` (banner, one-line summary, how worlds/Towny/death/one-way/borders/backups work, beta/reset caveat)
+- Modify: `mkdocs.yml` (nav entry under How it works or Media; keep docs rule)
+- Modify: `docs/how-it-works/applications.md` only via `hack/gen_docs.py` if it is generated; do not hand-edit generated output
+- Modify: `cluster/helm/minecraft/minecraft-server/README.md` (plugin stack, init config tree, bootstrap commands, beta-first-start order, known verification items)
+- Test: `hack/tests/test_minecraft_chart.py` and existing `hack/tests/test_backup_chart.py` as needed
+
+**Interfaces:**
+- Backup row: `- {claim: minecraft-server-data, namespace: minecraft, kind: sqlite, db: ["plugins/**/*.db", "plugins/**/*.sqlite"]}` if `prepare.py` supports those patterns; otherwise explicitly list the generated DB paths from the running beta server and keep the row `kind: sqlite`; never use `kind: files` for live databases without noting consistency.
+- Docs page includes the approved rules: no economy/war, solo towns by default, claim/outpost formula, slow revert and accepted claim race, no permanent ruins, lobby wilderness unbuildable, farm grave/corpse run, one-way mailbox, border formula, reset procedure and the fact that `replicaCount` is still 0 until verification.
+
+- [ ] **Step 1: Add failing backup/doc checks** to `test_minecraft_chart.py`: assert the `streaming.claims` row exists with namespace `minecraft`, claim `minecraft-server-data`, and a `kind`/`db` matching the actual DB paths; assert `docs/how-it-works/minecraft.md` exists and `mkdocs.yml` names it; assert the chart README states `replicaCount: 0` until the beta gate and no `latest`.
+- [ ] **Step 2: Run tests; expect FAIL.**
+- [ ] **Step 3: Add the backup row and docs/README**; run `hack/check-docs.sh --base origin/develop` and fix links/nav/banner/staleness.
+- [ ] **Step 4: Run the full chart suite** (`hack/check-charts.sh --only minecraft`, `hack/check-charts.sh --only backup`, `hack/check-pod-labels.sh`, and `uv run --with-requirements hack/tests/requirements.txt python -m pytest -q hack/tests`); expect exit 0.
+- [ ] **Step 5: Commit** `📝 docs(minecraft): add baseline page, backup row and chart notes`.
+
+### Task 7: Beta boot, verification matrix and gate
+
+**Files:**
+- No new source files except the beta checklist in `cluster/helm/minecraft/minecraft-server/README.md` (and any fix required by a failed check).
+- Test: `hack/tests/test_minecraft_chart.py` plus recorded verification in the chart README / PR body.
+
+**Interfaces:**
+- The beta runs against the live cluster only after the previous tasks render and lint; use two test Minecraft accounts (a friend and a viewer/VIP) and a disposable beta map; the final map is reset after verification.
+- First start order: set `replicaCount: 1` only in a temporary beta branch after tasks 1–6 pass, confirm claim binds on `streaming`, run bootstrap commands, then verify; return to `0` if any gate fails. Card #423 keeps router `25565` closed until anti-cheat, anti-grief and backup acceptance.
+
+- [ ] **Step 1: Run the local gate on the rebased tree**: `git fetch origin && git rebase origin/develop`, `hack/check-charts.sh --only minecraft`, `hack/check-charts.sh --only backup`, `hack/check-docs.sh --base origin/develop`, `uv run --with-requirements hack/tests/requirements.txt python -m pytest -q hack/tests`; fix failures before the boot.
+- [ ] **Step 2: Boot the beta world with `replicaCount: 1`** in the worktree and watch the first boot (startup probe up to ten minutes; plugin jars download from pinned URLs; no create-container-config errors; claim `minecraft-server-data` binds on `streaming`).
+- [ ] **Step 3: Run the isolation and permission matrix with the two test accounts**:
+  - friend account can enter `friends` via portal/command/respawn; viewer/VIP cannot enter `friends` by any route or Nether portal, and cannot read its claims;
+  - lobby player cannot break/build in wilderness (`towny.wild.*` denied), can build only inside a claim, cannot PvP in lobby, keeps inventory on lobby death;
+  - farm player can build/break in wilderness, can create a personal claim, mobs/spawners spawn there, owner toggles `/plot toggle pvp` and symmetric PvP works only inside, no player can open another's chest;
+  - mayor cannot open/evict a resident plot; voluntary leave returns the plot and `/town set mayor` works; forced eviction is admin-only.
+- [ ] **Step 4: Run the resource and death matrix**:
+  - farm mailbox sends a self-addressed package, lobby opens it, lobby send is refused and farm open is refused; new season world/group starts with empty farm inventory and no old claims (reset procedure);
+  - farm death creates an owner-only grave, killer cannot open it, respawn keeps armour/weapons/tools and loses half XP, lava/void death relocates safely, no `/grave tp`; SpawnProtection blocks PvP only, ends on attacking, PvE/TNT/lava still hurts, fixed duration restarts on death;
+  - admin spawn claim blocks lava/trap placement near farm spawn;
+  - slow unclaim revert removes a test chest/diamond block/spawner without dropping loot; a fast re-claim stops it as accepted; an abandoned plot/town cleanup and `delete_old_residents`/succession behaviour is recorded (if stock does not auto-revert an abandoned town, record the exact gap and add an operations step or operator decision before calling the gate passed);
+  - lobby worldgen fresh chunks show no ores, loot chests, spawners, villages, chest loot or villagers/zombie-villager curing; wood/stone/sand remain; no hunger loss; Nether/End links only within each world; borders at `B0` and monotonic formula tested with a manual check.
+- [ ] **Step 5: Verify backups and observability**: `backup-node-streaming` job includes the claim row; restore drill or `backup-verify` names the claim; `mc-monitor` scrape works; record measured claim size and update the backup row comment and the chart README. Confirm `PV`/`PVC` on `streaming`, no `Terminating` volume.
+- [ ] **Step 6: Run the final local gate again**, reset the beta map if the final world is still disposable, set `replicaCount` per the agreed gate (leave `0` until the operator accepts the beta; only then `1` and open the router port per card #423), push, open the PR against `develop`, and hand over with the verification lines.
+- [ ] **Step 7: Commit** `📝 docs(minecraft): record beta verification and gate results`.
