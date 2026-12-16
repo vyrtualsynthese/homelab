@@ -1,0 +1,105 @@
+# Multiverse world bootstrap for the beta server. Run once from the console
+# after the server has started and the pinned plugins have generated their
+# configs. This file is documentation and a command list; it is never executed
+# automatically by the chart. Internal world IDs stay English; display aliases
+# are French for players. Re-running on an existing world reports an error and
+# changes nothing, so create each world only once.
+#
+# Verify links afterwards with `/mvnp list` (all nether and end links) and
+# `/mvnpl` or `/mvnp list nether` / `/mvnp list end`.
+
+# --- Lobby worlds: friends (Amis), community (Communauté), vip (VIP) ---
+/mv create friends normal
+/mv create friends_nether nether
+/mv create friends_the_end end
+
+/mv create community normal
+/mv create community_nether nether
+/mv create community_the_end end
+
+/mv create vip normal
+/mv create vip_nether nether
+/mv create vip_the_end end
+
+# --- Farm season 1: farm_s1 (Ferme), reset each season ---
+/mv create farm_s1 normal
+/mv create farm_s1_nether nether
+/mv create farm_s1_the_end end
+
+# --- French display aliases (internal world IDs stay English) ---
+/mv modify friends set alias "Amis"
+/mv modify friends_nether set alias "Amis - Nether"
+/mv modify friends_the_end set alias "Amis - End"
+
+/mv modify community set alias "Communauté"
+/mv modify community_nether set alias "Communauté - Nether"
+/mv modify community_the_end set alias "Communauté - End"
+
+/mv modify vip set alias "VIP"
+/mv modify vip_nether set alias "VIP - Nether"
+/mv modify vip_the_end set alias "VIP - End"
+
+/mv modify farm_s1 set alias "Ferme"
+/mv modify farm_s1_nether set alias "Ferme - Nether"
+/mv modify farm_s1_the_end set alias "Ferme - End"
+
+# --- Respawn worlds: every dimension returns to its own overworld base ---
+/mv modify friends set respawn-world friends
+/mv modify friends_nether set respawn-world friends
+/mv modify friends_the_end set respawn-world friends
+
+/mv modify community set respawn-world community
+/mv modify community_nether set respawn-world community
+/mv modify community_the_end set respawn-world community
+
+/mv modify vip set respawn-world vip
+/mv modify vip_nether set respawn-world vip
+/mv modify vip_the_end set respawn-world vip
+
+/mv modify farm_s1 set respawn-world farm_s1
+/mv modify farm_s1_nether set respawn-world farm_s1
+/mv modify farm_s1_the_end set respawn-world farm_s1
+
+# --- Nether and End portal links: one triplet per base, no cross-links ---
+# Each link is bidirectional only between a base overworld and its own
+# dimension; no lobby Nether/End links to the farm or to another lobby.
+/mvnp link nether friends friends_nether --bidirectional
+/mvnp link end friends friends_the_end --bidirectional
+
+/mvnp link nether community community_nether --bidirectional
+/mvnp link end community community_the_end --bidirectional
+
+/mvnp link nether vip vip_nether --bidirectional
+/mvnp link end vip vip_the_end --bidirectional
+
+/mvnp link nether farm_s1 farm_s1_nether --bidirectional
+/mvnp link end farm_s1 farm_s1_the_end --bidirectional
+
+# --- World borders ---
+# Lobby world border base radius B0=2000, cap Bmax=6000.
+# Target radius from the active player count P* and the active area A*:
+#   B_target = min(Bmax, ceil(B0 + 64*sqrt(P*) + 16*sqrt(A*)))
+# A border update never shrinks an existing border; the manual floor is B_manual:
+#   B_new = max(B_current, B_target, B_manual)
+# The Nether radius is ceil(B/8) and the End radius is B.
+# Multiverse-Core's `/mv worldborder set <size>` takes the border width
+# (diameter), so the initial size is 2*B0 = 4000 for overworld/End worlds and
+# 2*ceil(B0/8) = 500 for Nether worlds. When the manual formula raises the
+# overworld radius to B_new, apply `2*B_new` to the overworld and End worlds and
+# `2*ceil(B_new/8)` to its Nether world; never lower an existing size.
+# Example: P*=15, A*=300 gives B_target=2525 and Nether radius ceil(2525/8)=316.
+/mv worldborder set 4000 friends
+/mv worldborder set 500 friends_nether
+/mv worldborder set 4000 friends_the_end
+
+/mv worldborder set 4000 community
+/mv worldborder set 500 community_nether
+/mv worldborder set 4000 community_the_end
+
+/mv worldborder set 4000 vip
+/mv worldborder set 500 vip_nether
+/mv worldborder set 4000 vip_the_end
+
+/mv worldborder set 4000 farm_s1
+/mv worldborder set 500 farm_s1_nether
+/mv worldborder set 4000 farm_s1_the_end

@@ -7,6 +7,7 @@ These tests render the chart with `helm template`, so a broken template fails
 here rather than at ArgoCD sync time.
 """
 
+import math
 import pathlib
 import re
 import subprocess
@@ -79,6 +80,7 @@ MANAGED_PATHS = (
     "plugins/SpawnProtection/config.yml",
     "plugins/MailboxGUI/config.yml",
     "plugins/Multiverse-Inventories/groups.yml",
+    "plugins/Multiverse-NetherPortals/links.yml",
     "plugins/GravesX/config/grave.yml",
     "datapacks/lobby-strip/pack.mcmeta",
     "datapacks/lobby-strip/README.md",
@@ -548,6 +550,294 @@ class MinecraftTownyTests(unittest.TestCase):
             for world in LOBBY_WORLDS:
                 self.assertIs(grants.get((role, send, world)), False, (role, world))
                 self.assertIs(grants.get((role, open_node, world)), True, (role, world))
+
+
+WORLDS_BOOTSTRAP = CHART / "bootstrap/worlds.txt"
+INVENTORY_GROUPS = CHART / "config/plugins/Multiverse-Inventories/groups.yml"
+MAILBOX_CONFIG = CHART / "config/plugins/MailboxGUI/config.yml"
+NETHER_PORTAL_LINKS = CHART / "config/plugins/Multiverse-NetherPortals/links.yml"
+
+BORDER_B0 = 2000
+BORDER_BMAX = 6000
+FRENCH_ALIASES = {
+    "friends": "Amis",
+    "community": "Communauté",
+    "vip": "VIP",
+    "farm_s1": "Ferme",
+}
+
+
+def world_base(world):
+    return world.removesuffix("_nether").removesuffix("_the_end")
+
+
+def world_dimension(world):
+    if world.endswith("_nether"):
+        return "nether"
+    if world.endswith("_the_end"):
+        return "end"
+    return "normal"
+
+
+def border_target(p_star, a_star):
+    """B_target = min(Bmax, ceil(B0 + 64*sqrt(P*) + 16*sqrt(A*)))."""
+    return min(
+        BORDER_BMAX,
+        math.ceil(BORDER_B0 + 64 * math.sqrt(p_star) + 16 * math.sqrt(a_star)),
+    )
+
+
+def border_new(b_current, b_target, b_manual):
+    """B_new = max(B_current, B_target, B_manual): the border never shrinks."""
+    return max(b_current, b_target, b_manual)
+
+
+def nether_radius(radius):
+    return math.ceil(radius / 8)
+
+
+class MinecraftWorldTests(unittest.TestCase):
+    def _worlds_text(self):
+        return WORLDS_BOOTSTRAP.read_text(encoding="utf-8")
+
+    def test_world_bootstrap_names_lobbies_and_farm(self):
+        text = self._worlds_text()
+        creates = {}
+        for raw in text.splitlines():
+            line = raw.strip()
+            match = re.match(
+                r"^/mv\s+create\s+(\S+)\s+(normal|nether|end)(?:\s|$)", line
+            )
+            if match:
+                creates[match.group(1)] = match.group(2)
+        self.assertEqual(set(creates), set(BETA_WORLDS))
+        for world, environment in creates.items():
+            expected = {
+                "normal": "normal",
+                "nether": "nether",
+                "end": "end",
+            }[world_dimension(world)]
+            self.assertEqual(environment, expected, world)
+
+        for world in BETA_WORLDS:
+            base = world_base(world)
+            self.assertRegex(
+                text,
+                rf"(?m)^\s*/mv\s+modify\s+{re.escape(world)}\s+set\s+respawn-world\s+{re.escape(base)}\s*$",
+                f"missing respawn-world {base} for {world}",
+            )
+        for base in BETA_BASE_WORLDS:
+            self.assertRegex(
+                text,
+                rf"(?m)^\s*/mv\s+modify\s+{re.escape(base)}\s+set\s+respawn-world\s+{re.escape(base)}\s*$",
+            )
+
+        links = []
+        for raw in text.splitlines():
+            line = raw.strip()
+            match = re.match(
+                r"^/mvnp\s+link\s+(nether|end)\s+(\S+)\s+(\S+)(?:\s+--bidirectional)?\s*$",
+                line,
+            )
+            if match:
+                links.append(match.groups())
+        self.assertEqual(len(links), len(BETA_BASE_WORLDS) * 2)
+        suffixes = {"nether": "_nether", "end": "_the_end"}
+        for link_type, source, target in links:
+            self.assertEqual(world_base(source), world_base(target))
+            self.assertEqual(world_dimension(source), "normal")
+            self.assertEqual(target, f"{source}{suffixes[link_type]}")
+            self.assertFalse(
+                world_base(source) == "farm_s1"
+                and world_base(target) in ("friends", "community", "vip")
+            )
+            if world_base(source) in ("friends", "community", "vip"):
+                self.assertNotEqual(world_base(target), "farm_s1")
+
+        # The persisted links file mirrors the bootstrap, with no cross-base link.
+        links_doc = load_yaml_file(NETHER_PORTAL_LINKS)
+        self.assertIsInstance(links_doc, dict)
+        for source, entry in links_doc.items():
+            for link_type, target in entry.items():
+                self.assertIn(link_type, ("nether", "end"))
+                self.assertEqual(world_base(source), world_base(target))
+                dimension = world_dimension(source)
+                if dimension == "normal":
+                    self.assertEqual(target, f"{source}{suffixes[link_type]}")
+                else:
+                    self.assertEqual(dimension, link_type)
+                    self.assertEqual(target, world_base(source))
+                reverse = links_doc.get(target, {}).get(link_type)
+                self.assertEqual(reverse, source)
+
+    def test_farm_inventory_group_is_separate(self):
+        groups = load_yaml_file(INVENTORY_GROUPS)["groups"]
+        self.assertIsInstance(groups, dict)
+        self.assertGreaterEqual(len(groups), 2)
+        for name, group in groups.items():
+            self.assertIsInstance(group["worlds"], list, name)
+            self.assertIsInstance(group["shares"], list, name)
+
+        lobby_group_names = [
+            name
+            for name, group in groups.items()
+            if set(group["worlds"]) & set(LOBBY_WORLDS)
+        ]
+        farm_group_names = [
+            name
+            for name, group in groups.items()
+            if set(group["worlds"]) & set(FARM_WORLDS)
+        ]
+        self.assertEqual(len(lobby_group_names), 1, lobby_group_names)
+        self.assertEqual(len(farm_group_names), 1, farm_group_names)
+        lobby_name = lobby_group_names[0]
+        farm_name = farm_group_names[0]
+        self.assertNotEqual(lobby_name, farm_name)
+
+        lobby_worlds = set(groups[lobby_name]["worlds"])
+        farm_worlds = set(groups[farm_name]["worlds"])
+        self.assertEqual(lobby_worlds, set(LOBBY_WORLDS))
+        self.assertEqual(farm_worlds, set(FARM_WORLDS))
+        self.assertNotIn("farm_s1", lobby_worlds)
+        self.assertTrue(lobby_worlds.isdisjoint(farm_worlds))
+        self.assertEqual(set(groups), {lobby_name, farm_name})
+
+        for name in (lobby_name, farm_name):
+            shares = set(groups[name]["shares"])
+            self.assertIn("inventory_contents", shares, name)
+            self.assertIn("ender_chest", shares, name)
+            self.assertTrue(
+                {"xp", "hit_points"} & shares,
+                f"{name} must share stats",
+            )
+        # Each group has its own ender chest share and the groups share no world,
+        # so no ender chest contents can cross the lobby/farm boundary.
+        self.assertIn("ender_chest", set(groups[lobby_name]["shares"]))
+        self.assertIn("ender_chest", set(groups[farm_name]["shares"]))
+        self.assertTrue(
+            set(groups[lobby_name]["worlds"]).isdisjoint(
+                set(groups[farm_name]["worlds"])
+            )
+        )
+
+    def test_mailbox_config_keeps_command_access_and_no_forced_resource_pack(self):
+        config = load_yaml_file(MAILBOX_CONFIG)
+        self.assertIs(config["mailbox"]["command-open"]["enabled"], True)
+        self.assertIs(config["package"]["player-command-send"]["enabled"], True)
+
+        open_worlds = config["mailbox"]["command-open"]["worlds"]
+        self.assertIs(open_worlds["enabled"], True)
+        self.assertEqual(set(open_worlds["whitelist"]), set(LOBBY_WORLDS))
+        self.assertTrue(set(open_worlds["whitelist"]).isdisjoint(FARM_WORLDS))
+
+        send_worlds = config["package"]["player-command-send"]["worlds"]
+        self.assertIs(send_worlds["enabled"], True)
+        self.assertEqual(set(send_worlds["whitelist"]), set(FARM_WORLDS))
+        self.assertTrue(set(send_worlds["whitelist"]).isdisjoint(LOBBY_WORLDS))
+
+        self.assertIs(config["money"]["enabled"], False)
+        cod = config["package"]["cash-on-demand"]
+        self.assertIs(cod["enabled"], False)
+        self.assertIs(cod["vault-economy-currency"], False)
+        self.assertIs(cod["item-currency"], False)
+
+        locale = config["locale"]
+        self.assertEqual(str(locale["default"]).strip().lower(), "fr")
+        self.assertEqual(
+            str(locale["command-syntax"]["default"]).strip().lower(), "fr"
+        )
+        self.assertIs(config["gui-customization"]["enabled"], False)
+
+        def walk(node, prefix=""):
+            if isinstance(node, dict):
+                for key, value in node.items():
+                    yield from walk(value, f"{prefix}.{key}" if prefix else str(key))
+            elif isinstance(node, list):
+                for index, value in enumerate(node):
+                    yield from walk(value, f"{prefix}[{index}]")
+            else:
+                yield prefix, node
+
+        for key, value in walk(config):
+            lowered = key.lower()
+            if "resource" in lowered and "pack" in lowered:
+                self.assertNotIn(value, (True, "true", "on", "yes"), key)
+            if ("force" in lowered or "require" in lowered) and "pack" in lowered:
+                self.assertNotIn(value, (True, "true", "on", "yes"), key)
+
+    def test_world_aliases_are_french(self):
+        text = self._worlds_text()
+        aliases = {}
+        for raw in text.splitlines():
+            line = raw.strip()
+            match = re.match(
+                r'^/mv\s+modify\s+(\S+)\s+set\s+alias\s+"([^"]+)"\s*$', line
+            )
+            if match:
+                aliases[match.group(1)] = match.group(2)
+        self.assertEqual(set(aliases), set(BETA_WORLDS))
+        french_bases = set(FRENCH_ALIASES.values())
+        for world, alias in aliases.items():
+            base_alias = FRENCH_ALIASES[world_base(world)]
+            self.assertIn(base_alias, alias)
+            self.assertTrue(
+                any(alias.startswith(name) for name in french_bases),
+                f"{world} alias is not French: {alias!r}",
+            )
+            self.assertNotEqual(alias, world)
+            self.assertNotIn("_", alias)
+            self.assertNotIn("_nether", alias)
+            self.assertNotIn("_the_end", alias)
+        for base, alias in FRENCH_ALIASES.items():
+            self.assertEqual(aliases[base], alias)
+            self.assertRegex(alias, r"[A-Za-zÀ-ÿ]")
+        # Commands still address the internal world IDs, never the aliases.
+        for raw in text.splitlines():
+            line = raw.strip()
+            if line.startswith(("/mv ", "/mvnp ")):
+                alias_values = set(aliases.values())
+                for alias in alias_values:
+                    self.assertNotIn(f" {alias} ", line, line)
+                    self.assertFalse(line.endswith(f" {alias}"), line)
+
+    def test_border_formula_never_shrinks_and_scales_nether(self):
+        self.assertEqual(border_new(2200, 2100, 0), 2200)
+        self.assertEqual(border_target(15, 300), 2525)
+        self.assertEqual(nether_radius(2525), 316)
+        self.assertEqual(nether_radius(2525), math.ceil(2525 / 8))
+        self.assertEqual(border_new(2000, border_target(15, 300), 0), 2525)
+        self.assertEqual(border_new(2600, border_target(15, 300), 0), 2600)
+        self.assertEqual(border_new(2000, 2100, 3000), 3000)
+        self.assertEqual(border_target(0, 0), BORDER_B0)
+        self.assertEqual(border_target(10**6, 10**6), BORDER_BMAX)
+
+        text = self._worlds_text()
+        self.assertIn("B0=2000", text.replace(" ", ""))
+        self.assertIn("Bmax=6000", text.replace(" ", ""))
+        self.assertRegex(
+            text,
+            r"B_target\s*=\s*min\(Bmax,\s*ceil\(B0\s*\+\s*64\*sqrt\(P\*\)\s*\+\s*16\*sqrt\(A\*\)\)\)",
+        )
+        self.assertRegex(
+            text, r"B_new\s*=\s*max\(B_current,\s*B_target,\s*B_manual\)"
+        )
+        self.assertRegex(text, r"ceil\(B/8\)")
+
+        sizes = {}
+        for raw in text.splitlines():
+            line = raw.strip()
+            match = re.match(
+                r"^/mv\s+worldborder\s+set\s+(\d+)\s+(\S+)\s*$", line
+            )
+            if match:
+                sizes[match.group(2)] = int(match.group(1))
+        self.assertEqual(set(sizes), set(BETA_WORLDS))
+        for world, diameter in sizes.items():
+            dimension = world_dimension(world)
+            radius = (
+                nether_radius(BORDER_B0) if dimension == "nether" else BORDER_B0
+            )
+            self.assertEqual(diameter, 2 * radius, world)
 
 
 if __name__ == "__main__":

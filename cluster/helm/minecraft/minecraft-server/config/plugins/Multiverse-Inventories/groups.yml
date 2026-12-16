@@ -1,1 +1,67 @@
-# Placeholder managed config. Task 3 owns the inventory groups.
+# Multiverse-Inventories 5.3.7 groups.
+# Share names are the plugin's canonical share IDs. Each group is isolated:
+# lobby play and farm play never share inventories, ender chests or stats, so
+# farm players cannot bring farm stock into a lobby and lobby stock never
+# follows a player into the farm.
+groups:
+  lobby:
+    worlds:
+      - friends
+      - friends_nether
+      - friends_the_end
+      - community
+      - community_nether
+      - community_the_end
+      - vip
+      - vip_nether
+      - vip_the_end
+    shares:
+      - inventory_contents
+      - armor_contents
+      - ender_chest
+      - off_hand
+      - xp
+      - total_xp
+      - lvl
+      - hit_points
+      - max_hit_points
+      - food_level
+      - saturation
+      - exhaustion
+      - remaining_air
+      - maximum_air
+      - fall_distance
+      - fire_ticks
+      - potion_effects
+      - game_statistics
+      - advancements
+      - recipes
+      - bed_spawn
+
+  farm:
+    worlds:
+      - farm_s1
+      - farm_s1_nether
+      - farm_s1_the_end
+    shares:
+      - inventory_contents
+      - armor_contents
+      - ender_chest
+      - off_hand
+      - xp
+      - total_xp
+      - lvl
+      - hit_points
+      - max_hit_points
+      - food_level
+      - saturation
+      - exhaustion
+      - remaining_air
+      - maximum_air
+      - fall_distance
+      - fire_ticks
+      - potion_effects
+      - game_statistics
+      - advancements
+      - recipes
+      - bed_spawn

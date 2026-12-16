@@ -1,1 +1,55 @@
-# Placeholder managed config. Task 3 owns the mailbox settings.
+# MailboxGUI 6.1.0 configuration for the beta server.
+# Player-facing text is French through locale `fr`; command roots register the
+# French aliases alongside the English ones. Physical mailboxes stay in lobby
+# worlds: `/mb open` is command-enabled only for lobby worlds and `/mb send
+# package` only for the farm worlds. Money mail and Cash On Delivery are off
+# (no Vault/economy on this server), and MailboxGUI sends or requires no
+# resource pack (`gui-customization` stays off; built-in icons only).
+config-version: 13
+
+gui-customization:
+  enabled: false
+
+locale:
+  default: fr
+  auto-detect-player-locale: false
+  command-syntax:
+    default: fr
+    auto-detect-player-locale: false
+
+mailbox:
+  allow-player-self-send: true
+  command-open:
+    enabled: true
+    worlds:
+      enabled: true
+      whitelist:
+        - friends
+        - friends_nether
+        - friends_the_end
+        - community
+        - community_nether
+        - community_the_end
+        - vip
+        - vip_nether
+        - vip_the_end
+
+package:
+  enabled: true
+  player-command-send:
+    enabled: true
+    worlds:
+      enabled: true
+      whitelist:
+        - farm_s1
+        - farm_s1_nether
+        - farm_s1_the_end
+  cash-on-demand:
+    enabled: false
+    vault-economy-currency: false
+    item-currency: false
+
+money:
+  enabled: false
+  player-command-send:
+    enabled: false
