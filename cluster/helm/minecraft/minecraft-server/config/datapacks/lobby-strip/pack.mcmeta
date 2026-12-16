@@ -1,1 +1,10 @@
-{"pack": {"pack_format": 0, "description": "Placeholder; Task 4 owns the lobby-strip datapack"}}
+{
+  "pack": {
+    "description": "Ashulab : retire minerais, structures et villages des mondes lobby",
+    "min_format": [
+      107,
+      1
+    ],
+    "max_format": 107
+  }
+}
