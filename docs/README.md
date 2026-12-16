@@ -4,7 +4,7 @@
 > them, and where the answer to your question already lives.
 >
 > **Use it when** you are new to the cluster, or you cannot remember which page owns a subject ·
-> **Verified** 2026-12-15, the rules' home 2026-12-01 · **Kind:** explanation
+> **Verified** 2026-12-16, the rules' home 2026-12-01 · **Kind:** explanation
 >
 > **Sources** `mkdocs.yml`, `AGENTS.md`, the pages under `docs/`
 
@@ -65,6 +65,7 @@ how a card is written.
 | Monitoring | [What watches the cluster](how-it-works/observability.md) | metrics and logs, the dashboards, where alerts go, the known holes |
 | LAN | [The LAN and its firewalls](how-it-works/lan-and-firewall.md) | the router, the two switches, the flat `/24` and what each host's firewall admits |
 | Media | [The media pipeline](how-it-works/media.md) | from finding releases to playback, the storage paths, the two book apps |
+| Minecraft | [Rejoindre le serveur](how-it-works/minecraft-onboarding.md) | version, adresse, accès whitelist, règles et mods client pour les joueurs |
 
 Two pages finish the set: [Applications](how-it-works/applications.md) is the catalogue — every
 application with its node, route and protection — and

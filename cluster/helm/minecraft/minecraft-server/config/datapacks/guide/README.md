@@ -7,7 +7,7 @@ client et n'ajoute aucun plugin Java.
   puis ouvre le menu.
 - `/trigger aide` ouvre le menu ; les boutons cliquables lancent
   `/trigger aide set <page>` pour afficher les pages French.
-- Les pages sont : `menu`, `regles`, `mondes`, `claims`, `mort`, `ressources`, `commandes`.
+- Les pages sont : `menu`, `connexion`, `regles`, `mondes`, `claims`, `mort`, `ressources`, `commandes`.
 - `bootstrap/docs-signs.txt` place les panneaux déclarés dans
   `automation/guide.yml` avec `/setblock` ; les coordonnées sont explicites car
   le point de spawn sûr dépend de la carte générée.

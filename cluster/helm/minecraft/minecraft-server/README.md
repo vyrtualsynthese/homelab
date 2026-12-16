@@ -463,7 +463,10 @@ jobs. Re-render after editing `automation/map.yml` or `automation/guide.yml`.
   the named overworld. A vanilla `/setblock` runs in the sender's Multiverse
   world, which is why this list is not sent over RCON; the chat guide itself
   (`/trigger aide` and first-join welcome) is delivered automatically by the
-  `guide` datapack in the ConfigMap.
+  `guide` datapack in the ConfigMap. The `connexion` page carries the player
+  version, address (`minecraft.ashuvidz.com`, port `25565`), whitelist request
+  path (Discord Ashulab), client-mod rule and help pointer; the player-facing
+  French onboarding page is `docs/how-it-works/minecraft-onboarding.md`.
 
 Changing `season` in `automation/map.yml` and running `render` regenerates
 every season-dependent file and command list; the `check` test keeps the

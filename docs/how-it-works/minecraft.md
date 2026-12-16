@@ -29,6 +29,10 @@ anti-cheat, anti-grief and backup are accepted is **not applied**; only `replica
 nothing answering on the chart's `IngressRouteTCP`. This page describes the rules the chart now
 configures; the beta pass is what proves them in game.
 
+Players should start with the French onboarding page,
+[Rejoindre le serveur Minecraft](minecraft-onboarding.md): it carries the version, address,
+whitelist request path (Discord Ashulab), rules summary and client-mod rule.
+
 The chart README, `cluster/helm/minecraft/minecraft-server/README.md`, carries the exact pins,
 commands and known gaps. The rest of the estate is in [Applications](applications.md), and what
 backups cover is in [Backups](backups.md).
