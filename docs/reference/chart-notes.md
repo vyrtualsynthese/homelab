@@ -562,10 +562,11 @@ writable, which the image does not set, and no pod has run to prove it. The clai
 Longhorn claim was abandoned by decision, so a first start is an empty world. Probes are a TCP connect to the game
 port, shared between readiness and liveness because there is no second endpoint to ask. The TCP route
 is preserved verbatim (`mc` entryPoint, `HostSNI(*)`); an HTTP `lan-only` middleware cannot gate a TCP
-router, so the router's port closure is the only thing keeping it off the internet. Paper's log level
-lives in `/data/config/log4j2.xml`, which the image generates and the chart does not own, so `info`
-reaches Loki until a later change takes that file. Heap, memory reservation and the Meowice JVM flags
-are unmeasured.
+router, so the router's port closure is the only thing keeping it off the internet. The chart owns
+`config/log4j2.xml`, copied to `/data/log4j2.xml` with `REGENERATE_LOG4J2=false` so the image does
+not overwrite it: the local rolling file keeps `info`, while console stdout used by Loki is at
+`warn` plus joins/leaves, commands and moderation lines. Heap, memory reservation and the Meowice JVM
+flags are unmeasured.
 ### syncthing
 
 Rebuilt on 2026-11-19 off the dead Longhorn claim. The chart now creates its own config claim,

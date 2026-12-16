@@ -463,7 +463,8 @@ The files under `config/` carry the managed Multiverse-Core primary-world
 config, the managed plugin configs (Towny, Multiverse links/groups, MailboxGUI,
 SpawnProtection, GravesX, NoCure, Donut Teams, Strings, StringsModeration,
 TownyChat and LibertyBans), the root `config/commands.yml` alias routing, the
-per-world Ore-Control lobby configs, and the two managed
+per-world Ore-Control lobby configs, the root `config/log4j2.xml` server log
+configuration (see [Server logging](#server-logging-log4j2)), and the two managed
 datapacks:
 `lobby-strip` (no dungeon feature) and `guide` (French `/trigger aide` chat
 pages). No placeholder config remains. The complete baseline rules are on
@@ -500,6 +501,52 @@ file (including `plugins/Multiverse-Core/config.yml` and
 files or plugin databases. `/data/world` is the primary save and the global
 datapack host, and its game world `world` is non-playable; never grant access
 to it or teleport a player there.
+
+## Server logging (log4j2)
+
+The chart owns `config/log4j2.xml`, copied by `config-copy` to
+`/data/log4j2.xml` (the itzg image writes and reads the file at the server root,
+not under `/data/config/`). The file is a managed copy of the template the
+`ghcr.io/itzg/minecraft-server` image generates for Paper 26.2 when
+`ENABLE_ROLLING_LOGS=true`, with the console filters added here. Two image
+variables interact with it:
+
+- `ENABLE_ROLLING_LOGS: "true"` makes the image start Paper with
+  `-Dlog4j.configurationFile=log4j2.xml`.
+- `REGENERATE_LOG4J2: "false"` stops the image's start script regenerating
+  `/data/log4j2.xml` from its own template on every start. Without it the image
+  overwrites the managed file; with it, the init container's copy is the one
+  Paper loads.
+
+The local rolling file (`logs/latest.log`, inside the pod) stays at `info` and
+keeps everything. The two console appenders — `SysOut`, which is container
+stdout and therefore what Loki receives, and `TerminalConsole` — use a
+`ThresholdFilter` at `warn`, so WARN/ERROR/FATAL lines always pass, plus a
+`RegexFilter` allowlist that keeps these INFO audit lines:
+
+- connections: `joined the game`, `left the game`, `logged in with entity id`,
+  `lost connection`;
+- player commands: `issued server command:`;
+- moderation: ban/unban, kick, mute/unmute, warn, pardon, whitelist/blacklist
+  and the French stems (`banni`, `expuls`, `muté`, `averti`, `puni`, `sanction`).
+
+Other INFO lines (startup chatter, chunk saving, ordinary chat) appear only in
+the pod-local rolling file, not in container stdout or Loki. To read the log
+during the beta boot, query Loki through Grafana's datasource proxy as in
+[`docs/observability-conventions.md`](../../../../docs/observability-conventions.md#how-to-query-the-stack):
+
+```bash
+curl -sG --cacert ~/.config/secrets/kub-local/local-ca.pem \
+  -H "Authorization: Bearer $GRAFANA_TOKEN" \
+  "https://grafana.kub.internal/api/datasources/proxy/uid/P8E80F9AEF21F6940/loki/api/v1/query" \
+  --data-urlencode 'query={namespace="minecraft"}'
+```
+
+On the beta boot, confirm `{namespace="minecraft"} |= "joined the game"` (and
+the command/moderation lines from the probe) is present while INFO startup spam
+is absent. **Pending:** the beta pod has not booted yet, so this live Loki
+evidence has not been recorded; card `/tasks/1699` carries the verification
+step and this page records its query.
 
 ## Bootstrap commands (generated, agent-run over RCON or player-run in game)
 
@@ -599,16 +646,12 @@ opens; no environment value may disable either setting.
   into `backup-node-streaming` and tested offline, but the beta evidence that
   flush succeeds, saves are back on and the database files are consistent is
   still pending on the running server (card #422).
-- **Known fact — ConfigMap size (measured 2026-12-16):** the rendered
-  `minecraft-server-config` ConfigMap holds 414 keys and 261,731 bytes of
+- **Known fact — ConfigMap size (measured 2026-12-17):** the rendered
+  `minecraft-server-config` ConfigMap holds 415 keys and 264,478 bytes of
   key+value data (max key length 96). That is
   well under Kubernetes' 1 MiB ConfigMap limit, and
   `hack/tests/test_minecraft_chart.py` enforces a 700,000-byte ceiling; split
   the tree before it crosses that ceiling.
-- Paper's log level has no environment variable: it lives in
-  `/data/config/log4j2.xml`, which the image generates on first start and the chart
-  does not own. Until a ConfigMap or an init step owns that file, Paper logs at
-  `info` and Loki receives it unfiltered. Recorded here rather than hidden.
 - The heap (`MAX_MEMORY: 6G`), the memory reservation and the Meowice JVM flags are
   **unmeasured**. The server has not run since the Longhorn failure.
 - The nineteen plugin URLs are pinned by hand. Renovate does not follow them.
@@ -736,6 +779,11 @@ runs this sequence from an admin session:
      `community`, a bounded ping flood stays bounded by Paper's packet-limiter
      without pinning CPU, and port `30575` (RCON) is not reachable from the
      internet. Record the commands and results on card #423.
+   - logging: after a join/leave, a player command and a moderation command,
+     query Loki `{namespace="minecraft"}` and confirm the join/leave, command
+     and moderation lines plus WARN/ERROR arrived while INFO startup chatter
+     did not; confirm `/data/log4j2.xml` matches the rendered ConfigMap key; record
+     the query and result on card `/tasks/1699`.
 5. **Create `backup-minecraft-rcon` and add the backup row after the claim binds and is measured.**
    First create the RCON snapshot Secret in the `backup` namespace with the same
    `password` value as `minecraft/minecraft-rcon`:
