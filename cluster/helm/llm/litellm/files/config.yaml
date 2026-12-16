@@ -7,8 +7,8 @@
 #
 # Writers go free twin -> Go -> CommandCode -> metered DeepSeek. The reader
 # lanes are paid-only (no free model reads an audit) and start on CommandCode,
-# then Go, then metered. Opus stays on the same model family: Console, then
-# CommandCode, never DeepSeek.
+# then Go, then metered. Opus is served by the OpenCode Console endpoint only:
+# neither OpenCode Go nor CommandCode includes it on this account.
 #
 # No quota job runs here: the wallets are capped by their own providers, whose
 # 429 or quota refusal moves the request to the next order. `cooldown_time: 60`
@@ -370,23 +370,17 @@ model_list:
       max_input_tokens: 1048576
       max_output_tokens: 131072
 
-  # ---- Opus: critic and fix-loop escalation, wallet change never model --
+  # ---- Opus: critic and fix-loop escalation ----------------------------
+  # Only the OpenCode Console endpoint serves Opus 5.5 on this account: the
+  # Go subscription answers 400 "Model claude-opus-5-5 isn't included in
+  # OpenCode Go" and CommandCode answers 403 MODEL_NOT_IN_PLAN. It is billed
+  # to the Console balance, so no other wallet carries a copy of it.
   - model_name: opus
     litellm_params:
       model: openai/claude-opus-5-5
       api_base: https://opencode.ai/inference/openai/v1
       api_key: os.environ/OPENCODE_GO_KEY
       order: 1
-    model_info:
-      max_input_tokens: 1000000
-      max_output_tokens: 128000
-
-  - model_name: opus
-    litellm_params:
-      model: openai/claude-opus-5-5
-      api_base: https://api.commandcode.ai/provider/v1
-      api_key: os.environ/COMMANDCODE_KEY
-      order: 2
     model_info:
       max_input_tokens: 1000000
       max_output_tokens: 128000
