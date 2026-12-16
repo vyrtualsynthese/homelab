@@ -5,7 +5,7 @@
 > pending procedure says it is pending.
 >
 > **Use it when** a routine operation needs its procedure, or you want to know whether a restore has
-> ever been rehearsed · **Verified** 2026-12-15 · **Kind:** reference
+> ever been rehearsed · **Verified** 2026-12-16 · **Kind:** reference
 >
 > **Sources** `mkdocs.yml`, the files in `docs/runbooks/`, `docs/backup/`, `docs/security/` and
 > `docs/running-it/`
@@ -37,6 +37,7 @@ puts data back, Security for identity and certificates, Running it for the rest.
 | [`traefik-release.md`](traefik-release.md) | Running it | proved 2026-11-21 (chart `20.3.1` → `25.0.3` → `27.0.2` → `42.4.1`, Traefik `2.9.4` → `3.7.19`); Application committed 2026-11-23 and synced by ArgoCD on its own since at least 2026-12-02 | the Traefik release has to move to a newer chart, its values change, it has to be inspected or rolled back, or the `traefik` Application has to be synced by hand or taken back out of ArgoCD. The chart is `cluster/helm/platform/traefik`; the live Application is automated, so a merge to `develop` is an apply — the CRDs go in before the merge. |
 | [`crowdsec.md`](crowdsec.md) | Running it | pending — proof 5 proved 2026-11-27 and re-checked 2026-12-08; proofs 8 and 9 proved 2026-12-10; proofs 1–4, 6 and 7 not run | Chatty addresses are being refused at the firewall, a legit visitor was banned, the sign-in page is hammered, or `SecurityStackBlind` fired. |
 | [`minecraft-moderation.md`](minecraft-moderation.md) | Running it | pending — the chart and rendered permissions were checked 2026-12-16; no moderator has run it on the beta (`replicaCount: 0`) | a Minecraft report needs evidence preserved in Prism/Loki, a mute, ban, warn, kick or rollback has to be applied, or a punished player appeals and the outcome has to be recorded. |
+| [`minecraft-exposure.md`](minecraft-exposure.md) | Running it | pending — the router table, cluster objects and chart checks were verified 2026-12-16; the outside ping, join, flood and RCON checks wait for the beta boot (`replicaCount: 0`) | the Minecraft beta front door has to be checked or recorded, or a status ping, unlisted join refusal, whitelisted join, ping flood or RCON exposure has to be proved from outside the house network. |
 | [`k3s-upgrade.md`](k3s-upgrade.md) | Running it | proved 2026-11-21/22 and 2026-11-24, four nodes to `v1.36.6+k3s1` across five minors | K3s has to move to a new minor version, or one node is stuck on an older one. Includes the per-node timings, the ingress blip on `streaming`, and why the plan is pinned to one hostname at a time. |
 | [`ubuntu-upgrade.md`](ubuntu-upgrade.md) | Running it | pending — no cluster node has taken the path | a cluster node has to move to the next Ubuntu LTS: two hops in place, one node at a time, with the boot partition, the GPU module and the disk union checked at each hop. |
 | [`switch-change.md`](switch-change.md) | Running it | proved 2026-11-26 on `crs326` and `crs309`: a dry run, an arm-only rehearsal, a full apply, and a full run whose own timer disabled SSH and put it back (exit 3, `run-count=1`) | a switch's configuration has to change with a way back: one `.rsc` file, an undo armed on the device before the change, and a one-shot timer that puts the old configuration back if the change takes the switch away. |

@@ -6,9 +6,11 @@ nameOverride: ""
 # -- Override the generated release name.
 fullnameOverride: ""
 
-# The server is deliberately off until the security work in the programme lands:
-# a public game port with no anti-cheat, no anti-grief plugin and no backup has no
-# business answering the internet. Set this to 1 when that work is done.
+# The server is deliberately off until the beta gate passes: the router already
+# forwards 25565/TCP as the direct beta front door for whitelisted friends/VIPs
+# (card #423), and only replicaCount keeps the game port dark. Set this to 1
+# only after the beta verification matrix and anti-cheat, anti-grief, access
+# and backup acceptance.
 replicaCount: 0
 
 # -- Recreate is required: the world claim is ReadWriteOnce and must not attach to
@@ -161,6 +163,11 @@ env:
   # `ONLINE_MODE` above keeps Mojang authentication on.
   ENABLE_WHITELIST: "TRUE"
   ENFORCE_WHITELIST: "TRUE"
+  # -- The GameSpy query protocol is off in server.properties (`enable-query`).
+  # It is an unauthenticated UDP path beside the game port; the itzg image's
+  # documented `ENABLE_QUERY` mapping keeps it false even if a future image
+  # default changes (card #423).
+  ENABLE_QUERY: "FALSE"
   # -- Every plugin release verified for Paper 26.2 and pinned to an exact URL
   # so a first boot does not silently install a newer major. Renovate does not
   # see these. One line on purpose: the image splits on commas, and a folded
@@ -226,9 +233,10 @@ storage:
 
 ingress:
   # -- The TCP route is kept exactly as the live object has it: Traefik's `mc`
-  # entryPoint, HostSNI(*), pointing at this chart's Service. It does NOT make the
-  # game safe to publish; the security work decides whether the entryPoint stays
-  # reachable from the internet.
+  # entryPoint, HostSNI(*), pointing at this chart's Service. It is the direct
+  # beta front door (no Velocity proxy or tunnel); online mode, the enforced
+  # whitelist and the Paper controls are the gate because TCP routes take no
+  # HTTP middleware. RCON is never routed here.
   enabled: true
   # -- The Traefik entryPoint is defined in cluster/helm/platform/traefik/values.yaml.
   entryPoint: mc

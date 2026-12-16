@@ -20,16 +20,18 @@
 > `cluster/helm/minecraft/minecraft-server/config/commands.yml`,
 > `cluster/helm/minecraft/minecraft-server/config/plugins/GravesX/config/grave.yml`,
 > `cluster/helm/minecraft/minecraft-server/automation/map.yml`,
-> `cluster/helm/minecraft/minecraft-server/automation/guide.yml`
+> `cluster/helm/minecraft/minecraft-server/automation/guide.yml`,
+> `cluster/helm/platform/network-policy/values/minecraft.yaml`,
+> `docs/runbooks/minecraft-exposure.md`
 
 Players arrive on a single Paper server and pick a world through Multiverse, the plugin (a
 server-side program added to the Java server) that gives each map its own name, access and respawn
 point. The server is **not running yet**: the chart still renders `replicaCount: 0`, and the beta
-verification matrix and card #423 gate have not passed. The house router forwards `25565/TCP` to
-`192.168.1.46` today (measured 2026-12-10), and card #423's rule that the port stays closed until
-anti-cheat, anti-grief and backup are accepted is **not applied**; only `replicaCount: 0` keeps
-nothing answering on the chart's `IngressRouteTCP`. This page describes the rules the chart now
-configures; the beta pass is what proves them in game.
+verification matrix and card #423 gate have not passed. The operator chose the direct router
+forward `25565/TCP` → `192.168.1.46` as the beta front door for whitelisted friends and VIPs (card
+#423, 2026-12-16), with no Velocity proxy or tunnel; only `replicaCount: 0` keeps nothing
+answering on the chart's `IngressRouteTCP`. This page describes the rules the chart now configures;
+the beta pass is what proves them in game.
 
 Players should start with the French onboarding page,
 [Rejoindre le serveur Minecraft](minecraft-onboarding.md): it carries the version, address,
@@ -90,6 +92,37 @@ The beta map may be reset freely once the rules are exercised. A reset starts a 
 (`farm_s2`, `farm_s3`, …) with a fresh Multiverse-Inventories group and fresh Towny claims, so every
 player starts with an empty farm inventory and no old claims. A new world is a new map with the base
 border again; it is not a shrink of an existing map's border.
+
+## Beta exposure: the direct front door
+
+The beta is exposed to the internet through the **direct** router forward: `25565/TCP` reaches
+`192.168.1.46` (`streaming`), Traefik accepts it on its `mc` entry point, and the chart's
+`IngressRouteTCP` (`HostSNI(*)`) hands it to the single Paper server. There is no Velocity proxy,
+tunnel or extra container. Because a TCP route cannot carry an HTTP middleware, the application
+is the gate: `ONLINE_MODE: "TRUE"` (the account check with Mojang's session servers),
+`ENABLE_WHITELIST: "TRUE"` and `ENFORCE_WHITELIST: "TRUE"`, query off with
+`ENABLE_QUERY: "FALSE"` (`enable-query=false`), and Paper's `packet-limiter` (a per-connection
+packet-rate limit, configured by card #418) against a ping flood. Open public access is a later,
+explicit operator change, never a default.
+
+The rest of the boundary is recorded beside that door:
+
+- The Livebox table holds one enabled `minecraft` rule (`25565/TCP` → `192.168.1.46`), no DMZ
+  host and no rule for RCON's `30575` or `25575` (measured 2026-12-16).
+- The `allow-minecraft-server` NetworkPolicy admits only Traefik on `25565`, Prometheus on `8080`
+  and the backup stream on `25575`; RCON is a LAN-only NodePort (`30575`), never behind Traefik
+  and never forwarded by the router.
+- CrowdSec's firewall bouncer on `streaming` drops a banned address on every forwarded port,
+  including `25565`, but it does read only HTTP; it does not inspect Minecraft connections, so
+  its contribution is the shared blocklist while online mode, the whitelist and the Paper
+  protections guard the game itself ([CrowdSec runbook](../runbooks/crowdsec.md#what-the-agent-does-not-see-the-non-http-ports)).
+- There is no layer-3 flood scrubbing; a volume flood is the provider's answer, and the bounded
+  ping flood test proves Paper's limiter keeps a burst from pinning CPU.
+
+The exact outside verification (status ping, unlisted refusal, whitelisted join, ping flood and
+RCON refusal) and the commands are in
+[the exposure runbook](../runbooks/minecraft-exposure.md). Its live checks are **pending** the
+beta boot; the router table, cluster objects and chart checks were recorded on 2026-12-16.
 
 ## Land: towns, claims and leaving
 
@@ -386,6 +419,6 @@ at the router and never add a Traefik route for it.
   boot.
 - The `minecraft-server-data` backup row is pending first boot as described under [Backups](#backups).
   The RCON `save-off`/`save-all flush`/`save-on` guard is implemented and covered by offline tests,
-  but the beta evidence that it works against the running server is pending. The router already
-  forwards `25565/TCP` today; card #423's closure rule is not applied, and only `replicaCount: 0`
-  keeps nothing answering.
+  but the beta evidence that it works against the running server is pending. The router forwards
+  `25565/TCP` as the chosen direct beta front door; only `replicaCount: 0` keeps nothing answering,
+  and the outside ping, join, flood and RCON checks are pending the beta boot.

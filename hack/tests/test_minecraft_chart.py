@@ -445,6 +445,31 @@ class MinecraftChartTests(unittest.TestCase):
         for forbidden in ("DISABLE_WHITELIST", "OFFLINE_MODE", "PUBLIC"):
             self.assertNotIn(forbidden, env)
 
+    def test_beta_exposure_query_is_off_and_no_proxy_is_installed(self):
+        env = env_map()
+        # The itzg image maps ENABLE_QUERY to server.properties enable-query.
+        self.assertEqual(env.get("ENABLE_QUERY"), "FALSE")
+        self.assertNotIn("velocity", env["PLUGINS"].lower())
+        self.assertNotIn("velocity", json.dumps(render()).lower())
+
+        # The direct front door is one TCP route on Traefik's `mc` entry point,
+        # with no HTTP route and no RCON port behind it.
+        routes = [
+            d
+            for d in render()
+            if d["kind"] in ("Ingress", "IngressRoute", "IngressRouteTCP", "IngressRouteUDP")
+        ]
+        self.assertEqual(len(routes), 1, "the chart must render exactly one TCP route")
+        route = routes[0]
+        self.assertEqual(route["kind"], "IngressRouteTCP")
+        self.assertEqual(route["apiVersion"], "traefik.io/v1alpha1")
+        self.assertEqual(route["spec"]["entryPoints"], ["mc"])
+        self.assertEqual(route["spec"]["routes"][0]["match"], "HostSNI(`*`)")
+        self.assertEqual(
+            route["spec"]["routes"][0]["services"],
+            [{"name": RELEASE, "port": "mc"}],
+        )
+
 
 TOWNY_CONFIG = CHART / "config/plugins/Towny/settings/config.yml"
 TOWNY_PERMS = CHART / "config/plugins/Towny/settings/townyperms.yml"
@@ -2352,12 +2377,49 @@ class MinecraftDocsTests(unittest.TestCase):
             r"(?s)`?minecraft-server-data`? row.{0,400}after first boot.{0,200}claim binds",
             "README must place the backup row after first boot, once the claim binds",
         )
-        self.assertRegex(
-            lower,
-            r"router forwards `?25565/tcp`? today",
-            "README must record the measured fact that 25565 is forwarded",
-        )
-        self.assertIn("rule is not applied", lower)
+        self.assertIn("router\nforwards `25565/tcp`".replace("\n", " "), lower)
+        self.assertIn("direct beta front door", lower)
+        self.assertIn("no velocity", lower)
+        self.assertIn("minecraft-exposure.md", readme)
+
+    def test_exposure_runbook_records_direct_front_door_controls_and_checks(self):
+        runbook = ROOT / "docs/runbooks/minecraft-exposure.md"
+        self.assertTrue(runbook.is_file(), "exposure runbook is missing")
+        nav = (ROOT / "mkdocs.yml").read_text(encoding="utf-8")
+        self.assertIn("runbooks/minecraft-exposure.md", nav)
+        shelf = (ROOT / "docs/runbooks/README.md").read_text(encoding="utf-8")
+        self.assertIn("minecraft-exposure.md", shelf)
+
+        text = runbook.read_text(encoding="utf-8")
+        for fact in (
+            "25565/TCP",
+            "192.168.1.46",
+            "Firewall/getPortForwarding",
+            "Firewall/getDMZ",
+            "ONLINE_MODE",
+            "ENABLE_WHITELIST",
+            "ENFORCE_WHITELIST",
+            "ENABLE_QUERY",
+            "enable-query",
+            "packet-limiter",
+            "Velocity",
+            "30575",
+            "25575",
+            "minecraft.ashuvidz.com",
+            "26.2",
+            "flood",
+            "pending",
+        ):
+            self.assertIn(fact.replace("query-enable", "enable-query"), text)
+        for path in (CHART_README, MINECRAFT_DOCS_PAGE):
+            page = path.read_text(encoding="utf-8")
+            self.assertIn("minecraft-exposure.md", page)
+            lower = page.lower()
+            self.assertIn("direct", lower)
+            self.assertIn("no velocity", lower)
+            self.assertIn("packet-limiter", lower)
+            self.assertNotIn("closure rule is not applied", lower)
+            self.assertNotIn("rule is not applied", lower)
 
 
 MODERATION_CONFIG = CHART / "config/plugins/LibertyBans/config.yml"

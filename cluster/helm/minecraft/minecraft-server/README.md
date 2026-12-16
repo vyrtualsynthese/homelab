@@ -10,13 +10,19 @@ The contract this chart is held to is [`docs/charts/README.md`](../../../../docs
 ## State: the server is intentionally off
 
 `replicaCount: 0`, and it stays `0` until the beta gate passes: the beta
-verification matrix and card #423 must be accepted first. Card #423 holds the
-rule that port `25565` stays closed at the router until anti-cheat, anti-grief
-and backup are accepted, but that rule is not applied: the router forwards
-`25565/TCP` today (measured 2026-12-10, see below), and only `replicaCount: 0`
-keeps nothing answering. The baseline plugin/config stack described below is in
-place, but none of it has run on the cluster yet; set `replicaCount: 1` only
-after the gate, not before.
+verification matrix and card #423 must be accepted first. The operator decided
+on 2026-12-16 (card #423) that the beta's front door is the direct router
+forward `25565/TCP` → `192.168.1.46` (measured 2026-12-10 and again 2026-12-16
+through the Livebox `Firewall/getPortForwarding` table, which holds no `30575` or
+`25575` forward and no DMZ host): whitelisted friends and VIPs only, with
+`ONLINE_MODE: "TRUE"`, both whitelist settings enforced, query off and no
+Velocity proxy or tunnel. With
+`replicaCount: 0` nothing answers on the forwarded port; the baseline
+plugin/config stack described below is in place, but none of it has run on the
+cluster yet. Set `replicaCount: 1` only after the gate, not before. The
+front-door controls, the firewall boundary and the outside verification
+procedure are in
+[the exposure runbook](../../../../docs/runbooks/minecraft-exposure.md).
 
 While it is off, ArgoCD reports the Application as **Progressing**, not
 `Healthy`: the claim is `WaitForFirstConsumer`, so `minecraft-server-data` stays
@@ -37,12 +43,17 @@ row and removes the table entry.
 
 The `IngressRouteTCP` is kept exactly as the live object has it — Traefik's `mc`
 entryPoint, `HostSNI(*)`, this chart's Service, and no middleware. The house router
-forwards `25565/TCP` to `192.168.1.46` today (measured 2026-12-10), so the port is
-reachable from the internet; with `replicaCount: 0` nothing answers on it. An HTTP
-`lan-only` middleware does not apply to a TCP router, so the route's presence is not
-a gate, and nothing else gates the port: card #423 holds the rule that `25565`
-stays closed at the router until anti-cheat, anti-grief and backup are accepted,
-and that rule is not applied.
+forwards `25565/TCP` to `192.168.1.46` as the chosen direct beta front door
+(measured 2026-12-16), so the port answers the internet once a replica runs; with
+`replicaCount: 0` nothing answers on it. An HTTP `lan-only` middleware does not
+apply to a TCP router, so the route's presence is not a gate: the application is
+the gate (`ONLINE_MODE: "TRUE"`, `ENABLE_WHITELIST: "TRUE"`,
+`ENFORCE_WHITELIST: "TRUE"`, query off), supported by Paper's `packet-limiter`
+(card #418), the `minecraft` NetworkPolicy and the CrowdSec firewall bouncer on
+`streaming`, which drops banned addresses on forwarded ports but does not inspect
+Minecraft traffic. RCON is a LAN-only NodePort (`30575`), never forwarded by the
+router and never behind Traefik. There is no proxy or tunnel (no Velocity). See
+[the exposure runbook](../../../../docs/runbooks/minecraft-exposure.md).
 
 ## What it renders
 
@@ -569,9 +580,10 @@ opens; no environment value may disable either setting.
 ## Known debt
 
 - The beta gate is still open: `replicaCount: 0` until the verification matrix
-  and card #423 pass. The router forwards `25565/TCP` today because card #423's
-  closure rule is not applied; only `replicaCount: 0` keeps nothing answering.
-  The configured rules below have not run in game yet.
+  and card #423 pass. The router forwards `25565/TCP` as the direct beta front
+  door; only `replicaCount: 0` keeps nothing answering, and the outside checks
+  (status ping, unlisted refusal, whitelisted join, ping flood) are still
+  pending the beta boot. The configured rules below have not run in game yet.
 - The `minecraft-server-data` backup row is not in
   `cluster/helm/backup/values.yaml` yet: it is added after first boot when the
   claim binds (Task 7 Step 5), with the measured size and actual plugin SQLite
@@ -710,7 +722,14 @@ runs this sequence from an admin session:
      moderator as operator; confirm regular roles are refused and no IP/silent
      form works; record the run date and result in
      [`docs/runbooks/minecraft-moderation.md`](../../../../docs/runbooks/minecraft-moderation.md) and
-     change its status from pending to proved.
+     change its status from pending to proved;
+   - exposure: follow
+     [`docs/runbooks/minecraft-exposure.md`](../../../../docs/runbooks/minecraft-exposure.md)
+     from outside the LAN — a status ping returns version `26.2`, an unlisted
+     account is refused, a whitelisted friend/VIP joins and lands in
+     `community`, a bounded ping flood stays bounded by Paper's packet-limiter
+     without pinning CPU, and port `30575` (RCON) is not reachable from the
+     internet. Record the commands and results on card #423.
 5. **Create `backup-minecraft-rcon` and add the backup row after the claim binds and is measured.**
    First create the RCON snapshot Secret in the `backup` namespace with the same
    `password` value as `minecraft/minecraft-rcon`:
@@ -728,11 +747,10 @@ runs this sequence from an admin session:
    the PVC is `Pending`, and never use `kind: files` for live SQLite databases
    unless consistency is documented.
 6. **Reset and open the gate.** Reset the disposable beta map, then set the
-   final `replicaCount: 1` and open the router port per card #423 only after
-   anti-cheat, anti-grief and backup acceptance. The measured fact stays:
-   the router forwards `25565/TCP` today (2026-12-10); card #423's rule that
-   it stays closed until acceptance is **not applied**, and only
-   `replicaCount: 0` keeps nothing answering until the gate passes.
+   final `replicaCount: 1` only after anti-cheat, anti-grief, access, exposure
+   and backup acceptance. The router forward stays the direct `25565/TCP` →
+   `192.168.1.46` beta door recorded by card #423; no router change is needed,
+   and only `replicaCount: 0` keeps nothing answering until the gate passes.
 
 ## First start, in order
 
@@ -740,7 +758,9 @@ This is the permanent first start, after the checklist above has passed; the
 temporary beta boot in step 1 of the checklist uses the same sequence.
 
 1. Only after the beta verification matrix and the card #423 gate (anti-cheat,
-   anti-grief, backup and access work) are accepted.
+   anti-grief, backup, access and exposure work) are accepted. The router
+   already forwards `25565/TCP` as the direct beta door; keep the RCON NodePort
+   `30575` out of every router rule and Traefik route.
 2. Create the `minecraft-rcon` Secret (key `password`) and set `replicaCount: 1`
    in `values.yaml`.
 3. The claim `minecraft-server-data` binds on the first pod that uses it
