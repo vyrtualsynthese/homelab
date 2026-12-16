@@ -8,13 +8,17 @@
 # `public-mailbox.mailboxes.enabled`, public mailboxes by
 # `mailboxgui.player.postoffice.pobox`, and Post Office NPCs by
 # `mailboxgui.player.postoffice.npc` (denied in bootstrap/luckperms.txt). The
-# starter mailbox kit is disabled. MailboxGUI 6.1.0 has no world whitelist for
-# player-registered physical mailboxes: `/mb register` and physical right-click
-# open check only `mailboxgui.player.use`/ownership, not the world. That shared
-# node is required by the permitted farm `/mb send package` command, so the
-# safe configuration disables all public/kit access points and keeps the
-# one-way rule on `/mb open` and `/mb send package`; the beta check in Task 7
-# must confirm no player-registered mailbox exists in the farm worlds.
+# starter mailbox kit is disabled. MailboxGUI 6.1.0 has no world whitelist or
+# granular permission for player-registered physical mailboxes: `/mb register`
+# checks only `mailboxgui.player.use` (shared with farm `/mb send package`) and
+# right-click open checks only ownership/registration. The farm worlds are
+# therefore enforced by WorldGuard's global `blocked-cmds` flag in
+# `bootstrap/worlds.txt`, which blocks `/mb register` and every MailboxGUI
+# alias/admin-register form in `farm_s1`, `farm_s1_nether` and
+# `farm_s1_the_end`; lobby worlds stay unrestricted, so physical mailboxes
+# remain lobby-only while `/mb send package` works in farm and `/mb open` works
+# in lobby. The beta check in Task 7 confirms `/rg flags -w farm_s1 __global__`
+# and that `/mb register` fails in farm worlds.
 #
 # Money mail and Cash On Delivery are off (no Vault/economy on this server),
 # and MailboxGUI sends or requires no resource pack (`gui-customization` stays

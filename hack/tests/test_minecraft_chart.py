@@ -68,6 +68,14 @@ PINNED_PLUGINS = {
         "1.2.1",
         "https://cdn.modrinth.com/data/t8uQzGuv/versions/XXQYfh32/NoCure-1.2.1.jar",
     ),
+    "WorldEdit": (
+        "7.4.6",
+        "https://cdn.modrinth.com/data/1u6JkXh5/versions/YFnqiUlL/worldedit-bukkit-7.4.6.jar",
+    ),
+    "WorldGuard": (
+        "7.0.19",
+        "https://cdn.modrinth.com/data/DKY9btbd/versions/TtfwTyi6/worldguard-bukkit-7.0.19.jar",
+    ),
 }
 
 # Managed paths under the chart's config/ tree that this task must deliver. A
@@ -265,8 +273,10 @@ class MinecraftChartTests(unittest.TestCase):
         # `motd` is mapped from the MOTD environment variable.
         motd = env.get("MOTD")
         self.assertIsNotNone(motd, "MOTD env is missing")
-        cleaned = re.sub(r"&[0-9a-fk-or]", "", motd)
-        cleaned = re.sub(r"§[0-9a-fk-or]", "", cleaned).strip()
+        # server.properties expects § section codes, not '&' codes.
+        self.assertIn("§", motd, f"MOTD must use § color codes: {motd!r}")
+        self.assertNotRegex(motd, r"&[0-9a-fk-or]", "MOTD must not use '&' codes")
+        cleaned = re.sub(r"§[0-9a-fk-or]", "", motd).strip()
         self.assertGreater(len(cleaned), 0)
         self.assertNotEqual(cleaned.lower(), "a minecraft server")
         self.assertNotIn("a minecraft server", cleaned.lower())
@@ -829,6 +839,106 @@ class MinecraftWorldTests(unittest.TestCase):
                     False,
                     f"{role} must not open a public mailbox access point: {node}",
                 )
+
+    def test_farm_physical_mailbox_registration_blocked(self):
+        # MailboxGUI 6.1.0 has no world-aware physical mailbox registration
+        # (MailCommand.handlePlayerRegister only checks
+        # mailboxgui.player.use), so WorldGuard's blocked-cmds global flag on
+        # the farm worlds is the enforcement. CommandFilter normalizes
+        # whitespace and strips command namespaces.
+        env = env_map()
+        plugins = [url.strip() for url in env["PLUGINS"].split(",") if url.strip()]
+        for expected in (
+            "https://cdn.modrinth.com/data/1u6JkXh5/versions/YFnqiUlL/worldedit-bukkit-7.4.6.jar",
+            "https://cdn.modrinth.com/data/DKY9btbd/versions/TtfwTyi6/worldguard-bukkit-7.0.19.jar",
+        ):
+            self.assertIn(expected, plugins)
+        for url in plugins:
+            self.assertNotIn("latest", url.lower(), url)
+
+        text = WORLDS_BOOTSTRAP.read_text(encoding="utf-8")
+        blocked = {}
+        for raw in text.splitlines():
+            line = raw.strip()
+            match = re.match(
+                r"^/rg\s+flag\s+-w\s+(\S+)\s+__global__\s+blocked-cmds\s+(.+)$",
+                line,
+            )
+            if match:
+                world, value = match.groups()
+                blocked.setdefault(world, set()).update(
+                    part.strip().lower() for part in value.split(",") if part.strip()
+                )
+        self.assertEqual(set(blocked), set(FARM_WORLDS))
+        for world in FARM_WORLDS:
+            self.assertTrue(
+                {"/mb register", "/mailbox register", "/mba register",
+                 "/mailboxgui register"} <= blocked[world],
+                f"{world} missing register aliases: {blocked[world]}",
+            )
+            self.assertTrue(
+                any(entry.endswith(" admin register") for entry in blocked[world]),
+                f"{world} missing admin register block",
+            )
+            self.assertNotIn("/mb open", blocked[world])
+            self.assertNotIn("/mb send package", blocked[world])
+
+        # Mimic WorldGuard 7.0.19 CommandFilter.apply().
+        import re as _re
+
+        def wg_allows(command, denied_entries):
+            command = command.lower()
+            command = _re.sub(r"^/([^ :]*:)?", "/", command)
+            used = command.split()
+            for denied in denied_entries:
+                parts = denied.lower().split()
+                for index, part in enumerate(parts):
+                    if index >= len(used) or used[index] != part:
+                        break
+                    if index + 1 == len(parts):
+                        return False
+            return True
+
+        farm_denied = blocked["farm_s1"]
+        for attempt in (
+            "/mb register",
+            "/mb   register",
+            "/mailboxgui:mb register",
+            "/minecraft:mb admin register",
+            "/mba register",
+            "/mailboxgui register",
+            "/mb admin register",
+        ):
+            self.assertFalse(
+                wg_allows(attempt, farm_denied),
+                f"farm bypass not blocked: {attempt}",
+            )
+        for allowed in (
+            "/mb open",
+            "/mb send package",
+            "/mailbox send package",
+            "/mailboxgui:mb send package",
+        ):
+            self.assertTrue(
+                wg_allows(allowed, farm_denied),
+                f"allowed farm command blocked: {allowed}",
+            )
+        # Lobby worlds have no blocked-cmds line so lobby physical mailboxes
+        # and /mb open still work there.
+        for world in LOBBY_WORLDS:
+            self.assertNotIn(world, blocked)
+
+        config = load_yaml_file(MAILBOX_CONFIG)
+        self.assertIs(config["mailbox"]["command-open"]["enabled"], True)
+        self.assertEqual(
+            set(config["mailbox"]["command-open"]["worlds"]["whitelist"]),
+            set(LOBBY_WORLDS),
+        )
+        self.assertIs(config["package"]["player-command-send"]["enabled"], True)
+        self.assertEqual(
+            set(config["package"]["player-command-send"]["worlds"]["whitelist"]),
+            set(FARM_WORLDS),
+        )
 
     def test_world_aliases_are_french(self):
         text = self._worlds_text()
