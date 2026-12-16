@@ -39,9 +39,12 @@ does not end in a hard stop.
 from __future__ import annotations
 
 import calendar
+import errno
 import json
 import os
 import sys
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import date, datetime, timezone
@@ -51,6 +54,11 @@ GATEWAY = os.environ.get("LITELLM_GATEWAY", "http://litellm.litellm.svc.cluster.
 DEEPSEEK_BALANCE = "https://api.deepseek.com/user/balance"
 PARIS = ZoneInfo("Europe/Paris")
 STATE_KEY = "pace_state"
+# A newly created CronJob pod can race the NetworkPolicy rule that admits it
+# to the gateway. A refused connect happens before any request is sent, so it
+# is safe to retry for a few seconds before failing open.
+CONNECT_ATTEMPTS = 6
+CONNECT_RETRY_SECONDS = 2.0
 
 POOL = 100.0
 MARGIN = 2.0
@@ -378,21 +386,30 @@ class Gateway:
         self.timeout = timeout
 
     def _call(self, method: str, path: str, payload: dict | None = None):
-        request = urllib.request.Request(
-            f"{self.base_url}{path}",
-            data=None if payload is None else json.dumps(payload).encode(),
-            headers={
-                "Authorization": f"Bearer {self.master_key}",
-                "Content-Type": "application/json",
-            },
-            method=method,
-        )
-        try:
-            with urllib.request.urlopen(request, timeout=self.timeout) as answer:
-                return json.loads(answer.read() or b"null")
-        except urllib.error.HTTPError as err:
-            body = err.read().decode(errors="replace")[:400]
-            raise RuntimeError(f"{method} {path} -> {err.code}: {body}") from err
+        for attempt in range(CONNECT_ATTEMPTS):
+            request = urllib.request.Request(
+                f"{self.base_url}{path}",
+                data=None if payload is None else json.dumps(payload).encode(),
+                headers={
+                    "Authorization": f"Bearer {self.master_key}",
+                    "Content-Type": "application/json",
+                },
+                method=method,
+            )
+            try:
+                with urllib.request.urlopen(request, timeout=self.timeout) as answer:
+                    return json.loads(answer.read() or b"null")
+            except urllib.error.HTTPError as err:
+                body = err.read().decode(errors="replace")[:400]
+                raise RuntimeError(f"{method} {path} -> {err.code}: {body}") from err
+            except urllib.error.URLError as err:
+                reason = getattr(err, "reason", None)
+                refused = isinstance(reason, ConnectionRefusedError) or (
+                    getattr(reason, "errno", None) == errno.ECONNREFUSED
+                )
+                if not refused or attempt + 1 >= CONNECT_ATTEMPTS:
+                    raise
+                time.sleep(CONNECT_RETRY_SECONDS)
 
     def model_names(self) -> list[str]:
         body = self._call("GET", "/model/info")
