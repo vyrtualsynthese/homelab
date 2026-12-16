@@ -86,6 +86,16 @@ class PaceCronJobTests(unittest.TestCase):
         image = pod["containers"][0]["image"]
         self.assertIn("@sha256:", image)
 
+    def test_service_selects_only_the_gateway_pod(self):
+        service = next(d for d in self.docs if d["kind"] == "Service")
+        selector = service["spec"]["selector"]
+        self.assertEqual(selector.get("app.kubernetes.io/component"), "gateway")
+        pace_labels = self.cronjob["spec"]["jobTemplate"]["spec"]["template"]["metadata"]["labels"]
+        self.assertFalse(
+            all(pace_labels.get(k) == v for k, v in selector.items()),
+            "the Service selector must not match the pacing CronJob pods",
+        )
+
 
 class PaceNetworkPolicyTests(unittest.TestCase):
     @classmethod
