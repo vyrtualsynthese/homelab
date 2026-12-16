@@ -368,8 +368,11 @@ opens one Discord case thread, keeps screenshots, the server log from Loki and t
 there, and applies the least punishment that stops the behaviour; block damage is previewed in
 Prism before a rollback. A punished player appeals in `#appels-minecraft`, where a second staff
 member decides and records the outcome in the same thread; `/history` holds the LibertyBans
-record. The full procedure, retention (30 days in Loki and at least 30 days in Prism per card
-#419), the Discord handoff text and the beta probes are in
+record. Prism 4.5 logs block and container changes across all twelve playable worlds and keeps its
+SQLite database at `/data/plugins/prism/prism.db`; retention is 30 days in both Loki and Prism
+(the daily `before:30d` purge in `config/plugins/prism/prism.conf`). A rollback rehearsal on a
+disposable Paper 26.2 copy is recorded in the chart README and on card #419. The full procedure,
+the Discord handoff text and the beta probes are in
 [the moderation runbook](../runbooks/minecraft-moderation.md).
 
 StringsModeration's cooldown, URL whitelist and banned-word filters cover only Strings channels;

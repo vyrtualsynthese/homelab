@@ -90,10 +90,14 @@ not optional: a rollback changes real blocks and preview is the check before it.
   reports and `#appels-minecraft` for appeals. These are operator-owned channels, not files in this
   repository; create them before opening the beta and put the handoff message below in the
   Minecraft rules channel.
-- Prism's retention is owned by card #419. This procedure assumes at least 30 days, matching
-  Loki's `retention_period: 720h` (`cluster/helm/monitoring/loki/values.yaml`); if card #419 picks
-  a shorter window, preserve a lookup/rollback screenshot in the case thread before the evidence
-  ages out. Until #419 lands, Prism keeps its own default and may not hold 30 days.
+- Prism's retention is configured to 30 days (card #419) in
+  `config/plugins/prism/prism.conf`: `prism purge start before:30d --nodefaults` runs daily at
+  03:00, matching Loki's `retention_period: 720h`
+  (`cluster/helm/monitoring/loki/values.yaml`) and the appeal window. Its SQLite database lives at
+  `/data/plugins/prism/prism.db` on the `minecraft-server-data` claim. Confirm that path and the
+  purge schedule on the first live beta boot; a rehearsal on a disposable Paper 26.2 copy rolled
+  back a ten-minute window of two-account block changes and is recorded on card #419 and in the
+  chart README.
 
 ## Step 1 — Receive the report and open a case thread
 

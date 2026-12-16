@@ -1,6 +1,12 @@
 # Towny 0.103.3.1 settings for the beta server.
 # Keys use Towny's nested layout; TownySettings fills omitted keys from its
 # own defaults, so only the policy decisions are pinned here.
+# The version block is required: a config without it is treated as 0.97.5.10
+# and the automatic migration chain ends in a StackOverflowError on Paper 26.2,
+# leaving Towny disabled. Pinning both keys to the plugin version skips it.
+version:
+  version: "0.103.3.1"
+  last_run_version: "0.103.3.1"
 
 language:
   language: fr-FR.yml

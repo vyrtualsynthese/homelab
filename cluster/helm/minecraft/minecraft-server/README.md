@@ -83,6 +83,7 @@ no floating tag) and was checked against Paper 26.2 on 2026-12-16:
 | Multiverse-Inventories | 5.3.7 | separate lobby/farm inventories | [GitHub](https://github.com/Multiverse/Multiverse-Inventories/releases/download/5.3.7/multiverse-inventories-5.3.7.jar) | `6e0c19a4bca45f8da1a231a3df0b8a9154708ea55d6fc0d8f4a2e3053b4d5a9f` |
 | LuckPerms | 5.5.96 | groups and world contexts | [LuckPerms](https://download.luckperms.net/1683/bukkit/loader/LuckPerms-Bukkit-5.5.96.jar) | `7434ccd9e69dd8443f6c8ff1411f54c869058ec6d049cfcec856589c57f6e0cc` |
 | Towny | 0.103.3.1 | claims, plots, tiers, slow revert | [GitHub](https://github.com/TownyAdvanced/Towny/releases/download/0.103.3.1/towny-0.103.3.1.jar) | `cf0832394162ff62e1f4d7b1d42950753866cb65e3848d8e1ec98dfc1eedab0c` |
+| NBT API | 2.16.2 | Prism 4.5 dependency (Prism refuses to load without it) | [Modrinth](https://cdn.modrinth.com/data/nfGCP9fk/versions/YbFHnngu/item-nbt-api-plugin-2.16.2.jar) | `5808e514107bc6c0b62a71f1bfa0a605e5467c7983c70bae2f41ff31b17e4ef4` |
 | Prism | 4.5 (paper) | block/container logging and rollback | [GitHub](https://github.com/prism/prism/releases/download/v4.5/prism-paper-v4.5.jar) | `d0d205ba092e7af10fbf3957dd7df71c28e496d2fe75082da7e4197045f2aa43` |
 | SpawnProtection | 1.5 | PvP-only respawn protection | [Modrinth](https://cdn.modrinth.com/data/dl7Te7dw/versions/20GgUcNT/SpawnProtection.jar) | `bd554d86169c336ee87ec27684b3a9e18ac9ebd66747230402b2acc6ae46106d` |
 | MailboxGUI | 6.1.0 | one-way farm→lobby packages | [Modrinth](https://cdn.modrinth.com/data/34j7WS4b/versions/S1jlWfPu/MailboxGUI-6.1.0.jar) | `8f138f2047e5e14b93dc259db4d018ac44a0cf04b53353eb2e89d984b2833007` |
@@ -257,9 +258,72 @@ Reports arrive in game by `/helpop` or in the Discord `#signalements-minecraft` 
 moderator preserves screenshots, the Loki server log (`{namespace="minecraft"}`, 30-day retention)
 and Prism lookup/rollback evidence in a case thread, applies the least punishment and records the
 outcome. A second staff member hears appeals in `#appels-minecraft`; `/history` and the undo
-commands record the result. Prism retention is card #419's and must be at least 30 days to match
-Loki and the appeal window. The procedure, evidence rules, beta probes and the Discord handoff text
+commands record the result. Prism retention is configured to 30 days (card #419), matching Loki
+and the appeal window; see [Anti-grief: Prism logging, retention and rollback](#anti-grief-prism-logging-retention-and-rollback).
+The procedure, evidence rules, beta probes and the Discord handoff text
 are in [`docs/runbooks/minecraft-moderation.md`](../../../../docs/runbooks/minecraft-moderation.md).
+
+## Anti-grief: Prism logging, retention and rollback
+
+Prism 4.5 records block and container changes (`block-break`, `block-place`, `item-insert` and
+`item-remove` are enabled in the managed config) across every world. It declares `depend: NBTAPI`
+in its own `plugin.yml`; the chart pins NBT API 2.16.2 in `env.PLUGINS`, because without that
+dependency Prism never enables.
+
+The managed files are `config/plugins/prism/prism.conf` and `storage.conf`. Storage is SQLite,
+database `prism`, with Prism's default path `.` meaning the plugin folder, so the live database is
+`/data/plugins/prism/prism.db` on the `minecraft-server-data` claim (plus `prism.db-wal` and
+`prism.db-shm` while the server runs). Card #422's backup row must therefore name
+`/data/plugins/prism/prism.db` as a live `sqlite` database, not a `files` copy.
+
+**Retention: 30 days**, matching Loki's 30-day retention (`retention_period: 720h` in
+`cluster/helm/monitoring/loki/values.yaml`) and the appeal window. `prism.conf` runs
+`prism purge start before:30d --nodefaults` every day at 03:00 server time, replacing Prism's
+default six-week purge. In a disposable Paper 26.2 (build 135) copy of this chart on 2026-12-17,
+after the rehearsal below, `prism.db` measured **729,088 bytes for 2,997 activities** (~243 bytes
+per activity including schema and indices). Ten players averaging 500 logged actions a day for 30
+days is 150,000 activities, roughly 36 MiB (low hundreds of MiB with SQLite index overhead), far
+inside the 20 GiB claim. A synthetic 35-day-old activity was deleted by `prism purge start
+before:30d --nodefaults` while the recent rows stayed.
+
+**Rollback rehearsal (2026-12-17 UTC, disposable Paper 26.2 copy, two accounts).** On a test
+platform in `farm_s1`, `TestGriefer` (viewer) placed a diamond block at 23:08:10Z and a chest at
+23:08:10.7Z and broke dirt at 23:08:11.1Z; `TestOwner` (friend) placed a gold block and a chest and
+broke dirt at 23:08:13Z–23:08:14Z. From `TestMod` (non-op `moderator` role), as a player:
+
+```text
+/prism lookup p:TestGriefer since:10m
+  → placed Block of Diamond just now / placed Chest x3 just now / broke Dirt x2 just now
+/prism preview-rollback p:TestGriefer since:10m      → preview ready in 187 ms
+/prism preview-apply                                  → Applied 3 changes. Partially Applied 0.
+  Skipped 3. Moved 1 entities. Cleared 3 drops.        (reply in 138 ms)
+```
+
+Griefer's diamond block and chest were gone and the dirt was back; TestOwner's gold block, chest
+and broken dirt were unchanged, proving per-player attribution and that the ten-minute window
+rolled back only the named player's changes. A chest placement is logged as `block-place` with
+`chest` as the affected block. The same probe (block place and break by `TestOwner`) was repeated
+in all twelve playable worlds (`friends`, `community`, `vip`, `farm_s1` and their `_nether` /
+`_the_end` pairs) and Prism recorded each one under its own world name; the lobby wild-build deny
+was temporarily lifted in the disposable copy only for that probe.
+
+**Fixes from the rehearsal.** Three defects would have stopped the live beta and were fixed in the
+same change: Prism 4.5 requires NBT API 2.16.2, now pinned; Towny 0.103.3.1 treats a config
+without `version.version` as 0.97.5.10 and its migration chain ends in a `StackOverflowError` on
+Paper 26.2, leaving Towny disabled, so the Towny config pins its version block; and Multiverse-Core
+5.8.3 rejects `/mv create <name> end` (the token is `THE_END`), so the four End worlds were never
+created by `bootstrap/worlds.txt` until `hack/minecraft_automation.py` emitted `THE_END`.
+
+**In-game protection checks on the same copy.** In `community`, `TestOwner` created `VillageTest`
+and placed stone inside its claim; `TestGriefer` (viewer, outsider) was refused Build and Destroy
+(`Outsiders aren't allowed to Build.` / `Destroy.`) inside the claim and refused in the wild
+(`Not allowed to Build in the wild.` / `Destroy in the wild.`). In `farm_s1`, the admin-run
+`bootstrap/farm-spawn.txt` created `spawn_ferme` with NPC mayor `NPC1`; `/plot perm` reported
+`PVP: OFF Explosions: OFF Firespread: OFF Mob Spawns: ON` and `Perm: Build=r--- Destroy=r---
+Switch=r---`, and `TestGriefer` at spawn was refused Build and Destroy. Prism and Towny therefore
+met every check; CoreProtect and GriefPrevention were not added. The live beta boot and its in-game
+matrix on `streaming` still run on card #423 after `replicaCount: 1`; these checks stay on the beta
+operator checklist.
 
 **Chat-filter limitation.** StringsModeration's cooldown, URL whitelist and banned-word filters
 cover only Strings channels; TownyChat's `/vchat` and `/nchat` have only its 3-second spam delay and
@@ -726,7 +790,7 @@ opens; no environment value may disable either setting.
   flush succeeds, saves are back on and the database files are consistent is
   still pending on the running server (card #422).
 - **Known fact — ConfigMap size (measured 2026-12-17):** the rendered
-  `minecraft-server-config` ConfigMap holds 417 keys and 278,919 bytes of
+  `minecraft-server-config` ConfigMap holds 419 keys and 318,887 bytes of
   key+value data (max key length 96). That is
   well under Kubernetes' 1 MiB ConfigMap limit, and
   `hack/tests/test_minecraft_chart.py` enforces a 700,000-byte ceiling; split
@@ -743,7 +807,7 @@ opens; no environment value may disable either setting.
   layer.
 - The heap (`MAX_MEMORY: 6G`), the memory reservation and the Meowice JVM flags are
   **unmeasured**. The server has not run since the Longhorn failure.
-- The twenty plugin URLs are pinned by hand for Paper 26.2; Renovate does not follow them. GrimAC's generated config is not managed in the ConfigMap (defaults are used); if a later change needs a GrimAC setting, add a managed `plugins/GrimAC/config.yml` and a chart test rather than editing `/data` by hand.
+- The twenty-one plugin URLs are pinned by hand for Paper 26.2; Renovate does not follow them. GrimAC's generated config is not managed in the ConfigMap (defaults are used); if a later change needs a GrimAC setting, add a managed `plugins/GrimAC/config.yml` and a chart test rather than editing `/data` by hand.
 - The managed config files under `config/` are complete, but SpawnProtection
   1.5 hardcodes some English player strings and GravesX has no keep-equipment
   on respawn; both gaps are recorded above and for the Task 7 beta check.
@@ -853,8 +917,10 @@ runs this sequence from an admin session:
      (SpawnProtection 1.5's hardcoded strings are already known);
    - moderation: a non-op `moderator` account (not `admin`, never `vsynthese`)
      runs `/mute <test> 5m test`, `/history <test>`, `/unmute <test>`,
-     `/ban <test> 5m test`, `/unban <test>` and `/prism lookup p:<test>` and
-     `/prism preview-rollback p:<test>` on a test account; confirm the muted
+     `/ban <test> 5m test`, `/unban <test>` and `/prism lookup p:<test>`,
+     `/prism preview-rollback p:<test>` and `/prism preview-apply` on a test
+     account; confirm `/data/plugins/prism/prism.db` exists and the 30-day
+     purge schedule in `prism.conf` loaded; confirm the muted
      account cannot chat on Strings and `/vchat`/`/nchat`, the banned account
      cannot join, the undo commands restore access and `/history` names the
      moderator as operator; confirm regular roles are refused and no IP/silent

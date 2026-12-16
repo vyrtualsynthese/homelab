@@ -25,16 +25,16 @@
 # --- Playable worlds: lobbies without structures, farm keeps vanilla ---
 /mv create friends normal --no-structures
 /mv create friends_nether nether --no-structures
-/mv create friends_the_end end --no-structures
+/mv create friends_the_end THE_END --no-structures
 /mv create community normal --no-structures
 /mv create community_nether nether --no-structures
-/mv create community_the_end end --no-structures
+/mv create community_the_end THE_END --no-structures
 /mv create vip normal --no-structures
 /mv create vip_nether nether --no-structures
-/mv create vip_the_end end --no-structures
+/mv create vip_the_end THE_END --no-structures
 /mv create farm_s1 normal
 /mv create farm_s1_nether nether
-/mv create farm_s1_the_end end
+/mv create farm_s1_the_end THE_END
 
 # --- French display aliases ---
 /mv modify friends set alias "Amis"
