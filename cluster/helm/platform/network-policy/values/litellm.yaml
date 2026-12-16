@@ -2,9 +2,10 @@
 #
 # One gateway pod, one listener on 4000. It reads PostgreSQL in `databases` and
 # calls the model providers over HTTPS; nothing else may reach it. The route
-# carries lan-only, not an authentik gate, because every client sends a bearer
-# key the gateway checks itself. Prometheus scrapes the /metrics endpoint
-# mounted on the same port. The chart also runs a short-lived pacing CronJob in
+# carries lan-only, not a forward-auth gate: the Admin UI signs in through
+# LiteLLM's own OIDC provider and API clients send a bearer key the gateway
+# checks itself. Prometheus scrapes the /metrics endpoint mounted on the same
+# port, directly against the pod. The chart also runs a short-lived pacing CronJob in
 # this namespace: `app.kubernetes.io/component: pace` separates it from the
 # gateway (`component: gateway`) so neither inherits the other's grants.
 defaultDeny: true

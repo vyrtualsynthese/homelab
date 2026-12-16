@@ -151,5 +151,68 @@ class PaceNetworkPolicyTests(unittest.TestCase):
         self.assertEqual(labels.get("app.kubernetes.io/component"), "gateway")
 
 
+class GatewaySsoAndRouteTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.docs = render(CHART)
+        cls.deployment = next(
+            d for d in cls.docs if d["kind"] == "Deployment" and d["metadata"]["name"] == "litellm"
+        )
+        cls.ingress = [
+            d for d in cls.docs if d["kind"] == "IngressRoute"
+        ]
+        cls.config = next(
+            d for d in cls.docs if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "litellm-config"
+        )
+
+    def gateway_env(self):
+        container = self.deployment["spec"]["template"]["spec"]["containers"][0]
+        return {e["name"]: e for e in container["env"]}
+
+    def test_admin_ui_uses_generic_oidc_against_authentik(self):
+        env = self.gateway_env()
+        self.assertEqual(env["GENERIC_CLIENT_ID"]["value"], "litellm")
+        self.assertEqual(
+            env["GENERIC_CLIENT_SECRET"]["valueFrom"]["secretKeyRef"],
+            {"name": "litellm-oidc", "key": "CLIENTSECRET"},
+        )
+        self.assertEqual(env["PROXY_BASE_URL"]["value"], "https://litellm.kub.internal")
+        for name in (
+            "GENERIC_AUTHORIZATION_ENDPOINT",
+            "GENERIC_TOKEN_ENDPOINT",
+            "GENERIC_USERINFO_ENDPOINT",
+        ):
+            self.assertTrue(
+                env[name]["value"].startswith(
+                    "https://authentik.kub.home.ashudev.com/application/o/"
+                )
+            )
+        self.assertEqual(env["GENERIC_USER_ID_ATTRIBUTE"]["value"], "sub")
+        self.assertEqual(env["GENERIC_ROLE_MAPPINGS_GROUP_CLAIM"]["value"], "groups")
+        self.assertIn("authentik Admins", env["GENERIC_ROLE_MAPPINGS_ROLES"]["value"])
+
+    def test_browser_surface_redirects_to_sso_and_docs_are_off(self):
+        env = self.gateway_env()
+        self.assertEqual(env["AUTO_REDIRECT_UI_LOGIN_TO_SSO"]["value"], "true")
+        self.assertEqual(env["NO_DOCS"]["value"], "true")
+        self.assertEqual(env["NO_OPENAPI"]["value"], "true")
+        self.assertEqual(env["ROOT_REDIRECT_URL"]["value"], "/ui/")
+        config = yaml.safe_load(self.config["data"]["config.yaml"])
+        self.assertIs(config["general_settings"]["disable_password_login_when_sso_enabled"], True)
+
+    def test_traefik_route_keeps_lan_only_and_blocks_metrics_and_openapi(self):
+        self.assertEqual({d["metadata"]["name"] for d in self.ingress}, {"litellm", "litellm-redirect"})
+        for route_doc in self.ingress:
+            with self.subTest(name=route_doc["metadata"]["name"]):
+                route = route_doc["spec"]["routes"][0]
+                match = route["match"]
+                self.assertIn("Host(`litellm.kub.internal`)", match)
+                self.assertIn("!PathPrefix(`/metrics`)", match)
+                self.assertIn("!PathPrefix(`/openapi.json`)", match)
+                names = [m["name"] for m in route["middlewares"]]
+                self.assertIn("kube-system-lan-only@kubernetescrd", names)
+                self.assertNotIn("kube-system-authentik-forwardauth@kubernetescrd", names)
+
+
 if __name__ == "__main__":
     unittest.main()

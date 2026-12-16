@@ -38,6 +38,7 @@ absent from this table has no single sign-on at all — no provider, no gate —
 | Radarr (anime) | OIDC | configured 2026-11-18 — same settings as Radarr, own client id; `/api` exempt | `radarr-anime.kub.internal` |
 | Vikunja | OIDC | done 2026-11-16 — gate removed, subject linked to the original account; the blueprint in git describes this provider since 2026-11-20; Admins and `homelab-users` since 2026-12-12, each person in their own space | `vikunja.kub.internal` |
 | FileBrowser | OIDC | configured 2026-11-19 — FileBrowser Quantum, password form off, so the browser redirects straight to authentik; `filebrowser-editors` admits the editor, whose folder scope is set inside the app | `filebrowser.kub.home.ashudev.com` |
+| LiteLLM | OIDC, generic provider | configured in git — blueprint `app-litellm`, provider `litellm-oidc`, Admins only; local password login disabled, `/ui` and `/` send the browser to authentik, and `/metrics` and `/openapi.json` are not routed; bearer-key `/v1/*` and `/model/*` callers stay outside the browser flow | `litellm.kub.internal` |
 | VPN panel (wg-easy) | none, by decision | local login only: no OIDC provider exists and none is created, because the edge must open with the cluster down ([the record](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-26-edge-pis-local-auth-only.md)). TLS ends on the Pi itself (Caddy, 8443) | `vpn-rbp0.kub.local:8443`, `vpn-rbp1.kub.local:8443` |
 | Bazarr | forward-auth gate | configured; its own login is off; `/api` exempt | `bazarr.kub.internal` |
 | Bazarr (anime) | forward-auth gate | configured; no login of its own; `/api` exempt | `bazarr-anime.kub.internal` |
@@ -57,9 +58,11 @@ absent from this table has no single sign-on at all — no provider, no gate —
 | Seerr | none | no gate and no `lan-only`; Plex login is the gate, and local sign-in is off | `seerr.kub.home.ashudev.com` |
 
 Where the application offers no other way in, the password form is closed as well: **Argo CD** has
-`admin.enabled: "false"` (that built-in user is its only password login) and **Vikunja** has
-`auth.local.enabled: false`. Both leave one route — authentik — so the break-glass for each is a
-configmap or env flip plus a rollout, written next to the setting in the chart.
+`admin.enabled: "false"` (that built-in user is its only password login), **Vikunja** has
+`auth.local.enabled: false`, and **LiteLLM** sets `disable_password_login_when_sso_enabled: true`
+so `UI_USERNAME`/`UI_PASSWORD` and the master-key login form are rejected. Each leaves one route —
+authentik — so the break-glass is a configmap or env flip plus a rollout, written next to the
+setting in the chart; LiteLLM's master key still administers its API.
 
 **The `Route` column names the zone that serves from 2026-11-27.** Every app in this table also answers
 at its old `<app>.kub.local` address during the soak — one wildcard redirect in `traefik-gate` rewrites
