@@ -1,6 +1,8 @@
 """Tests for cluster/helm/llm/litellm/files/pace.py — the in-cluster pacing job."""
 
+import errno
 import importlib.util
+import io
 import pathlib
 import sys
 from datetime import date, datetime, timezone
@@ -434,3 +436,64 @@ def test_set_key_state_reads_existing_metadata_when_not_supplied():
     ]
     assert g.calls[1][2]["metadata"]["managed_by"] == "litellm-pace"
     assert g.calls[1][2]["metadata"]["pace_state"] == state
+
+
+# ---- connection-refused retry -------------------------------------------
+
+
+def test_gateway_retries_connection_refused_until_the_policy_settles(monkeypatch):
+    import urllib.error
+
+    calls = []
+    sleeps = []
+
+    def fake_urlopen(request, timeout):
+        calls.append(request.full_url)
+        if len(calls) == 1:
+            raise urllib.error.URLError(
+                ConnectionRefusedError(errno.ECONNREFUSED, "Connection refused")
+            )
+        return io.BytesIO(b'{"ok": true}')
+
+    monkeypatch.setattr(pace.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(pace.time, "sleep", sleeps.append)
+    g = pace.Gateway("http://litellm", "sk-master")
+    assert g._call("GET", "/key/info") == {"ok": True}
+    assert len(calls) == 2
+    assert sleeps == [pace.CONNECT_RETRY_SECONDS]
+
+
+def test_gateway_gives_up_after_the_retry_budget(monkeypatch):
+    import urllib.error
+
+    calls = []
+
+    def fake_urlopen(request, timeout):
+        calls.append(request.full_url)
+        raise urllib.error.URLError(
+            ConnectionRefusedError(errno.ECONNREFUSED, "Connection refused")
+        )
+
+    monkeypatch.setattr(pace.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(pace.time, "sleep", lambda seconds: None)
+    g = pace.Gateway("http://litellm", "sk-master")
+    with pytest.raises(urllib.error.URLError):
+        g._call("GET", "/key/info")
+    assert len(calls) == pace.CONNECT_ATTEMPTS
+
+
+def test_gateway_does_not_retry_other_connection_failures(monkeypatch):
+    import urllib.error
+
+    calls = []
+
+    def fake_urlopen(request, timeout):
+        calls.append(request.full_url)
+        raise urllib.error.URLError("Name or service not known")
+
+    monkeypatch.setattr(pace.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(pace.time, "sleep", lambda seconds: None)
+    g = pace.Gateway("http://litellm", "sk-master")
+    with pytest.raises(urllib.error.URLError):
+        g._call("GET", "/key/info")
+    assert len(calls) == 1
