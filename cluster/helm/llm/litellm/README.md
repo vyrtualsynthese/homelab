@@ -19,7 +19,8 @@ Not with `helm install`. ArgoCD renders it from `cluster/argocd/projects/llm/lit
 the chart in this directory and `values.yaml` next to it. The release name is the Application name,
 `litellm`, so the objects are the Service and ServiceAccount `litellm`, the ConfigMaps
 `litellm-config` and `litellm-pace-script`, the Deployment `litellm`, the CronJob `litellm-pace`,
-and the three hand-made Secrets `litellm`, `litellm-db` and `litellm-pace` in namespace `litellm`.
+and the four hand-made Secrets `litellm`, `litellm-db`, `litellm-pace` and `litellm-oidc` in
+namespace `litellm`.
 
 ```bash
 helm template litellm cluster/helm/llm/litellm --namespace litellm
@@ -32,9 +33,9 @@ helm template litellm cluster/helm/llm/litellm --namespace litellm
 | `image.repository`, `image.tag` | Image, tag and multi-arch digest. | `ghcr.io/berriai/litellm`, `v1.113.5@sha256:929120…` |
 | `strategy` | Must stay `Recreate`: the pod mounts a config volume. | `Recreate` |
 | `service.port`, `container.port` | Gateway listener and Service port. | `4000` |
-| `ingressRoute.*` | Traefik CRD routing: host `litellm.kub.internal`, `websecure`, `lan-only`, internal TLS; `web` redirects. | enabled |
-| `env` | Non-secret variables inline; a change rolls the pod. | `TZ`, `LITELLM_LOG=WARNING`, discrete `DATABASE_*` |
-| `extraEnv` | Secret-backed `DATABASE_PASSWORD` from `litellm-db`. | one item |
+| `ingressRoute.*` | Traefik CRD routing: host `litellm.kub.internal`, `websecure`, `lan-only`, internal TLS; `web` redirects; `denyPathPrefixes` keeps `/metrics` and `/openapi.json` off the router. | enabled |
+| `env` | Non-secret variables inline; a change rolls the pod. | `TZ`, `LITELLM_LOG=WARNING`, discrete `DATABASE_*`, the authentik OIDC endpoints and role mapping, and the root/UI redirect flags |
+| `extraEnv` | Secret-backed `DATABASE_PASSWORD` from `litellm-db` and `GENERIC_CLIENT_SECRET` from `litellm-oidc`. | two items |
 | `envFrom` | The `litellm` Secret holding the master key, wallet keys and admin UI credentials. | `litellm` |
 | `podAnnotations` | Prometheus scrape annotations for the `/metrics` endpoint on 4000. | scrape and slow scrape, port 4000, path `/metrics` |
 | `nodeSelector` | Pinned to `nuc0`, the general catalogue node. | `kubernetes.io/hostname: nuc0` |
@@ -66,13 +67,14 @@ The chart renders it as ConfigMap `litellm-config` and mounts it at `/app/config
 pod roll; the Deployment's `checksum/config` annotation makes that roll automatic on the next sync.
 Restart the pod after editing the ConfigMap by hand.
 
-Three Secrets are expected in namespace `litellm`, created by hand and never committed:
+Four Secrets are expected in namespace `litellm`, created by hand and never committed:
 
 | Secret | Keys | Read by |
 |---|---|---|
-| `litellm` | `LITELLM_MASTER_KEY`, `OPENCODE_GO_KEY`, `COMMANDCODE_KEY`, `DEEPSEEK_KEY`, `KILO_KEY`, `UI_USERNAME`, `UI_PASSWORD` | the gateway pod's `envFrom`; the pacing CronJob reads `LITELLM_MASTER_KEY` and `DEEPSEEK_KEY` through `secretKeyRef` |
+| `litellm` | `LITELLM_MASTER_KEY`, `OPENCODE_GO_KEY`, `COMMANDCODE_KEY`, `DEEPSEEK_KEY`, `KILO_KEY`, `UI_USERNAME`, `UI_PASSWORD` | the gateway pod's `envFrom`; the pacing CronJob reads `LITELLM_MASTER_KEY` and `DEEPSEEK_KEY` through `secretKeyRef`. `UI_USERNAME` and `UI_PASSWORD` stay in the Secret but the password form is rejected while SSO is configured |
 | `litellm-db` | `password` | `DATABASE_PASSWORD` through `secretKeyRef` |
 | `litellm-pace` | `LITELLM_OPENCODE_KEY`, `DISCORD_WEBHOOK_URL` | the pacing CronJob's `LITELLM_OPENCODE_KEY` and `DISCORD_WEBHOOK_URL` through `secretKeyRef` |
+| `litellm-oidc` | `CLIENTSECRET` | `GENERIC_CLIENT_SECRET` through `secretKeyRef`; the same value is `LITELLM_CLIENT_SECRET` in `authentik-sso` so the blueprint's `!Env` can read it |
 
 The values are the same ones the workstation `.env` held. `LITELLM_OPENCODE_KEY` is not a
 server-side key: it is the virtual key OpenCode presents and lives in the OpenCode environment and
@@ -118,20 +120,37 @@ cluster CronJob has succeeded twice; while both run they keep separate previous 
 transition or DeepSeek bucket change can post its Discord message twice. The key and block writes are
 idempotent. Disable and remove the workstation timer once the cluster runs are proven.
 
-## Route and gate
+## Route, SSO and gate
 
 `litellm.kub.internal` is served over `websecure` by an `IngressRoute` with `internal-tls` from the
 `traefik-gate` chart, and the plain-HTTP twin redirects. It carries `kube-system-lan-only` and no
-authentik gate on purpose: every client authenticates with a bearer key (master key for the admin
-API, virtual key for OpenCode), which is the credential the gateway checks itself and which an
-authentik redirect would break. The host stays off the public list because the gateway holds every
-provider key.
+`authentik-forwardauth` middleware: browser sign-in is LiteLLM's own generic OIDC client against
+authentik, so a gate in front would be a second prompt and still carry no identity. The host stays
+off the public list because the gateway holds every provider key.
 
-The same port serves `/metrics` because the Prometheus callback is enabled in `files/config.yaml`.
-Prometheus scrapes it through the `kubernetes-pods-slow` job by annotation; the metrics carry
-hashed key ids and model labels, never a key value. The readiness endpoint reports PostgreSQL
-reachability, while liveness asks only whether the process answers, so a database blip does not
-restart the gateway.
+The OIDC provider and application live in
+`cluster/helm/authentik/files/app-litellm.yaml`: provider `litellm-oidc`, client id `litellm`,
+redirect `https://litellm.kub.internal/sso/callback`, the `openid email profile` scopes, and a
+binding to `authentik Admins`. `GENERIC_ROLE_MAPPINGS_ROLES` in `values.yaml` maps that group to
+`proxy_admin`. The client secret is read from Secret `litellm-oidc`/`CLIENTSECRET` in namespace
+`litellm`; `authentik-sso` carries the same value as `LITELLM_CLIENT_SECRET` because Secrets do not
+cross namespaces. The operator's steps are in
+[`docs/runbooks/authentik-apps.md`](../../../../docs/runbooks/authentik-apps.md).
+
+Only the browser surface is affected. `disable_password_login_when_sso_enabled: true` in
+`files/config.yaml` refuses `UI_USERNAME`/`UI_PASSWORD` and the master key on the login form;
+`AUTO_REDIRECT_UI_LOGIN_TO_SSO=true` sends `/ui/login` straight to `/sso/key/generate` and on to
+authentik. `NO_DOCS` and `NO_OPENAPI` turn off the Scalar API reference and `/openapi.json`, and
+`ROOT_REDIRECT_URL=/ui/` makes `/` send the browser to the UI (and so to SSO). API clients still
+authenticate with bearer keys (master key for the admin API, virtual key for OpenCode) on `/v1/*`,
+`/model/*` and `/health/*`; native OIDC puts no redirect on those paths.
+
+The Traefik rule negates `/metrics` and `/openapi.json`, so the LAN hostname answers neither even
+though Prometheus needs the metrics. The Prometheus callback in `files/config.yaml` still serves
+`/metrics` on port 4000, and Prometheus scrapes the pod directly through the
+`kubernetes-pods-slow` job by annotation; the metrics carry hashed key ids and model labels, never a
+key value. The readiness endpoint reports PostgreSQL reachability, while liveness asks only whether
+the process answers, so a database blip does not restart the gateway.
 
 ## Backup
 

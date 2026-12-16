@@ -104,6 +104,17 @@ def test_every_declared_proxy_provider_is_on_the_outpost():
     )
 
 
+def test_litellm_blueprint_is_a_native_oauth2_provider_with_litellm_callback():
+    text = (FILES / "app-litellm.yaml").read_text()
+    assert "authentik_providers_oauth2.oauth2provider" in text
+    assert PROXY_MODEL not in text
+    assert "client_id: litellm" in text
+    assert "      grant_types:\n        - authorization_code\n        - refresh_token" in text
+    assert "client_secret: !Env LITELLM_CLIENT_SECRET" in text
+    assert "url: https://litellm.kub.internal/sso/callback" in text
+    assert "group: !Find [authentik_core.group, [name, authentik Admins]]" in text
+
+
 OLD_ZONE = ".kub.local"
 
 

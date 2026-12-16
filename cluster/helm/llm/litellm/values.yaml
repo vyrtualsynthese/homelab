@@ -77,14 +77,23 @@ ingressRoute:
   host: litellm.kub.internal
   pathPrefix: /
   redirectToHttps: true
-  # No authentik gate on purpose: every client sends a bearer key (the master
-  # key for administration, the virtual key for OpenCode), which is the
-  # credential the gateway checks itself and which a browser sign-in redirect
-  # would break. `lan-only` is the network floor; the host stays off the public
-  # list because the gateway holds every provider key.
+  # No forward-auth gate: the Admin UI signs in through LiteLLM's own generic
+  # OIDC client, so a gate in front would be a second prompt and still carry no
+  # identity. API clients send a bearer key (the master key for administration,
+  # the virtual key for OpenCode), which a browser sign-in redirect would break;
+  # native OIDC leaves every non-UI path alone. `lan-only` is the network floor;
+  # the host stays off the public list because the gateway holds every provider
+  # key.
   middlewares:
     - name: lan-only
       namespace: kube-system
+  # Paths Traefik must not route to the gateway. Prometheus scrapes the pod
+  # directly by annotation, and LiteLLM also disables the Scalar docs and the
+  # OpenAPI endpoint; the route keeps them off the LAN hostname as defence in
+  # depth. The matcher negates each prefix on both routers.
+  denyPathPrefixes:
+    - /metrics
+    - /openapi.json
   labels: {}
   annotations: {}
   tls:
@@ -107,6 +116,34 @@ env:
   DATABASE_PORT: "5432"
   DATABASE_USER: "litellm"
   DATABASE_NAME: "litellm"
+  # Admin UI SSO: LiteLLM's generic OIDC client against authentik. The issuer
+  # and scopes are public; the client secret is in extraEnv below. The provider
+  # slug `litellm-oidc` is the blueprint name and the redirect is
+  # `<PROXY_BASE_URL>/sso/callback`.
+  PROXY_BASE_URL: "https://litellm.kub.internal"
+  GENERIC_CLIENT_ID: "litellm"
+  GENERIC_AUTHORIZATION_ENDPOINT: "https://authentik.kub.home.ashudev.com/application/o/authorize/"
+  GENERIC_TOKEN_ENDPOINT: "https://authentik.kub.home.ashudev.com/application/o/token/"
+  GENERIC_USERINFO_ENDPOINT: "https://authentik.kub.home.ashudev.com/application/o/userinfo/"
+  GENERIC_SCOPE: "openid email profile"
+  # authentik's profile scope carries `groups`, `preferred_username` and `name`;
+  # `sub` is the stable identifier across a username change.
+  GENERIC_USER_ID_ATTRIBUTE: "sub"
+  GENERIC_USER_EMAIL_ATTRIBUTE: "email"
+  GENERIC_USER_DISPLAY_NAME_ATTRIBUTE: "name"
+  GENERIC_USER_FIRST_NAME_ATTRIBUTE: "given_name"
+  GENERIC_USER_LAST_NAME_ATTRIBUTE: "family_name"
+  GENERIC_ROLE_MAPPINGS_GROUP_CLAIM: "groups"
+  GENERIC_ROLE_MAPPINGS_ROLES: '{"proxy_admin": ["authentik Admins"]}'
+  GENERIC_ROLE_MAPPINGS_DEFAULT_ROLE: "internal_user_view_only"
+  # A browser landing on /ui/login goes straight to /sso/key/generate, which
+  # redirects to authentik; the local password form is disabled in
+  # files/config.yaml. Root / redirects to the UI instead of serving the Scalar
+  # API reference, and the OpenAPI document is off for the same reason.
+  AUTO_REDIRECT_UI_LOGIN_TO_SSO: "true"
+  NO_DOCS: "true"
+  NO_OPENAPI: "true"
+  ROOT_REDIRECT_URL: "/ui/"
 
 # Variables sourced from a Secret, as `{ name, valueFrom }`.
 extraEnv:
@@ -115,6 +152,11 @@ extraEnv:
       secretKeyRef:
         name: litellm-db
         key: password
+  - name: GENERIC_CLIENT_SECRET
+    valueFrom:
+      secretKeyRef:
+        name: litellm-oidc
+        key: CLIENTSECRET
 
 # Bulk Secret source for the model and wallet keys: LITELLM_MASTER_KEY,
 # OPENCODE_GO_KEY, COMMANDCODE_KEY, DEEPSEEK_KEY, KILO_KEY, UI_USERNAME and

@@ -291,6 +291,11 @@ general_settings:
   # Empty list: the gateway sits behind Traefik's LAN-only route, and the UI
   # sign-in limiter still counts failed attempts per username as well.
   trusted_proxy_ranges: []
+  # Browser sign-in is authentik SSO only. With the generic OIDC env set, this
+  # rejects the local UI_USERNAME/UI_PASSWORD password form (and the master-key
+  # fallback on the login page) while leaving bearer-key API calls untouched. A
+  # lockout still has the master key over the API and this flag removable in git.
+  disable_password_login_when_sso_enabled: true
   # Go requires the client's session header ("Where can I use it?"). OpenCode
   # sends x-opencode-session on every request; this forwards x-* headers to the
   # upstream so the Go endpoint can route and cache per conversation.

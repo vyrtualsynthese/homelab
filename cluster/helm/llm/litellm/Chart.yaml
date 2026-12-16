@@ -3,7 +3,7 @@ name: litellm
 description: LiteLLM gateway — one OpenAI-compatible endpoint in front of the model wallets.
 type: application
 # Chart version. Bumped when the chart's templates or values change.
-version: 0.2.2
+version: 0.3.0
 # Must match image.tag in values.yaml.
 appVersion: "1.113.5"
 home: https://docs.litellm.ai/

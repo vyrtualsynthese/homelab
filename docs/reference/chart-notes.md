@@ -618,7 +618,8 @@ unready; same exception as `postgres` and `flaresolverr`, removed by card #750).
 it, only `os.environ/` references), is rendered into a ConfigMap and mounted at `/app/config.yaml`
 through a `subPath`, and the state lives in its own database on the shared PostgreSQL instance. The
 Deployment carries a `checksum/config` annotation, so a config change rolls the pod automatically.
-The `litellm` Secret holds the master key, wallet keys and admin UI login; `litellm-db` holds the
+The `litellm` Secret holds the master key, wallet keys and (now inert) admin UI env credentials;
+`litellm-oidc` holds the authentik OIDC client secret for the Admin UI; `litellm-db` holds the
 database password and feeds the discrete `DATABASE_*` variables the image assembles into
 `DATABASE_URL`. The `litellm-pace` Secret holds the virtual key and Discord webhook for the pacing
 CronJob `litellm-pace`, which runs `files/pace.py` every ten minutes in `Europe/Paris`, pinned to
@@ -633,8 +634,11 @@ different endpoints because readiness follows PostgreSQL while liveness only pro
 serves. The image's Prometheus callback is enabled in `files/config.yaml`, which mounts `/metrics`
 on the gateway port; the chart adds the `kubernetes-pods-slow` scrape annotations and the network
 policy admits Prometheus on 4000. The route on `litellm.kub.internal` carries `lan-only` alone and no
-authentik gate, because every client presents a bearer key the gateway checks itself and the host
-stays off the public list because it holds every provider key. Logs are at `WARNING`
+forward-auth gate: the Admin UI signs in through LiteLLM's own OIDC provider (blueprint
+`app-litellm`, Admins only, local password form disabled), root and `/ui` send the browser to
+authentik, and `/metrics` and `/openapi.json` are negated from the router. Bearer-key API clients on
+`/v1/*` and `/model/*` stay outside the browser flow, and the host stays off the public list
+because it holds every provider key. Logs are at `WARNING`
 (`LITELLM_LOG`), while the admin UI and spend logs carry the request history. The memory limit is
 2Gi against the 1.21GiB the workstation container measured under live sessions; it is unmeasured on
 the cluster until the first week's Prometheus history lands. No backup row is added: there is no

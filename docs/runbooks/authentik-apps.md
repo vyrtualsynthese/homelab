@@ -194,6 +194,48 @@ The values carry `g, authentik Admins, role:admin` and `g, homelab-users, role:r
 patching `argocd-cm` back to `"true"` and rolling the server out, then signing in with the password
 in `argocd-secret` — the command sits in `cluster/helm/argocd/values.yaml`, next to the setting.
 
+## LiteLLM (OIDC, generic provider)
+
+LiteLLM `v1.113.5` signs its Admin UI in through a generic OIDC client. The blueprint is
+`cluster/helm/authentik/files/app-litellm.yaml`: provider `litellm-oidc`, client id `litellm`,
+strict redirect `https://litellm.kub.internal/sso/callback`, scopes `openid email profile`, and a
+binding to `authentik Admins` only, because the gateway holds every provider key. The gateway's
+chart maps that group to `proxy_admin` with `GENERIC_ROLE_MAPPINGS_ROLES`, and its route carries
+`lan-only` with no forward-auth gate: native OIDC is the login, and the bearer-key API stays open
+to API clients.
+
+Two Secrets carry the one client secret, because Secrets do not cross namespaces: `authentik-sso`
+key `LITELLM_CLIENT_SECRET` (read by the worker's `!Env`) and `litellm-oidc` key `CLIENTSECRET` in
+namespace `litellm` (read by the pod as `GENERIC_CLIENT_SECRET`).
+
+```bash
+S=$(openssl rand -hex 24)
+kubectl -n authentik patch secret authentik-sso --type merge \
+  -p "$(jq -n --arg s "$S" '{stringData:{"LITELLM_CLIENT_SECRET":$s}}')"
+kubectl -n litellm create secret generic litellm-oidc \
+  --from-literal=CLIENTSECRET="$S" --dry-run=client -o yaml | kubectl apply -f -
+unset S
+```
+
+Create both before the first sync of the new chart and blueprint: the blueprint fails atomically
+when `!Env` resolves to nothing. Sync **authentik first** so the provider and application exist and
+the worker reload hook applies the blueprint, then sync **litellm**. A later secret rotation patches
+both Secrets and syncs authentik (to recreate the worker) before syncing litellm.
+
+The chart disables LiteLLM's local password form while SSO is configured
+(`disable_password_login_when_sso_enabled: true`), turns off the Scalar docs and `/openapi.json`,
+redirects `/` to `/ui/`, and lets the UI send an unauthenticated browser from `/ui/login` straight to
+`/sso/key/generate` and on to authentik. The master key still administers the proxy over its API, so
+a UI lockout is recovered with `Authorization: Bearer $LITELLM_MASTER_KEY`; removing the
+`disable_password_login_when_sso_enabled` line from `files/config.yaml` restores the form. The
+break-glass for an authentik outage is the same.
+
+Verify after sync: `curl -sI https://litellm.kub.internal/` answers `307` to `/ui/`,
+`https://litellm.kub.internal/sso/key/generate` answers `302` to authentik with `client_id=litellm`,
+the signed-in admin lands in `/ui/`, `/metrics` and `/openapi.json` answer `404` on the hostname
+while Prometheus still scrapes the pod on port 4000, and a virtual-key `/v1/chat/completions` call
+still succeeds without a browser session.
+
 ## Granting access
 
 Three levels, decided by group membership:
