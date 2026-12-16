@@ -329,7 +329,92 @@ opens; no environment value may disable either setting.
   multiple servers, and it has no per-player detail beyond what the server list
   ping returns.
 
+## Beta operator checklist (pending)
+
+The live beta boot and verification matrix have **not run yet**: every agent
+shell is read-only, the branch is not merged, and the live Application still
+runs the `develop` chart (no `minecraft-server-config` ConfigMap, no pod,
+`minecraft-server-data` Pending, Deployment at `replicaCount: 0`). The operator
+runs this sequence from an admin session:
+
+1. **Start the beta in a temporary branch.** Set `replicaCount: 1` in
+   `values.yaml` on a temporary beta branch/PR merged to `develop` (or apply it
+   through the operator's approved path). Keep `replicaCount: 0` on the feature
+   branch itself. If any step below fails, set it back to `0`.
+2. **Watch the first boot on `streaming`.** The `config-copy` init container
+   finishes first; the startup probe allows ten minutes; the pinned plugin jars
+   download from github.com, download.luckperms.net and cdn.modrinth.com
+   (unpinned or missing jar fails first boot on purpose). Expect no
+   `CreateContainerConfigError`. The `WaitForFirstConsumer` claim binds on the
+   first pod that mounts it on `streaming`; confirm PV/PVC are Bound, no volume
+   is `Terminating`, and `/mnt/ssd0` holds the claim directory.
+3. **Run the four bootstrap lists in order** (never auto-executed):
+   `bootstrap/worlds.txt` from the console (worlds, aliases, respawn, links,
+   borders, `keep_inventory`, WorldGuard farm filters), then
+   `bootstrap/towny-worlds.txt` on the console, then create the `viewer`,
+   `vip`, `friend` and `admin` groups and run `bootstrap/luckperms.txt`, then
+   `bootstrap/farm-spawn.txt` as an in-game admin at `farm_s1` spawn and read
+   `/plot perm` and `/town spawn_ferme` back. Confirm `/mvnp list` shows one
+   linked Nether and End per base.
+4. **Run the beta matrix with two test accounts** (a friend and a viewer/VIP)
+   on a disposable map:
+   - whitelist: an unlisted account is refused at join; a whitelisted
+     viewer/VIP joins the lobby but cannot enter `friends` by command, portal
+     or respawn, and cannot read its claims; the friend account can enter
+     `friends`;
+   - lobby: wilderness `towny.wild.*` denied, build only inside a claim, no
+     PvP, `keep_inventory` keeps items and XP on death;
+   - farm: build/break in wilderness, personal claim, mobs/spawners, owner
+     `/plot toggle pvp` gives symmetric PvP only inside the plot, another
+     player's chest cannot be opened;
+   - Towny: a mayor cannot open or evict a resident plot, voluntary leave
+     returns the plot, `/town set mayor` works, forced eviction is admin-only;
+   - mailbox: farm `/mb send package` to self, lobby `/mb open` receives it,
+     lobby send and farm open are refused, physical mailboxes are denied in
+     the farm worlds (`/mb register`, `/mailboxgui:mb register`,
+     `/boîteauxlettres inscrire`, `/bala register`; `/rg flags -w farm_s1
+     __global__` lists the 38-entry `blocked-cmds`), a new season world starts
+     with an empty farm inventory and no old claims;
+   - death: farm death creates an owner-only grave the killer cannot open,
+     GravesX stores the whole inventory and half the XP (the approved rule's
+     keep-equipment adjustment), lava/void relocation is safe, `/grave tp` is
+     denied, SpawnProtection 1.5 is PvP-only for 180 s and ends on attack
+     while PvE/TNT/lava still hurts; the `spawn_ferme` claim blocks
+     lava/trap placement;
+   - revert: a slow unclaim revert removes a test chest, diamond block and
+     spawner without dropping loot, and a fast re-claim interrupts it (the
+     accepted race); record abandoned-town, `delete_old_residents` and
+     succession behaviour, adding an operations step or operator decision if
+     stock Towny does not auto-revert an abandoned town;
+   - worldgen: fresh lobby chunks show no ores, loot chests, spawners,
+     villages, chest loot or villager/zombie-villager curing, while
+     wood/stone/sand remain and hunger does not drop; links stay within each
+     base; run one `/mv worldborder` line from `worlds.txt` and read it back
+     with `/mv worldborder get`, and confirm the `B0` monotonic formula;
+   - French: observe join/MOTD, Towny, MailboxGUI, grave/SpawnProtection and
+     spawn-sign text with the French client; record every English-only output
+     as a gap (SpawnProtection 1.5's hardcoded strings are already known).
+5. **Add the backup row after the claim binds and is measured.** Under
+   `nodes.streaming` in `cluster/helm/backup/values.yaml`, add
+   `- {claim: minecraft-server-data, namespace: minecraft, kind: sqlite, db:
+   [<actual plugin SQLite paths under plugins/...>]}` with the measured size
+   comment, add `test_backup_matrix_has_minecraft_row` in
+   `hack/tests/test_minecraft_chart.py`, run the focused chart/backup tests,
+   run `backup-node-streaming` manually (or wait for the nightly job), confirm
+   `backup-verify` names it and the `mc-monitor` scrape works. Never add the
+   row while the PVC is `Pending`, and never use `kind: files` for live SQLite
+   databases unless consistency is documented.
+6. **Reset and open the gate.** Reset the disposable beta map, then set the
+   final `replicaCount: 1` and open the router port per card #423 only after
+   anti-cheat, anti-grief and backup acceptance. The measured fact stays:
+   the router forwards `25565/TCP` today (2026-12-10); card #423's rule that
+   it stays closed until acceptance is **not applied**, and only
+   `replicaCount: 0` keeps nothing answering until the gate passes.
+
 ## First start, in order
+
+This is the permanent first start, after the checklist above has passed; the
+temporary beta boot in step 1 of the checklist uses the same sequence.
 
 1. Only after the beta verification matrix and the card #423 gate (anti-cheat,
    anti-grief, backup and access work) are accepted.
