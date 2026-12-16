@@ -1573,6 +1573,14 @@ class MinecraftDeathAndClaimSafetyTests(unittest.TestCase):
         grave = grave_root["grave"]
         self.assertEqual(grave["time"], -1, "graves never expire")
         self.assertIs(grave["explode"], False)
+        self.assertIs(grave["break"], False, "players cannot break graves")
+        drop = grave_root["drop"]
+        self.assertIs(drop["piston-extend"], False, "pistons cannot move a grave")
+        self.assertIs(drop["auto-loot"]["enabled"], False)
+        self.assertIs(drop["auto-loot"]["break"], False)
+        self.assertIs(drop["explode"], False, "destroyed graves lose contents, no loot drop")
+        self.assertIs(drop["break"], False, "broken graves lose contents, no loot drop")
+        self.assertIs(drop["projectile"]["enabled"], False)
 
         protection = grave_root["protection"]
         self.assertIs(protection["enabled"], True)
@@ -1787,6 +1795,58 @@ class MinecraftDeathAndClaimSafetyTests(unittest.TestCase):
         self.assertTrue(
             any(marker in flatten(french["looted"]) for marker in FRENCH_MARKERS)
         )
+
+        grave_root = load_yaml_file(GRAVESX_GRAVE)["settings"]["default"]["default"]
+        infinite = flatten(grave_root["time"]["infinite"])
+        self.assertIn("toujours", infinite)
+        self.assertNotIn("forever", infinite)
+        empty = flatten(grave_root["gui"]["menu"]["list"]["empty"])
+        self.assertIn("aucune tombe", empty)
+        self.assertNotIn("you don't", empty)
+        # Reject English leftovers across player-facing grave config sections.
+        english_leftovers = (
+            "forever",
+            "you don't",
+            "you do not",
+            "any graves",
+            "grave list",
+            "obituary",
+            "killed by",
+            "example item",
+            "example lore",
+            "return back",
+            "toggle protection",
+            "open your grave",
+            "teleport to this",
+        )
+
+        def leaf_strings(node):
+            if isinstance(node, dict):
+                for value in node.values():
+                    yield from leaf_strings(value)
+            elif isinstance(node, list):
+                for value in node:
+                    yield from leaf_strings(value)
+            elif isinstance(node, str):
+                yield node
+
+        for section in (
+            "time",
+            "gui",
+            "hologram",
+            "compass",
+            "obituary",
+            "head",
+            "zombie",
+        ):
+            for value in leaf_strings(grave_root[section]):
+                lowered = flatten(value)
+                for banned in english_leftovers:
+                    self.assertNotIn(
+                        banned,
+                        lowered,
+                        f"English leftover {banned!r} in grave.yml {section}: {value!r}",
+                    )
 
         # Hardcoded English-only strings must be documented gaps, not ignored.
         readme = CHART_README.read_text(encoding="utf-8")
