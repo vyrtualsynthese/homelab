@@ -181,8 +181,7 @@ open to every pod on 53 TCP and UDP and its public entry points open, and a name
 with no listener (`backup`, `renovate`, `system-upgrade`, `default`, `kube-node-lease`, `kube-public`)
 admits nothing at all. `litellm` adds Traefik and Prometheus on 4000, and outbound its PostgreSQL
 peer, HTTPS 443 to the model providers and authentik's OIDC endpoints through Traefik's LAN address
-for the admin UI sign-in; its pacing CronJob reaches the gateway on 4000 and HTTPS 443 to DeepSeek
-and Discord. The chart's README holds the per-namespace matrix and the probe.
+for the admin UI sign-in. The chart's README holds the per-namespace matrix and the probe.
 
 The egress side names its outbound destinations in the same values file: the chart renders
 `default-deny-egress`, one `allow-egress-<name>` per pod that needs to leave, and one namespace-wide

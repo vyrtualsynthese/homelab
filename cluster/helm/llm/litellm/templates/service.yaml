@@ -14,6 +14,5 @@ spec:
       protocol: TCP
   selector:
     {{- include "app.selectorLabels" . | nindent 4 }}
-    # The pacing CronJob shares the app name/instance labels; the Service must
-    # not load-balance to its pods, which listen on no port.
+    # The network policy selects the gateway by this label.
     app.kubernetes.io/component: gateway

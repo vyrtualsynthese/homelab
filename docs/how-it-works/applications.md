@@ -58,7 +58,7 @@ belong to is [media.md](media.md).
 | `filebrowser` | `filebrowser` | nuc0 | A | web file browser over the media shares, FileBrowser Quantum, sign-in through authentik |
 | `gpu-operator` | `gpu-operator` | streaming | D | the NVIDIA stack: driver, device plugin and GPU metrics |
 | `koillection` | `koillection` | nuc0 | A | catalogue for a collection of things |
-| `litellm` | `litellm` | nuc0 | A | the model gateway (Deployment) and its ten-minute wallet pacing CronJob: one OpenAI-compatible endpoint in front of the provider wallets |
+| `litellm` | `litellm` | nuc0 | A | the model gateway (Deployment): one OpenAI-compatible endpoint in front of the provider wallets, each lane's deployments ordered by priority |
 | `autobrr` | `media-stack` | streaming | A | grabs releases from IRC announcements, without a search |
 | `bazarr` | `media-stack` | streaming | A | subtitles for the television and film libraries |
 | `bazarr-anime` | `media-stack` | streaming | A | the same for the anime library |
@@ -130,7 +130,7 @@ they are what everything above stands on.
 | `network-policy-docs` | `docs` | — | A | the ingress floor (Traefik on 8080) and egress fence of `docs`: GitHub on 443 for the builder only |
 | `network-policy-gpu-operator` | `gpu-operator` | — | A | the ingress floor (Prometheus on the operator and DCGM exporter ports) and egress fence of `gpu-operator`: the API server for the NVIDIA stack's controllers |
 | `network-policy-koillection` | `koillection` | — | A | the ingress floor (Traefik on 80) and egress fence of `koillection`: PostgreSQL and the NFS uploads export |
-| `network-policy-litellm` | `litellm` | — | A | the ingress floor (Traefik and Prometheus on 4000) and egress fence of `litellm`: PostgreSQL, HTTPS to the model providers, and the pacing CronJob's gateway, DeepSeek and Discord access |
+| `network-policy-litellm` | `litellm` | — | A | the ingress floor (Traefik and Prometheus on 4000) and egress fence of `litellm`: PostgreSQL, HTTPS to the model providers and authentik's OIDC endpoints |
 | `network-policy-kube-node-lease` | `kube-node-lease` | — | A | the ingress floor (nothing admitted) and egress fence of `kube-node-lease`, empty today and ready for a pod added later |
 | `network-policy-kube-public` | `kube-public` | — | A | the ingress floor (nothing admitted) and egress fence of `kube-public`, empty today and ready for a pod added later |
 | `network-policy-kube-system` | `kube-system` | — | A | the ingress floor (DNS from every pod, metrics-server from the API servers, Traefik and its ServiceLB pods on the entry points, Prometheus scrapes) and egress fence of `kube-system`: DNS, metrics, Traefik, its ServiceLB pods and the NFS provisioner, each on its own peers |
