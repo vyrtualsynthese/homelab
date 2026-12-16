@@ -20,6 +20,11 @@ While it is off, ArgoCD reports the Application as **Progressing**, not
 drift — the Application is `Synced` against `develop`, and the Deployment is at
 0/0.
 
+The world claim is not backed up yet: a row in the backup matrix before the
+claim binds fails `prepare.py`, so [`docs/how-it-works/backups.md`](../../../../docs/how-it-works/backups.md)
+names `minecraft-server-data` as not-backed until the first boot, and card
+`/tasks/422` adds the row and removes the table entry.
+
 The `IngressRouteTCP` is kept exactly as the live object has it — Traefik's `mc`
 entryPoint, `HostSNI(*)`, this chart's Service, and no middleware. The house router
 forwards `25565/TCP` to `192.168.1.46` today (measured 2026-12-10), so the port is
