@@ -1,0 +1,31 @@
+# TownyChat 0.122 chat formats and switches.
+#
+# modify_chat.enable is false so TownyChat only formats its own TOWN and NATION
+# channels. GLOBAL and normal chat stay with Strings, whose proximity channel is
+# the server default. Every player-facing word lives in the channel tags below
+# or in Towny's fr-FR translations; no English default is used here.
+modify_chat:
+  listener_priority: normal
+  enable: false
+  per_world: false
+  alone_message: false
+  alone_message_string: 'Personne ne peut vous entendre dans ce canal.'
+channel_formats:
+  global: '{channelTag} {worldname}{townytagoverride}{townycolor}{permprefix}{group} {townyprefix}{modplayername}{townypostfix}{permsuffix}&f:{msgcolour} {msg}'
+  town: '{channelTag} {townycolor}{permprefix}{townyprefix}{playername}{townypostfix}{permsuffix}&f:{msgcolour} {msg}'
+  nation: '{channelTag} {towntagoverride}{townycolor}{permprefix}{townyprefix}{playername}{townypostfix}{permsuffix}&f:{msgcolour} {msg}'
+  alliance: '{channelTag} {towntagoverride}{townycolor}{permprefix}{townyprefix}{playername}{townypostfix}{permsuffix}&f:{msgcolour} {msg}'
+  default: '{channelTag} {permprefix}{playername}{permsuffix}&f:{msgcolour} {msg}'
+tag_formats:
+  world: '&f[&f%s&f] '
+  town: '&f[&3%s&f] '
+  nation: '&f[&6%s&f] '
+  both: '&f[&6%n&f|&3%t&f] '
+colour:
+  king: '&6'
+  mayor: '&b'
+  resident: '&f'
+  nomad: '&f'
+display_channel_join_message_on_joining_the_server: false
+allow_exclamation_point_to_shout: false
+worlds: {}

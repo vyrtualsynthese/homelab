@@ -240,11 +240,11 @@
 ### Task 9: Merge the playful-wolf party and text chat decisions
 
 **Files:**
-- Modify: `cluster/helm/minecraft/minecraft-server/values.yaml` (three pinned plugin URLs)
-- Create: `config/plugins/DonutTeams/{config,messages,menus}.yml`, `config/plugins/Strings/{config,messages,channels,moderation,death-messages,broadcasts}.yml`, `config/plugins/Strings/emojis/emoji-config.yml`
-- Modify: `hack/minecraft_automation.py` (generated Strings world channels), `hack/tests/test_minecraft_chart.py`, `README.md`, `docs/how-it-works/minecraft.md`, spec and plan.
+- Modify: `cluster/helm/minecraft/minecraft-server/values.yaml` (four pinned plugin URLs)
+- Create: `config/plugins/DonutTeams/{config,messages,menus}.yml`, `config/plugins/Strings/{config,messages,channels,moderation,death-messages,broadcasts}.yml`, `config/plugins/Strings/emojis/emoji-config.yml`, `config/plugins/Towny/settings/{Channels,ChatConfig}.yml`
+- Modify: `hack/minecraft_automation.py` (generated Strings world channels and TownyChat permissions), `automation/guide.yml` (channel commands), `hack/tests/test_minecraft_chart.py`, `README.md`, `docs/how-it-works/minecraft.md`, spec and plan.
 
-- [ ] **Step 1: Add failing tests** for the pins, stripped Donut Team switches, proximity-default/world channels and moderation, French messages/menus, absence of Simple Voice Chat and no forced resource pack.
-- [ ] **Step 2: Pin and manage the three plugins.** Donut Teams 2.0.2, Strings 1.8.0, StringsModeration 1.8.0 by exact URL; strip Donut Team to party basics; render Strings channels from `map.yml`; move French configs into the ConfigMap; deny Donut Team homes for regular roles in generated LuckPerms.
-- [ ] **Step 3: Record the Towny chat ruling** in README, page, spec and plan: Towny core has no town chat command, `/tc` belongs to Donut Team, TownyChat is separate and not installed, voice needs a client mod/UDP and is excluded.
+- [ ] **Step 1: Add failing tests** for the pins, stripped Donut Team switches, proximity-default/world channels and moderation, French messages/menus, TownyChat config contract, absence of Simple Voice Chat and no forced resource pack.
+- [ ] **Step 2: Pin and manage the four plugins.** Donut Teams 2.0.2, Strings 1.8.0, StringsModeration 1.8.0 and TownyChat 0.122 by exact URL; strip Donut Team to party basics; render Strings channels from `map.yml`; move French configs into the ConfigMap; deny Donut Team homes for regular roles in generated LuckPerms.
+- [ ] **Step 3: Add TownyChat configuration only.** `Channels.yml` keeps `/tc`, `/tchat` and `/ac` for Donut Teams and exposes town/nation chat as non-focusable `/vchat` and `/nchat`; `ChatConfig.yml` keeps `modify_chat.enable: false`, French tags/formats and Towny `fr-FR` messages; generated LuckPerms grants town/nation and denies the placeholder `general` permission for every role and `default`; update the guide to `/c` and the new commands.
 - [ ] **Step 4: Verify and commit** with the full local suite and docs checks.

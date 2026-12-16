@@ -141,20 +141,26 @@ the first server start.
   left empty so no English default is sent.
 - Strings' default channel is proximity (3D, 100 blocks, same world, priority 10). A per-world
   `monde_<id>` channel (scope exactly that world, priority 5) keeps world chat inside the current
-  world, and `global` (priority 1) stays available; players switch with `/channel <name>`. Whisper
+  world, and `global` (priority 1) stays available; players switch with `/c <name>` (the
+  documented Strings alias, because TownyChat's hard-coded `/channel` shares the name). Whisper
   (`/msg`, `/r`), `/ignore`, `/broadcast`, mentions, `/rules`, helpop and French join/leave text
   remain. StringsModeration enables cooldown (`3s`), repetition blocking, URL blocking with a
   small whitelist and banned-word filtering on proximity/world/global; bypass nodes are not
   granted. No resource pack or emoji pack is forced (`resource-pack: false`). Death messages stay
   Minecraft's translatable keys (`custom: false`) rather than fixed English plugin text.
-- **Ruling — `/tc` and town chat.** The `playful-wolf` conversation assumed Towny core ships
-  `/tc` and `/nc`; pinned Towny 0.103.3.1 has no chat command in `plugin.yml` or source (TownyChat
-  is a separate addon). The branch therefore leaves `/tc` to Donut Team for party chat, installs
-  no TownyChat, and records the gap: real town/nation chat later means adding TownyChat with its
-  `Channels.yml` commands remapped to `/tchat` and `/nchat` so it cannot collide with Donut Team.
-  Cost if wrong: players who expected town chat do not get it in this baseline and a follow-up
-  plugin/config change is needed.
-- All three jars are pinned by exact URL in `env.PLUGINS` (now seventeen plugins), with managed
+- **Town and nation chat — TownyChat 0.122.** Pinned Towny 0.103.3.1 has no chat command; the
+  separate TownyChat addon is installed for town/nation chat. `Channels.yml` defines only a
+  permission-denied placeholder default (`general`) plus non-focusable `town` (`/vchat`) and
+  `nation` (`/nchat`) channels. `/tc` and `/tchat` stay Donut Teams party commands, `/ac` stays
+  Donut Teams ally chat and `/nc` is unused; the proposed `/tchat` remap from the earlier ruling
+  was dropped because Donut Teams already owns that alias. `ChatConfig.yml` sets
+  `modify_chat.enable: false` so TownyChat formats only TOWN/NATION and normal chat falls through
+  to Strings; tags/formats are French and player messages use Towny's `fr-FR` keys. LuckPerms
+  grants `towny.chat.town` and `towny.chat.nation` to every role and denies
+  `towny.chat.general` for every role and `default`. Known limitation: StringsModeration's
+  link/word/repetition filters cover Strings channels, while TownyChat has its own 3-second
+  spam delay on town/nation chat.
+- All four jars are pinned by exact URL in `env.PLUGINS` (now eighteen plugins), with managed
   French configs in the chart ConfigMap and contract tests for pins, features, channels,
   moderation, French text, no voice plugin and no forced resource pack.
 

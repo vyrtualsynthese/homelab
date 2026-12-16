@@ -291,3 +291,21 @@ lp group admin permission set graves.teleport.command.others false
 lp group viewer permission set donutteams.home false
 lp group vip permission set donutteams.home false
 lp group friend permission set donutteams.home false
+
+# TownyChat town/nation chat: every role may speak in its own town
+# (/vchat) and nation (/nchat); TownyChat itself cancels when the
+# player has no town or nation. The placeholder default channel
+# permission is denied so login keeps players in Strings proximity chat.
+lp group viewer permission set towny.chat.town true
+lp group viewer permission set towny.chat.nation true
+lp group viewer permission set towny.chat.general false
+lp group vip permission set towny.chat.town true
+lp group vip permission set towny.chat.nation true
+lp group vip permission set towny.chat.general false
+lp group friend permission set towny.chat.town true
+lp group friend permission set towny.chat.nation true
+lp group friend permission set towny.chat.general false
+lp group admin permission set towny.chat.town true
+lp group admin permission set towny.chat.nation true
+lp group admin permission set towny.chat.general false
+lp group default permission set towny.chat.general false
