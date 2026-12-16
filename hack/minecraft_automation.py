@@ -395,6 +395,50 @@ def _render_luckperms(map_doc: dict[str, Any], rows: list[dict[str, Any]]) -> st
         lines.append(f"lp group {role} permission set towny.chat.nation true")
         lines.append(f"lp group {role} permission set towny.chat.general false")
     lines.append("lp group default permission set towny.chat.general false")
+    lines.extend(
+        [
+            "",
+            "# Moderation: LibertyBans records bans, mutes, warns and kicks in",
+            "# plugins/LibertyBans; Prism lookup and rollback read the block log.",
+            "# Only moderator and admin may use them. Moderator cannot target IPs,",
+            "# silence punishments, change configs or read IP records; admin gets",
+            "# the whole tree. Regular players are explicitly denied the command",
+            "# nodes and never receive op (OPS stays the named operator only).",
+        ]
+    )
+    moderator_nodes = (
+        "libertybans.commands",
+        "libertybans.ban.do.target.uuid",
+        "libertybans.ban.do.notify",
+        "libertybans.ban.undo.target.uuid",
+        "libertybans.mute.do.target.uuid",
+        "libertybans.mute.do.notify",
+        "libertybans.mute.undo.target.uuid",
+        "libertybans.warn.do.target.uuid",
+        "libertybans.warn.do.notify",
+        "libertybans.warn.undo.target.uuid",
+        "libertybans.kick.do.target.uuid",
+        "libertybans.kick.do.notify",
+        "libertybans.list.banlist",
+        "libertybans.list.mutelist",
+        "libertybans.list.history",
+        "libertybans.list.warns",
+        "libertybans.list.blame",
+        "prism.command.help",
+        "prism.lookup",
+        "prism.modify",
+    )
+    for role in roles:
+        if role == "admin":
+            lines.append("lp group admin permission set libertybans.* true")
+            lines.append("lp group admin permission set prism.* true")
+        elif role == "moderator":
+            for node in moderator_nodes:
+                lines.append(f"lp group moderator permission set {node} true")
+        else:
+            lines.append(f"lp group {role} permission set libertybans.commands false")
+            lines.append(f"lp group {role} permission set prism.lookup false")
+            lines.append(f"lp group {role} permission set prism.modify false")
     return "\n".join(lines) + "\n"
 
 

@@ -83,6 +83,7 @@ no floating tag) and was checked against Paper 26.2 on 2026-12-16:
 | Strings | 1.8.0 | proximity-default French chat, world channels, whisper, broadcast, ignore |
 | StringsModeration | 1.8.0 | chat cooldown, link filter and banned-word filter |
 | TownyChat | 0.122 | town/nation chat (`/vchat`, `/nchat`) with remapped commands |
+| LibertyBans | 1.1.4 | ban, mute, warn, kick, history and undo with French messages |
 
 **Party and text chat (merged from the playful-wolf session).** Donut Teams 2.0.2
 is stripped to the party basics: `levels.enabled`, `bank.enabled`,
@@ -140,6 +141,40 @@ operator waiver and its own change.
 client-side mods for ease of use and accessibility are accepted. A required
 client mod/modpack (including Simple Voice Chat) needs an explicit recorded
 operator waiver before adoption.
+
+## Moderation, reports and appeals
+
+LibertyBans 1.1.4 (`AGPL-3.0-or-later`, Paper 26.2 support, French messages bundled in the jar)
+is the moderation record and command set. Paper's vanilla `/ban` and `/kick` have no mute, timed
+punishment or history, and conflict with the plugin's aliases; `config/commands.yml` maps every
+moderation alias to `libertybans` so the server always takes the plugin command. The managed
+`config/plugins/LibertyBans/config.yml` selects `lang-file: fr` and `Europe/Paris` dates; the
+plugin extracts its French message file and creates its local HyperSQL database under
+`/data/plugins/LibertyBans/` on first boot, outside the ConfigMap (the world claim holds it; the
+backup row is added after first boot like the other databases). Towny's built-in jail stays a
+town-mayor feature and is not the staff punishment path; no separate jail plugin or custom Java is
+added.
+
+The staff role is `moderator` in `automation/map.yml`: one role group like the player roles, it
+sees every lobby and the farm, never the primary world `world`, and is not op (`OPS` stays
+`vsynthese`). LuckPerms grants it `libertybans.commands` plus UUID-targeted ban/mute/warn/kick,
+undo, notify and list nodes and `prism.lookup`/`prism.modify`; it has no IP targeting, silent mode,
+reload, restart, `viewips`, `libertybans.*` or `prism.admin`. `admin` keeps the full
+`libertybans.*` and `prism.*` trees. `viewer`, `vip` and `friend` are explicitly denied
+`libertybans.commands`, `prism.lookup` and `prism.modify`.
+
+Reports arrive in game by `/helpop` or in the Discord `#signalements-minecraft` channel; a
+moderator preserves screenshots, the Loki server log (`{namespace="minecraft"}`, 30-day retention)
+and Prism lookup/rollback evidence in a case thread, applies the least punishment and records the
+outcome. A second staff member hears appeals in `#appels-minecraft`; `/history` and the undo
+commands record the result. Prism retention is card #419's and must be at least 30 days to match
+Loki and the appeal window. The procedure, evidence rules, beta probes and the Discord handoff text
+are in [`docs/runbooks/minecraft-moderation.md`](../../../../docs/runbooks/minecraft-moderation.md).
+
+**Chat-filter limitation.** StringsModeration's cooldown, URL whitelist and banned-word filters
+cover only Strings channels; TownyChat's `/vchat` and `/nchat` have only its 3-second spam delay and
+no filter hook. The beta probe confirms a LibertyBans mute blocks both chat plugins and records any
+bypass.
 
 ## Agent command access: Paper RCON
 
@@ -409,8 +444,9 @@ server container still mounts only the world claim at `/data`.
 
 The files under `config/` carry the managed Multiverse-Core primary-world
 config, the managed plugin configs (Towny, Multiverse links/groups, MailboxGUI,
-SpawnProtection, GravesX, NoCure, Donut Teams, Strings, StringsModeration and
-TownyChat), the per-world Ore-Control lobby configs, and the two managed
+SpawnProtection, GravesX, NoCure, Donut Teams, Strings, StringsModeration,
+TownyChat and LibertyBans), the root `config/commands.yml` alias routing, the
+per-world Ore-Control lobby configs, and the two managed
 datapacks:
 `lobby-strip` (no dungeon feature) and `guide` (French `/trigger aide` chat
 pages). No placeholder config remains. The complete baseline rules are on
@@ -471,8 +507,10 @@ jobs. Re-render after editing `automation/map.yml` or `automation/guide.yml`.
   per world; and applies all role permissions (access, `towny.wild.*`, one-way
   mailbox, plot PvP toggle, Donut Team home denial, TownyChat town/nation
   permissions and placeholder default denial, `multiverse.access.world`
-  deny for every role and `default`). Assign each whitelisted player exactly
-  one role group, never leave them in `default`, and never grant
+  deny for every role and `default`, and LibertyBans/Prism nodes for
+  `moderator` and `admin` with explicit denials for regular roles). Assign each
+  whitelisted player exactly one role group (`viewer`, `vip`, `friend`,
+  `moderator` or `admin`), never leave them in `default`, and never grant
   `multiverse.access.world` or `multiverse.access.*` to a player.
 - `bootstrap/farm-spawn.txt` is **player-run**: an in-game admin stands at
   `farm_s1` spawn and runs it (Towny's NPC-mayor town needs a player sender),
@@ -544,7 +582,7 @@ opens; no environment value may disable either setting.
   flush succeeds, saves are back on and the database files are consistent is
   still pending on the running server (card #422).
 - **Known fact — ConfigMap size (measured 2026-12-16):** the rendered
-  `minecraft-server-config` ConfigMap holds 411 keys and 258,744 bytes of
+  `minecraft-server-config` ConfigMap holds 414 keys and 261,731 bytes of
   key+value data (max key length 96). That is
   well under Kubernetes' 1 MiB ConfigMap limit, and
   `hack/tests/test_minecraft_chart.py` enforces a 700,000-byte ceiling; split
@@ -555,7 +593,7 @@ opens; no environment value may disable either setting.
   `info` and Loki receives it unfiltered. Recorded here rather than hidden.
 - The heap (`MAX_MEMORY: 6G`), the memory reservation and the Meowice JVM flags are
   **unmeasured**. The server has not run since the Longhorn failure.
-- The eighteen plugin URLs are pinned by hand. Renovate does not follow them.
+- The nineteen plugin URLs are pinned by hand. Renovate does not follow them.
 - The managed config files under `config/` are complete, but SpawnProtection
   1.5 hardcodes some English player strings and GravesX has no keep-equipment
   on respawn; both gaps are recorded above and for the Task 7 beta check.
@@ -597,8 +635,8 @@ runs this sequence from an admin session:
    aliases, respawns, links, borders, `keep_inventory` and WorldGuard farm
    filters. Until `community` exists, first spawn cannot resolve and a first
    join would land in `world`. The helper then creates the `viewer`, `vip`,
-   `friend` and `admin` groups and applies `bootstrap/luckperms.txt` (assign
-   each whitelisted player exactly one role group, never leave them in
+   `friend`, `moderator` and `admin` groups and applies `bootstrap/luckperms.txt`
+   (assign each whitelisted player exactly one role group, never leave them in
    `default`), then an in-game admin at `farm_s1` spawn runs
    `bootstrap/farm-spawn.txt` and reads `/plot perm` and `/town spawn_ferme`
    back. Sign placement (`bootstrap/docs-signs.txt`) follows once coordinates
@@ -662,7 +700,17 @@ runs this sequence from an admin session:
      spawn-sign text with the French client; confirm `/vchat`/`/nchat` stay
      inside the player's town/nation, `/tc` stays Donut Teams party chat and
      `/c` manages Strings channels; record every English-only output as a gap
-     (SpawnProtection 1.5's hardcoded strings are already known).
+     (SpawnProtection 1.5's hardcoded strings are already known);
+   - moderation: a non-op `moderator` account (not `admin`, never `vsynthese`)
+     runs `/mute <test> 5m test`, `/history <test>`, `/unmute <test>`,
+     `/ban <test> 5m test`, `/unban <test>` and `/prism lookup p:<test>` and
+     `/prism preview-rollback p:<test>` on a test account; confirm the muted
+     account cannot chat on Strings and `/vchat`/`/nchat`, the banned account
+     cannot join, the undo commands restore access and `/history` names the
+     moderator as operator; confirm regular roles are refused and no IP/silent
+     form works; record the run date and result in
+     [`docs/runbooks/minecraft-moderation.md`](../../../../docs/runbooks/minecraft-moderation.md) and
+     change its status from pending to proved.
 5. **Create `backup-minecraft-rcon` and add the backup row after the claim binds and is measured.**
    First create the RCON snapshot Secret in the `backup` namespace with the same
    `password` value as `minecraft/minecraft-rcon`:
