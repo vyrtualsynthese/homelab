@@ -1,0 +1,212 @@
+# LuckPerms command list for the beta server. Run once from the console or
+# paste into a file and feed to `lp import`/your command runner; this file
+# is documentation, never auto-executed by the chart.
+#
+# Groups to create first (not permissions, keep out of the parsed list):
+#   lp creategroup viewer
+#   lp creategroup vip
+#   lp creategroup friend
+#   lp creategroup admin
+# Assign each whitelisted player exactly one group as their audience.
+# Contexts cover every beta world including its Nether and End dimensions.
+
+# towny.wild.*: allowed to build/break wilderness only in the farm worlds.
+lp group viewer permission set towny.wild.* true world=farm_s1
+lp group viewer permission set towny.wild.* true world=farm_s1_nether
+lp group viewer permission set towny.wild.* true world=farm_s1_the_end
+lp group viewer permission set towny.wild.* false world=friends
+lp group viewer permission set towny.wild.* false world=friends_nether
+lp group viewer permission set towny.wild.* false world=friends_the_end
+lp group viewer permission set towny.wild.* false world=community
+lp group viewer permission set towny.wild.* false world=community_nether
+lp group viewer permission set towny.wild.* false world=community_the_end
+lp group viewer permission set towny.wild.* false world=vip
+lp group viewer permission set towny.wild.* false world=vip_nether
+lp group viewer permission set towny.wild.* false world=vip_the_end
+lp group vip permission set towny.wild.* true world=farm_s1
+lp group vip permission set towny.wild.* true world=farm_s1_nether
+lp group vip permission set towny.wild.* true world=farm_s1_the_end
+lp group vip permission set towny.wild.* false world=friends
+lp group vip permission set towny.wild.* false world=friends_nether
+lp group vip permission set towny.wild.* false world=friends_the_end
+lp group vip permission set towny.wild.* false world=community
+lp group vip permission set towny.wild.* false world=community_nether
+lp group vip permission set towny.wild.* false world=community_the_end
+lp group vip permission set towny.wild.* false world=vip
+lp group vip permission set towny.wild.* false world=vip_nether
+lp group vip permission set towny.wild.* false world=vip_the_end
+lp group friend permission set towny.wild.* true world=farm_s1
+lp group friend permission set towny.wild.* true world=farm_s1_nether
+lp group friend permission set towny.wild.* true world=farm_s1_the_end
+lp group friend permission set towny.wild.* false world=friends
+lp group friend permission set towny.wild.* false world=friends_nether
+lp group friend permission set towny.wild.* false world=friends_the_end
+lp group friend permission set towny.wild.* false world=community
+lp group friend permission set towny.wild.* false world=community_nether
+lp group friend permission set towny.wild.* false world=community_the_end
+lp group friend permission set towny.wild.* false world=vip
+lp group friend permission set towny.wild.* false world=vip_nether
+lp group friend permission set towny.wild.* false world=vip_the_end
+lp group admin permission set towny.wild.* true world=farm_s1
+lp group admin permission set towny.wild.* true world=farm_s1_nether
+lp group admin permission set towny.wild.* true world=farm_s1_the_end
+lp group admin permission set towny.wild.* false world=friends
+lp group admin permission set towny.wild.* false world=friends_nether
+lp group admin permission set towny.wild.* false world=friends_the_end
+lp group admin permission set towny.wild.* false world=community
+lp group admin permission set towny.wild.* false world=community_nether
+lp group admin permission set towny.wild.* false world=community_the_end
+lp group admin permission set towny.wild.* false world=vip
+lp group admin permission set towny.wild.* false world=vip_nether
+lp group admin permission set towny.wild.* false world=vip_the_end
+
+# MailboxGUI: farm players may send packages but not open mailboxes;
+# lobby players may open mailboxes but not send packages.
+lp group viewer permission set mailboxgui.player.packagecommandsend true world=farm_s1
+lp group viewer permission set mailboxgui.player.open false world=farm_s1
+lp group viewer permission set mailboxgui.player.packagecommandsend true world=farm_s1_nether
+lp group viewer permission set mailboxgui.player.open false world=farm_s1_nether
+lp group viewer permission set mailboxgui.player.packagecommandsend true world=farm_s1_the_end
+lp group viewer permission set mailboxgui.player.open false world=farm_s1_the_end
+lp group viewer permission set mailboxgui.player.packagecommandsend false world=friends
+lp group viewer permission set mailboxgui.player.open true world=friends
+lp group viewer permission set mailboxgui.player.packagecommandsend false world=friends_nether
+lp group viewer permission set mailboxgui.player.open true world=friends_nether
+lp group viewer permission set mailboxgui.player.packagecommandsend false world=friends_the_end
+lp group viewer permission set mailboxgui.player.open true world=friends_the_end
+lp group viewer permission set mailboxgui.player.packagecommandsend false world=community
+lp group viewer permission set mailboxgui.player.open true world=community
+lp group viewer permission set mailboxgui.player.packagecommandsend false world=community_nether
+lp group viewer permission set mailboxgui.player.open true world=community_nether
+lp group viewer permission set mailboxgui.player.packagecommandsend false world=community_the_end
+lp group viewer permission set mailboxgui.player.open true world=community_the_end
+lp group viewer permission set mailboxgui.player.packagecommandsend false world=vip
+lp group viewer permission set mailboxgui.player.open true world=vip
+lp group viewer permission set mailboxgui.player.packagecommandsend false world=vip_nether
+lp group viewer permission set mailboxgui.player.open true world=vip_nether
+lp group viewer permission set mailboxgui.player.packagecommandsend false world=vip_the_end
+lp group viewer permission set mailboxgui.player.open true world=vip_the_end
+lp group vip permission set mailboxgui.player.packagecommandsend true world=farm_s1
+lp group vip permission set mailboxgui.player.open false world=farm_s1
+lp group vip permission set mailboxgui.player.packagecommandsend true world=farm_s1_nether
+lp group vip permission set mailboxgui.player.open false world=farm_s1_nether
+lp group vip permission set mailboxgui.player.packagecommandsend true world=farm_s1_the_end
+lp group vip permission set mailboxgui.player.open false world=farm_s1_the_end
+lp group vip permission set mailboxgui.player.packagecommandsend false world=friends
+lp group vip permission set mailboxgui.player.open true world=friends
+lp group vip permission set mailboxgui.player.packagecommandsend false world=friends_nether
+lp group vip permission set mailboxgui.player.open true world=friends_nether
+lp group vip permission set mailboxgui.player.packagecommandsend false world=friends_the_end
+lp group vip permission set mailboxgui.player.open true world=friends_the_end
+lp group vip permission set mailboxgui.player.packagecommandsend false world=community
+lp group vip permission set mailboxgui.player.open true world=community
+lp group vip permission set mailboxgui.player.packagecommandsend false world=community_nether
+lp group vip permission set mailboxgui.player.open true world=community_nether
+lp group vip permission set mailboxgui.player.packagecommandsend false world=community_the_end
+lp group vip permission set mailboxgui.player.open true world=community_the_end
+lp group vip permission set mailboxgui.player.packagecommandsend false world=vip
+lp group vip permission set mailboxgui.player.open true world=vip
+lp group vip permission set mailboxgui.player.packagecommandsend false world=vip_nether
+lp group vip permission set mailboxgui.player.open true world=vip_nether
+lp group vip permission set mailboxgui.player.packagecommandsend false world=vip_the_end
+lp group vip permission set mailboxgui.player.open true world=vip_the_end
+lp group friend permission set mailboxgui.player.packagecommandsend true world=farm_s1
+lp group friend permission set mailboxgui.player.open false world=farm_s1
+lp group friend permission set mailboxgui.player.packagecommandsend true world=farm_s1_nether
+lp group friend permission set mailboxgui.player.open false world=farm_s1_nether
+lp group friend permission set mailboxgui.player.packagecommandsend true world=farm_s1_the_end
+lp group friend permission set mailboxgui.player.open false world=farm_s1_the_end
+lp group friend permission set mailboxgui.player.packagecommandsend false world=friends
+lp group friend permission set mailboxgui.player.open true world=friends
+lp group friend permission set mailboxgui.player.packagecommandsend false world=friends_nether
+lp group friend permission set mailboxgui.player.open true world=friends_nether
+lp group friend permission set mailboxgui.player.packagecommandsend false world=friends_the_end
+lp group friend permission set mailboxgui.player.open true world=friends_the_end
+lp group friend permission set mailboxgui.player.packagecommandsend false world=community
+lp group friend permission set mailboxgui.player.open true world=community
+lp group friend permission set mailboxgui.player.packagecommandsend false world=community_nether
+lp group friend permission set mailboxgui.player.open true world=community_nether
+lp group friend permission set mailboxgui.player.packagecommandsend false world=community_the_end
+lp group friend permission set mailboxgui.player.open true world=community_the_end
+lp group friend permission set mailboxgui.player.packagecommandsend false world=vip
+lp group friend permission set mailboxgui.player.open true world=vip
+lp group friend permission set mailboxgui.player.packagecommandsend false world=vip_nether
+lp group friend permission set mailboxgui.player.open true world=vip_nether
+lp group friend permission set mailboxgui.player.packagecommandsend false world=vip_the_end
+lp group friend permission set mailboxgui.player.open true world=vip_the_end
+lp group admin permission set mailboxgui.player.packagecommandsend true world=farm_s1
+lp group admin permission set mailboxgui.player.open false world=farm_s1
+lp group admin permission set mailboxgui.player.packagecommandsend true world=farm_s1_nether
+lp group admin permission set mailboxgui.player.open false world=farm_s1_nether
+lp group admin permission set mailboxgui.player.packagecommandsend true world=farm_s1_the_end
+lp group admin permission set mailboxgui.player.open false world=farm_s1_the_end
+lp group admin permission set mailboxgui.player.packagecommandsend false world=friends
+lp group admin permission set mailboxgui.player.open true world=friends
+lp group admin permission set mailboxgui.player.packagecommandsend false world=friends_nether
+lp group admin permission set mailboxgui.player.open true world=friends_nether
+lp group admin permission set mailboxgui.player.packagecommandsend false world=friends_the_end
+lp group admin permission set mailboxgui.player.open true world=friends_the_end
+lp group admin permission set mailboxgui.player.packagecommandsend false world=community
+lp group admin permission set mailboxgui.player.open true world=community
+lp group admin permission set mailboxgui.player.packagecommandsend false world=community_nether
+lp group admin permission set mailboxgui.player.open true world=community_nether
+lp group admin permission set mailboxgui.player.packagecommandsend false world=community_the_end
+lp group admin permission set mailboxgui.player.open true world=community_the_end
+lp group admin permission set mailboxgui.player.packagecommandsend false world=vip
+lp group admin permission set mailboxgui.player.open true world=vip
+lp group admin permission set mailboxgui.player.packagecommandsend false world=vip_nether
+lp group admin permission set mailboxgui.player.open true world=vip_nether
+lp group admin permission set mailboxgui.player.packagecommandsend false world=vip_the_end
+lp group admin permission set mailboxgui.player.open true world=vip_the_end
+
+# Multiverse world access: explicit per-world nodes only, never a wildcard.
+# friends* is private to friend and admin; community* is for every role;
+# vip* is for vip, friend and admin; farm_s1* is available to every role.
+lp group viewer permission set multiverse.access.friends false
+lp group viewer permission set multiverse.access.friends_nether false
+lp group viewer permission set multiverse.access.friends_the_end false
+lp group viewer permission set multiverse.access.community true
+lp group viewer permission set multiverse.access.community_nether true
+lp group viewer permission set multiverse.access.community_the_end true
+lp group viewer permission set multiverse.access.vip false
+lp group viewer permission set multiverse.access.vip_nether false
+lp group viewer permission set multiverse.access.vip_the_end false
+lp group viewer permission set multiverse.access.farm_s1 true
+lp group viewer permission set multiverse.access.farm_s1_nether true
+lp group viewer permission set multiverse.access.farm_s1_the_end true
+lp group vip permission set multiverse.access.friends false
+lp group vip permission set multiverse.access.friends_nether false
+lp group vip permission set multiverse.access.friends_the_end false
+lp group vip permission set multiverse.access.community true
+lp group vip permission set multiverse.access.community_nether true
+lp group vip permission set multiverse.access.community_the_end true
+lp group vip permission set multiverse.access.vip true
+lp group vip permission set multiverse.access.vip_nether true
+lp group vip permission set multiverse.access.vip_the_end true
+lp group vip permission set multiverse.access.farm_s1 true
+lp group vip permission set multiverse.access.farm_s1_nether true
+lp group vip permission set multiverse.access.farm_s1_the_end true
+lp group friend permission set multiverse.access.friends true
+lp group friend permission set multiverse.access.friends_nether true
+lp group friend permission set multiverse.access.friends_the_end true
+lp group friend permission set multiverse.access.community true
+lp group friend permission set multiverse.access.community_nether true
+lp group friend permission set multiverse.access.community_the_end true
+lp group friend permission set multiverse.access.vip true
+lp group friend permission set multiverse.access.vip_nether true
+lp group friend permission set multiverse.access.vip_the_end true
+lp group friend permission set multiverse.access.farm_s1 true
+lp group friend permission set multiverse.access.farm_s1_nether true
+lp group friend permission set multiverse.access.farm_s1_the_end true
+lp group admin permission set multiverse.access.friends true
+lp group admin permission set multiverse.access.friends_nether true
+lp group admin permission set multiverse.access.friends_the_end true
+lp group admin permission set multiverse.access.community true
+lp group admin permission set multiverse.access.community_nether true
+lp group admin permission set multiverse.access.community_the_end true
+lp group admin permission set multiverse.access.vip true
+lp group admin permission set multiverse.access.vip_nether true
+lp group admin permission set multiverse.access.vip_the_end true
+lp group admin permission set multiverse.access.farm_s1 true
+lp group admin permission set multiverse.access.farm_s1_nether true
+lp group admin permission set multiverse.access.farm_s1_the_end true

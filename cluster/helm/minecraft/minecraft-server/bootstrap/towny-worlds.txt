@@ -1,0 +1,66 @@
+# Run once on the beta server console after Multiverse has created the worlds.
+# Towny 0.103.3.1 toggle values are `on` / `off`, not true / false.
+# Lobby worlds (friends, community, vip) have PvP off; farm_s1 has PvP on.
+/townyworld friends toggle usingtowny on
+/townyworld friends toggle claimable on
+/townyworld friends toggle warallowed off
+/townyworld friends toggle revertunclaim on
+/townyworld friends toggle pvp off
+/townyworld friends_nether toggle usingtowny on
+/townyworld friends_nether toggle claimable on
+/townyworld friends_nether toggle warallowed off
+/townyworld friends_nether toggle revertunclaim on
+/townyworld friends_nether toggle pvp off
+/townyworld friends_the_end toggle usingtowny on
+/townyworld friends_the_end toggle claimable on
+/townyworld friends_the_end toggle warallowed off
+/townyworld friends_the_end toggle revertunclaim on
+/townyworld friends_the_end toggle pvp off
+
+/townyworld community toggle usingtowny on
+/townyworld community toggle claimable on
+/townyworld community toggle warallowed off
+/townyworld community toggle revertunclaim on
+/townyworld community toggle pvp off
+/townyworld community_nether toggle usingtowny on
+/townyworld community_nether toggle claimable on
+/townyworld community_nether toggle warallowed off
+/townyworld community_nether toggle revertunclaim on
+/townyworld community_nether toggle pvp off
+/townyworld community_the_end toggle usingtowny on
+/townyworld community_the_end toggle claimable on
+/townyworld community_the_end toggle warallowed off
+/townyworld community_the_end toggle revertunclaim on
+/townyworld community_the_end toggle pvp off
+
+/townyworld vip toggle usingtowny on
+/townyworld vip toggle claimable on
+/townyworld vip toggle warallowed off
+/townyworld vip toggle revertunclaim on
+/townyworld vip toggle pvp off
+/townyworld vip_nether toggle usingtowny on
+/townyworld vip_nether toggle claimable on
+/townyworld vip_nether toggle warallowed off
+/townyworld vip_nether toggle revertunclaim on
+/townyworld vip_nether toggle pvp off
+/townyworld vip_the_end toggle usingtowny on
+/townyworld vip_the_end toggle claimable on
+/townyworld vip_the_end toggle warallowed off
+/townyworld vip_the_end toggle revertunclaim on
+/townyworld vip_the_end toggle pvp off
+
+/townyworld farm_s1 toggle usingtowny on
+/townyworld farm_s1 toggle claimable on
+/townyworld farm_s1 toggle warallowed off
+/townyworld farm_s1 toggle revertunclaim on
+/townyworld farm_s1 toggle pvp on
+/townyworld farm_s1_nether toggle usingtowny on
+/townyworld farm_s1_nether toggle claimable on
+/townyworld farm_s1_nether toggle warallowed off
+/townyworld farm_s1_nether toggle revertunclaim on
+/townyworld farm_s1_nether toggle pvp on
+/townyworld farm_s1_the_end toggle usingtowny on
+/townyworld farm_s1_the_end toggle claimable on
+/townyworld farm_s1_the_end toggle warallowed off
+/townyworld farm_s1_the_end toggle revertunclaim on
+/townyworld farm_s1_the_end toggle pvp on

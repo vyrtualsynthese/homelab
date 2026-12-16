@@ -1,1 +1,148 @@
-# Placeholder managed config. Task 2 owns the Towny permissions.
+# Towny 0.103.3.1 permissions.
+# Mayors and assistants get explicit town-management nodes on town-owned land
+# (towny.claimed.townnowned.*), never resident plots (owntown.*), forced
+# eviction, plot asmayor, plot unclaim or town deletion. Forced cleanup stays
+# admin-only.
+
+nomad:
+    - towny.command.towny.map
+    - towny.command.towny.prices
+    - towny.command.towny.tree
+    - towny.command.towny.time
+    - towny.command.towny.universe
+    - towny.command.towny.version
+    - towny.command.town.online
+    - towny.command.town.here
+    - towny.command.town.nearby
+    - towny.command.town.new
+    - towny.command.town.join
+    - towny.command.town.list.*
+    - towny.command.town.ranklist
+    - towny.command.town.reslist
+    - towny.command.resident.friend
+    - towny.command.plot.perm
+    - towny.command.plot.perm.hud
+    - towny.command.nation.list.*
+    - towny.command.nation.townlist
+    - towny.command.nation.allylist
+    - towny.command.nation.enemylist
+    - towny.command.nation.ranklist
+    - towny.town.resident
+    - towny.town.spawn.public
+    - towny.chat.general
+    - towny.command.resident.set.about
+    - towny.command.resident.trustlist
+    - towny.command.town.allylist
+    - towny.command.town.enemylist
+    - towny.command.town.outpost.list.other
+
+towns:
+    default:
+        - towny.command.resident.*
+        - towny.command.plot.claim
+        - towny.command.plot.unclaim
+        - towny.command.plot.forsale
+        - towny.command.plot.notforsale
+        - towny.command.plot.toggle.*
+        - towny.command.plot.set.perm
+        - towny.command.plot.set.reset
+        - towny.command.plot.perm
+        - towny.command.plot.perm.hud
+        - towny.command.plot.trust
+        - towny.command.plot.group.*
+        - towny.command.town.online
+        - towny.command.town.here
+        - towny.command.town.leave
+        - towny.command.town.reclaim
+        - towny.town.spawn.town
+        - towny.chat.town
+    mayor:
+        - towny.command.towny.top
+        - towny.command.town.here
+        - towny.command.town.online
+        - towny.command.town.leave
+        - towny.command.town.reclaim
+        - towny.command.town.claim.*
+        - towny.command.town.invite.*
+        - towny.command.town.set.board
+        - towny.command.town.set.homeblock
+        - towny.command.town.set.mayor
+        - towny.command.town.set.name
+        - towny.command.town.set.spawn
+        - towny.command.town.set.tag
+        - towny.command.town.toggle.*
+        - towny.command.plot.claim
+        - towny.command.plot.forsale
+        - towny.command.plot.notforsale
+        - towny.command.plot.toggle.*
+        - towny.command.plot.set.name
+        - towny.command.plot.set.perm
+        - towny.command.plot.set.reset
+        - towny.command.plot.perm
+        - towny.command.plot.perm.*
+        - towny.command.nation.new
+        - towny.command.nation.join
+        - towny.command.nation.leave
+        - towny.claimed.townnowned.*
+        - towny.town.spawn.town
+        - towny.chat.town
+    ranks:
+        assistant:
+            - towny.command.town.here
+            - towny.command.town.online
+            - towny.command.town.claim.*
+            - towny.command.town.invite.add
+            - towny.command.town.toggle.public
+            - towny.command.plot.claim
+            - towny.command.plot.forsale
+            - towny.command.plot.notforsale
+            - towny.command.plot.toggle.*
+            - towny.command.plot.set.perm
+            - towny.command.plot.set.reset
+            - towny.command.plot.perm
+            - towny.command.plot.perm.*
+            - towny.claimed.townnowned.*
+        helper:
+            - towny.claimed.townnowned.switch.*
+        donator:
+            - foo.bar
+        vip:
+            - foo.bar
+        sheriff:
+            - towny.command.town.jail
+            - towny.command.town.unjail
+            - towny.command.town.jail.list
+            - towny.outlaw.jailer
+
+# This section of permissions covers players who are members of any town in a nation.
+nations:
+    default:
+        - towny.command.nation.online
+        - towny.command.nation.spawn
+        - towny.nation.spawn.nation
+        - towny.nation.spawn.ally
+        - towny.town.spawn.nation
+        - towny.town.spawn.ally
+        - towny.chat.nation
+        - towny.chat.alliance
+
+    king:
+        - towny.command.nation.set.*
+        - towny.command.nation.toggle.*
+        - towny.command.nation.invite.*
+        - towny.command.nation.ally.*
+        - towny.command.nation.enemy
+        - towny.command.nation.leave
+
+    ranks:
+        assistant:
+            - towny.command.nation.rank.helper
+            - towny.command.nation.invite.add
+            - towny.command.nation.ally.*
+            - towny.command.nation.enemy
+        helper:
+            - towny.command.nation.add
+
+peaceful:
+conquered:
+unconquered:
