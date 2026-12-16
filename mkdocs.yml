@@ -59,6 +59,7 @@ nav:
       - Identity: how-it-works/identity.md
       - Observability: how-it-works/observability.md
       - Media: how-it-works/media.md
+      - Minecraft server: how-it-works/minecraft.md
       - Applications: how-it-works/applications.md
   - Running it:
       - running-it/README.md

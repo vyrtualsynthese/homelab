@@ -1862,5 +1862,28 @@ class MinecraftDeathAndClaimSafetyTests(unittest.TestCase):
         self.assertRegex(lowered, r"(?s)spawnprotection.{0,4000}hardcoded|hardcoded.{0,4000}spawnprotection")
 
 
+MINECRAFT_DOCS_PAGE = ROOT / "docs/how-it-works/minecraft.md"
+
+
+class MinecraftDocsTests(unittest.TestCase):
+    def test_baseline_page_exists_and_is_in_nav(self):
+        self.assertTrue(
+            MINECRAFT_DOCS_PAGE.is_file(),
+            "docs/how-it-works/minecraft.md is missing",
+        )
+        nav = (ROOT / "mkdocs.yml").read_text(encoding="utf-8")
+        self.assertIn("how-it-works/minecraft.md", nav)
+
+    def test_chart_readme_states_beta_gate_no_latest_and_backup_row_order(self):
+        readme = CHART_README.read_text(encoding="utf-8")
+        lower = readme.lower()
+        self.assertRegex(lower, r"replicacount`:? 0|replicacount: 0")
+        self.assertIn("beta gate", lower)
+        self.assertRegex(lower, r"no\s+`?latest`?")
+        self.assertIn("backup", lower)
+        self.assertIn("after first boot", lower)
+        self.assertIn("claim binds", lower)
+
+
 if __name__ == "__main__":
     unittest.main()
