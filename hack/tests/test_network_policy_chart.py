@@ -95,6 +95,29 @@ class SecurityValuesTests(unittest.TestCase):
         self.assertNotIn(f"{lan}/32", cidrs,
                          "the LAPI sees the snat-ed flannel address, never streaming's LAN one")
 
+    def test_backup_streaming_reaches_minecraft_rcon_and_nothing_else(self):
+        backup = render(CHART / "values/backup.yaml", "backup")
+        egress = policy(backup, "allow-egress-backup-minecraft-rcon")["spec"]["egress"]
+        self.assertEqual(len(egress), 1)
+        self.assertEqual(egress[0]["to"], [{
+            "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "minecraft"}},
+            "podSelector": {"matchLabels": {"app.kubernetes.io/name": "minecraft-server"}},
+        }])
+        self.assertEqual(egress[0]["ports"], [{"protocol": "TCP", "port": 25575}])
+
+        minecraft = render(CHART / "values/minecraft.yaml", "minecraft")
+        accept = policy(minecraft, "allow-minecraft-server")["spec"]["ingress"]
+        peers = [peer for rule in accept for peer in rule["from"]
+                 if (peer.get("namespaceSelector") or {}).get("matchLabels", {}).get(
+                     "kubernetes.io/metadata.name") == "backup"]
+        self.assertEqual(peers, [{
+            "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "backup"}},
+            "podSelector": {"matchLabels": {
+                "app.kubernetes.io/name": "backup",
+                "homelab.io/backup-stream": "nodes-streaming",
+            }},
+        }])
+
     def test_every_values_file_renders(self):
         for values_file in sorted((CHART / "values").glob("*.yaml")):
             with self.subTest(values_file=values_file.name):

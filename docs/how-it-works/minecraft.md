@@ -281,6 +281,16 @@ nightly `nodes-streaming` job, since no claim directory exists under `/mnt/ssd0`
 row lands and a nightly job succeeds, the server's data is not backed up; the general backup shape
 is in [Backups](backups.md).
 
+Snapshot consistency is already wired into the backup chart's `nodes-streaming` job (card #1700):
+around staging and restic it sends `save-off`, `save-all flush` and then always `save-on` over RCON in
+a `finally` block, so the server pod never runs the backup and the world files are not copied while
+half-written. The job reads the password from Secret `backup-minecraft-rcon` in the `backup`
+namespace (same value as `minecraft/minecraft-rcon`; create it before the first snapshot) and reaches
+the RCON Service directly on port `25575`, never through the router. If a job is killed mid-snapshot
+and saving is left off, recover with `python3 hack/minecraft_ops.py rcon "save-on"` and confirm the
+reply says saving is enabled. The beta evidence that flush and re-enable work on the running server
+is still pending with card #422.
+
 ## What the chart delivers, and what the operator runs once
 
 The chart renders eighteen plugin jars pinned to exact releases for Paper 26.2 (no `latest` URLs),
@@ -343,5 +353,7 @@ at the router and never add a Traefik route for it.
   overlaps Strings' `/channel`, so `/c` is the documented Strings command. Simple Voice Chat is
   not installed because it requires a client mod and UDP.
 - The `minecraft-server-data` backup row is pending first boot as described under [Backups](#backups).
-  The router already forwards `25565/TCP` today; card #423's closure rule is not applied, and only
-  `replicaCount: 0` keeps nothing answering.
+  The RCON `save-off`/`save-all flush`/`save-on` guard is implemented and covered by offline tests,
+  but the beta evidence that it works against the running server is pending. The router already
+  forwards `25565/TCP` today; card #423's closure rule is not applied, and only `replicaCount: 0`
+  keeps nothing answering.

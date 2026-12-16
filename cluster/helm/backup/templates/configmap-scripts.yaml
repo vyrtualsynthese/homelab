@@ -9,9 +9,12 @@ data:
   # Resolves the rows and stages the SQLite copies. Runs as the job's initContainer.
   prepare.py: |
 {{ .Files.Get "files/prepare.py" | indent 4 }}
-  # One restic run per node job.
-  backup-node.sh: |
-{{ .Files.Get "files/backup-node.sh" | indent 4 }}
+  # One restic run per node job: optional RCON guard, prepare.py, restic, always save-on.
+  backup-node.py: |
+{{ .Files.Get "files/backup-node.py" | indent 4 }}
+  # The RCON snapshot guard: save-off, save-all flush, save-on.
+  rcon_hook.py: |
+{{ .Files.Get "files/rcon_hook.py" | indent 4 }}
   # One restic run per NFS export.
   backup-nfs.sh: |
 {{ .Files.Get "files/backup-nfs.sh" | indent 4 }}

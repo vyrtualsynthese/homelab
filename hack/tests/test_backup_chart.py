@@ -70,17 +70,45 @@ class NodeJobTests(unittest.TestCase):
         self.assertNotIn("restic init", json.dumps(render()))
 
     def test_every_restic_call_retries_the_lock(self):
-        self.assertIn("--retry-lock 2h", scripts()["backup-node.sh"])
+        script = scripts()["backup-node.py"]
+        self.assertIn('"--retry-lock"', script)
+        self.assertIn('"2h"', script)
 
     def test_snapshots_are_grouped_by_node_not_by_pod(self):
         # Without an explicit host, restic names each snapshot after the pod, never finds a
         # parent, and rescans every gigabyte every night.
-        self.assertIn('--host "$NODE"', scripts()["backup-node.sh"])
+        script = scripts()["backup-node.py"]
+        self.assertIn('"--host"', script)
+        self.assertIn('f"node={node}"', script)
 
-    def test_each_root_reaches_the_prepare_container(self):
+    def test_each_root_reaches_the_backup_container(self):
         for node, cfg in values()["nodes"].items():
-            args = next(c for c in pod_of(f"backup-node-{node}")["initContainers"] if c["name"] == "prepare")["args"]
+            args = pod_of(f"backup-node-{node}")["containers"][0]["args"]
             self.assertEqual(args.count("--root"), len(cfg["roots"]))
+
+    def test_the_streaming_job_guards_minecraft_with_rcon_and_a_secret_ref(self):
+        pod = pod_of("backup-node-streaming")
+        env = {e["name"]: e for e in pod["containers"][0]["env"]}
+        self.assertEqual(env["SNAPSHOT_RCON_HOST"]["value"],
+                         "minecraft-server-rcon.minecraft.svc.cluster.local")
+        self.assertEqual(env["SNAPSHOT_RCON_PORT"]["value"], "25575")
+        secret = env["SNAPSHOT_RCON_PASSWORD"]
+        self.assertNotIn("value", secret)
+        self.assertEqual(secret["valueFrom"]["secretKeyRef"],
+                         {"name": "backup-minecraft-rcon", "key": "password"})
+        self.assertIn("rcon_hook.py", scripts())
+
+    def test_other_node_jobs_have_no_rcon_hook(self):
+        for node in ("nas", "nuc0"):
+            env = {e["name"] for e in pod_of(f"backup-node-{node}")["containers"][0]["env"]}
+            self.assertFalse(any(name.startswith("SNAPSHOT_RCON_") for name in env), node)
+
+    def test_the_node_job_owns_the_whole_sequence_in_one_python_container(self):
+        pod = pod_of("backup-node-streaming")
+        self.assertEqual([c["name"] for c in pod["initContainers"]], ["restic-binary"])
+        self.assertEqual([c["name"] for c in pod["containers"]], ["backup"])
+        self.assertIn("python", pod["containers"][0]["command"][0])
+        self.assertIn("/scripts/backup-node.py", pod["containers"][0]["command"])
 
     def test_host_data_is_never_mounted_writable(self):
         # The claims and the node's /etc arrive by hostPath, so the only thing that may be
@@ -111,8 +139,8 @@ class NodeJobTests(unittest.TestCase):
         for name in ("backup-node-nas", "backup-node-nuc0", "backup-node-streaming"):
             hosts = {v["hostPath"]["path"] for v in pod_of(name)["volumes"] if "hostPath" in v}
             self.assertNotIn(snap, hosts)
-            prepare = next(c for c in pod_of(name)["initContainers"] if c["name"] == "prepare")
-            self.assertNotIn("/host/etcd-snapshots", prepare["args"])
+            args = pod_of(name)["containers"][0]["args"]
+            self.assertNotIn("/host/etcd-snapshots", args)
 
 
 class NfsJobTests(unittest.TestCase):
@@ -431,8 +459,7 @@ class VerifyTests(unittest.TestCase):
         self.assertEqual(streams["nfs"].get("staged", []), [])
 
     def test_the_verifier_looks_where_the_node_job_stages(self):
-        staging = next(c for c in pod_of("backup-node-nuc0")["initContainers"]
-                       if c["name"] == "prepare")["args"]
+        staging = pod_of("backup-node-nuc0")["containers"][0]["args"]
         staging = staging[staging.index("--staging") + 1]
         source = (CHART / "files/verify.py").read_text()
         self.assertIn(f'STAGED_PREFIX = "{staging}/claims/"', source)

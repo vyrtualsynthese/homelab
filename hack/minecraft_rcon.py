@@ -6,6 +6,10 @@ and a second NUL byte. Authentication is type 3 and commands are type 2.
 
 The agent path uses the server's LAN-only NodePort Service. The password is
 read by the caller from the environment and is never printed or logged here.
+
+The backup chart carries a chart-local copy of the same protocol in
+`cluster/helm/backup/files/rcon_hook.py`, because Helm can only read files
+inside the chart; change the two together when the packet handling moves.
 """
 
 from __future__ import annotations

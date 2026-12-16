@@ -22,6 +22,13 @@ accept:
           app.kubernetes.io/name: prometheus
           app.kubernetes.io/component: server
         ports: [8080]
+      # The backup job's RCON snapshot guard stops and resumes automatic saving around the
+      # nightly snapshot. It reaches the pod directly on 25575, never through the router.
+      - namespace: backup
+        podSelector:
+          app.kubernetes.io/name: backup
+          homelab.io/backup-stream: nodes-streaming
+        ports: [25575]
 
 egress:
   defaultDeny: true
