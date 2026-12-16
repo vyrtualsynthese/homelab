@@ -10,8 +10,10 @@
 # `mailboxgui.player.postoffice.npc` (denied in bootstrap/luckperms.txt). The
 # starter mailbox kit is disabled. MailboxGUI 6.1.0 has no world whitelist or
 # granular permission for player-registered physical mailboxes: `/mb register`
-# checks only `mailboxgui.player.use` (shared with farm `/mb send package`) and
-# right-click open checks only ownership/registration. The farm worlds are
+# checks only `mailboxgui.player.use` (default true in plugin.yml for every
+# player, and shared with farm `/mb send package`, so it cannot be denied in
+# farm without breaking the required send command) and right-click open checks
+# only ownership/registration. The farm worlds are
 # therefore enforced by WorldGuard's global `blocked-cmds` flag in
 # `bootstrap/worlds.txt`, which blocks every MailboxGUI register/admin-register
 # form in `farm_s1`, `farm_s1_nether` and `farm_s1_the_end`, including the

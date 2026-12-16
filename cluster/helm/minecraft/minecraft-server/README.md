@@ -89,13 +89,45 @@ directories exist, so `farm_s1*` keeps default ores). Ore-Control 2026.08.23 is
 the latest release; its jar selects `NMSReplacer_v26_1_base` for versions newer
 than 26.1.2 (so Paper 26.2) and logs a newer-than-built warning, to verify on
 the first beta boot. One minimal 26.2 data
-pack, `config/datapacks/lobby-strip`, is copied once to the primary world's
-`/data/world/datapacks/lobby-strip` before first boot: Paper loads worldgen
-datapacks globally from that save, so it neutralises the `monster_room` dungeon
-feature everywhere. Accepted farm cost: `farm_s1*` loses dungeon spawners and
-chests; it keeps villages, mineshafts, fortresses, bastions, trial chambers,
-ancient cities and end cities as sources. Any lobby world already generated
-without these settings must be reset and rescanned.
+pack, `config/datapacks/lobby-strip`, is copied to the primary world's
+`/data/world/datapacks/lobby-strip` on every pod start (idempotent) by the
+`config-copy` init container: Paper loads worldgen datapacks globally from that
+save, so it neutralises the `monster_room` dungeon feature everywhere. Accepted
+farm cost: `farm_s1*` loses dungeon spawners and chests; it keeps villages,
+mineshafts, fortresses, bastions, trial chambers, ancient cities and end cities
+as sources. Any lobby world already generated without these settings must be
+reset and rescanned. Ore-Control's per-world configs use the inner path
+`world/minecraft`; that its semantics are identical for the Nether and End
+dimensions is unverified until the beta checks fresh chunks there (see the
+beta checklist).
+
+**Primary world `world` (non-playable datapack host only).** Paper creates
+`/data/world` as its primary save, and Minecraft loads worldgen datapacks (such
+as `lobby-strip`) from that save for every Multiverse world; the save is also
+auto-imported by Multiverse as the world named `world`. It is **not playable**:
+it is not a lobby, has no Towny rules, claims, border, keep-inventory or grave
+protection, and must never be a player spawn or destination. The managed
+`config/plugins/Multiverse-Core/config.yml` sets the verified Multiverse-Core
+5.8.3 keys `world.enforce-access: true`, `spawn.first-spawn-override: true` and
+`spawn.first-spawn-location: community` (the 5.8.3 defaults are `false`,
+`false` and empty; `community` is the default `w` destination world name).
+`bootstrap/luckperms.txt` explicitly denies `multiverse.access.world` for
+`viewer`, `vip`, `friend`, `admin` and `default`; no role gets
+`multiverse.access.*`, and every whitelisted player must be assigned exactly
+one role group, never left in the default group. `bootstrap/worlds.txt`
+re-asserts those config values and adds defense-in-depth to `world` (French
+alias "Monde technique (hors jeu)", PvP off, hunger off, respawn-world
+`community`, `keep_inventory true`), so an accidental entry cannot become a
+vanilla PvP spawn. **The operator must never grant `multiverse.access.world`,
+`multiverse.access.*` or teleport players to `world`; admin work there is
+console-only.** Run `bootstrap/worlds.txt` before adding any account to the
+whitelist or letting any player join: `community` exists only after that list
+creates it, and until then `spawn.first-spawn-location` cannot resolve, so a
+first join would fall into `world` (and a returning player keeps their last
+world, so reset that player's data or move them out if it ever happens). Beta
+probes: `/mv config enforce-access` shows `true`, `/mv config
+first-spawn-location` shows `community`, a new test account lands in
+`community`, and `/mvtp world` is refused for every player role.
 
 **Grave rule adjustment.** The approved rule is owner-only, no killer access,
 lava/void-safe relocation, configurable expiry, no `/grave tp`, and keep
@@ -112,22 +144,31 @@ grave plus `experience.store: 0.5` (half the XP kept in the grave, the rest lost
 Task 5 owns the real `GravesX/config/grave.yml` values and must verify the rule
 on the beta server.
 
-**Physical mailbox enforcement.** MailboxGUI 6.1.0 has no world-aware
-permission or config for player physical mailboxes (`/mb register` checks only
-`mailboxgui.player.use`, shared with the allowed farm `/mb send package`).
-WorldGuard 7.0.19 (with WorldEdit 7.4.6) is pinned for its global
-`blocked-cmds` flag on the three `farm_s1*` worlds in `bootstrap/worlds.txt`,
-blocking every MailboxGUI register/admin-register alias; lobby worlds are
-unrestricted, so physical mailboxes remain lobby-only while commands keep the
-one-way split. The block list covers the English and French command roots
-(`mb`, `mailbox`, `mailboxgui`, `boîteauxlettres`, `bal`, `mba`,
-`mailboxadmin`, `boîteauxlettresadmin`, `bala`) and their
+**Physical mailbox enforcement (load-bearing beta gate).** MailboxGUI 6.1.0
+has no world-aware permission or config for player physical mailboxes:
+`mailboxgui.player.use` defaults to `true` for every player in the plugin
+`plugin.yml`, and that one shared node gates both the allowed farm `/mb send
+package` and `/mb register` (physical mailbox registration). Denying it in the
+farm worlds would break the required farm send command, so the plugin-level
+split cannot close registration. WorldGuard 7.0.19 (with WorldEdit 7.4.6) is
+pinned for its global `blocked-cmds` flag on the three `farm_s1*` worlds in
+`bootstrap/worlds.txt`, blocking every MailboxGUI register/admin-register
+alias; lobby worlds are unrestricted, so physical mailboxes remain lobby-only
+while commands keep the one-way split. The block list covers the English and
+French command roots (`mb`, `mailbox`, `mailboxgui`, `boîteauxlettres`, `bal`,
+`mba`, `mailboxadmin`, `boîteauxlettresadmin`, `bala`) and their
 `register`/`inscrire`/`admin`/`administration` forms; WorldGuard stores flags
 per world under `/data/plugins/WorldGuard/worlds/<world>/`, so every new
 season world `farm_sN` (including `farm_sN_nether` and `farm_sN_the_end`)
 needs the same `/rg flag` commands from `bootstrap/worlds.txt`. Public access
 mailboxes, Post Office NPCs and the starter mailbox kit are also
-disabled/denied in the MailboxGUI config and LuckPerms bootstrap.
+disabled/denied in the MailboxGUI config and LuckPerms bootstrap. The two live
+mailbox denial probes — lobby `/mb send package` refused, and farm `/mb open`
+refused plus physical mailbox registration refused while `/rg flags -w farm_s1
+__global__` lists the 38-entry `blocked-cmds` — are **load-bearing beta gate
+items, not optional checks**: if any of them fails, keep `replicaCount: 0` and
+fix the filter before opening the beta, because the fail-open
+`mailboxgui.player.use` default leaves stock readable in the farm otherwise.
 
 **Villager block.** NoCure 1.2.1 is a Paper 26.2 plugin that blocks curing a
 zombie villager. Its jar has no world filter and its config only holds
@@ -236,10 +277,18 @@ except `CHOWN`, `FOWNER` and `DAC_OVERRIDE`, with `allowPrivilegeEscalation:
 false`, `readOnlyRootFilesystem: true` and the runtime seccomp profile. The
 server container still mounts only the world claim at `/data`.
 
-The files under `config/` carry the managed plugin configs, the per-world
-Ore-Control lobby configs, the GravesX config and French locale, and the
-minimal `lobby-strip` datapack. No placeholder config remains. The complete
-baseline rules are on [`docs/how-it-works/minecraft.md`](../../../../docs/how-it-works/minecraft.md).
+The files under `config/` carry the managed Multiverse-Core primary-world
+config, the managed plugin configs, the per-world Ore-Control lobby configs,
+the GravesX config and French locale, and the minimal `lobby-strip` datapack.
+No placeholder config remains. The complete baseline rules are on
+[`docs/how-it-works/minecraft.md`](../../../../docs/how-it-works/minecraft.md).
+
+The `config-copy` init container is idempotent: it overwrites every managed
+file (including `plugins/Multiverse-Core/config.yml` and
+`world/datapacks/lobby-strip/*`) on every pod start, and never touches region
+files or plugin databases. `/data/world` is the primary save and the global
+datapack host, and its game world `world` is non-playable; never grant access
+to it or teleport a player there.
 
 ## Bootstrap commands (operator-run, never auto-executed)
 
@@ -247,19 +296,30 @@ The four files under `bootstrap/` are command lists, not init jobs; the chart
 never runs them.
 
 - `bootstrap/worlds.txt` — run once from the server console after the first
-  start has generated the plugin configs. It creates the twelve worlds (nine
-  lobby worlds with `--no-structures`, three farm worlds), the French display
-  aliases, per-base respawn worlds, Nether/End links, initial world borders,
-  per-world `keep_inventory`, and the WorldGuard `blocked-cmds` filter on the
-  three `farm_s1*` worlds. Re-running a create on an existing world reports an
-  error and changes nothing. Verify links with `/mvnp list`.
+  start has generated the plugin configs, and **before adding any account to
+  the whitelist or letting anyone join** (until `community` exists, first
+  spawn cannot resolve and a new player would stay in `world`). It re-asserts
+  the managed Multiverse-Core config (`enforce-access true`,
+  `first-spawn-override true`, `first-spawn-location community`), locks down
+  the non-playable primary world `world` (French alias, PvP/hunger off,
+  respawn `community`, `keep_inventory true`), creates the twelve playable
+  worlds (nine lobby worlds with `--no-structures`, three farm worlds), the
+  French display aliases, per-base respawn worlds, Nether/End links, initial
+  world borders, per-world `keep_inventory`, and the WorldGuard `blocked-cmds`
+  filter on the three `farm_s1*` worlds. Re-running a create on an existing
+  world reports an error and changes nothing. Verify links with `/mvnp list`
+  and the primary-world settings with `/mv config enforce-access`,
+  `/mv config first-spawn-override` and `/mv config first-spawn-location`.
 - `bootstrap/towny-worlds.txt` — run once on the console after Multiverse has
   created the worlds: enables Towny and claims per world, disables war, enables
   `revertunclaim`, sets PvP off in the nine lobby worlds and on in `farm_s1*`.
 - `bootstrap/luckperms.txt` — create the `viewer`, `vip`, `friend` and `admin`
-  groups first, then run the list; it grants lobby/farm access and
+  groups first, then run the list; it grants lobby/farm access, explicitly
+  denies `multiverse.access.world` for all four roles and `default`, grants
   `towny.wild.*` per world, the one-way mailbox permissions and denies grave
-  teleport.
+  teleport. Assign each whitelisted player exactly one role group, never leave
+  them in `default`, and never grant `multiverse.access.world` or
+  `multiverse.access.*` to a player.
 - `bootstrap/farm-spawn.txt` — run as an in-game admin player (not the console)
   standing at `farm_s1` spawn: creates the NPC-mayor town `spawn_ferme`, claims
   the spawn buffer and locks its plot flags. Verify with `/plot perm` and
@@ -314,6 +374,12 @@ opens; no environment value may disable either setting.
   claim binds (Task 7 Step 5), with the measured size and actual plugin SQLite
   paths. Adding it while the claim is `Pending` breaks `prepare.py` and the
   nightly `nodes-streaming` job.
+- **Known fact — ConfigMap size (measured 2026-12-16):** the rendered
+  `minecraft-server-config` ConfigMap holds 385 keys and 185,736 bytes of
+  key+value data (204,065 bytes as rendered YAML; max key length 96). That is
+  well under Kubernetes' 1 MiB ConfigMap limit, and
+  `hack/tests/test_minecraft_chart.py` enforces a 700,000-byte ceiling; split
+  the tree before it crosses that ceiling.
 - Paper's log level has no environment variable: it lives in
   `/data/config/log4j2.xml`, which the image generates on first start and the chart
   does not own. Until a ConfigMap or an init step owns that file, Paper logs at
@@ -348,18 +414,32 @@ runs this sequence from an admin session:
    `CreateContainerConfigError`. The `WaitForFirstConsumer` claim binds on the
    first pod that mounts it on `streaming`; confirm PV/PVC are Bound, no volume
    is `Terminating`, and `/mnt/ssd0` holds the claim directory.
-3. **Run the four bootstrap lists in order** (never auto-executed):
-   `bootstrap/worlds.txt` from the console (worlds, aliases, respawn, links,
-   borders, `keep_inventory`, WorldGuard farm filters), then
-   `bootstrap/towny-worlds.txt` on the console, then create the `viewer`,
-   `vip`, `friend` and `admin` groups and run `bootstrap/luckperms.txt`, then
-   `bootstrap/farm-spawn.txt` as an in-game admin at `farm_s1` spawn and read
-   `/plot perm` and `/town spawn_ferme` back. Confirm `/mvnp list` shows one
-   linked Nether and End per base.
+3. **Run the four bootstrap lists in order before any player joins**
+   (never auto-executed): `bootstrap/worlds.txt` from the console **before
+   adding any account to the whitelist or letting anyone join** — it re-asserts
+   the managed Multiverse config (`enforce-access true`, `first-spawn-override
+   true`, `first-spawn-location community`), locks down the non-playable
+   primary world `world`, creates the twelve playable worlds, aliases,
+   respawns, links, borders, `keep_inventory` and WorldGuard farm filters.
+   Until `community` exists, first spawn cannot resolve and a first join would
+   land in `world`. Then run `bootstrap/towny-worlds.txt` on the console, then
+   create the `viewer`, `vip`, `friend` and `admin` groups and run
+   `bootstrap/luckperms.txt` (assign each whitelisted player exactly one role
+   group, never leave them in `default`), then `bootstrap/farm-spawn.txt` as an
+   in-game admin at `farm_s1` spawn and read `/plot perm` and
+   `/town spawn_ferme` back. Confirm `/mvnp list` shows one linked Nether and
+   End per base, `/mv config enforce-access` shows `true`,
+   `/mv config first-spawn-location` shows `community`, and only then add
+   whitelisted players.
 4. **Run the beta matrix with two test accounts** (a friend and a viewer/VIP)
    on a disposable map:
-   - whitelist: an unlisted account is refused at join; a whitelisted
-     viewer/VIP joins the lobby but cannot enter `friends` by command, portal
+   - whitelist and primary world: an unlisted account is refused at join; a
+     new whitelisted account's first join lands in `community` (never `world`);
+     `/mvtp world` is refused for viewer, vip, friend and admin; `/mv config
+     enforce-access` is `true` and `/mv config first-spawn-location` is
+     `community`; `/data/world` is the primary save/datapack host and the
+     operator must never grant `multiverse.access.world` or teleport players
+     there; a whitelisted viewer/VIP cannot enter `friends` by command, portal
      or respawn, and cannot read its claims; the friend account can enter
      `friends`;
    - lobby: wilderness `towny.wild.*` denied, build only inside a claim, no
@@ -369,12 +449,17 @@ runs this sequence from an admin session:
      player's chest cannot be opened;
    - Towny: a mayor cannot open or evict a resident plot, voluntary leave
      returns the plot, `/town set mayor` works, forced eviction is admin-only;
-   - mailbox: farm `/mb send package` to self, lobby `/mb open` receives it,
-     lobby send and farm open are refused, physical mailboxes are denied in
-     the farm worlds (`/mb register`, `/mailboxgui:mb register`,
-     `/boîteauxlettres inscrire`, `/bala register`; `/rg flags -w farm_s1
-     __global__` lists the 38-entry `blocked-cmds`), a new season world starts
-     with an empty farm inventory and no old claims;
+   - mailbox (**load-bearing beta gate** — a failure here blocks the gate and
+     keeps `replicaCount: 0`; the shared `mailboxgui.player.use` default makes
+     these live probes mandatory): farm `/mb send package` to self, lobby
+     `/mb open` receives it; **probe 1:** lobby `/mb send package` is refused;
+     **probe 2:** farm `/mb open` is refused and physical mailbox registration
+     is refused in the farm worlds (`/mb register`, `/mailboxgui:mb register`,
+     `/boîteauxlettres inscrire`, `/bala register`), and `/rg flags -w farm_s1
+     __global__` lists the active 38-entry `blocked-cmds`; verify no player
+     mailbox can be registered or opened in `farm_s1*` and no old lobby stock
+     is readable there; a new season world starts with an empty farm inventory
+     and no old claims;
    - death: farm death creates an owner-only grave the killer cannot open,
      GravesX stores the whole inventory and half the XP (the approved rule's
      keep-equipment adjustment), lava/void relocation is safe, `/grave tp` is
@@ -386,11 +471,17 @@ runs this sequence from an admin session:
      accepted race); record abandoned-town, `delete_old_residents` and
      succession behaviour, adding an operations step or operator decision if
      stock Towny does not auto-revert an abandoned town;
-   - worldgen: fresh lobby chunks show no ores, loot chests, spawners,
-     villages, chest loot or villager/zombie-villager curing, while
-     wood/stone/sand remain and hunger does not drop; links stay within each
-     base; run one `/mv worldborder` line from `worlds.txt` and read it back
-     with `/mv worldborder get`, and confirm the `B0` monotonic formula;
+   - worldgen: `/datapack list` shows `lobby-strip` enabled (the pack is
+     copied into `/data/world/datapacks/lobby-strip` on every pod start,
+     idempotently); fresh lobby chunks in the Overworld, Nether and End show
+     no ores, loot chests, spawners, villages, chest loot or
+     villager/zombie-villager curing, while wood/stone/sand remain and hunger
+     does not drop — probe fresh chunks in a lobby **Nether and End** for
+     absent ores and structures too, because Ore-Control's inner
+     `world/minecraft` path semantics for those dimensions are unverified;
+     links stay within each base; run one `/mv worldborder` line from
+     `worlds.txt` and read it back with `/mv worldborder get`, and confirm the
+     `B0` monotonic formula;
    - French: observe join/MOTD, Towny, MailboxGUI, grave/SpawnProtection and
      spawn-sign text with the French client; record every English-only output
      as a gap (SpawnProtection 1.5's hardcoded strings are already known).
@@ -428,13 +519,17 @@ temporary beta boot in step 1 of the checklist uses the same sequence.
    plugin jars needs egress to github.com, download.luckperms.net and
    cdn.modrinth.com.
 5. Run the four `bootstrap/` command lists in the order under
-   [Bootstrap commands](#bootstrap-commands-operator-run-never-auto-executed):
-   worlds and links from the console, then Towny worlds, LuckPerms, and
-   `farm-spawn.txt` as an in-game admin at `farm_s1` spawn.
+   [Bootstrap commands](#bootstrap-commands-operator-run-never-auto-executed)
+   **before adding any player to the whitelist**: worlds and links from the
+   console (including the primary world `world` lockdown and first-spawn to
+   `community`), then Towny worlds, LuckPerms (explicit `multiverse.access.world`
+   deny), and `farm-spawn.txt` as an in-game admin at `farm_s1` spawn.
 6. Confirm uid 1000 owns what it writes:
    `kubectl -n minecraft exec deploy/minecraft-server -c minecraft-server -- ls -ln /data`
 7. Join from the LAN through the `mc` entryPoint. `OPS` names `vsynthese`; set
-   the whitelist before the beta opens.
+   the whitelist only after `bootstrap/worlds.txt` has created `community`, so
+   a first join lands in `community` and never in the non-playable primary
+   world `world`.
 8. **After first boot, when the claim has bound**, add the
    `minecraft-server-data` row under `nodes.streaming` in
    `cluster/helm/backup/values.yaml` with the measured size and actual plugin

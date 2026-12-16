@@ -7,6 +7,32 @@
 #
 # Verify links afterwards with `/mvnp list` (all nether and end links) and
 # `/mvnpl` or `/mvnp list nether` / `/mvnp list end`.
+#
+# OPERATOR ORDER: run this file from the console BEFORE adding any account to
+# the whitelist or letting any player join. `community` only exists after the
+# `/mv create community` line below; until then Multiverse's first-spawn
+# destination cannot resolve and a first join stays in the primary vanilla save
+# `world`. `world` is a non-playable datapack host only: never grant
+# `multiverse.access.world` and never teleport players there. Admin maintenance
+# inside `world` is console-only.
+
+# --- Primary world `world`: non-playable datapack host only ---
+# Paper creates `/data/world` and Multiverse auto-imports it as `world`; it is
+# not one of the playable beta worlds. The managed Multiverse-Core config
+# (config/plugins/Multiverse-Core/config.yml) already sets enforce-access true,
+# first-spawn-override true and first-spawn-location community (verified 5.8.3
+# keys from CoreConfigNodes); re-assert them here and verify with
+# `/mv config enforce-access`, `/mv config first-spawn-override` and
+# `/mv config first-spawn-location`. The world-property and gamerule lines are
+# defense in depth in case access is ever misconfigured.
+/mv config enforce-access true
+/mv config first-spawn-override true
+/mv config first-spawn-location community
+/mv modify world set alias "Monde technique (hors jeu)"
+/mv modify world set pvp false
+/mv modify world set hunger false
+/mv modify world set respawn-world community
+/mv gamerule set keep_inventory true world
 
 # --- Lobby worlds: friends (Amis), community (Communauté), vip (VIP) ---
 # All nine lobby worlds are created with --no-structures (verified Multiverse-Core

@@ -1,0 +1,31 @@
+# Managed Multiverse-Core 5.8.3 config for the primary-world boundary.
+# config-copy replaces this file in /data/plugins/Multiverse-Core/config.yml
+# on every pod start (idempotent); Multiverse fills missing nodes with its
+# defaults and saves the expanded file in the world claim at runtime.
+#
+# Verified from the pinned Multiverse-Core 5.8.3 jar:
+# - CoreConfigNodes: `world.enforce-access` defaults to false;
+#   `spawn.first-spawn-override` defaults to false;
+#   `spawn.first-spawn-location` defaults to empty.
+# - WorldEntryChecker.canAccessWorld denies entry when enforce-access is true
+#   and the player lacks `multiverse.access.<world>`
+#   (CorePermissionsChecker.hasWorldAccessPermission).
+# - MVPlayerListener.onPlayerJoin checks `player.hasPlayedBefore()`: a first
+#   join uses `spawn.first-spawn-location`; a returning player keeps their last
+#   world unless `spawn.enable-join-destination` is set.
+# - DestinationsProvider parses a bare world name as the default `w`
+#   destination; `community` resolves to that world's spawn once
+#   `bootstrap/worlds.txt` has created it.
+#
+# Paper always creates the primary save `/data/world` (the global datapack
+# host); it is not a playable world. New players must land in `community`, and
+# `world` is additionally denied for every role in bootstrap/luckperms.txt and
+# locked down in bootstrap/worlds.txt. Run bootstrap/worlds.txt before adding
+# any player to the whitelist: until `community` exists, first spawn cannot
+# resolve and a new player would stay in `world`.
+version: 5.2
+world:
+  enforce-access: true
+spawn:
+  first-spawn-override: true
+  first-spawn-location: community

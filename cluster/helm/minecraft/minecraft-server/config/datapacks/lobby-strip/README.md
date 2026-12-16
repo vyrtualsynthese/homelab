@@ -15,8 +15,9 @@ le retrait de la fonctionnalité de donjon `monster_room` :
 ## Portée et limites acceptées
 
 - Paper charge les datapacks depuis la sauvegarde primaire : le pack est copié
-  une seule fois dans `/data/world/datapacks/lobby-strip` par le conteneur
-  d'init. Il s'applique à **tous** les mondes du serveur dans les chunks neufs.
+  à chaque démarrage (idempotent) dans `/data/world/datapacks/lobby-strip` par
+  le conteneur d'init `config-copy`, sans jamais toucher aux fichiers de région.
+  Il s'applique à **tous** les mondes du serveur dans les chunks neufs.
 - **Coût accepté en ferme** : `farm_s1`, `farm_s1_nether` et `farm_s1_the_end`
   perdent aussi les donjons (`monster_room`, coffres et spawners). La ferme
   conserve comme sources les villages, mineshafts, forteresses, bastions,
@@ -31,6 +32,10 @@ le retrait de la fonctionnalité de donjon `monster_room` :
   40 features `minecraft:ore_*` / `scattered_ore` dans les neuf mondes lobby
   uniquement via `config/plugins/Ore-Control/data/configs/<monde>/`. Aucun
   dossier de config pour `farm_s1*` : la ferme garde les minerais par défaut.
+  La sémantique du chemin interne `world/minecraft` pour les dimensions
+  Nether/End n'est pas vérifiée en direct : la bêta doit inspecter des chunks
+  neufs dans un Nether et un End lobby (absence de minerais et de structures à
+  butin) avant de valider la porte.
 - **Villageois** : `NoCure` 1.2.1 bloque globalement la guérison des
   villageois zombies (`config/plugins/NoCure/config.yml`). Le lobby n'a plus de
   village via `--no-structures` et la guérison y est bloquée. Limite acceptée :
