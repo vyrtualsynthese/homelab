@@ -8,24 +8,28 @@
 # list follows `farm_s<season>`.
 season: 1
 
-# Exactly one role group is assigned to each whitelisted player. `admin` sees
-# everything; lobby access is listed per lobby so no role gets a wildcard.
+# Exactly one role group is assigned to each whitelisted player. `admin` and
+# `moderator` are staff roles and see every lobby; regular players keep
+# `viewer`, `vip` or `friend`. Lobby access is listed per lobby so no role gets
+# a wildcard. `moderator` moderates through LibertyBans and Prism; nobody in
+# these groups gets op (`OPS` names the operator only).
 roles:
   - viewer
   - vip
   - friend
+  - moderator
   - admin
 
 lobbies:
   - id: friends
     alias: Amis
-    access: [friend, admin]
+    access: [friend, moderator, admin]
   - id: community
     alias: Communauté
-    access: [viewer, vip, friend, admin]
+    access: [viewer, vip, friend, moderator, admin]
   - id: vip
     alias: VIP
-    access: [vip, friend, admin]
+    access: [vip, friend, moderator, admin]
 
 farm:
   alias: Ferme

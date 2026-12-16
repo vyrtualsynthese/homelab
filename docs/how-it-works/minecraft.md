@@ -16,6 +16,8 @@
 > `cluster/helm/minecraft/minecraft-server/config/plugins/Towny/settings/config.yml`,
 > `cluster/helm/minecraft/minecraft-server/config/plugins/Towny/settings/Channels.yml`,
 > `cluster/helm/minecraft/minecraft-server/config/plugins/Towny/settings/ChatConfig.yml`,
+> `cluster/helm/minecraft/minecraft-server/config/plugins/LibertyBans/config.yml`,
+> `cluster/helm/minecraft/minecraft-server/config/commands.yml`,
 > `cluster/helm/minecraft/minecraft-server/config/plugins/GravesX/config/grave.yml`,
 > `cluster/helm/minecraft/minecraft-server/automation/map.yml`,
 > `cluster/helm/minecraft/minecraft-server/automation/guide.yml`
@@ -251,6 +253,29 @@ envoie une commande ; `bootstrap` applique les listes mondes, Towny et LuckPerms
 restent jouées en jeu par un administrateur : `farm-spawn.txt` (la ville NPC de Towny exige un
 joueur) et `docs-signs.txt` (`/setblock` agit dans le monde Multiverse du joueur).
 
+## Moderation, reports and appeals
+
+Moderation is a staff role, not a player one: `moderator` is a non-operator LuckPerms group
+distinct from `admin` and from `viewer`/`vip`/`friend`. It sees every lobby and the farm, never the
+primary world, and carries LibertyBans 1.1.4 permissions for UUID-targeted bans, mutes, warnings,
+kicks and their undo and history commands, plus Prism lookup and rollback; it has no IP targeting,
+silent mode, reload or admin permissions. `admin` has the full `libertybans.*` and `prism.*` trees.
+Regular roles are denied the command nodes, and nobody in a role group is op (`OPS` names only the
+operator).
+
+Reports arrive by in-game `/helpop` or the Discord `#signalements-minecraft` channel. A moderator
+opens one Discord case thread, keeps screenshots, the server log from Loki and the Prism lookup
+there, and applies the least punishment that stops the behaviour; block damage is previewed in
+Prism before a rollback. A punished player appeals in `#appels-minecraft`, where a second staff
+member decides and records the outcome in the same thread; `/history` holds the LibertyBans
+record. The full procedure, retention (30 days in Loki and at least 30 days in Prism per card
+#419), the Discord handoff text and the beta probes are in
+[the moderation runbook](../runbooks/minecraft-moderation.md).
+
+StringsModeration's cooldown, URL whitelist and banned-word filters cover only Strings channels;
+TownyChat's `/vchat` and `/nchat` have only its 3-second spam delay and no filter hook. The beta
+probe confirms whether a LibertyBans mute reaches both chat plugins and records any bypass.
+
 ## French content and client mods
 
 Everything a player reads in game is in French: the server MOTD, world display aliases, Towny
@@ -293,12 +318,13 @@ is still pending with card #422.
 
 ## What the chart delivers, and what the operator runs once
 
-The chart renders eighteen plugin jars pinned to exact releases for Paper 26.2 (no `latest` URLs),
+The chart renders nineteen plugin jars pinned to exact releases for Paper 26.2 (no `latest` URLs),
 and the managed files under `cluster/helm/minecraft/minecraft-server/config/` into a ConfigMap:
 Multiverse-Core (the primary-world access and first-spawn config), Towny, Multiverse-Inventories,
 Multiverse-NetherPortals, MailboxGUI, SpawnProtection, GravesX (including its French locale),
-NoCure, Donut Teams, Strings, StringsModeration, TownyChat, the nine per-world Ore-Control lobby
-configs and the `lobby-strip` and `guide` data packs. LuckPerms, WorldEdit and WorldGuard have no files under
+NoCure, Donut Teams, Strings, StringsModeration, TownyChat, LibertyBans (French messages and the
+managed `commands.yml` alias routing), and the nine per-world Ore-Control lobby configs plus the
+`lobby-strip` and `guide` data packs. LuckPerms, WorldEdit and WorldGuard have no files under
 `config/`; their setup lives in the generated `bootstrap/` command lists. One `config-copy` init
 container copies those files into `/data` on every pod start (idempotently), including both packs
 under `/data/world/datapacks/`, chowns each copied path to `1000:1000` and never replaces world
@@ -317,10 +343,11 @@ never automatically by the chart:
 2. `towny-worlds.txt` runs once on the console after the worlds exist; it turns on Towny and claims
    per world, disables war, enables `revertunclaim` and sets PvP off in the lobbies and on in the
    farm.
-3. `luckperms.txt` creates the four groups and applies the world-context permissions for lobby
+3. `luckperms.txt` creates the five groups (`viewer`, `vip`, `friend`, `moderator`, `admin`) and applies the world-context permissions for lobby
    access, the explicit `multiverse.access.world` denial for every role and `default`,
-   `towny.wild.*`, the one-way mailbox and the grave teleport denial. Assign each whitelisted player
-   exactly one role group, never the default group.
+   `towny.wild.*`, the one-way mailbox, the grave teleport denial and the moderation permissions
+   for `moderator` and `admin`. Assign each whitelisted player exactly one role group, never the
+   default group.
 4. `farm-spawn.txt` runs as an in-game admin standing at `farm_s1` spawn (not from the console): it
    creates the NPC-owned `spawn_ferme` town, claims the spawn buffer and locks its flags.
 5. `docs-signs.txt` runs as an in-game admin in the named overworld after coordinates are set in
@@ -352,6 +379,11 @@ at the router and never add a Traefik route for it.
   does not filter those two channels (TownyChat has no hook for it). Its `/channel` command
   overlaps Strings' `/channel`, so `/c` is the documented Strings command. Simple Voice Chat is
   not installed because it requires a client mod and UDP.
+- LibertyBans 1.1.4 and the moderator role have not run on the beta yet: whether its mute blocks
+  every Strings and TownyChat chat path, and whether the non-admin moderator can run the command
+  set, are the beta probes in [the moderation runbook](../runbooks/minecraft-moderation.md). The
+  punishment database lives on `minecraft-server-data`, whose backup row is still pending first
+  boot.
 - The `minecraft-server-data` backup row is pending first boot as described under [Backups](#backups).
   The RCON `save-off`/`save-all flush`/`save-on` guard is implemented and covered by offline tests,
   but the beta evidence that it works against the running server is pending. The router already

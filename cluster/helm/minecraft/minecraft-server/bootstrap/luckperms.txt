@@ -5,6 +5,7 @@
 #   lp creategroup viewer
 #   lp creategroup vip
 #   lp creategroup friend
+#   lp creategroup moderator
 #   lp creategroup admin
 # Assign each whitelisted player exactly one group; never leave them in
 # default. Contexts cover every world including Nether and End.
@@ -46,6 +47,18 @@ lp group friend permission set towny.wild.* false world=community_the_end
 lp group friend permission set towny.wild.* false world=vip
 lp group friend permission set towny.wild.* false world=vip_nether
 lp group friend permission set towny.wild.* false world=vip_the_end
+lp group moderator permission set towny.wild.* true world=farm_s1
+lp group moderator permission set towny.wild.* true world=farm_s1_nether
+lp group moderator permission set towny.wild.* true world=farm_s1_the_end
+lp group moderator permission set towny.wild.* false world=friends
+lp group moderator permission set towny.wild.* false world=friends_nether
+lp group moderator permission set towny.wild.* false world=friends_the_end
+lp group moderator permission set towny.wild.* false world=community
+lp group moderator permission set towny.wild.* false world=community_nether
+lp group moderator permission set towny.wild.* false world=community_the_end
+lp group moderator permission set towny.wild.* false world=vip
+lp group moderator permission set towny.wild.* false world=vip_nether
+lp group moderator permission set towny.wild.* false world=vip_the_end
 lp group admin permission set towny.wild.* true world=farm_s1
 lp group admin permission set towny.wild.* true world=farm_s1_nether
 lp group admin permission set towny.wild.* true world=farm_s1_the_end
@@ -133,6 +146,30 @@ lp group friend permission set mailboxgui.player.packagecommandsend false world=
 lp group friend permission set mailboxgui.player.open true world=vip_nether
 lp group friend permission set mailboxgui.player.packagecommandsend false world=vip_the_end
 lp group friend permission set mailboxgui.player.open true world=vip_the_end
+lp group moderator permission set mailboxgui.player.packagecommandsend true world=farm_s1
+lp group moderator permission set mailboxgui.player.open false world=farm_s1
+lp group moderator permission set mailboxgui.player.packagecommandsend true world=farm_s1_nether
+lp group moderator permission set mailboxgui.player.open false world=farm_s1_nether
+lp group moderator permission set mailboxgui.player.packagecommandsend true world=farm_s1_the_end
+lp group moderator permission set mailboxgui.player.open false world=farm_s1_the_end
+lp group moderator permission set mailboxgui.player.packagecommandsend false world=friends
+lp group moderator permission set mailboxgui.player.open true world=friends
+lp group moderator permission set mailboxgui.player.packagecommandsend false world=friends_nether
+lp group moderator permission set mailboxgui.player.open true world=friends_nether
+lp group moderator permission set mailboxgui.player.packagecommandsend false world=friends_the_end
+lp group moderator permission set mailboxgui.player.open true world=friends_the_end
+lp group moderator permission set mailboxgui.player.packagecommandsend false world=community
+lp group moderator permission set mailboxgui.player.open true world=community
+lp group moderator permission set mailboxgui.player.packagecommandsend false world=community_nether
+lp group moderator permission set mailboxgui.player.open true world=community_nether
+lp group moderator permission set mailboxgui.player.packagecommandsend false world=community_the_end
+lp group moderator permission set mailboxgui.player.open true world=community_the_end
+lp group moderator permission set mailboxgui.player.packagecommandsend false world=vip
+lp group moderator permission set mailboxgui.player.open true world=vip
+lp group moderator permission set mailboxgui.player.packagecommandsend false world=vip_nether
+lp group moderator permission set mailboxgui.player.open true world=vip_nether
+lp group moderator permission set mailboxgui.player.packagecommandsend false world=vip_the_end
+lp group moderator permission set mailboxgui.player.open true world=vip_the_end
 lp group admin permission set mailboxgui.player.packagecommandsend true world=farm_s1
 lp group admin permission set mailboxgui.player.open false world=farm_s1
 lp group admin permission set mailboxgui.player.packagecommandsend true world=farm_s1_nether
@@ -163,6 +200,7 @@ lp group admin permission set mailboxgui.player.open true world=vip_the_end
 lp group viewer permission set multiverse.access.world false
 lp group vip permission set multiverse.access.world false
 lp group friend permission set multiverse.access.world false
+lp group moderator permission set multiverse.access.world false
 lp group admin permission set multiverse.access.world false
 lp group default permission set multiverse.access.world false
 
@@ -203,6 +241,18 @@ lp group friend permission set multiverse.access.vip_the_end true
 lp group friend permission set multiverse.access.farm_s1 true
 lp group friend permission set multiverse.access.farm_s1_nether true
 lp group friend permission set multiverse.access.farm_s1_the_end true
+lp group moderator permission set multiverse.access.friends true
+lp group moderator permission set multiverse.access.friends_nether true
+lp group moderator permission set multiverse.access.friends_the_end true
+lp group moderator permission set multiverse.access.community true
+lp group moderator permission set multiverse.access.community_nether true
+lp group moderator permission set multiverse.access.community_the_end true
+lp group moderator permission set multiverse.access.vip true
+lp group moderator permission set multiverse.access.vip_nether true
+lp group moderator permission set multiverse.access.vip_the_end true
+lp group moderator permission set multiverse.access.farm_s1 true
+lp group moderator permission set multiverse.access.farm_s1_nether true
+lp group moderator permission set multiverse.access.farm_s1_the_end true
 lp group admin permission set multiverse.access.friends true
 lp group admin permission set multiverse.access.friends_nether true
 lp group admin permission set multiverse.access.friends_the_end true
@@ -223,6 +273,8 @@ lp group vip permission set mailboxgui.player.postoffice.npc false
 lp group vip permission set mailboxgui.player.postoffice.pobox false
 lp group friend permission set mailboxgui.player.postoffice.npc false
 lp group friend permission set mailboxgui.player.postoffice.pobox false
+lp group moderator permission set mailboxgui.player.postoffice.npc false
+lp group moderator permission set mailboxgui.player.postoffice.pobox false
 lp group admin permission set mailboxgui.player.postoffice.npc false
 lp group admin permission set mailboxgui.player.postoffice.pobox false
 
@@ -263,6 +315,18 @@ lp group friend permission set towny.command.plot.toggle.pvp false world=communi
 lp group friend permission set towny.command.plot.toggle.pvp false world=vip
 lp group friend permission set towny.command.plot.toggle.pvp false world=vip_nether
 lp group friend permission set towny.command.plot.toggle.pvp false world=vip_the_end
+lp group moderator permission set towny.command.plot.toggle.pvp true world=farm_s1
+lp group moderator permission set towny.command.plot.toggle.pvp true world=farm_s1_nether
+lp group moderator permission set towny.command.plot.toggle.pvp true world=farm_s1_the_end
+lp group moderator permission set towny.command.plot.toggle.pvp false world=friends
+lp group moderator permission set towny.command.plot.toggle.pvp false world=friends_nether
+lp group moderator permission set towny.command.plot.toggle.pvp false world=friends_the_end
+lp group moderator permission set towny.command.plot.toggle.pvp false world=community
+lp group moderator permission set towny.command.plot.toggle.pvp false world=community_nether
+lp group moderator permission set towny.command.plot.toggle.pvp false world=community_the_end
+lp group moderator permission set towny.command.plot.toggle.pvp false world=vip
+lp group moderator permission set towny.command.plot.toggle.pvp false world=vip_nether
+lp group moderator permission set towny.command.plot.toggle.pvp false world=vip_the_end
 lp group admin permission set towny.command.plot.toggle.pvp true world=farm_s1
 lp group admin permission set towny.command.plot.toggle.pvp true world=farm_s1_nether
 lp group admin permission set towny.command.plot.toggle.pvp true world=farm_s1_the_end
@@ -284,6 +348,8 @@ lp group vip permission set graves.teleport.command false
 lp group vip permission set graves.teleport.command.others false
 lp group friend permission set graves.teleport.command false
 lp group friend permission set graves.teleport.command.others false
+lp group moderator permission set graves.teleport.command false
+lp group moderator permission set graves.teleport.command.others false
 lp group admin permission set graves.teleport.command false
 lp group admin permission set graves.teleport.command.others false
 
@@ -291,6 +357,7 @@ lp group admin permission set graves.teleport.command.others false
 lp group viewer permission set donutteams.home false
 lp group vip permission set donutteams.home false
 lp group friend permission set donutteams.home false
+lp group moderator permission set donutteams.home false
 
 # TownyChat town/nation chat: every role may speak in its own town
 # (/vchat) and nation (/nchat); TownyChat itself cancels when the
@@ -305,7 +372,48 @@ lp group vip permission set towny.chat.general false
 lp group friend permission set towny.chat.town true
 lp group friend permission set towny.chat.nation true
 lp group friend permission set towny.chat.general false
+lp group moderator permission set towny.chat.town true
+lp group moderator permission set towny.chat.nation true
+lp group moderator permission set towny.chat.general false
 lp group admin permission set towny.chat.town true
 lp group admin permission set towny.chat.nation true
 lp group admin permission set towny.chat.general false
 lp group default permission set towny.chat.general false
+
+# Moderation: LibertyBans records bans, mutes, warns and kicks in
+# plugins/LibertyBans; Prism lookup and rollback read the block log.
+# Only moderator and admin may use them. Moderator cannot target IPs,
+# silence punishments, change configs or read IP records; admin gets
+# the whole tree. Regular players are explicitly denied the command
+# nodes and never receive op (OPS stays the named operator only).
+lp group viewer permission set libertybans.commands false
+lp group viewer permission set prism.lookup false
+lp group viewer permission set prism.modify false
+lp group vip permission set libertybans.commands false
+lp group vip permission set prism.lookup false
+lp group vip permission set prism.modify false
+lp group friend permission set libertybans.commands false
+lp group friend permission set prism.lookup false
+lp group friend permission set prism.modify false
+lp group moderator permission set libertybans.commands true
+lp group moderator permission set libertybans.ban.do.target.uuid true
+lp group moderator permission set libertybans.ban.do.notify true
+lp group moderator permission set libertybans.ban.undo.target.uuid true
+lp group moderator permission set libertybans.mute.do.target.uuid true
+lp group moderator permission set libertybans.mute.do.notify true
+lp group moderator permission set libertybans.mute.undo.target.uuid true
+lp group moderator permission set libertybans.warn.do.target.uuid true
+lp group moderator permission set libertybans.warn.do.notify true
+lp group moderator permission set libertybans.warn.undo.target.uuid true
+lp group moderator permission set libertybans.kick.do.target.uuid true
+lp group moderator permission set libertybans.kick.do.notify true
+lp group moderator permission set libertybans.list.banlist true
+lp group moderator permission set libertybans.list.mutelist true
+lp group moderator permission set libertybans.list.history true
+lp group moderator permission set libertybans.list.warns true
+lp group moderator permission set libertybans.list.blame true
+lp group moderator permission set prism.command.help true
+lp group moderator permission set prism.lookup true
+lp group moderator permission set prism.modify true
+lp group admin permission set libertybans.* true
+lp group admin permission set prism.* true

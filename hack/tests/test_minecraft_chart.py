@@ -99,6 +99,10 @@ PINNED_PLUGINS = {
         "0.122",
         "https://github.com/TownyAdvanced/TownyChat/releases/download/0.122/TownyChat-0.122.jar",
     ),
+    "LibertyBans": (
+        "1.1.4",
+        "https://cdn.modrinth.com/data/PgXAUxLZ/versions/7WLjonzv/LibertyBans_Release-1.1.4.jar",
+    ),
 }
 
 # Managed paths under the chart's config/ tree that this task must deliver. A
@@ -107,6 +111,8 @@ PINNED_PLUGINS = {
 # replaced by `-` and the volume's `items` list restores the directory tree.
 MANAGED_PATHS = (
     "plugins/Multiverse-Core/config.yml",
+    "commands.yml",
+    "plugins/LibertyBans/config.yml",
     "plugins/Towny/settings/config.yml",
     "plugins/Towny/settings/townyperms.yml",
     "plugins/SpawnProtection/config.yml",
@@ -459,7 +465,7 @@ LOBBY_WORLDS = tuple(
 FARM_WORLDS = tuple(
     f"farm_s1{suffix}" for suffix in ("", "_nether", "_the_end")
 )
-LUCKPERMS_ROLES = ("viewer", "vip", "friend", "admin")
+LUCKPERMS_ROLES = ("viewer", "vip", "friend", "moderator", "admin")
 
 
 def load_yaml_file(path):
@@ -685,7 +691,7 @@ class MinecraftTownyTests(unittest.TestCase):
                     f"{role} must not build wild in {world}",
                 )
         for role in LUCKPERMS_ROLES:
-            expected = role in ("friend", "admin")
+            expected = role in ("friend", "moderator", "admin")
             for node, world in (
                 ("multiverse.access.friends", None),
                 ("multiverse.access.friends_nether", None),
@@ -698,7 +704,7 @@ class MinecraftTownyTests(unittest.TestCase):
                 )
         for (group, node, world), value in grants.items():
             if node.startswith("multiverse.access.friends") and value:
-                self.assertIn(group, ("friend", "admin"))
+                self.assertIn(group, ("friend", "moderator", "admin"))
 
     def test_luckperms_mailbox_is_one_way(self):
         grants = luckperms_permissions()
@@ -2218,7 +2224,7 @@ class MinecraftChatAndPartyTests(unittest.TestCase):
         self.assertIn("{channelTag}", config["channel_formats"]["nation"])
 
         perms = (CHART / "bootstrap/luckperms.txt").read_text(encoding="utf-8")
-        for role in ("viewer", "vip", "friend", "admin"):
+        for role in LUCKPERMS_ROLES:
             self.assertIn(f"lp group {role} permission set towny.chat.town true", perms)
             self.assertIn(f"lp group {role} permission set towny.chat.nation true", perms)
             self.assertIn(f"lp group {role} permission set towny.chat.general false", perms)
@@ -2352,6 +2358,145 @@ class MinecraftDocsTests(unittest.TestCase):
             "README must record the measured fact that 25565 is forwarded",
         )
         self.assertIn("rule is not applied", lower)
+
+
+MODERATION_CONFIG = CHART / "config/plugins/LibertyBans/config.yml"
+COMMANDS_CONFIG = CHART / "config/commands.yml"
+MODERATION_RUNBOOK = ROOT / "docs/runbooks/minecraft-moderation.md"
+
+
+class MinecraftModerationTests(unittest.TestCase):
+    def test_libertybans_config_is_french_and_punishments_use_it(self):
+        config = load_yaml_file(MODERATION_CONFIG)
+        self.assertEqual(config["lang-file"], "fr")
+        self.assertEqual(config["date-formatting"]["timezone"], "Europe/Paris")
+        aliases = load_yaml_file(COMMANDS_CONFIG)["aliases"]
+        for command in (
+            "ban",
+            "unban",
+            "mute",
+            "unmute",
+            "warn",
+            "unwarn",
+            "kick",
+            "banlist",
+            "mutelist",
+            "history",
+            "warns",
+            "blame",
+        ):
+            self.assertEqual(
+                aliases.get(command),
+                [f"libertybans {command} $1-"],
+                f"/{command} must route to LibertyBans, not the conflicting vanilla command",
+            )
+        data = configmap()["data"]
+        self.assertIn(key_for("plugins/LibertyBans/config.yml"), data)
+        self.assertIn(key_for("commands.yml"), data)
+
+    def test_moderator_is_non_op_and_scoped_to_moderation_and_prism(self):
+        grants = luckperms_permissions()
+        # Supporting staff must never turn into full server operators.
+        self.assertEqual(env_map()["OPS"], "vsynthese")
+        self.assertNotIn("moderator", env_map()["OPS"])
+        self.assertNotIn("admin", env_map()["OPS"])
+
+        # Regular players cannot punish or change blocks through Prism.
+        for role in ("viewer", "vip", "friend"):
+            self.assertIs(
+                grants.get((role, "libertybans.commands", None)),
+                False,
+                f"{role} must not use LibertyBans",
+            )
+            self.assertIs(grants.get((role, "prism.lookup", None)), False)
+            self.assertIs(grants.get((role, "prism.modify", None)), False)
+
+        # Moderator: UUID-targeted bans/mutes/warns/kicks, undo, lists, and
+        # Prism lookup/rollback, with no IP targeting, silent mode, reload or admin.
+        allowed = (
+            "libertybans.commands",
+            "libertybans.ban.do.target.uuid",
+            "libertybans.ban.undo.target.uuid",
+            "libertybans.mute.do.target.uuid",
+            "libertybans.mute.undo.target.uuid",
+            "libertybans.warn.do.target.uuid",
+            "libertybans.warn.undo.target.uuid",
+            "libertybans.kick.do.target.uuid",
+            "libertybans.list.banlist",
+            "libertybans.list.mutelist",
+            "libertybans.list.history",
+            "libertybans.list.warns",
+            "libertybans.list.blame",
+            "prism.lookup",
+            "prism.modify",
+        )
+        for node in allowed:
+            self.assertIs(
+                grants.get(("moderator", node, None)),
+                True,
+                f"moderator lacks {node}",
+            )
+        for node in (
+            "libertybans.*",
+            "libertybans.ban.do.target.ip",
+            "libertybans.ban.do.target.both",
+            "libertybans.ban.do.silent",
+            "libertybans.mute.do.target.ip",
+            "libertybans.kick.do.target.ip",
+            "libertybans.admin.reload",
+            "libertybans.admin.restart",
+            "libertybans.admin.viewips",
+            "prism.*",
+            "prism.admin",
+        ):
+            self.assertFalse(
+                grants.get(("moderator", node, None)),
+                f"moderator must not receive {node}",
+            )
+        self.assertIs(grants.get(("admin", "libertybans.*", None)), True)
+        self.assertIs(grants.get(("admin", "prism.*", None)), True)
+
+        # The moderator role reaches every playable world but not primary world.
+        for world in BETA_WORLDS:
+            self.assertIs(
+                grants.get(("moderator", f"multiverse.access.{world}", None)),
+                True,
+                f"moderator must access {world}",
+            )
+        self.assertIs(
+            grants.get(("moderator", "multiverse.access.world", None)),
+            False,
+        )
+
+    def test_moderation_runbook_is_linked_and_lists_the_workflow(self):
+        self.assertTrue(MODERATION_RUNBOOK.is_file(), "moderation runbook is missing")
+        text = MODERATION_RUNBOOK.read_text(encoding="utf-8")
+        lower = text.lower()
+        for token in (
+            "libertybans",
+            "/helpop",
+            "/mute",
+            "/ban",
+            "appeal",
+            "prism",
+            "loki",
+            "retention",
+            "moderator",
+            "stringsmoderation",
+            "townychat",
+            "#signalements-minecraft",
+            "pending",
+        ):
+            self.assertIn(token, lower, f"moderation runbook omits {token}")
+        nav = (ROOT / "mkdocs.yml").read_text(encoding="utf-8")
+        self.assertIn("runbooks/minecraft-moderation.md", nav)
+        explanation = MINECRAFT_DOCS_PAGE.read_text(encoding="utf-8")
+        self.assertIn("minecraft-moderation.md", explanation)
+        chart_readme = CHART_README.read_text(encoding="utf-8")
+        self.assertIn("LibertyBans", chart_readme)
+        self.assertIn("minecraft-moderation.md", chart_readme)
+        shelf = (ROOT / "docs/runbooks/README.md").read_text(encoding="utf-8")
+        self.assertIn("minecraft-moderation.md", shelf)
 
 
 if __name__ == "__main__":

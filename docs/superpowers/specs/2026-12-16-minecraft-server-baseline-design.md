@@ -160,9 +160,12 @@ the first server start.
   `towny.chat.general` for every role and `default`. Known limitation: StringsModeration's
   link/word/repetition filters cover Strings channels, while TownyChat has its own 3-second
   spam delay on town/nation chat.
-- All four jars are pinned by exact URL in `env.PLUGINS` (now eighteen plugins), with managed
+- All four jars are pinned by exact URL in `env.PLUGINS` (now nineteen plugins), with managed
   French configs in the chart ConfigMap and contract tests for pins, features, channels,
   moderation, French text, no voice plugin and no forced resource pack.
+- Moderation uses LibertyBans 1.1.4 (open source, Paper 26.2, French messages, no custom Java)
+  behind a non-op `moderator` role for UUID-targeted ban/mute/warn/kick and Prism lookup/rollback;
+  the report, evidence and appeal procedure is `docs/runbooks/minecraft-moderation.md`.
 
 ## Approaches considered
 

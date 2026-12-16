@@ -77,6 +77,7 @@ nav:
       - Rebuilding Argo CD: runbooks/argocd.md
       - Moving the Traefik release: runbooks/traefik-release.md
       - Banning an attacking address: runbooks/crowdsec.md
+      - Minecraft moderation: runbooks/minecraft-moderation.md
       - Moving K3s to a new minor: runbooks/k3s-upgrade.md
       - Moving Ubuntu to a new LTS: runbooks/ubuntu-upgrade.md
       - Changing a switch: runbooks/switch-change.md
