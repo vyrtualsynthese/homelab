@@ -277,5 +277,261 @@ class MinecraftChartTests(unittest.TestCase):
             self.assertNotIn(forbidden, env)
 
 
+TOWNY_CONFIG = CHART / "config/plugins/Towny/settings/config.yml"
+TOWNY_PERMS = CHART / "config/plugins/Towny/settings/townyperms.yml"
+TOWNY_WORLDS = CHART / "bootstrap/towny-worlds.txt"
+LUCKPERMS = CHART / "bootstrap/luckperms.txt"
+
+BETA_BASE_WORLDS = ("friends", "community", "vip", "farm_s1")
+BETA_WORLDS = tuple(
+    f"{base}{suffix}"
+    for base in BETA_BASE_WORLDS
+    for suffix in ("", "_nether", "_the_end")
+)
+LOBBY_WORLDS = tuple(
+    f"{base}{suffix}"
+    for base in ("friends", "community", "vip")
+    for suffix in ("", "_nether", "_the_end")
+)
+FARM_WORLDS = tuple(
+    f"farm_s1{suffix}" for suffix in ("", "_nether", "_the_end")
+)
+LUCKPERMS_ROLES = ("viewer", "vip", "friend", "admin")
+
+
+def load_yaml_file(path):
+    with path.open(encoding="utf-8") as handle:
+        document = yaml.safe_load(handle)
+    if not isinstance(document, dict):
+        raise AssertionError(f"{path} did not parse to a YAML mapping")
+    return document
+
+
+def luckperms_permissions():
+    """Parse `lp group <group> permission set <node> <bool> [world=<w>]`."""
+    grants = {}
+    pattern = re.compile(
+        r"^lp\s+group\s+(\S+)\s+permission\s+set\s+(\S+)\s+(true|false)"
+        r"(?:\s+world=(\S+))?\s*$"
+    )
+    for raw in LUCKPERMS.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        match = pattern.match(line)
+        if not match:
+            raise AssertionError(f"unparsed LuckPerms line: {line!r}")
+        group, node, value, world = match.groups()
+        key = (group, node, world)
+        if key in grants:
+            raise AssertionError(f"duplicate LuckPerms permission line for {key}")
+        grants[key] = value == "true"
+    return grants
+
+
+class MinecraftTownyTests(unittest.TestCase):
+    def test_towny_disables_economy_war_and_overclaim(self):
+        config = load_yaml_file(TOWNY_CONFIG)
+        self.assertIs(config["economy"]["using_economy"], False)
+        self.assertEqual(config["new_world_settings"]["pvp"]["war_allowed"], "false")
+        self.assertIs(
+            config["claiming"]["overclaiming"][
+                "being_overclaimed_allows_other_towns_to_steal_land"
+            ],
+            False,
+        )
+        worlds = TOWNY_WORLDS.read_text(encoding="utf-8")
+        for world in BETA_WORLDS:
+            self.assertRegex(
+                worlds,
+                rf"(?m)^\s*/townyworld\s+{re.escape(world)}\s+toggle\s+warallowed\s+off\s*$",
+                f"missing warallowed off for {world}",
+            )
+
+    def test_towny_level_table_matches_formulas(self):
+        config = load_yaml_file(TOWNY_CONFIG)
+        levels = config["levels"]["town_level"]
+        self.assertEqual(int(levels[0]["numResidents"]), 0)
+        tiers = [level for level in levels if int(level["numResidents"]) > 0]
+        residents = [int(level["numResidents"]) for level in tiers]
+        caps = [int(level["townBlockLimit"]) for level in tiers]
+        outposts = [int(level["townOutpostLimit"]) for level in tiers]
+        self.assertEqual(residents, [1, 3, 6, 10, 15, 21, 28])
+        self.assertEqual(caps, [12, 20, 34, 54, 82, 119, 169])
+        self.assertEqual(outposts, [1, 1, 2, 2, 3, 3, 4])
+        for index, level in enumerate(tiers, start=1):
+            r = int(level["numResidents"])
+            self.assertEqual(
+                int(level["townBlockLimit"]),
+                8 + 4 * r + (r * r) // 16,
+            )
+            self.assertEqual(
+                int(level["townOutpostLimit"]),
+                1 + (index - 1) // 2,
+            )
+
+    def test_towny_claim_distance_and_revert_settings(self):
+        config = load_yaml_file(TOWNY_CONFIG)
+        claiming = config["claiming"]
+        self.assertIs(claiming["outposts"]["allow_outposts"], True)
+        self.assertIs(
+            claiming["outposts"][
+                "limit_outposts_using_town_and_nation_levels"
+            ],
+            True,
+        )
+        distances = claiming["distance_rules"]
+        self.assertEqual(distances["min_plot_distance_from_town_plot"], 5)
+        self.assertEqual(distances["min_distance_from_town_homeblock"], 5)
+        self.assertEqual(distances["min_distance_for_outpost_from_plot"], 5)
+        self.assertEqual(distances["max_distance_for_outpost_from_town_plot"], 32)
+        self.assertIs(
+            distances["min_distances_ignored_for_towns_in_same_nation"],
+            True,
+        )
+
+        revert = config["new_world_settings"]["plot_management"]["revert_on_unclaim"]
+        self.assertIs(revert["enabled"], True)
+        speed = str(revert["speed"]).strip().lower()
+        self.assertNotIn(speed, {"instant", "now", "0", "0s"})
+        match = re.fullmatch(r"(\d+)(s|m|h|d)", speed)
+        self.assertIsNotNone(match, f"unparsed revert speed: {speed!r}")
+        seconds = int(match.group(1)) * {"s": 1, "m": 60, "h": 3600, "d": 86400}[
+            match.group(2)
+        ]
+        self.assertGreaterEqual(seconds, 1)
+
+        ignore = revert.get("block_ignore") or []
+        whitelist = revert.get("block_whitelist") or []
+        if isinstance(ignore, str):
+            ignore = [part.strip() for part in ignore.split(",")]
+        if isinstance(whitelist, str):
+            whitelist = [part.strip() for part in whitelist.split(",")]
+        forbidden = (
+            "DIAMOND_BLOCK",
+            "CHEST",
+            "SPAWNER",
+            "NETHERITE_BLOCK",
+            "EMERALD_BLOCK",
+            "GOLD_BLOCK",
+            "SHULKER_BOXES",
+            "BEACON",
+            "DRAGON_EGG",
+            "FURNACE",
+        )
+        ignore_text = " ".join(str(item).upper() for item in ignore)
+        for token in forbidden:
+            self.assertNotIn(token, ignore_text)
+        natural_only = {
+            "STONE",
+            "GRANITE",
+            "DIORITE",
+            "ANDESITE",
+            "DIRT",
+            "GRASS_BLOCK",
+            "SAND",
+            "GRAVEL",
+            "CLAY",
+            "WATER",
+            "LAVA",
+            "DEEPSLATE",
+            "TUFF",
+            "BEDROCK",
+        }
+        if whitelist:
+            self.assertTrue(
+                {str(item).upper() for item in whitelist} <= natural_only,
+                "block_whitelist must name only natural terrain blocks",
+            )
+
+    def test_mayor_has_no_resident_plot_or_forced_evict_rights(self):
+        perms = load_yaml_file(TOWNY_PERMS)
+        towns = perms["towns"]
+        mayor = set(towns["mayor"])
+        assistant = set(towns["ranks"]["assistant"])
+        residents = set(towns["default"])
+        forbidden = {
+            "towny.claimed.owntown.*",
+            "towny.command.plot.unclaim",
+            "towny.command.plot.asmayor",
+            "towny.command.plot.evict",
+            "towny.command.town.delete",
+        }
+        broad = {
+            "towny.command.plot.*",
+            "towny.command.town.*",
+            "towny.claimed.owntown.*",
+        }
+        for name, group in (("mayor", mayor), ("assistant", assistant)):
+            self.assertEqual(group & forbidden, set(), name)
+            self.assertEqual(group & broad, set(), name)
+            self.assertFalse(
+                any(perm.startswith("towny.claimed.owntown") for perm in group),
+                f"{name} must not get resident-plot claims",
+            )
+        self.assertIn("towny.claimed.townnowned.*", mayor)
+        for forced in (
+            "towny.command.plot.evict",
+            "towny.command.plot.asmayor",
+            "towny.command.town.delete",
+        ):
+            self.assertNotIn(forced, residents)
+        for wildcard in ("towny.command.plot.*", "towny.command.town.*"):
+            self.assertNotIn(wildcard, residents)
+
+    def test_luckperms_denies_wild_building_in_lobby(self):
+        grants = luckperms_permissions()
+        self.assertFalse(
+            any(
+                node == "multiverse.access.*" and value
+                for (group, node, world), value in grants.items()
+            ),
+            "no group may receive the multiverse.access.* wildcard",
+        )
+        for (group, node, world), value in grants.items():
+            if group == "default" and node == "multiverse.access.*" and value:
+                self.fail("default group must not receive multiverse.access.*")
+        for role in LUCKPERMS_ROLES:
+            for world in FARM_WORLDS:
+                self.assertIs(
+                    grants.get((role, "towny.wild.*", world)),
+                    True,
+                    f"{role} must build wild in {world}",
+                )
+            for world in LOBBY_WORLDS:
+                self.assertIs(
+                    grants.get((role, "towny.wild.*", world)),
+                    False,
+                    f"{role} must not build wild in {world}",
+                )
+        for role in LUCKPERMS_ROLES:
+            expected = role in ("friend", "admin")
+            for node, world in (
+                ("multiverse.access.friends", None),
+                ("multiverse.access.friends_nether", None),
+                ("multiverse.access.friends_the_end", None),
+            ):
+                self.assertIs(
+                    grants.get((role, node, world)),
+                    expected,
+                    f"{role} {node}",
+                )
+        for (group, node, world), value in grants.items():
+            if node.startswith("multiverse.access.friends") and value:
+                self.assertIn(group, ("friend", "admin"))
+
+    def test_luckperms_mailbox_is_one_way(self):
+        grants = luckperms_permissions()
+        send = "mailboxgui.player.packagecommandsend"
+        open_node = "mailboxgui.player.open"
+        for role in LUCKPERMS_ROLES:
+            for world in FARM_WORLDS:
+                self.assertIs(grants.get((role, send, world)), True, (role, world))
+                self.assertIs(grants.get((role, open_node, world)), False, (role, world))
+            for world in LOBBY_WORLDS:
+                self.assertIs(grants.get((role, send, world)), False, (role, world))
+                self.assertIs(grants.get((role, open_node, world)), True, (role, world))
+
+
 if __name__ == "__main__":
     unittest.main()

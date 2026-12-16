@@ -1,1 +1,169 @@
-# Placeholder managed config. Task 2 owns the Towny settings.
+# Towny 0.103.3.1 settings for the beta server.
+# Keys use Towny's nested layout; TownySettings fills omitted keys from its
+# own defaults, so only the policy decisions are pinned here.
+
+economy:
+  using_economy: false
+
+town:
+  default_open: false
+  default_public: false
+  default_allowed_to_war: "false"
+
+# Tier thresholds R_n = n(n+1)/2, claim caps C(R) = 8 + 4R + floor(R^2/16),
+# outposts O_n = 1 + floor((n-1)/2). The first numResidents: 0 entry is the
+# stock ruins level Towny requires.
+levels:
+  town_level:
+    - numResidents: 0
+      namePrefix: ""
+      namePostfix: " Ruins"
+      mayorPrefix: "Spirit "
+      mayorPostfix: ""
+      townBlockLimit: 1
+      upkeepModifier: 1.0
+      peacefulCostMultiplier: 1.0
+      townOutpostLimit: 0
+      townBlockBuyBonusLimit: 0
+      debtCapModifier: 1.0
+      bankCapModifier: 1.0
+      resourceProductionModifier: 1.0
+      townBlockTypeLimits: {}
+    - numResidents: 1
+      namePrefix: ""
+      namePostfix: " (Settlement)"
+      mayorPrefix: "Hermit "
+      mayorPostfix: ""
+      townBlockLimit: 12
+      upkeepModifier: 1.0
+      peacefulCostMultiplier: 1.0
+      townOutpostLimit: 1
+      townBlockBuyBonusLimit: 0
+      debtCapModifier: 1.0
+      bankCapModifier: 1.0
+      resourceProductionModifier: 1.0
+      townBlockTypeLimits: {}
+    - numResidents: 3
+      namePrefix: ""
+      namePostfix: " (Hamlet)"
+      mayorPrefix: "Chief "
+      mayorPostfix: ""
+      townBlockLimit: 20
+      upkeepModifier: 1.0
+      peacefulCostMultiplier: 1.0
+      townOutpostLimit: 1
+      townBlockBuyBonusLimit: 0
+      debtCapModifier: 1.0
+      bankCapModifier: 1.0
+      resourceProductionModifier: 1.0
+      townBlockTypeLimits: {}
+    - numResidents: 6
+      namePrefix: ""
+      namePostfix: " (Village)"
+      mayorPrefix: "Baron Von "
+      mayorPostfix: ""
+      townBlockLimit: 34
+      upkeepModifier: 1.0
+      peacefulCostMultiplier: 1.0
+      townOutpostLimit: 2
+      townBlockBuyBonusLimit: 0
+      debtCapModifier: 1.0
+      bankCapModifier: 1.0
+      resourceProductionModifier: 1.0
+      townBlockTypeLimits: {}
+    - numResidents: 10
+      namePrefix: ""
+      namePostfix: " (Town)"
+      mayorPrefix: "Viscount "
+      mayorPostfix: ""
+      townBlockLimit: 54
+      upkeepModifier: 1.0
+      peacefulCostMultiplier: 1.0
+      townOutpostLimit: 2
+      townBlockBuyBonusLimit: 0
+      debtCapModifier: 1.0
+      bankCapModifier: 1.0
+      resourceProductionModifier: 1.0
+      townBlockTypeLimits: {}
+    - numResidents: 15
+      namePrefix: ""
+      namePostfix: " (City)"
+      mayorPrefix: "Count Von "
+      mayorPostfix: ""
+      townBlockLimit: 82
+      upkeepModifier: 1.0
+      peacefulCostMultiplier: 1.0
+      townOutpostLimit: 3
+      townBlockBuyBonusLimit: 0
+      debtCapModifier: 1.0
+      bankCapModifier: 1.0
+      resourceProductionModifier: 1.0
+      townBlockTypeLimits: {}
+    - numResidents: 21
+      namePrefix: ""
+      namePostfix: " (Metropolis)"
+      mayorPrefix: "Duke "
+      mayorPostfix: ""
+      townBlockLimit: 119
+      upkeepModifier: 1.0
+      peacefulCostMultiplier: 1.0
+      townOutpostLimit: 3
+      townBlockBuyBonusLimit: 0
+      debtCapModifier: 1.0
+      bankCapModifier: 1.0
+      resourceProductionModifier: 1.0
+      townBlockTypeLimits: {}
+    - numResidents: 28
+      namePrefix: ""
+      namePostfix: " (Megalopolis)"
+      mayorPrefix: "Archduke "
+      mayorPostfix: ""
+      townBlockLimit: 169
+      upkeepModifier: 1.0
+      peacefulCostMultiplier: 1.0
+      townOutpostLimit: 4
+      townBlockBuyBonusLimit: 0
+      debtCapModifier: 1.0
+      bankCapModifier: 1.0
+      resourceProductionModifier: 1.0
+      townBlockTypeLimits: {}
+
+new_world_settings:
+  using_towny: "true"
+  are_new_world_claimable: "true"
+  pvp:
+    world_pvp: "false"
+    force_pvp_on: "false"
+    friendly_fire_enabled: "false"
+    war_allowed: "false"
+  plot_management:
+    revert_on_unclaim:
+      enabled: true
+      speed: 5s
+      # Keep the exemption list empty so valuable blocks, containers and
+      # spawners are regenerated instead of surviving an unclaim.
+      block_ignore: []
+      block_whitelist: []
+
+default_perm_flags:
+  town:
+    default:
+      pvp: "false"
+      fire: "false"
+      explosion: "false"
+      mobs: "false"
+
+claiming:
+  distance_rules:
+    min_distances_ignored_for_towns_in_same_nation: true
+    min_distances_ignored_for_towns_in_allied_nation: false
+    min_plot_distance_from_town_plot: 5
+    min_distance_from_town_homeblock: 5
+    min_distance_for_outpost_from_plot: 5
+    max_distance_for_outpost_from_town_plot: 32
+  outposts:
+    allow_outposts: true
+    limit_outposts_using_town_and_nation_levels: true
+    limit_outposts_per_world: false
+  overclaiming:
+    being_overclaimed_allows_other_towns_to_steal_land: false
