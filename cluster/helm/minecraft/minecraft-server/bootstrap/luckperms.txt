@@ -224,3 +224,66 @@ lp group friend permission set mailboxgui.player.postoffice.npc false
 lp group friend permission set mailboxgui.player.postoffice.pobox false
 lp group admin permission set mailboxgui.player.postoffice.npc false
 lp group admin permission set mailboxgui.player.postoffice.pobox false
+
+# Towny plot PvP toggle is farm-only: owners may toggle PvP on their own
+# farm plot; every lobby world denies the same node. Towny still enforces
+# plot ownership on the command itself.
+lp group viewer permission set towny.command.plot.toggle.pvp true world=farm_s1
+lp group viewer permission set towny.command.plot.toggle.pvp true world=farm_s1_nether
+lp group viewer permission set towny.command.plot.toggle.pvp true world=farm_s1_the_end
+lp group viewer permission set towny.command.plot.toggle.pvp false world=friends
+lp group viewer permission set towny.command.plot.toggle.pvp false world=friends_nether
+lp group viewer permission set towny.command.plot.toggle.pvp false world=friends_the_end
+lp group viewer permission set towny.command.plot.toggle.pvp false world=community
+lp group viewer permission set towny.command.plot.toggle.pvp false world=community_nether
+lp group viewer permission set towny.command.plot.toggle.pvp false world=community_the_end
+lp group viewer permission set towny.command.plot.toggle.pvp false world=vip
+lp group viewer permission set towny.command.plot.toggle.pvp false world=vip_nether
+lp group viewer permission set towny.command.plot.toggle.pvp false world=vip_the_end
+lp group vip permission set towny.command.plot.toggle.pvp true world=farm_s1
+lp group vip permission set towny.command.plot.toggle.pvp true world=farm_s1_nether
+lp group vip permission set towny.command.plot.toggle.pvp true world=farm_s1_the_end
+lp group vip permission set towny.command.plot.toggle.pvp false world=friends
+lp group vip permission set towny.command.plot.toggle.pvp false world=friends_nether
+lp group vip permission set towny.command.plot.toggle.pvp false world=friends_the_end
+lp group vip permission set towny.command.plot.toggle.pvp false world=community
+lp group vip permission set towny.command.plot.toggle.pvp false world=community_nether
+lp group vip permission set towny.command.plot.toggle.pvp false world=community_the_end
+lp group vip permission set towny.command.plot.toggle.pvp false world=vip
+lp group vip permission set towny.command.plot.toggle.pvp false world=vip_nether
+lp group vip permission set towny.command.plot.toggle.pvp false world=vip_the_end
+lp group friend permission set towny.command.plot.toggle.pvp true world=farm_s1
+lp group friend permission set towny.command.plot.toggle.pvp true world=farm_s1_nether
+lp group friend permission set towny.command.plot.toggle.pvp true world=farm_s1_the_end
+lp group friend permission set towny.command.plot.toggle.pvp false world=friends
+lp group friend permission set towny.command.plot.toggle.pvp false world=friends_nether
+lp group friend permission set towny.command.plot.toggle.pvp false world=friends_the_end
+lp group friend permission set towny.command.plot.toggle.pvp false world=community
+lp group friend permission set towny.command.plot.toggle.pvp false world=community_nether
+lp group friend permission set towny.command.plot.toggle.pvp false world=community_the_end
+lp group friend permission set towny.command.plot.toggle.pvp false world=vip
+lp group friend permission set towny.command.plot.toggle.pvp false world=vip_nether
+lp group friend permission set towny.command.plot.toggle.pvp false world=vip_the_end
+lp group admin permission set towny.command.plot.toggle.pvp true world=farm_s1
+lp group admin permission set towny.command.plot.toggle.pvp true world=farm_s1_nether
+lp group admin permission set towny.command.plot.toggle.pvp true world=farm_s1_the_end
+lp group admin permission set towny.command.plot.toggle.pvp false world=friends
+lp group admin permission set towny.command.plot.toggle.pvp false world=friends_nether
+lp group admin permission set towny.command.plot.toggle.pvp false world=friends_the_end
+lp group admin permission set towny.command.plot.toggle.pvp false world=community
+lp group admin permission set towny.command.plot.toggle.pvp false world=community_nether
+lp group admin permission set towny.command.plot.toggle.pvp false world=community_the_end
+lp group admin permission set towny.command.plot.toggle.pvp false world=vip
+lp group admin permission set towny.command.plot.toggle.pvp false world=vip_nether
+lp group admin permission set towny.command.plot.toggle.pvp false world=vip_the_end
+
+# GravesX teleport commands are denied for every role (teleport.enabled is
+# also false in GravesX config; no /grave tp is available).
+lp group viewer permission set graves.teleport.command false
+lp group viewer permission set graves.teleport.command.others false
+lp group vip permission set graves.teleport.command false
+lp group vip permission set graves.teleport.command.others false
+lp group friend permission set graves.teleport.command false
+lp group friend permission set graves.teleport.command.others false
+lp group admin permission set graves.teleport.command false
+lp group admin permission set graves.teleport.command.others false

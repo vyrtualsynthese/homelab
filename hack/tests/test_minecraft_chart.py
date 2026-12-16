@@ -97,6 +97,8 @@ MANAGED_PATHS = (
     "plugins/Multiverse-Inventories/groups.yml",
     "plugins/Multiverse-NetherPortals/links.yml",
     "plugins/GravesX/config/grave.yml",
+    "plugins/GravesX/config/config.yml",
+    "plugins/GravesX/config/language/fr-FR.yml",
     "plugins/NoCure/config.yml",
     "plugins/Ore-Control/data/configs/friends/config-info.yml",
     "plugins/Ore-Control/data/configs/friends/world/minecraft/ore_diamond.json",
@@ -1421,6 +1423,383 @@ class MinecraftLobbyStrippingTests(unittest.TestCase):
         for token in ("NoCure", "Ore-Control", "farm_s1"):
             self.assertIn(token, chart_readme, f"chart README omits {token}")
         self.assertIn("curing", chart_readme.lower())
+
+
+SPAWN_PROTECTION_CONFIG = CHART / "config/plugins/SpawnProtection/config.yml"
+GRAVESX_DIR = CHART / "config/plugins/GravesX/config"
+GRAVESX_GRAVE = GRAVESX_DIR / "grave.yml"
+GRAVESX_CONFIG = GRAVESX_DIR / "config.yml"
+GRAVESX_FR = GRAVESX_DIR / "language/fr-FR.yml"
+FARM_SPAWN = CHART / "bootstrap/farm-spawn.txt"
+CHART_README = CHART / "README.md"
+
+FRENCH_MARKERS = (
+    "votre",
+    "vous",
+    "votre ",
+    "êtes",
+    "plus",
+    "tombe",
+    "protection",
+    "terminée",
+    "près",
+    "poursuis",
+    "monstre",
+    "monstres",
+    "en attente",
+    "butin",
+    "mort",
+    "repos",
+    "objets",
+    "niveau",
+    "point",
+    "revenir",
+    "téléport",
+    "désactivée",
+    "aucune",
+    "introuvable",
+    "créée",
+    "sécurisée",
+    "tombeau",
+    "avis",
+    "décès",
+    "tué",
+    "lieu",
+    "date",
+    "monde",
+    "raison",
+    "cause",
+    "prochaine",
+    "impossible",
+    "attendez",
+    "déplacé",
+    "interdit",
+    "autorisé",
+    "refusé",
+    "propriétaire",
+    "attente",
+    "réessayer",
+    "expirée",
+    "abandonnée",
+    "joueur",
+    "serveur",
+    "commande",
+    "messages",
+)
+
+
+def flatten(text):
+    return re.sub(r"\s+", " ", str(text)).strip().lower()
+
+
+class MinecraftDeathAndClaimSafetyTests(unittest.TestCase):
+    def test_spawn_protection_is_fixed_pvp_only(self):
+        config = load_yaml_file(SPAWN_PROTECTION_CONFIG)
+        self.assertEqual(
+            set(config),
+            {
+                "protection",
+                "mob-protection",
+                "tab-list",
+                "claim",
+                "proximity-detection",
+                "death-effects",
+                "messages",
+            },
+        )
+        protection = config["protection"]
+        seconds = int(protection["default-seconds"])
+        self.assertGreaterEqual(seconds, 120, "fixed 120-180 s respawn protection")
+        self.assertLessEqual(seconds, 180, "fixed 120-180 s respawn protection")
+        self.assertIs(protection["restart-when-dying"], True)
+        # PvE/TNT/lava must still damage: the mob-protection system is the
+        # plugin's only PvE shield, so it is off entirely and not re-granted on
+        # death.
+        mob = config["mob-protection"]
+        self.assertIs(mob["enabled"], False)
+        self.assertIs(mob["on-death"], False)
+        # The daily claim would grant a 1800 s protection, outside the fixed
+        # 120-180 s window.
+        self.assertIs(config["claim"]["enabled"], False)
+        self.assertIs(config["tab-list"]["enabled"], True)
+        self.assertGreater(int(config["proximity-detection"]["radius"]), 0)
+        self.assertGreater(int(config["proximity-detection"]["min-time-seconds"]), 0)
+        self.assertIs(config["death-effects"]["enabled"], False)
+
+        # No escalation, kill-count, streak or stacked-progression option may
+        # appear anywhere in the file (the plugin 1.5 has none either).
+        flat = flatten(
+            "\n".join(
+                [
+                    path
+                    for path in re.findall(r"(?m)^\s*([A-Za-z0-9_-]+):", SPAWN_PROTECTION_CONFIG.read_text(encoding="utf-8"))
+                ]
+            )
+        )
+        for forbidden in ("escalat", "kill-count", "kill_count", "killcount", "killstreak", "streak", "stack"):
+            self.assertNotIn(forbidden, flat)
+
+        # Every configurable message is present and French.
+        messages = config["messages"]
+        self.assertGreaterEqual(len(messages), 5)
+        for key, value in messages.items():
+            text = flatten(value)
+            self.assertTrue(text, f"empty SpawnProtection message {key}")
+            self.assertTrue(
+                any(marker in text for marker in FRENCH_MARKERS),
+                f"SpawnProtection message {key} is not French: {value!r}",
+            )
+
+        plugins = env_map()["PLUGINS"]
+        self.assertNotIn("PvPManager", plugins)
+        self.assertNotIn("pvpmanager", plugins.lower())
+        # SpawnProtection 1.5 has no world filter, so lobby worlds cannot be
+        # excluded. Lobby PvP is disabled through Towny world settings instead;
+        # the global scope is recorded in the chart README.
+        readme = CHART_README.read_text(encoding="utf-8")
+        self.assertIn("SpawnProtection", readme)
+        self.assertIn("no world filter", readme)
+
+    def test_grave_config_is_owner_private_and_no_teleport(self):
+        config = load_yaml_file(GRAVESX_GRAVE)
+        grave_root = config["settings"]["default"]["default"]
+        self.assertEqual(
+            set(grave_root["world"]),
+            set(FARM_WORLDS),
+            "graves must exist only in farm worlds; lobby keep_inventory also skips them",
+        )
+        self.assertNotIn("ALL", grave_root["world"])
+
+        grave = grave_root["grave"]
+        self.assertEqual(grave["time"], -1, "graves never expire")
+        self.assertIs(grave["explode"], False)
+
+        protection = grave_root["protection"]
+        self.assertIs(protection["enabled"], True)
+        self.assertEqual(protection["time"], -1, "protection never unlocks")
+        self.assertIs(protection["open"]["owner"], True)
+        self.assertIs(protection["open"]["killer"], False)
+        self.assertIs(protection["open"]["other"], False)
+        self.assertIs(protection["open"]["missing"]["owner"], True)
+        self.assertIs(protection["open"]["missing"]["other"], False)
+
+        self.assertIs(grave_root["teleport"]["enabled"], False)
+        placement = grave_root["placement"]
+        self.assertIs(placement["safe-location"], True)
+        self.assertIs(placement["void"], True)
+        self.assertIs(placement["lava-top"], True)
+        self.assertIs(placement["lava-smart"], True)
+
+        experience = grave_root["experience"]
+        self.assertIs(experience["store-in-grave"], True)
+        self.assertEqual(float(experience["store"]), 0.5)
+
+        config_doc = load_yaml_file(GRAVESX_CONFIG)
+        self.assertEqual(
+            str(config_doc["settings"]["language"]["default"]).strip().upper(),
+            "FR-FR",
+        )
+        french = load_yaml_file(GRAVESX_FR)
+        messages = french["message"]
+        for key in (
+            "looted",
+            "experience",
+            "empty",
+            "death",
+            "block",
+            "timeout",
+            "protection",
+            "teleport-disabled",
+        ):
+            self.assertIn(key, messages)
+            self.assertTrue(
+                any(marker in flatten(messages[key]) for marker in FRENCH_MARKERS),
+                f"GravesX fr-FR message {key} is not French: {messages[key]!r}",
+            )
+
+        # Visible in-world grave text is French too.
+        hologram = " ".join(grave_root["hologram"]["line"])
+        self.assertTrue(
+            any(marker in flatten(hologram) for marker in FRENCH_MARKERS),
+            f"grave hologram is not French: {hologram!r}",
+        )
+        compass = str(grave_root["compass"]["name"])
+        self.assertTrue(
+            any(marker in flatten(compass) for marker in FRENCH_MARKERS),
+            f"compass name is not French: {compass!r}",
+        )
+        obituary = " ".join(
+            [str(grave_root["obituary"]["title"])]
+            + list(grave_root["obituary"]["line"])
+        )
+        self.assertTrue(
+            any(marker in flatten(obituary) for marker in FRENCH_MARKERS),
+            f"obituary is not French: {obituary!r}",
+        )
+
+        # No teleport command: teleport.enabled is false above and the
+        # `/graves teleport` permission is explicitly denied in LuckPerms.
+        grants = luckperms_permissions()
+        for role in LUCKPERMS_ROLES:
+            self.assertIs(
+                grants.get((role, "graves.teleport.command", None)),
+                False,
+                f"{role} must not use /grave teleport",
+            )
+            self.assertIs(
+                grants.get((role, "graves.teleport.command.others", None)),
+                False,
+                f"{role} must not teleport to another player's grave",
+            )
+
+    def test_lobby_keeps_inventory_and_farm_does_not(self):
+        worlds = WORLDS_BOOTSTRAP.read_text(encoding="utf-8")
+        keep_true = set()
+        keep_false = set()
+        for raw in worlds.splitlines():
+            line = raw.strip()
+            match = re.match(
+                r"^/mv\s+gamerule\s+set\s+keep_inventory\s+(true|false)\s+(\S+)\s*$",
+                line,
+            )
+            if not match:
+                continue
+            value, world = match.groups()
+            self.assertNotIn(world, keep_true | keep_false, f"duplicate keep_inventory for {world}")
+            (keep_true if value == "true" else keep_false).add(world)
+        self.assertEqual(keep_true, set(LOBBY_WORLDS))
+        self.assertEqual(keep_false, set(FARM_WORLDS))
+
+        config = load_yaml_file(TOWNY_CONFIG)
+        def flag(value):
+            if isinstance(value, bool):
+                return value
+            return str(value).strip().lower() == "true"
+
+        flags = config["default_perm_flags"]
+        town_defaults = flags["town"]["default"]
+        self.assertFalse(flag(town_defaults["pvp"]))
+        self.assertFalse(flag(town_defaults["fire"]))
+        self.assertFalse(flag(town_defaults["explosion"]))
+        self.assertTrue(flag(town_defaults["mobs"]), "farm towns/plots allow mobs/spawners")
+
+        # Owner-only build/destroy/use: no outsider/ally/nation level gets
+        # build, destroy, item_use or switch; resident plots deny other town
+        # residents too (the owner and explicit plot-trusted players remain).
+        for section in ("resident", "town"):
+            block = flags[section]
+            for level in ("nation", "ally", "outsider"):
+                if level not in block:
+                    continue
+                for action in ("build", "destroy", "item_use", "switch"):
+                    self.assertFalse(
+                        flag(block[level][action]),
+                        f"default_perm_flags.{section}.{level}.{action} must be false",
+                    )
+        self.assertFalse(flag(flags["resident"]["town"]["build"]))
+        self.assertFalse(flag(flags["resident"]["town"]["destroy"]))
+        self.assertFalse(flag(flags["resident"]["town"]["item_use"]))
+        self.assertFalse(flag(flags["resident"]["town"]["switch"]))
+        self.assertTrue(flag(flags["town"]["resident"]["build"]))
+        self.assertTrue(flag(flags["town"]["resident"]["destroy"]))
+        self.assertTrue(flag(flags["town"]["resident"]["item_use"]))
+        self.assertTrue(flag(flags["town"]["resident"]["switch"]))
+
+        # The owner may toggle PvP on their own farm plot; the same command is
+        # denied in every lobby world through LuckPerms contexts.
+        grants = luckperms_permissions()
+        toggle = "towny.command.plot.toggle.pvp"
+        for role in LUCKPERMS_ROLES:
+            for world in FARM_WORLDS:
+                self.assertIs(
+                    grants.get((role, toggle, world)),
+                    True,
+                    f"{role} must toggle plot PvP in {world}",
+                )
+            for world in LOBBY_WORLDS:
+                self.assertIs(
+                    grants.get((role, toggle, world)),
+                    False,
+                    f"{role} must not toggle plot PvP in lobby world {world}",
+                )
+
+    def test_farm_spawn_is_admin_claim(self):
+        text = FARM_SPAWN.read_text(encoding="utf-8")
+        self.assertIn("never auto-executed", text.lower())
+        self.assertIn("in-game", text.lower())
+        self.assertIn("admin", text.lower())
+        # Run from an in-game admin standing at farm_s1 spawn. Verified
+        # TownyAdminCommand.parseAdminNewTownCommand creates the NPC resident
+        # only when the sender is a Player and the mayor argument is `npc`.
+        self.assertRegex(
+            text,
+            r"(?m)^\s*/townyadmin\s+town\s+new\s+spawn_ferme\s+npc\s*$",
+        )
+        # Verified TownyAdminCommand.adminSetPlot claims the chunk selection
+        # around the player for the town (town-owned plots, no resident owner).
+        self.assertRegex(
+            text,
+            r"(?m)^\s*/townyadmin\s+set\s+plot\s+spawn_ferme\s+rect\s+\d+\s*$",
+        )
+        # Spawn plot flags: PvP, fire and explosion off; mobs stay allowed in
+        # line with the farm plot defaults.
+        for flag in ("pvp", "fire", "explosion"):
+            self.assertRegex(
+                text,
+                rf"(?m)^\s*/plot\s+toggle\s+{flag}\s+off\s*$",
+                f"missing spawn plot {flag} off",
+            )
+        # Outsider build/destroy/use/switch are explicitly denied, while mobs
+        # remain on. Towny accepts `itemuse`/`item_use` for /plot set perm.
+        for level in ("outsider",):
+            for action in ("build", "destroy", "item_use", "switch"):
+                self.assertRegex(
+                    text,
+                    rf"(?m)^\s*/plot\s+set\s+perm\s+{level}\s+{action}\s+off\s*$",
+                    f"missing {level} {action} off",
+                )
+        self.assertRegex(
+            text,
+            r"(?m)^\s*/plot\s+toggle\s+mobs\s+on\s*$",
+        )
+        # Verification commands are present for the beta operator.
+        self.assertIn("/plot perm", text)
+        self.assertIn("/town spawn_ferme", text)
+        # SpawnProtection has no world filter: record that global validation
+        # instead of inventing a per-world setting.
+        self.assertIn("SpawnProtection", text)
+        self.assertIn("no world filter", text)
+
+    def test_death_messages_and_config_text_are_french(self):
+        spawn = load_yaml_file(SPAWN_PROTECTION_CONFIG)
+        for key, value in spawn["messages"].items():
+            self.assertTrue(
+                any(marker in flatten(value) for marker in FRENCH_MARKERS),
+                f"SpawnProtection message {key} is not French: {value!r}",
+            )
+        french = load_yaml_file(GRAVESX_FR)["message"]
+        self.assertTrue(
+            any(
+                marker in flatten(french["death"])
+                for marker in FRENCH_MARKERS
+            )
+        )
+        self.assertTrue(
+            any(marker in flatten(french["looted"]) for marker in FRENCH_MARKERS)
+        )
+
+        # Hardcoded English-only strings must be documented gaps, not ignored.
+        readme = CHART_README.read_text(encoding="utf-8")
+        lowered = readme.lower()
+        self.assertIn("fr-fr", lowered)
+        self.assertIn("spawnprotection", lowered)
+        self.assertIn("gravesx", lowered)
+        self.assertIn("hardcoded", lowered)
+        self.assertIn("english", lowered)
+        self.assertIn("nocure", lowered)
+        # Both plugins' untranslatable gaps are named for Task 7 / beta review.
+        self.assertIn("task 7", lowered)
+        self.assertRegex(lowered, r"(?s)spawnprotection.{0,4000}hardcoded|hardcoded.{0,4000}spawnprotection")
 
 
 if __name__ == "__main__":
