@@ -9,10 +9,11 @@ The contract this chart is held to is [`docs/charts/README.md`](../../../../docs
 
 ## State: the server is intentionally off
 
-`replicaCount: 0`. The chart is repaired, not launched: a public game port with no
-anti-cheat, no anti-grief plugin and no backup automation should not answer the
-internet. The remaining work is tracked on the board; set `replicaCount: 1` when
-it lands, and not before.
+`replicaCount: 0`, and it stays `0` until the beta gate passes: the beta
+verification matrix and card #423 (the router keeps port `25565` closed) must be
+accepted first. The baseline plugin/config stack described below is in place, but
+none of it has run on the cluster yet; set `replicaCount: 1` only after the gate,
+not before.
 
 While it is off, ArgoCD reports the Application as **Progressing**, not
 `Healthy`: the claim is `WaitForFirstConsumer`, so `minecraft-server-data` stays
@@ -20,10 +21,16 @@ While it is off, ArgoCD reports the Application as **Progressing**, not
 drift — the Application is `Synced` against `develop`, and the Deployment is at
 0/0.
 
-The world claim is not backed up yet: a row in the backup matrix before the
-claim binds fails `prepare.py`, so [`docs/how-it-works/backups.md`](../../../../docs/how-it-works/backups.md)
-names `minecraft-server-data` as not-backed until the first boot, and card
-`/tasks/422` adds the row and removes the table entry.
+The claim is also not in the backup matrix yet. Adding the
+`minecraft-server-data` row while the claim is `Pending` would make
+`cluster/helm/backup/files/prepare.py` fail with
+`no directory matching *_minecraft_minecraft-server-data` and break the nightly
+`nodes-streaming` job. Add the row under `nodes.streaming` in
+`cluster/helm/backup/values.yaml` **after first boot**, once the claim binds and
+the measured size and actual plugin SQLite paths exist (Task 7 Step 5).
+[`docs/how-it-works/backups.md`](../../../../docs/how-it-works/backups.md) names
+`minecraft-server-data` as not-backed until then, and card `/tasks/422` adds the
+row and removes the table entry.
 
 The `IngressRouteTCP` is kept exactly as the live object has it — Traefik's `mc`
 entryPoint, `HostSNI(*)`, this chart's Service, and no middleware. The house router
@@ -228,7 +235,35 @@ server container still mounts only the world claim at `/data`.
 
 The files under `config/` carry the managed plugin configs, the per-world
 Ore-Control lobby configs, the GravesX config and French locale, and the
-minimal `lobby-strip` datapack. No placeholder config remains.
+minimal `lobby-strip` datapack. No placeholder config remains. The complete
+baseline rules are on [`docs/how-it-works/minecraft.md`](../../../../docs/how-it-works/minecraft.md).
+
+## Bootstrap commands (operator-run, never auto-executed)
+
+The four files under `bootstrap/` are command lists, not init jobs; the chart
+never runs them.
+
+- `bootstrap/worlds.txt` — run once from the server console after the first
+  start has generated the plugin configs. It creates the twelve worlds (nine
+  lobby worlds with `--no-structures`, three farm worlds), the French display
+  aliases, per-base respawn worlds, Nether/End links, initial world borders,
+  per-world `keep_inventory`, and the WorldGuard `blocked-cmds` filter on the
+  three `farm_s1*` worlds. Re-running a create on an existing world reports an
+  error and changes nothing. Verify links with `/mvnp list`.
+- `bootstrap/towny-worlds.txt` — run once on the console after Multiverse has
+  created the worlds: enables Towny and claims per world, disables war, enables
+  `revertunclaim`, sets PvP off in the nine lobby worlds and on in `farm_s1*`.
+- `bootstrap/luckperms.txt` — create the `viewer`, `vip`, `friend` and `admin`
+  groups first, then run the list; it grants lobby/farm access and
+  `towny.wild.*` per world, the one-way mailbox permissions and denies grave
+  teleport.
+- `bootstrap/farm-spawn.txt` — run as an in-game admin player (not the console)
+  standing at `farm_s1` spawn: creates the NPC-mayor town `spawn_ferme`, claims
+  the spawn buffer and locks its plot flags. Verify with `/plot perm` and
+  `/town spawn_ferme`.
+
+Every new season world (`farm_sN`, `farm_sN_nether`, `farm_sN_the_end`) needs
+the same create/link/border/WorldGuard/Towny-world lines with its new name.
 
 ## Beta whitelist and online mode
 
@@ -267,8 +302,14 @@ the router port; no environment value may disable either setting.
 
 ## Known debt
 
-- Anti-cheat, anti-grief and backup are **not in this chart yet**. They are the
-  security programme's work, not a chart bug.
+- The beta gate is still open: `replicaCount: 0` and card #423 keeps the router
+  port closed until the verification matrix passes. The configured rules below
+  have not run in game yet.
+- The `minecraft-server-data` backup row is not in
+  `cluster/helm/backup/values.yaml` yet: it is added after first boot when the
+  claim binds (Task 7 Step 5), with the measured size and actual plugin SQLite
+  paths. Adding it while the claim is `Pending` breaks `prepare.py` and the
+  nightly `nodes-streaming` job.
 - Paper's log level has no environment variable: it lives in
   `/data/config/log4j2.xml`, which the image generates on first start and the chart
   does not own. Until a ConfigMap or an init step owns that file, Paper logs at
@@ -286,20 +327,31 @@ the router port; no environment value may disable either setting.
 
 ## First start, in order
 
-1. Only after the anti-cheat, anti-grief, backup and access work is accepted.
+1. Only after the beta verification matrix and the card #423 gate (anti-cheat,
+   anti-grief, backup and access work) are accepted.
 2. Set `replicaCount: 1` in `values.yaml`.
-3. The claim binds on the first pod that uses it (`WaitForFirstConsumer`), so the
-   pod must schedule on `streaming` for the claim to exist. There is no old pod to
-   compete with: the previous one has been Pending since 2026-08-28.
+3. The claim `minecraft-server-data` binds on the first pod that uses it
+   (`WaitForFirstConsumer`), so the pod must schedule on `streaming` for the
+   claim to exist. There is no old pod to compete with: the previous one has
+   been Pending since 2026-08-28.
 4. Watch the first boot: the `config-copy` init container must finish before
    the server starts, and the startup probe allows ten minutes. Downloading the
    plugin jars needs egress to github.com, download.luckperms.net and
    cdn.modrinth.com.
-5. Confirm uid 1000 owns what it writes:
+5. Run the four `bootstrap/` command lists in the order under
+   [Bootstrap commands](#bootstrap-commands-operator-run-never-auto-executed):
+   worlds and links from the console, then Towny worlds, LuckPerms, and
+   `farm-spawn.txt` as an in-game admin at `farm_s1` spawn.
+6. Confirm uid 1000 owns what it writes:
    `kubectl -n minecraft exec deploy/minecraft-server -c minecraft-server -- ls -ln /data`
-6. Join from the LAN through the `mc` entryPoint. `OPS` names `vsynthese`; set the
-   whitelist before the port is opened at the router.
-7. The world is new. Do not expect the pre-Longhorn map.
+7. Join from the LAN through the `mc` entryPoint. `OPS` names `vsynthese`; set
+   the whitelist before the port is opened at the router.
+8. **After first boot, when the claim has bound**, add the
+   `minecraft-server-data` row under `nodes.streaming` in
+   `cluster/helm/backup/values.yaml` with the measured size and actual plugin
+   SQLite paths (Task 7 Step 5). Never add it while the claim is `Pending`.
+   Confirm the nightly `nodes-streaming` job succeeds with the row in place.
+9. The world is new. Do not expect the pre-Longhorn map.
 
 ## Verification (no cluster needed)
 

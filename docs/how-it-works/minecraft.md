@@ -1,0 +1,245 @@
+# Minecraft server: worlds, claims and death rules
+
+> **In one line.** One Paper Minecraft server holds three permanent lobby worlds and one seasonal
+> farming world: towns protect what players build, the lobby cannot be farmed for resources, the
+> farming world resets each season, and what players bring home crosses the mailbox one way only.
+>
+> **Use it when** you need the in-game rules, wonder where a resource or a death drop went, or are
+> checking what the beta still leaves open · **Verified** 2026-12-16 · **Kind:** explanation
+>
+> **Sources** `cluster/helm/minecraft/minecraft-server/values.yaml`,
+> `cluster/helm/minecraft/minecraft-server/README.md`,
+> `cluster/helm/minecraft/minecraft-server/bootstrap/worlds.txt`,
+> `cluster/helm/minecraft/minecraft-server/bootstrap/towny-worlds.txt`,
+> `cluster/helm/minecraft/minecraft-server/bootstrap/luckperms.txt`,
+> `cluster/helm/minecraft/minecraft-server/bootstrap/farm-spawn.txt`,
+> `cluster/helm/minecraft/minecraft-server/config/plugins/Towny/settings/config.yml`,
+> `cluster/helm/minecraft/minecraft-server/config/plugins/GravesX/config/grave.yml`
+
+Players arrive on a single Paper server and pick a world through Multiverse, the plugin (a
+server-side program added to the Java server) that gives each map its own name, access and respawn
+point. The server is **not running yet**: the chart still renders `replicaCount: 0`, and the beta
+verification matrix and card #423 gate have not passed. Card #423 also keeps port `25565` closed at
+the house router until that gate passes, even though the chart's `IngressRouteTCP` already exists.
+This page describes the rules the chart now configures; the beta pass is what proves them in game.
+
+The chart README, `cluster/helm/minecraft/minecraft-server/README.md`, carries the exact pins,
+commands and known gaps. The rest of the estate is in [Applications](applications.md), and what
+backups cover is in [Backups](backups.md).
+
+## The worlds
+
+There are four base worlds, and each base has its own Nether and End linked only to that base's
+overworld — no portal crosses from one base to another.
+
+| Base world | Display alias | Purpose | PvP | Structures | Ores |
+|---|---|---|---|---|---|
+| `friends` | Amis | permanent lobby, friends group only | off | none | none |
+| `community` | Communauté | permanent lobby, eventually public | off | none | none |
+| `vip` | VIP | permanent lobby for subscribers/VIPs | off | none | none |
+| `farm_s1` | Ferme | seasonal farming world (`farm_s2` next season) | on in wilderness | vanilla | vanilla |
+
+The nine lobby worlds (three bases times overworld, Nether and End) are created with Multiverse's
+`--no-structures` flag, so villages, trial chambers, mineshafts, strongholds, fortresses, bastions and
+end cities do not generate there. Ore-Control disables every vanilla ore placed feature in those nine
+lobby worlds through per-world config files; `farm_s1*` has no such folder and keeps its ores. A
+small data pack, `lobby-strip` (a folder of world-generation rules the server loads), turns off
+`monster_room` dungeon generation globally because Paper loads worldgen data packs from the primary
+save for every Multiverse world. The accepted costs are listed under [Known limits](#known-limits).
+
+The Nether and End respawn for each base's overworld, so dying in `friends_nether` returns you to
+`friends`, not to another map. `friends` is permission-gated to the `friend` and `admin` groups even
+among whitelisted players; `viewer` and `vip` cannot enter it by command, portal or respawn.
+
+## Beta status, whitelist and reset
+
+The beta is whitelist-only from the first start: `ENABLE_WHITELIST: "TRUE"` and
+`ENFORCE_WHITELIST: "TRUE"` set the vanilla whitelist, and `ONLINE_MODE: "TRUE"` keeps Mojang
+authentication on. An unlisted account cannot join; add people to the whitelist before the router
+port opens. Public access is a later, explicit operator change, never a default.
+
+The beta map may be reset freely once the rules are exercised. A reset starts a fresh season world
+(`farm_s2`, `farm_s3`, …) with a fresh Multiverse-Inventories group and fresh Towny claims, so every
+player starts with an empty farm inventory and no old claims. A new world is a new map with the base
+border again; it is not a shrink of an existing map's border.
+
+## Land: towns, claims and leaving
+
+Towny, the claim plugin, treats a town as a set of claimed chunks and a **townblock** as one
+16×16 chunk column. Every player gets their own solo town by default; joining another player's town
+is voluntary. A town's size and outpost count follow the number of residents `R` and the tier index
+`n`:
+
+- Resident thresholds per tier: `R_n = n(n+1)/2` — settlement 1, hamlet 3, village 6, town 10,
+  city 15, metropolis 21, megalopolis 28.
+- Claim cap: `C(R) = 8 + 4R + floor(R²/16)` townblocks. The convention reserves `4R` townblocks for
+  residents' homes; the common pool `8 + floor(R²/16)` is not enforced per plot by Towny.
+- Outposts: `O_n = 1 + floor((n-1)/2)` — at least one, so every town can protect its own Nether
+  portal. An outpost starts as one detached townblock and still counts against `C(R)`.
+- Safeguards: a 5-chunk buffer from another town's plots (same-nation towns may meet), 5 chunks from
+  a town's homeblock, and an outpost at most 32 chunks from the town's own plots.
+
+There is no economy and no war: Towny runs with `using_economy: false`, so no taxes, bank, upkeep or
+sale prices exist, and `war_allowed: false` plus `/townyworld toggle warallowed off` in every world
+replaces war. SiegeWar and the event-war add-on are not installed. Overclaiming cannot steal land.
+Plot moves use a zero-price sale and re-claim so protection never drops in the gap.
+
+Inside a claim, the plot owner controls build, break, container and switch access; other residents
+and outsiders are denied by default. Town-owned plots (roads, spawn and public land) are controlled
+by the mayor, while resident plots stay private from the mayor. A mayor gets `towny.claimed.townowned.*`
+for town-owned land and none of `towny.claimed.owntown.*`, resident-plot eviction, plot unclaim,
+`plot asmayor` or town delete; forced cleanup is admin-only. If a mayor leaves, `/town set mayor`
+transfers the town to a resident first. Voluntary leaving hands the plot and what is on it to the
+town as an understood cost, and the join message warns of that.
+
+**Abandoned plots revert slowly, not instantly.** Towny's native `revert_on_unclaim` restores an
+unclaimed plot from its pre-claim snapshot at a slow speed, so there are no permanent automatic
+ruins. The `block_ignore` and `block_whitelist` settings leave valuable blocks, containers, spawners
+and rare items out of the ignore list so they disappear with the revert rather than dropping as
+loot. Stock Towny has no lock that blocks a new claim until the revert finishes: a fast re-claim can
+interrupt the revert, and the operator accepts that race as marginal. Rare blocks and valuable
+builds belong inside claims, never in unprotected wilderness.
+
+**Lobby wilderness is not buildable.** LuckPerms world contexts deny `towny.wild.*` in all nine
+lobby worlds, so players build only inside Towny claims there. In the farm worlds `towny.wild.*` is
+allowed, so the wilderness is open for mining, building and PvP.
+
+## Death, graves and protection
+
+| World | PvP | On death | Cost |
+|---|---|---|---|
+| Lobby (all nine worlds) | off in wilderness and claims | `keep_inventory` is `true` | respawn only |
+| Farm (`farm_s1*`) | on in wilderness; a plot owner may toggle PvP on their own plot | everything drops into an owner-only grave; half the XP points go into the grave | the other half of the XP is lost, and the player must run back to the grave |
+
+**Lobby death** costs only the respawn: items and XP stay with the player, and no grave is created.
+Lobby PvP is off through Towny's world settings. Plot protections default to owner-only, with fire
+and explosion off, mobs on and mob griefing off.
+
+**Farm death** has no keep-on-respawn. The approved rule was owner-only grave access, no killer
+access, safe placement above lava or the void, no `/grave tp`, and keep equipment with half the XP
+lost. The maintained grave plugin GravesX has no per-slot switch to keep armour, weapons and tools on
+respawn: it stores the whole inventory in the grave. The configured rule is therefore the closest
+achievable one: the full inventory (including armour, weapons and tools) stays in a grave that never
+expires and is locked to its owner forever; opening by right-click works for the owner only, never
+for the killer or anyone else. Void and lava deaths relocate to a safe block, `/grave tp` and its
+permission are disabled, and `experience.store: 0.5` puts `floor(total XP points × 0.5)` in the grave
+while the other half is lost, not dropped. Respawn leaves the player with an empty inventory and
+starts a corpse run back to the grave. A grave cannot be broken by players, moved by pistons, blown
+up by explosions or auto-looted by sneaking; if destroyed it loses its contents rather than dropping
+them into unclaimed wilderness. After 19 graves the 20th death keeps the inventory instead of
+dropping loot. This adjustment and its cost are recorded for the beta review.
+
+**Spawn protection** is SpawnProtection 1.5: PvP-only, a fixed 180 seconds after respawn
+(`protection.default-seconds: 180`, inside the 120–180 s window), restarting on every death,
+ending when the protected player attacks, with the plugin's mob shield off so PvE, TNT and lava
+still kill. It has no escalation or kill-count option; the daily claim is off because it would add
+1800 seconds. The plugin has no world filter, so its PvP-only protection applies in every world;
+lobby PvP is off through Towny, so it is harmless there. The farm spawn is an admin-owned Towny
+claim (`spawn_ferme`, an NPC mayor) created once from `bootstrap/farm-spawn.txt`; it locks PvP, fire
+and explosion off, allows mobs, and denies outsiders build, destroy, item use and switch.
+
+## One-way resource flow
+
+Multiverse-Inventories gives the lobby worlds one inventory group and the farm worlds another, each
+with its own inventory, ender chest and stats. Nothing carried in the farm inventory or farm ender
+chest reaches the lobby that way. To move resources out, MailboxGUI provides the mailbox:
+
+- In the farm worlds a player may use `/mb send package` to send a package to themselves, and may
+  **not** open a mailbox.
+- In the lobby worlds a player may open `/mb open` and receive packages, and may **not** send one.
+
+LuckPerms world contexts enforce both directions in all twelve beta worlds. Physical mailboxes are
+lobby-only as well: MailboxGUI 6.1.0 has no world-aware registration permission, so WorldGuard's
+global `blocked-cmds` flag on the three `farm_s1*` worlds blocks every `register`/`inscrire` alias,
+including admin forms, in English and French. Public-access mailboxes, Post Office NPCs and the
+starter mailbox kit are disabled or denied. The mailbox config contains no economy and forces no
+resource pack on clients. Each new season world needs the same three `/rg flag` lines added to its
+bootstrap.
+
+## Borders
+
+Every world has a border that can only grow during a map's life. The base radius is `B0 = 2000`
+blocks and the cap is `Bmax = 6000`. With `P*` the peak active players in a rolling 30-day window
+and `A*` the peak claimed townblocks, both watermarks only ever rise:
+
+```text
+B_target = min(Bmax, ceil(B0 + 64*sqrt(P*) + 16*sqrt(A*)))
+B_new    = max(B_current, B_target, B_manual)
+```
+
+The radius applies per dimension: the Nether gets `ceil(B/8)` and the End gets `B`. Towny does not
+move borders; an operator applies the new diameter with Multiverse when a threshold is crossed, and
+never lowers an existing border. The bootstrap sets the initial diameters at `2 * 2000 = 4000` for
+overworld and End and `2 * ceil(2000/8) = 500` for the Nether. A new season world is a new map and
+starts at the base again.
+
+## French content and client mods
+
+Everything a player reads in game is in French: the server MOTD, world display aliases, Towny
+`fr-FR`, MailboxGUI French, GravesX `fr-FR` messages, holograms, compass, obituary and GUI text, and
+the configurable SpawnProtection messages. World IDs, config keys and repository docs keep their
+internal English names so commands stay maintainable. Two plugin gaps are recorded rather than
+hidden: SpawnProtection 1.5 hardcodes some English player strings in its listeners and command with
+no locale file to translate them, and NoCure 1.2.1 hardcodes an English operator notification line
+(kept off so players do not see it). These are checked during the Task 7 beta pass.
+
+No client-side mod is required by default; the server is fully playable on a vanilla Minecraft
+client. Optional client-side mods for ease of use or accessibility are accepted and encouraged. A
+specific client-side mod or modpack becomes required only under an explicit operator waiver recorded
+before adoption; server-side plugins and data packs remain the default, and no Velocity proxy is
+used.
+
+## Backups
+
+The world and the plugins' databases live on the `local-path` claim `minecraft-server-data` (`20Gi`,
+pinned to `streaming`), not on NFS; the claim is `Pending` while `replicaCount: 0` because
+`local-path` waits for the first pod that mounts it. **The backup matrix does not carry the
+`minecraft-server-data` row yet.** A row is added under `nodes.streaming` in
+`cluster/helm/backup/values.yaml` only after the first boot, once the claim binds and the measured
+size and actual plugin SQLite paths exist (Task 7 Step 5). Adding it earlier would make
+`prepare.py` fail with `no directory matching *_minecraft_minecraft-server-data` and break the
+nightly `nodes-streaming` job, since no claim directory exists under `/mnt/ssd0` yet. Until that
+row lands and a nightly job succeeds, the server's data is not backed up; the general backup shape
+is in [Backups](backups.md).
+
+## What the chart delivers, and what the operator runs once
+
+The chart renders fourteen plugin jars pinned to exact releases for Paper 26.2 (no `latest` URLs),
+and the managed files under `cluster/helm/minecraft/minecraft-server/config/` into a ConfigMap: Towny,
+LuckPerms, Multiverse-Inventories, Multiverse-NetherPortals, MailboxGUI, SpawnProtection, GravesX
+(including its French locale), NoCure, WorldEdit/WorldGuard, the nine per-world Ore-Control lobby
+configs and the `lobby-strip` data pack. One `config-copy` init container copies only those files into
+`/data` before the server starts, chowns each copied file to `1000:1000` and never replaces world
+data, plugin databases or unmanaged files. A checksum annotation on the pod rolls it when a managed
+file changes.
+
+The `bootstrap/` files are operator-run lists, never executed automatically by the chart:
+
+1. `worlds.txt` runs once from the console after the server has generated its plugin configs: it
+   creates the twelve worlds, French aliases, respawn worlds, Nether/End links, borders,
+   `keep_inventory` per world, the farm-world WorldGuard command blocks and the initial Towny world
+   setup order.
+2. `towny-worlds.txt` runs once on the console after the worlds exist; it turns on Towny and claims
+   per world, disables war, enables `revertunclaim` and sets PvP off in the lobbies and on in the
+   farm.
+3. `luckperms.txt` creates the four groups and applies the world-context permissions for lobby
+   access, `towny.wild.*`, the one-way mailbox and the grave teleport denial.
+4. `farm-spawn.txt` runs as an in-game admin standing at `farm_s1` spawn (not from the console): it
+   creates the NPC-owned `spawn_ferme` town, claims the spawn buffer and locks its flags.
+
+## Known limits
+
+- The server has not booted since the Longhorn failure; plugin behaviour on Paper 26.2, the
+  Ore-Control newer-than-built warning, the heap and JVM flags, and every rule above are beta
+  verification items, not measured facts.
+- The `lobby-strip` data pack turns off dungeon monster rooms globally, so `farm_s1*` loses dungeon
+  spawners and loot chests. It keeps villages, mineshafts, fortresses, bastions, trial chambers,
+  ancient cities and end cities.
+- NoCure blocks zombie-villager curing in every world, with no world filter; farm villagers must come
+  from generated villages or an admin, and curing discounts are unavailable.
+- SpawnProtection 1.5 has no world filter and hardcodes some English player messages; its configurable
+  messages are French.
+- GravesX stores the whole inventory rather than keeping equipment on respawn, so a farm death is a
+  corpse run; the rest of the grave rule is configured as described above.
+- The `minecraft-server-data` backup row is pending first boot as described under [Backups](#backups),
+  and the router port stays closed until the beta gate passes.
