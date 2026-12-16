@@ -224,6 +224,11 @@ class GatewaySsoAndRouteTests(unittest.TestCase):
         config = yaml.safe_load(self.config["data"]["config.yaml"])
         self.assertIs(config["general_settings"]["disable_password_login_when_sso_enabled"], True)
 
+    def test_router_cooldown_and_timeout_fit_the_client_budget(self):
+        config = yaml.safe_load(self.config["data"]["config.yaml"])
+        self.assertEqual(config["router_settings"]["cooldown_time"], 60)
+        self.assertLess(config["litellm_settings"]["request_timeout"], 120)
+
     def test_traefik_route_keeps_lan_only_and_blocks_metrics_and_openapi(self):
         self.assertEqual({d["metadata"]["name"] for d in self.ingress}, {"litellm", "litellm-redirect"})
         for route_doc in self.ingress:
