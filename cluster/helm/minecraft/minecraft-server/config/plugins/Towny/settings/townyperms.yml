@@ -1,6 +1,6 @@
 # Towny 0.103.3.1 permissions.
 # Mayors and assistants get explicit town-management nodes on town-owned land
-# (towny.claimed.townnowned.*), never resident plots (owntown.*), forced
+# (towny.claimed.townowned.*), never resident plots (owntown.*), forced
 # eviction, plot asmayor, plot unclaim or town deletion. Forced cleanup stays
 # admin-only.
 
@@ -83,7 +83,7 @@ towns:
         - towny.command.nation.new
         - towny.command.nation.join
         - towny.command.nation.leave
-        - towny.claimed.townnowned.*
+        - towny.claimed.townowned.*
         - towny.town.spawn.town
         - towny.chat.town
     ranks:
@@ -101,9 +101,9 @@ towns:
             - towny.command.plot.set.reset
             - towny.command.plot.perm
             - towny.command.plot.perm.*
-            - towny.claimed.townnowned.*
+            - towny.claimed.townowned.*
         helper:
-            - towny.claimed.townnowned.switch.*
+            - towny.claimed.townowned.switch.*
         donator:
             - foo.bar
         vip:

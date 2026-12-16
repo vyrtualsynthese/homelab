@@ -2,6 +2,10 @@
 # Keys use Towny's nested layout; TownySettings fills omitted keys from its
 # own defaults, so only the policy decisions are pinned here.
 
+language:
+  language: fr-FR.yml
+  enabled_languages: fr-FR
+
 economy:
   using_economy: false
 
