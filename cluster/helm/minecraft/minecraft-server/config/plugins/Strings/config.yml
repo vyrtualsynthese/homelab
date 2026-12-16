@@ -1,0 +1,43 @@
+# Strings 1.8.0 : réglages serveur (le plugin complète les clés absentes avec
+# ses valeurs par défaut). Le chat par défaut passe par le canal de proximité
+# défini dans channels.yml ; les messages privés, /reply, /ignore, /broadcast
+# et les canaux de monde restent disponibles.
+process-in-chat-colors: true
+enable-chatcolor: true
+process-in-chat-placeholders: false
+msg-enabled: true
+msg-format-outgoing: "&8(&7moi &8» &7{recipient_username}&8) &e{message}"
+msg-format-receiving: "&8(&7{sender_username} &8» &7moi&8) &e{message}"
+social-spy-format: "&8[&cEspionnage&8] &8(&7{sender_username} &8» &7{recipient_username}&8) &7{message}"
+enable-join-leave-messages: true
+custom-join-leave-message: true
+join-message: "&8[&a+&8] &f{username} &7a rejoint le serveur."
+leave-message: "&8[&4-&8] &f{username} &7a quitté le serveur."
+enable-first-join-message: false
+enable-motd: false
+broadcast-format: "&8[&3Annonce&8] &f"
+broadcast-sound:
+  enable: true
+  name: block.note_block.bell
+  pitch: 0.5
+  volume: 1.0
+placeholder-api: true
+enable-mentions: true
+mention-everyone: false
+mention-color: "#FFFF55"
+mention-decorations:
+  - "italic"
+mention-color-other: "#aaaaaa"
+mention-decorations-other:
+  - "italic"
+mention-format: "<yellow>%sender% vous a mentionné.</yellow>"
+mention-sound: "block.note_block.pling"
+mention-pitch: 0.594604
+mention-vol: 1
+enable-helpop: true
+other-helpop: false
+resolution-validation: true
+deletion-button: " <dark_gray>[<red>×</red>]</dark_gray>"
+deletion-hover: "<red>Cliquez pour supprimer le message.</red>"
+enable-rules: true
+rules-message: "<b><dark_aqua>Règles</dark_aqua></b><newline><dark_gray>•</dark_gray> Construisez dans votre parcelle de ville.<newline><dark_gray>•</dark_gray> Lobby sans PvP, inventaire conservé ; ferme avec PvP dans la nature.<newline><dark_gray>•</dark_gray> Aide : <yellow>/trigger aide</yellow>."

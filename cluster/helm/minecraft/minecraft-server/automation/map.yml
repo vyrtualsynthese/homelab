@@ -1,0 +1,38 @@
+# Source of truth for the Minecraft map topology and per-world bootstrap.
+#
+# Edit this file, then run:
+#   python3 hack/minecraft_automation.py render
+# Commit the rendered files under bootstrap/, config/ and docs-signs with it.
+# Change `season` for a fresh farm world: every generated world, permission,
+# inventory group, portal link, mailbox whitelist, grave filter and farm-spawn
+# list follows `farm_s<season>`.
+season: 1
+
+# Exactly one role group is assigned to each whitelisted player. `admin` sees
+# everything; lobby access is listed per lobby so no role gets a wildcard.
+roles:
+  - viewer
+  - vip
+  - friend
+  - admin
+
+lobbies:
+  - id: friends
+    alias: Amis
+    access: [friend, admin]
+  - id: community
+    alias: Communauté
+    access: [viewer, vip, friend, admin]
+  - id: vip
+    alias: VIP
+    access: [vip, friend, admin]
+
+farm:
+  alias: Ferme
+  spawn_town: spawn_ferme
+  spawn_radius: 4
+
+borders:
+  # Radius in blocks for the overworld and End; Nether uses ceil(radius / 8).
+  base_radius: 2000
+  max_radius: 6000

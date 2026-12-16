@@ -1,0 +1,5 @@
+# Aucune annonce automatique ; /broadcast reste disponible en français.
+enabled: false
+sequence: ordered
+delay: 3m
+broadcasts: {}

@@ -1,0 +1,13 @@
+scoreboard players set @s aide 0
+tellraw @s [{"text":"Commandes utiles","color":"gold","bold":true}]
+tellraw @s [{"text":"/trigger aide : rouvrir ce guide.","color":"white"}]
+tellraw @s [{"text":"/team : menu d'équipe ; /tc message : parler à votre équipe.","color":"white"}]
+tellraw @s [{"text":"Le chat normal est de proximité (100 blocs).","color":"white"}]
+tellraw @s [{"text":"/channel list : voir les canaux ; /channel <canal> : changer de canal.","color":"white"}]
+tellraw @s [{"text":"/msg <joueur> <message> : chuchoter ; /r : répondre.","color":"white"}]
+tellraw @s [{"text":"/town spawn : revenir au point de départ de votre ville.","color":"white"}]
+tellraw @s [{"text":"/plot claim : réclamer une parcelle libre dans votre ville.","color":"white"}]
+tellraw @s [{"text":"/plot toggle pvp on|off : activer le PvP sur votre parcelle en ferme.","color":"white"}]
+tellraw @s [{"text":"/mb send package : envoyer un colis depuis la ferme.","color":"white"}]
+tellraw @s [{"text":"/mb open : ouvrir votre boîte aux lettres dans un lobby.","color":"white"}]
+tellraw @s [{"text":"[Retour au menu]","color":"aqua","clickEvent":{"action":"run_command","value":"/trigger aide set 1"},"hoverEvent":{"action":"show_text","contents":"Revenir au menu principal"}}]

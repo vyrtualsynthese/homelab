@@ -83,6 +83,18 @@ PINNED_PLUGINS = {
         "2026.08.23",
         "https://github.com/DerFrZocker/Ore-Control/releases/download/v2026.08.23/ore-control-2026.08.23.jar",
     ),
+    "DonutTeams": (
+        "2.0.2",
+        "https://cdn.modrinth.com/data/W75KfqfW/versions/noH5GMA9/DonutTeams-2.0.2.jar",
+    ),
+    "Strings": (
+        "1.8.0",
+        "https://cdn.modrinth.com/data/I0GlpBxu/versions/LnUuAFYe/strings-bukkit-1.8.0.jar",
+    ),
+    "StringsModeration": (
+        "1.8.0",
+        "https://cdn.modrinth.com/data/LYIgkhBF/versions/A2HzSnDp/strings-moderation-1.8.0.jar",
+    ),
 }
 
 # Managed paths under the chart's config/ tree that this task must deliver. A
@@ -131,9 +143,13 @@ def pod_spec():
     return deployment()["spec"]["template"]["spec"]
 
 
-def env_map():
+def server_env_items():
     server = next(c for c in pod_spec()["containers"] if c["name"] == "minecraft-server")
-    return {item["name"]: item.get("value") for item in server.get("env", [])}
+    return {item["name"]: item for item in server.get("env", [])}
+
+
+def env_map():
+    return {name: item.get("value") for name, item in server_env_items().items()}
 
 
 def configmap():
@@ -315,6 +331,61 @@ class MinecraftChartTests(unittest.TestCase):
         service_accounts = [d for d in rendered if d["kind"] == "ServiceAccount"]
         for account in service_accounts:
             self.assertIs(account.get("automountServiceAccountToken"), False)
+
+    def test_rcon_is_enabled_with_secret_ref_never_literal(self):
+        items = server_env_items()
+        self.assertEqual(items["ENABLE_RCON"].get("value"), "TRUE")
+        self.assertEqual(items["RCON_PORT"].get("value"), "25575")
+        self.assertEqual(items["BROADCAST_RCON_TO_OPS"].get("value"), "FALSE")
+        password = items["RCON_PASSWORD"]
+        self.assertNotIn("value", password, "RCON password must never render as a literal")
+        self.assertEqual(
+            password.get("valueFrom"),
+            {
+                "secretKeyRef": {
+                    "name": "minecraft-rcon",
+                    "key": "password",
+                }
+            },
+        )
+        self.assertIsNone(env_map().get("RCON_PASSWORD"))
+        values = (CHART / "values.yaml").read_text(encoding="utf-8")
+        self.assertRegex(values, r"(?m)^rcon:\s*$")
+        self.assertNotRegex(
+            values,
+            r"(?m)^\s*RCON_PASSWORD:\s*\"?[^\s\"]+",
+            "the chart values must not carry a literal RCON password",
+        )
+
+    def test_rcon_service_is_lan_only_nodeport(self):
+        rendered = render()
+        services = {d["metadata"]["name"]: d for d in rendered if d["kind"] == "Service"}
+        game = services[RELEASE]
+        self.assertEqual(game["spec"]["type"], "ClusterIP")
+        self.assertEqual(game["spec"]["ports"], [
+            {"name": "mc", "port": 25565, "protocol": "TCP", "targetPort": "mc"}
+        ])
+
+        rcon_name = f"{RELEASE}-rcon"
+        self.assertIn(rcon_name, services)
+        rcon = services[rcon_name]
+        self.assertEqual(rcon["spec"]["type"], "NodePort")
+        port = rcon["spec"]["ports"][0]
+        self.assertEqual(port["name"], "rcon")
+        self.assertEqual(port["port"], 25575)
+        self.assertEqual(port["targetPort"], "rcon")
+        self.assertEqual(port["protocol"], "TCP")
+        self.assertEqual(port["nodePort"], 30575)
+
+        server = next(c for c in pod_spec()["containers"] if c["name"] == "minecraft-server")
+        rcon_port = next(p for p in server["ports"] if p["name"] == "rcon")
+        self.assertEqual(rcon_port["containerPort"], 25575)
+        self.assertEqual(rcon_port["protocol"], "TCP")
+
+        # RCON is a raw LAN NodePort: never behind Traefik or an HTTP ingress.
+        ingresses = [d for d in rendered if d["kind"] in ("Ingress", "IngressRoute", "IngressRouteTCP")]
+        for route in ingresses:
+            self.assertNotIn(rcon_name, json.dumps(route), "RCON must not be exposed through Traefik")
 
     def test_server_motd_is_french(self):
         env = env_map()
@@ -1980,6 +2051,134 @@ class MinecraftPrimaryWorldTests(unittest.TestCase):
                 r"worlds\.txt.{0,240}before.{0,80}(whitelist|join)|before.{0,80}(whitelist|join).{0,240}worlds\.txt",
                 f"{path.name} must document running worlds.txt before whitelist/join",
             )
+
+
+class MinecraftChatAndPartyTests(unittest.TestCase):
+    PLUGINS_DIR = CHART / "config/plugins"
+
+    def _yaml(self, relative):
+        return load_yaml_file(self.PLUGINS_DIR / relative)
+
+    def test_chat_configs_are_in_configmap_and_no_voice_or_client_mod(self):
+        data = configmap()["data"]
+        paths = (
+            "plugins/DonutTeams/config.yml",
+            "plugins/DonutTeams/messages.yml",
+            "plugins/DonutTeams/menus.yml",
+            "plugins/Strings/config.yml",
+            "plugins/Strings/messages.yml",
+            "plugins/Strings/channels.yml",
+            "plugins/Strings/moderation.yml",
+            "plugins/Strings/death-messages.yml",
+            "plugins/Strings/emojis/emoji-config.yml",
+        )
+        for path in paths:
+            self.assertIn(key_for(path), data, f"ConfigMap lacks {path}")
+        plugins = env_map()["PLUGINS"].lower()
+        self.assertNotIn("voicechat", plugins)
+        self.assertNotIn("simplevoice", plugins)
+        channels = self._yaml("Strings/channels.yml")
+        for channel in channels["channels"].values():
+            self.assertNotIn("resource-pack", json.dumps(channel).lower())
+        emoji = self._yaml("Strings/emojis/emoji-config.yml")
+        self.assertIs(emoji["resource-pack"], False)
+        readme = CHART_README.read_text(encoding="utf-8").lower()
+        self.assertIn("no client mod", readme)
+        self.assertIn("voice", readme)
+
+    def test_donut_team_is_stripped_to_party_basics(self):
+        config = self._yaml("DonutTeams/config.yml")
+        self.assertEqual(config["config-version"], 2)
+        self.assertIs(config["levels"]["enabled"], False)
+        self.assertIs(config["bank"]["enabled"], False)
+        self.assertIs(config["chest"]["enabled"], False)
+        self.assertIs(config["relations"]["allies"], False)
+        self.assertIs(config["relations"]["enemies"], False)
+        self.assertIs(config["stats"]["enabled"], False)
+        self.assertIs(config["chat"]["enabled"], True)
+        self.assertIs(config["chat"]["ally-chat"], False)
+        self.assertIs(config["update-check"]["enabled"], False)
+        self.assertIs(config["metrics"]["enabled"], False)
+        self.assertIs(config["notifications"]["member-online"], False)
+        self.assertIs(config["notifications"]["motd-on-join"], False)
+        for role in ("officer", "member"):
+            perms = config["roles"][role]["permissions"]
+            self.assertNotIn("HOME", perms)
+            self.assertNotIn("SETHOME", perms)
+            self.assertNotIn("BANK_DEPOSIT", perms)
+            self.assertNotIn("CHEST", perms)
+            self.assertNotIn("RELATIONS", perms)
+        self.assertIn("SPEAK", config["roles"]["member"]["permissions"])
+        for value in config["sounds"].values():
+            self.assertEqual(value, "")
+        for path in ("config.yml", "messages.yml", "menus.yml"):
+            self.assertIn(
+                "plugins/DonutTeams/" + path,
+                sorted(
+                    str(p.relative_to(CHART / "config")).replace("\\", "/")
+                    for p in (CHART / "config").rglob("*")
+                    if p.is_file()
+                ),
+            )
+
+    def test_strings_proximity_default_world_channels_and_moderation(self):
+        channels = self._yaml("Strings/channels.yml")
+        self.assertIs(channels["mini-message"], True)
+        entries = channels["channels"]
+        proximity = entries["proximite"]
+        self.assertEqual(proximity["type"], "proximity")
+        self.assertEqual(proximity["membership"], "default")
+        self.assertGreater(int(proximity["distance"]), 0)
+        self.assertEqual(set(proximity["worlds"]), set(BETA_WORLDS))
+        for flag in ("cooldown", "block-urls", "filter-profanity"):
+            self.assertIs(proximity[flag], True)
+        for world in BETA_WORLDS:
+            world_channel = entries[f"monde_{world}"]
+            self.assertEqual(world_channel["type"], "world")
+            self.assertEqual(world_channel["worlds"], [world])
+            self.assertLess(world_channel["priority"], proximity["priority"])
+            for flag in ("cooldown", "block-urls", "filter-profanity"):
+                self.assertIs(world_channel[flag], True)
+        self.assertEqual(entries["global"]["type"], "stringchannel")
+        self.assertLess(entries["global"]["priority"], proximity["priority"])
+
+        moderation = self._yaml("Strings/moderation.yml")
+        self.assertRegex(str(moderation["cooldown-time"]), r"^\d+[sm]$")
+        self.assertIs(moderation["forbid-repetition"], True)
+        self.assertTrue(moderation["url-whitelist"])
+        self.assertTrue(moderation["banned-words"])
+
+        config = self._yaml("Strings/config.yml")
+        self.assertIn("a rejoint", config["join-message"])
+        self.assertIn("a quitté", config["leave-message"])
+        self.assertIn("Annonce", config["broadcast-format"])
+        self.assertIn("mentionné", config["mention-format"])
+        self.assertIs(config["custom-join-leave-message"], True)
+        messages = self._yaml("Strings/messages.yml")
+        self.assertIn("permission", messages["no-perms"])
+        self.assertIn("liens", messages["links-prohibited"])
+        self.assertIn("mot interdit", messages["banned-word"])
+        self.assertIn("canal", messages["no-perms-channel"])
+        self.assertIs(self._yaml("Strings/death-messages.yml")["custom"], False)
+        emoji = self._yaml("Strings/emojis/emoji-config.yml")
+        self.assertIs(emoji["resource-pack"], False)
+        self.assertIn("Menu des émojis", emoji["command-header"])
+
+    def test_donut_messages_and_menus_are_french(self):
+        messages = self._yaml("DonutTeams/messages.yml")
+        self.assertIn("Équipes", messages["prefix"])
+        self.assertIn("Accepter", messages["buttons"]["accept-invite"]["label"])
+        self.assertIn("équipe", messages["error"]["not-in-team"])
+        self.assertIn("Bienvenue", messages["join"]["welcome"])
+        self.assertIn("Chat d'équipe", messages["chat"]["enabled"])
+        menus = self._yaml("DonutTeams/menus.yml")
+        self.assertIn("Équipe", menus["main"]["title"])
+        self.assertIn("Membres", menus["main"]["items"]["members"]["name"])
+        self.assertIn("Quitter", menus["main"]["items"]["leave"]["name"])
+        # Voice proximity requires a client mod and stays out of the stack.
+        readme = CHART_README.read_text(encoding="utf-8")
+        self.assertIn("Simple Voice Chat", readme)
+        self.assertIn("not installed", readme)
 
 
 class MinecraftDocsTests(unittest.TestCase):

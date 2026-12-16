@@ -1,0 +1,4 @@
+# Les messages de mort restent les messages traduits de Minecraft (le client
+# les affiche dans sa langue) ; Strings ne les remplace pas par du texte fixe.
+enable: true
+custom: false

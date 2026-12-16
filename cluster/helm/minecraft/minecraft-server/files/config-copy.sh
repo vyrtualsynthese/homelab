@@ -1,9 +1,9 @@
 set -eu
 src_root=/config-template
 dst_root=/data
-# Copy every managed config file except the datapack tree; the datapack is
+# Copy every managed config file except the datapack tree; datapacks are
 # copied into the primary server world below on every pod start (idempotent;
-# Paper loads worldgen datapacks globally from the primary save).
+# Paper loads worldgen/function datapacks globally from the primary save).
 find "$src_root" -type f | while IFS= read -r src; do
   rel="${src#$src_root/}"
   case "$rel" in
@@ -25,24 +25,29 @@ find "$src_root" -type d | while IFS= read -r dir; do
     chown 1000:1000 "$target"
   fi
 done
-# The global dungeon feature datapack must be in the primary world's
-# datapacks folder before first generation; it is never copied per world.
-pack_src="$src_root/datapacks/lobby-strip"
+# Every managed datapack directory (lobby-strip and guide) is copied into the
+# primary world's datapacks folder before generation/start; never per world.
+datapacks_src="$src_root/datapacks"
 world_dir="$dst_root/world"
 datapacks_dir="$world_dir/datapacks"
-pack_dst="$dst_root/world/datapacks/lobby-strip"
 mkdir -p "$datapacks_dir"
 chown 1000:1000 "$world_dir"
 chown 1000:1000 "$datapacks_dir"
-find "$pack_src" -type d | while IFS= read -r src_dir; do
-  rel="${src_dir#$pack_src}"
-  target="$pack_dst$rel"
-  mkdir -p "$target"
-  chown 1000:1000 "$target"
-done
-find "$pack_src" -type f | while IFS= read -r src; do
-  rel="${src#$pack_src/}"
-  dst="$pack_dst/$rel"
-  cp "$src" "$dst"
-  chown 1000:1000 "$dst"
+# The documented destination is /data/world/datapacks/lobby-strip; guide is
+# copied beside it the same way. Never copy a pack into a per-world folder.
+find "$datapacks_src" -mindepth 1 -maxdepth 1 -type d | while IFS= read -r pack_src; do
+  pack_name="${pack_src##*/}"
+  pack_dst="$datapacks_dir/$pack_name"
+  find "$pack_src" -type d | while IFS= read -r src_dir; do
+    rel="${src_dir#$pack_src}"
+    target="$pack_dst$rel"
+    mkdir -p "$target"
+    chown 1000:1000 "$target"
+  done
+  find "$pack_src" -type f | while IFS= read -r src; do
+    rel="${src#$pack_src/}"
+    dst="$pack_dst/$rel"
+    cp "$src" "$dst"
+    chown 1000:1000 "$dst"
+  done
 done

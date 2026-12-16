@@ -14,7 +14,9 @@
 > `cluster/helm/minecraft/minecraft-server/bootstrap/luckperms.txt`,
 > `cluster/helm/minecraft/minecraft-server/bootstrap/farm-spawn.txt`,
 > `cluster/helm/minecraft/minecraft-server/config/plugins/Towny/settings/config.yml`,
-> `cluster/helm/minecraft/minecraft-server/config/plugins/GravesX/config/grave.yml`
+> `cluster/helm/minecraft/minecraft-server/config/plugins/GravesX/config/grave.yml`,
+> `cluster/helm/minecraft/minecraft-server/automation/map.yml`,
+> `cluster/helm/minecraft/minecraft-server/automation/guide.yml`
 
 Players arrive on a single Paper server and pick a world through Multiverse, the plugin (a
 server-side program added to the Java server) that gives each map its own name, access and respawn
@@ -198,6 +200,43 @@ never lowers an existing border. The bootstrap sets the initial diameters at `2 
 overworld and End and `2 * ceil(2000/8) = 500` for the Nether. A new season world is a new map and
 starts at the base again.
 
+## Chat, équipes et automatisation
+
+Le chat courant de Strings 1.8.0 est **de proximité** : par défaut, un message part aux joueurs à
+moins de 100 blocs dans le même monde. Chaque monde a aussi son canal `monde_<id>` (les messages
+restent dans ce monde) et le canal `global` reste disponible ; `/channel list` les affiche,
+`/channel <canal>` change de canal actif. `/msg` et `/r` chuchotent, `/ignore` bloque un joueur,
+`/broadcast` fait une annonce et `/team` ouvre le menu d'équipe. StringsModeration applique un
+délai de 3 secondes, bloque les répétitions, les liens hors liste blanche et les mots interdits
+sur ces canaux.
+
+Donut Teams 2.0.2 fournit les équipes (invitations cliquables, chat d'équipe `/tc`, dégâts entre
+équipiers désactivés par défaut). Ses niveaux, banque, coffre partagé, alliés/ennemis,
+statistiques, chat d'alliés, maisons d'équipe et notifications sont désactivés ou retirés des
+rôles ; les menus et messages joueurs sont en français. Le cœur de Towny installé ici ne fournit
+pas de commande de chat de ville ou de nation : c'est l'addon séparé TownyChat, non installé.
+Ajouter le chat de ville plus tard demande TownyChat avec ses commandes remappées (`/tchat`,
+`/nchat`) pour ne pas entrer en collision avec `/tc` de Donut Team.
+
+La proximité vocale (Simple Voice Chat) n'est **pas installée** : elle exige un mod client chez
+chaque joueur et un port UDP. Le chat texte couvre le besoin sans mod ; la voix demanderait une
+dérogation écrite de l'opérateur et un changement dédié.
+
+L'aide en jeu est un datapack `guide` : à la première connexion, il souhaite la bienvenue et
+ouvre le menu ; `/trigger aide` rouvre les pages françaises cliquables (règles, mondes, villes,
+mort, boîte aux lettres, commandes). Les panneaux sont générés depuis `automation/guide.yml` et
+placés une fois par un administrateur en jeu. La carte et les fichiers qui en dépendent sont
+générés depuis `automation/map.yml` (`python3 hack/minecraft_automation.py render`) : changer
+`season` passe la ferme à `farm_s2` et met à jour mondes, liens, permissions, inventaires, boîte
+aux lettres, tombes, canaux de monde et la liste de commandes de spawn.
+
+L'agent conduit le serveur par RCON sur un NodePort réservé au LAN (`30575` → `25575`), jamais
+derrière Traefik ni le routeur. Le mot de passe vit dans le Secret `minecraft-rcon` et dans
+`MINECRAFT_RCON_PASSWORD`, jamais dans git. `python3 hack/minecraft_ops.py rcon "<commande>"`
+envoie une commande ; `bootstrap` applique les listes mondes, Towny et LuckPerms. Deux listes
+restent jouées en jeu par un administrateur : `farm-spawn.txt` (la ville NPC de Towny exige un
+joueur) et `docs-signs.txt` (`/setblock` agit dans le monde Multiverse du joueur).
+
 ## French content and client mods
 
 Everything a player reads in game is in French: the server MOTD, world display aliases, Towny
@@ -230,18 +269,21 @@ is in [Backups](backups.md).
 
 ## What the chart delivers, and what the operator runs once
 
-The chart renders fourteen plugin jars pinned to exact releases for Paper 26.2 (no `latest` URLs),
+The chart renders seventeen plugin jars pinned to exact releases for Paper 26.2 (no `latest` URLs),
 and the managed files under `cluster/helm/minecraft/minecraft-server/config/` into a ConfigMap:
 Multiverse-Core (the primary-world access and first-spawn config), Towny, Multiverse-Inventories,
 Multiverse-NetherPortals, MailboxGUI, SpawnProtection, GravesX (including its French locale),
-NoCure, the nine per-world Ore-Control lobby configs and the `lobby-strip` data pack. LuckPerms,
-WorldEdit and WorldGuard have no files under `config/`; their setup lives in the `bootstrap/`
-command lists below. One `config-copy` init container copies those files into `/data` on every pod
-start (idempotently), including `/data/world/datapacks/lobby-strip`, chowns each copied path to
-`1000:1000` and never replaces world data, plugin databases or unmanaged files. A checksum
-annotation on the pod rolls it when a managed file changes.
+NoCure, Donut Teams, Strings, StringsModeration, the nine per-world Ore-Control lobby configs and
+the `lobby-strip` and `guide` data packs. LuckPerms, WorldEdit and WorldGuard have no files under
+`config/`; their setup lives in the generated `bootstrap/` command lists. One `config-copy` init
+container copies those files into `/data` on every pod start (idempotently), including both packs
+under `/data/world/datapacks/`, chowns each copied path to `1000:1000` and never replaces world
+data, plugin databases or unmanaged files. A checksum annotation on the pod rolls it when a
+managed file changes.
 
-The `bootstrap/` files are operator-run lists, never executed automatically by the chart:
+The `bootstrap/` files are generated from `automation/map.yml` and `automation/guide.yml`; worlds,
+Towny and LuckPerms lists are applied by an agent over RCON with `hack/minecraft_ops.py bootstrap`,
+never automatically by the chart:
 
 1. `worlds.txt` runs once from the console after the server has generated its plugin configs and
    **before anyone is whitelisted or joins**: it re-asserts the Multiverse-Core settings, locks down
@@ -257,6 +299,13 @@ The `bootstrap/` files are operator-run lists, never executed automatically by t
    exactly one role group, never the default group.
 4. `farm-spawn.txt` runs as an in-game admin standing at `farm_s1` spawn (not from the console): it
    creates the NPC-owned `spawn_ferme` town, claims the spawn buffer and locks its flags.
+5. `docs-signs.txt` runs as an in-game admin in the named overworld after coordinates are set in
+   `automation/guide.yml`; `/setblock` only works in the sender's Multiverse world, so it is not
+   sent over RCON.
+
+Before the first boot, create the Secret `minecraft-rcon` with key `password`; the chart maps it to
+Paper's `RCON_PASSWORD` and never renders a literal. The RCON NodePort is LAN-only; never forward it
+at the router and never add a Traefik route for it.
 
 ## Known limits
 
@@ -275,6 +324,10 @@ The `bootstrap/` files are operator-run lists, never executed automatically by t
   messages are French.
 - GravesX stores the whole inventory rather than keeping equipment on respawn, so a farm death is a
   corpse run; the rest of the grave rule is configured as described above.
+- Towny core does not provide town/nation chat; the separate TownyChat addon is not installed.
+  Donut Teams owns `/tc` for party chat, and town/nation chat needs TownyChat with remapped
+  `/tchat` and `/nchat` commands later. Simple Voice Chat is not installed because it requires a
+  client mod and UDP.
 - The `minecraft-server-data` backup row is pending first boot as described under [Backups](#backups).
   The router already forwards `25565/TCP` today; card #423's closure rule is not applied, and only
   `replicaCount: 0` keeps nothing answering.

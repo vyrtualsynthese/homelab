@@ -63,10 +63,28 @@ spec:
             - name: {{ $name }}
               value: {{ $value | toString | quote }}
             {{- end }}
+            {{- if .Values.rcon.enabled }}
+            - name: ENABLE_RCON
+              value: "TRUE"
+            - name: RCON_PORT
+              value: {{ .Values.rcon.port | toString | quote }}
+            - name: BROADCAST_RCON_TO_OPS
+              value: "FALSE"
+            - name: RCON_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.rcon.existingSecret }}
+                  key: {{ .Values.rcon.secretKey }}
+            {{- end }}
           ports:
             - name: mc
               containerPort: {{ .Values.service.port }}
               protocol: TCP
+            {{- if .Values.rcon.enabled }}
+            - name: rcon
+              containerPort: {{ .Values.rcon.port }}
+              protocol: TCP
+            {{- end }}
           # The game port is the only honest health signal: it opens when the world
           # is loaded, and it stays closed while the server is generating one. The
           # startup budget is ten minutes, which a first load of a pregenerated

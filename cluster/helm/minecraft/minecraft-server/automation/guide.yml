@@ -1,0 +1,87 @@
+# Source of truth for the in-game French guide.
+#
+# `python3 hack/minecraft_automation.py render` builds:
+#   config/datapacks/guide/  - /trigger aide menu and first-join welcome
+#   bootstrap/docs-signs.txt - one /setblock per configured sign
+#
+# The first page must be `menu`; its buttons open the other pages. Lines are
+# plain text and must stay French because players read them in game.
+welcome: "Bienvenue sur Ashulab ! Tapez /trigger aide pour ouvrir le guide."
+menu_title: "Aide en jeu"
+menu_intro: "Choisissez une page :"
+return_label: "Retour au menu"
+
+pages:
+  - id: menu
+    title: "Aide"
+  - id: regles
+    title: "Règles"
+    lines:
+      - "Lobby : PvP interdit et inventaire conservé à la mort."
+      - "Ferme : PvP dans la nature ; les parcelles sont protégées."
+      - "Construisez uniquement dans les parcelles de votre ville."
+      - "Le portail du Nether et de l'End reste dans son propre monde."
+  - id: mondes
+    title: "Les mondes"
+    lines:
+      - "Amis : monde privé du groupe des amis."
+      - "Communauté : monde lobby permanent, ouvert plus tard au public."
+      - "VIP : monde lobby réservé aux abonnés et VIP."
+      - "Ferme : monde saisonnier pour les ressources, remis à zéro."
+      - "Chaque monde a son propre Nether et son propre End."
+  - id: claims
+    title: "Villes et parcelles"
+    lines:
+      - "Chaque joueur peut fonder sa propre ville ; rejoindre une ville est volontaire."
+      - "Les parcelles protègent les constructions et les coffres."
+      - "Le maire gère les parcelles de la ville, pas celles des habitants."
+      - "Quitter une ville remet ses parcelles à la ville ; réfléchissez avant."
+      - "Dans la ferme, le propriétaire peut activer le PvP sur sa parcelle."
+  - id: mort
+    title: "Mort et tombe"
+    lines:
+      - "Lobby : vous réapparaissez sans rien perdre."
+      - "Ferme : tout l'inventaire reste dans une tombe privée."
+      - "Une tombe n'expire pas et seul son propriétaire peut l'ouvrir."
+      - "La moitié de l'expérience est perdue ; la tombe rend l'autre moitié."
+      - "Après une mort en ferme, revenez chercher votre tombe."
+  - id: ressources
+    title: "Boîte aux lettres"
+    lines:
+      - "Dans la ferme : /mb send package envoie un colis à vous-même."
+      - "Dans un lobby : /mb open ouvre votre boîte aux lettres."
+      - "Le lobby ne peut pas envoyer de colis ; la ferme ne peut pas ouvrir."
+      - "Les boîtes aux lettres physiques sont réservées aux mondes lobby."
+      - "Les minerais et les structures utiles sont dans la ferme."
+  - id: commandes
+    title: "Commandes utiles"
+    lines:
+      - "/trigger aide : rouvrir ce guide."
+      - "/team : menu d'équipe ; /tc message : parler à votre équipe."
+      - "Le chat normal est de proximité (100 blocs)."
+      - "/channel list : voir les canaux ; /channel <canal> : changer de canal."
+      - "/msg <joueur> <message> : chuchoter ; /r : répondre."
+      - "/town spawn : revenir au point de départ de votre ville."
+      - "/plot claim : réclamer une parcelle libre dans votre ville."
+      - "/plot toggle pvp on|off : activer le PvP sur votre parcelle en ferme."
+      - "/mb send package : envoyer un colis depuis la ferme."
+      - "/mb open : ouvrir votre boîte aux lettres dans un lobby."
+
+# Signs are placed by `bootstrap/docs-signs.txt` over RCON. Coordinates are
+# explicit because the safe spot at spawn depends on the generated map: set
+# them once after choosing the spawn, then render and run bootstrap. Each sign
+# accepts 1 to 4 lines; `rotation` is 0-15 (0 = south, 4 = west, 8 = north,
+# 12 = east). Example:
+#
+# signs:
+#   - world: community
+#     x: 0
+#     y: 80
+#     z: 0
+#     rotation: 0
+#     lines:
+#       - "§6Ashulab"
+#       - "§fAide en jeu"
+#       - "§e/trigger aide"
+#       - ""
+signs: []

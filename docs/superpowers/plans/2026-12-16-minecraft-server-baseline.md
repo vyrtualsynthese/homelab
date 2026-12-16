@@ -222,3 +222,29 @@
 - [ ] **Step 5: Verify backups and observability**: after the claim binds and is measured, add the `minecraft-server-data` row to `cluster/helm/backup/values.yaml` with actual SQLite paths and size comment, add `test_backup_matrix_has_minecraft_row` and run the focused chart/backup tests; run `backup-node-streaming` manually (or wait for the nightly job) and confirm the claim row resolves and `backup-verify` names it; `mc-monitor` scrape works. Confirm `PV`/`PVC` on `streaming`, no `Terminating` volume. Commit this with Step 7.
 - [ ] **Step 6: Run the final local gate again**, reset the beta map if the final world is still disposable, set `replicaCount` per the agreed gate (leave `0` until the operator accepts the beta; only then `1` and open the router port per card #423), push, open the PR against `develop`, and hand over with the verification lines.
 - [ ] **Step 7: Commit** `📝 docs(minecraft): record beta verification, gate results and backup row`.
+
+### Task 8: Agent RCON access, generated map and in-game guide
+
+**Files:**
+- Modify: `cluster/helm/minecraft/minecraft-server/values.yaml`, `templates/deployment.yaml`, `files/config-copy.sh`
+- Create: `templates/service-rcon.yaml`, `automation/map.yml`, `automation/guide.yml`, `automation/templates/`
+- Create: `hack/minecraft_rcon.py`, `hack/minecraft_ops.py`, `hack/minecraft_automation.py`, `hack/tests/test_minecraft_automation.py`
+- Update: `README.md`, `docs/how-it-works/minecraft.md`, `docs/secrets.md`
+
+- [ ] **Step 1: Add failing chart and automation tests** for RCON env Secret ref and LAN-only NodePort, generated file drift, season bump, guide trigger/menu, sign rendering, RCON packet protocol, CLI env/password handling and bootstrap group order.
+- [ ] **Step 2: Generate from one map/guide source.** `automation/map.yml` drives worlds/Towny/LuckPerms/farm-spawn, Multiverse groups/links, MailboxGUI, GravesX, Strings channels and Ore-Control; `automation/guide.yml` drives the `guide` datapack and sign command list. `render` writes and `check` verifies all outputs.
+- [ ] **Step 3: Add the LAN-only RCON path.** Separate NodePort Service, Secret `minecraft-rcon` mapped only via `secretKeyRef`, no literal password, no Traefik route/router forward; `config-copy` copies all managed datapacks.
+- [ ] **Step 4: Add the agent CLI and operator docs.** `rcon` sends one command; `bootstrap [--dry-run]` sends worlds, Towny, group creates and LuckPerms in order; `farm-spawn.txt` and `docs-signs.txt` remain explicit player-run lists; Secret creation, rotation and no-forward rule documented in chart README, docs page and `docs/secrets.md`.
+- [ ] **Step 5: Verify** through the focused tests, full suite, chart/docs checks and `helm template` ConfigMap measurement, then commit.
+
+### Task 9: Merge the playful-wolf party and text chat decisions
+
+**Files:**
+- Modify: `cluster/helm/minecraft/minecraft-server/values.yaml` (three pinned plugin URLs)
+- Create: `config/plugins/DonutTeams/{config,messages,menus}.yml`, `config/plugins/Strings/{config,messages,channels,moderation,death-messages,broadcasts}.yml`, `config/plugins/Strings/emojis/emoji-config.yml`
+- Modify: `hack/minecraft_automation.py` (generated Strings world channels), `hack/tests/test_minecraft_chart.py`, `README.md`, `docs/how-it-works/minecraft.md`, spec and plan.
+
+- [ ] **Step 1: Add failing tests** for the pins, stripped Donut Team switches, proximity-default/world channels and moderation, French messages/menus, absence of Simple Voice Chat and no forced resource pack.
+- [ ] **Step 2: Pin and manage the three plugins.** Donut Teams 2.0.2, Strings 1.8.0, StringsModeration 1.8.0 by exact URL; strip Donut Team to party basics; render Strings channels from `map.yml`; move French configs into the ConfigMap; deny Donut Team homes for regular roles in generated LuckPerms.
+- [ ] **Step 3: Record the Towny chat ruling** in README, page, spec and plan: Towny core has no town chat command, `/tc` belongs to Donut Team, TownyChat is separate and not installed, voice needs a client mod/UDP and is excluded.
+- [ ] **Step 4: Verify and commit** with the full local suite and docs checks.
