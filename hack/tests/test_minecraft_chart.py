@@ -2526,6 +2526,42 @@ class MinecraftDocsTests(unittest.TestCase):
             r"|configmap.{0,300}\d[\d,]*\s+bytes.{0,300}\d+\s+keys",
             "README known facts must record measured ConfigMap key count and bytes",
         )
+    def test_access_runbook_matches_role_groups_and_records_staff_rules(self):
+        runbook = ROOT / "docs/runbooks/minecraft-access.md"
+        self.assertTrue(runbook.is_file(), "docs/runbooks/minecraft-access.md is missing")
+        nav = (ROOT / "mkdocs.yml").read_text(encoding="utf-8")
+        self.assertIn("runbooks/minecraft-access.md", nav)
+        shelf = (ROOT / "docs/runbooks/README.md").read_text(encoding="utf-8")
+        self.assertIn("minecraft-access.md", shelf)
+        quick = (ROOT / "docs/running-it/README.md").read_text(encoding="utf-8")
+        self.assertIn("../runbooks/minecraft-access.md", quick)
+
+        text = runbook.read_text(encoding="utf-8")
+        flat = " ".join(text.split())
+        map_data = yaml.safe_load((CHART / "automation/map.yml").read_text(encoding="utf-8"))
+        roles = map_data["roles"]
+        self.assertIn("moderator", roles)
+        for role in roles:
+            self.assertIn(f"| `{role}` |", text)
+        self.assertNotIn("no separate `moderator` group", flat)
+        for token in (
+            "whitelist add",
+            "whitelist remove",
+            "parent set",
+            "parent remove",
+            "two-factor authentication",
+            "shared or borrowed account",
+            "`OPS`",
+            "`env.OPS`",
+            "`vsynthese`",
+            "kubectl -n minecraft port-forward svc/minecraft-server-rcon 25575:25575",
+            "the moderation runbook",
+        ):
+            self.assertIn(token, flat)
+        for path in (CHART_README, MINECRAFT_DOCS_PAGE):
+            page = path.read_text(encoding="utf-8")
+            self.assertIn("runbooks/minecraft-access.md", page, path.name)
+
     def test_baseline_page_exists_and_is_in_nav(self):
         self.assertTrue(
             MINECRAFT_DOCS_PAGE.is_file(),

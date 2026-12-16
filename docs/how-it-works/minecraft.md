@@ -72,7 +72,7 @@ not a lobby: it has no Towny rules, claims, border, keep-inventory or grave prot
 never be a spawn or destination. The managed Multiverse-Core config
 (`config/plugins/Multiverse-Core/config.yml`) sets `world.enforce-access: true`,
 `spawn.first-spawn-override: true` and `spawn.first-spawn-location: community`; LuckPerms explicitly
-denies `multiverse.access.world` for `viewer`, `vip`, `friend`, `admin` and `default`; and
+denies `multiverse.access.world` for `viewer`, `vip`, `friend`, `moderator`, `admin` and `default`; and
 `bootstrap/worlds.txt` adds defense-in-depth settings on `world` (PvP and hunger off, respawn in
 `community`, keep-inventory on). The operator must never grant access to `world` or teleport players
 there — admin work inside it is console-only. Run `bootstrap/worlds.txt` before adding anyone to the
@@ -80,8 +80,9 @@ whitelist or letting any player join: `community` exists only after that script 
 a first join cannot be sent there and would land in `world`.
 
 The Nether and End respawn for each base's overworld, so dying in `friends_nether` returns you to
-`friends`, not to another map. `friends` is permission-gated to the `friend` and `admin` groups even
-among whitelisted players; `viewer` and `vip` cannot enter it by command, portal or respawn.
+`friends`, not to another map. `friends` is permission-gated to the `friend`, `moderator` and `admin`
+groups even among whitelisted players; `viewer` and `vip` cannot enter it by command, portal or
+respawn.
 
 ## Beta status, whitelist and reset
 
@@ -89,6 +90,14 @@ The beta is whitelist-only from the first start: `ENABLE_WHITELIST: "TRUE"` and
 `ENFORCE_WHITELIST: "TRUE"` set the vanilla whitelist, and `ONLINE_MODE: "TRUE"` keeps Mojang
 authentication on. An unlisted account cannot join; add people to the whitelist before the beta
 opens. Public access is a later, explicit operator change, never a default.
+
+Access is invite-only: friends are always allowlisted; viewers and VIPs are approved by hand or
+during an announced event; the whitelist stays required for every ordinary account; and opening the
+server to the public is a later, explicit operator change. Each whitelisted account gets exactly one
+of five role groups (`viewer`, `vip`, `friend`, `moderator`, `admin`); the add/remove procedure, the
+role matrix and the staff rules are in
+[the Minecraft access runbook](../runbooks/minecraft-access.md), and the moderation staff role and
+its commands are in [the moderation runbook](../runbooks/minecraft-moderation.md#roles-commands-and-why-this-plugin-set).
 
 The beta map may be reset freely once the rules are exercised. A reset starts a fresh season world
 (`farm_s2`, `farm_s3`, …) with a fresh Multiverse-Inventories group and fresh Towny claims, so every

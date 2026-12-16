@@ -57,6 +57,7 @@ run at least once. Each one's status — proved on a date, or still pending its 
 | [A client REFUSED by Pi-hole](../runbooks/pihole-refused.md) | one host loses DNS and answers `REFUSED` while the rest of the LAN resolves |
 | [The alert relay](../runbooks/alert-relay.md) | Grafana alerts stop reaching the board, or the relay needs rebuilding |
 | [Add a database](../runbooks/postgres-add-database.md) | an application is rebuilt and needs its own role, database and Secrets |
+| [Add or remove a Minecraft player](../runbooks/minecraft-access.md) | a player joins or leaves the Minecraft beta, changes role, or someone checks the staff rules |
 | [Shape the board](../runbooks/vikunja-board-seed.md) | the board's columns have to be recreated from the tracked seed |
 
 Two procedures are not here because the situation picks the tab: [a restore](../backup/README.md)
