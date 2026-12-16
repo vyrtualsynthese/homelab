@@ -469,7 +469,8 @@ class MinecraftTownyTests(unittest.TestCase):
                 any(perm.startswith("towny.claimed.owntown") for perm in group),
                 f"{name} must not get resident-plot claims",
             )
-        self.assertIn("towny.claimed.townnowned.*", mayor)
+        self.assertIn("towny.claimed.townowned.*", mayor)
+        self.assertIn("towny.claimed.townowned.*", assistant)
         for forced in (
             "towny.command.plot.evict",
             "towny.command.plot.asmayor",
@@ -478,6 +479,22 @@ class MinecraftTownyTests(unittest.TestCase):
             self.assertNotIn(forced, residents)
         for wildcard in ("towny.command.plot.*", "towny.command.town.*"):
             self.assertNotIn(wildcard, residents)
+
+    def test_towny_server_text_is_french(self):
+        config = load_yaml_file(TOWNY_CONFIG)
+        language = config["language"]
+        selected = str(language["language"]).strip()
+        self.assertEqual(selected.lower(), "fr-fr.yml")
+        self.assertNotEqual(selected.lower(), "en-us.yml")
+        enabled = language.get("enabled_languages", "")
+        if isinstance(enabled, str):
+            enabled = [part.strip() for part in enabled.split(",") if part.strip()]
+        normalized = {str(item).strip().lower().removesuffix(".yml") for item in enabled}
+        self.assertIn("fr-fr", normalized, "French must be enabled")
+        # No configured server-facing message, town or world alias may be English-only.
+        for key in ("town_names", "world_names", "messages"):
+            if key in config:
+                self.fail(f"unexpected untested translation block {key!r}")
 
     def test_luckperms_denies_wild_building_in_lobby(self):
         grants = luckperms_permissions()
