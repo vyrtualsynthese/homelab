@@ -32,6 +32,7 @@ once the rules below are proven.
 - No client mods. No custom Java plugin. Server-side plugins and standard datapacks only.
 - No economy plugin: Towny runs with `using_economy: false`.
 - **Beta is whitelist-only.** The vanilla server whitelist stays enforced from the first start through the beta: no unlisted account can join, including viewers who have not been manually approved from Discord. Whitelist is server-wide; the friends world stays permission-gated even for whitelisted viewers/VIPs. Public access is a later, explicit operator change, never a default.
+- **Player-facing server content is French.** Everything a player sees in-game is in French: plugin language/locale and message files (Towny `fr-FR`, MailboxGUI French, spawn protection/grave/villager messages translated where configurable), server name/MOTD, world display aliases, plot messages, signs and rules. Internal world IDs, plugin config keys, code and repository docs keep their existing internal names so commands/config remain maintainable; a player never sees an English chat, GUI, death message or portal sign.
 
 ## Non-goals and anti-goals
 
