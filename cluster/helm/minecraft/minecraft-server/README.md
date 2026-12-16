@@ -10,10 +10,13 @@ The contract this chart is held to is [`docs/charts/README.md`](../../../../docs
 ## State: the server is intentionally off
 
 `replicaCount: 0`, and it stays `0` until the beta gate passes: the beta
-verification matrix and card #423 (the router keeps port `25565` closed) must be
-accepted first. The baseline plugin/config stack described below is in place, but
-none of it has run on the cluster yet; set `replicaCount: 1` only after the gate,
-not before.
+verification matrix and card #423 must be accepted first. Card #423 holds the
+rule that port `25565` stays closed at the router until anti-cheat, anti-grief
+and backup are accepted, but that rule is not applied: the router forwards
+`25565/TCP` today (measured 2026-12-10, see below), and only `replicaCount: 0`
+keeps nothing answering. The baseline plugin/config stack described below is in
+place, but none of it has run on the cluster yet; set `replicaCount: 1` only
+after the gate, not before.
 
 While it is off, ArgoCD reports the Application as **Progressing**, not
 `Healthy`: the claim is `WaitForFirstConsumer`, so `minecraft-server-data` stays
@@ -270,8 +273,8 @@ the same create/link/border/WorldGuard/Towny-world lines with its new name.
 The beta is whitelist-only: `ENABLE_WHITELIST: "TRUE"` and `ENFORCE_WHITELIST:
 "TRUE"` are the itzg image's server-property mappings (`white-list=true` and
 `enforce-whitelist=true` in `server.properties`), and `ONLINE_MODE: "TRUE"`
-keeps Mojang authentication on. Add players to the whitelist before opening
-the router port; no environment value may disable either setting.
+keeps Mojang authentication on. Add players to the whitelist before the beta
+opens; no environment value may disable either setting.
 
 ## Deviations from the contract, and why
 
@@ -302,9 +305,10 @@ the router port; no environment value may disable either setting.
 
 ## Known debt
 
-- The beta gate is still open: `replicaCount: 0` and card #423 keeps the router
-  port closed until the verification matrix passes. The configured rules below
-  have not run in game yet.
+- The beta gate is still open: `replicaCount: 0` until the verification matrix
+  and card #423 pass. The router forwards `25565/TCP` today because card #423's
+  closure rule is not applied; only `replicaCount: 0` keeps nothing answering.
+  The configured rules below have not run in game yet.
 - The `minecraft-server-data` backup row is not in
   `cluster/helm/backup/values.yaml` yet: it is added after first boot when the
   claim binds (Task 7 Step 5), with the measured size and actual plugin SQLite
@@ -345,7 +349,7 @@ the router port; no environment value may disable either setting.
 6. Confirm uid 1000 owns what it writes:
    `kubectl -n minecraft exec deploy/minecraft-server -c minecraft-server -- ls -ln /data`
 7. Join from the LAN through the `mc` entryPoint. `OPS` names `vsynthese`; set
-   the whitelist before the port is opened at the router.
+   the whitelist before the beta opens.
 8. **After first boot, when the claim has bound**, add the
    `minecraft-server-data` row under `nodes.streaming` in
    `cluster/helm/backup/values.yaml` with the measured size and actual plugin

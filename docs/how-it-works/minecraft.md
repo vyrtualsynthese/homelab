@@ -19,9 +19,11 @@
 Players arrive on a single Paper server and pick a world through Multiverse, the plugin (a
 server-side program added to the Java server) that gives each map its own name, access and respawn
 point. The server is **not running yet**: the chart still renders `replicaCount: 0`, and the beta
-verification matrix and card #423 gate have not passed. Card #423 also keeps port `25565` closed at
-the house router until that gate passes, even though the chart's `IngressRouteTCP` already exists.
-This page describes the rules the chart now configures; the beta pass is what proves them in game.
+verification matrix and card #423 gate have not passed. The house router forwards `25565/TCP` to
+`192.168.1.46` today (measured 2026-12-10), and card #423's rule that the port stays closed until
+anti-cheat, anti-grief and backup are accepted is **not applied**; only `replicaCount: 0` keeps
+nothing answering on the chart's `IngressRouteTCP`. This page describes the rules the chart now
+configures; the beta pass is what proves them in game.
 
 The chart README, `cluster/helm/minecraft/minecraft-server/README.md`, carries the exact pins,
 commands and known gaps. The rest of the estate is in [Applications](applications.md), and what
@@ -55,8 +57,8 @@ among whitelisted players; `viewer` and `vip` cannot enter it by command, portal
 
 The beta is whitelist-only from the first start: `ENABLE_WHITELIST: "TRUE"` and
 `ENFORCE_WHITELIST: "TRUE"` set the vanilla whitelist, and `ONLINE_MODE: "TRUE"` keeps Mojang
-authentication on. An unlisted account cannot join; add people to the whitelist before the router
-port opens. Public access is a later, explicit operator change, never a default.
+authentication on. An unlisted account cannot join; add people to the whitelist before the beta
+opens. Public access is a later, explicit operator change, never a default.
 
 The beta map may be reset freely once the rules are exercised. A reset starts a fresh season world
 (`farm_s2`, `farm_s3`, …) with a fresh Multiverse-Inventories group and fresh Towny claims, so every
@@ -126,7 +128,8 @@ permission are disabled, and `experience.store: 0.5` puts `floor(total XP points
 while the other half is lost, not dropped. Respawn leaves the player with an empty inventory and
 starts a corpse run back to the grave. A grave cannot be broken by players, moved by pistons, blown
 up by explosions or auto-looted by sneaking; if destroyed it loses its contents rather than dropping
-them into unclaimed wilderness. After 19 graves the 20th death keeps the inventory instead of
+them into unclaimed wilderness. The grave cap is 18 (`max: 18`) with `replace-oldest: false`: a
+19th death cannot create a grave, and `failure-keep-inventory: true` keeps the inventory instead of
 dropping loot. This adjustment and its cost are recorded for the beta review.
 
 **Spawn protection** is SpawnProtection 1.5: PvP-only, a fixed 180 seconds after respawn
@@ -180,8 +183,9 @@ Everything a player reads in game is in French: the server MOTD, world display a
 the configurable SpawnProtection messages. World IDs, config keys and repository docs keep their
 internal English names so commands stay maintainable. Two plugin gaps are recorded rather than
 hidden: SpawnProtection 1.5 hardcodes some English player strings in its listeners and command with
-no locale file to translate them, and NoCure 1.2.1 hardcodes an English operator notification line
-(kept off so players do not see it). These are checked during the Task 7 beta pass.
+no locale file to translate them, and NoCure 1.2.1 hardcodes an English notification line that
+goes only to the server console (`notifications.operators: false`), not to players. These are
+checked during the Task 7 beta pass.
 
 No client-side mod is required by default; the server is fully playable on a vanilla Minecraft
 client. Optional client-side mods for ease of use or accessibility are accepted and encouraged. A
@@ -205,10 +209,11 @@ is in [Backups](backups.md).
 ## What the chart delivers, and what the operator runs once
 
 The chart renders fourteen plugin jars pinned to exact releases for Paper 26.2 (no `latest` URLs),
-and the managed files under `cluster/helm/minecraft/minecraft-server/config/` into a ConfigMap: Towny,
-LuckPerms, Multiverse-Inventories, Multiverse-NetherPortals, MailboxGUI, SpawnProtection, GravesX
-(including its French locale), NoCure, WorldEdit/WorldGuard, the nine per-world Ore-Control lobby
-configs and the `lobby-strip` data pack. One `config-copy` init container copies only those files into
+and the managed files under `cluster/helm/minecraft/minecraft-server/config/` into a ConfigMap:
+Towny, Multiverse-Inventories, Multiverse-NetherPortals, MailboxGUI, SpawnProtection, GravesX
+(including its French locale), NoCure, the nine per-world Ore-Control lobby configs and the
+`lobby-strip` data pack. LuckPerms, WorldEdit and WorldGuard have no files under `config/`; their
+setup lives in the `bootstrap/` command lists below. One `config-copy` init container copies only those files into
 `/data` before the server starts, chowns each copied file to `1000:1000` and never replaces world
 data, plugin databases or unmanaged files. A checksum annotation on the pod rolls it when a managed
 file changes.
@@ -241,5 +246,6 @@ The `bootstrap/` files are operator-run lists, never executed automatically by t
   messages are French.
 - GravesX stores the whole inventory rather than keeping equipment on respawn, so a farm death is a
   corpse run; the rest of the grave rule is configured as described above.
-- The `minecraft-server-data` backup row is pending first boot as described under [Backups](#backups),
-  and the router port stays closed until the beta gate passes.
+- The `minecraft-server-data` backup row is pending first boot as described under [Backups](#backups).
+  The router already forwards `25565/TCP` today; card #423's closure rule is not applied, and only
+  `replicaCount: 0` keeps nothing answering.
