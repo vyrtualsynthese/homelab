@@ -29,15 +29,16 @@ once the rules below are proven.
 - Players cannot be forced out and robbed by a mayor; voluntary leaving hands the plot
   and what is on it to the town as an understood cost.
 - The map stays bounded and the world border only grows, never shrinks, within a map's life.
-- No client mods. No custom Java plugin. Server-side plugins and standard datapacks only.
+- No required client mods by default. A waiver may be accepted for a specific client-side mod or
+  modpack, but only as an explicit operator decision recorded before adoption; server-side
+  plugins and datapacks stay the default. No client mod is committed implicitly.
 - No economy plugin: Towny runs with `using_economy: false`.
 - **Beta is whitelist-only.** The vanilla server whitelist stays enforced from the first start through the beta: no unlisted account can join, including viewers who have not been manually approved from Discord. Whitelist is server-wide; the friends world stays permission-gated even for whitelisted viewers/VIPs. Public access is a later, explicit operator change, never a default.
 - **Player-facing server content is French.** Everything a player sees in-game is in French: plugin language/locale and message files (Towny `fr-FR`, MailboxGUI French, spawn protection/grave/villager messages translated where configurable), server name/MOTD, world display aliases, plot messages, signs and rules. Internal world IDs, plugin config keys, code and repository docs keep their existing internal names so commands/config remain maintainable; a player never sees an English chat, GUI, death message or portal sign.
 
 ## Non-goals and anti-goals
 
-- No client-side mod packs, including temporary ones. A real modded season would need
-  every viewer to install a modpack and is out; server-side plugins/datapacks only.
+- No client-side mod packs required by default; a specific client mod/modpack may be adopted only under an explicit operator waiver recorded before adoption. Server-side plugins/datapacks remain the default; a waived modded season is a separate decision.
 - No Velocity proxy now; the single-server model stays. A later split into a proxy and
   separate Paper backends is possible but not part of this work.
 - No PvP in lobby wilderness or lobby claims, and no one-sided (asymmetric) PvP anywhere.

@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- No client mods, no custom Java plugin, no Velocity proxy in this plan.
+- No client-side mod required by default; a waiver may be accepted for a specific client-side mod/modpack as an explicit recorded operator decision, with server-side plugins/datapacks remaining the default; no Velocity proxy in this plan.
 - No economy (`using_economy: false`), no taxes/upkeep, no war (`war_allowed: false`), no SiegeWar/event-war add-on.
 - Every image and plugin URL is pinned to an exact release supporting Paper `26.2`; never `latest`.
 - `replicaCount` stays `0` until the beta matrix and card #423 gate pass.
@@ -181,7 +181,7 @@
 
 **Interfaces:**
 - Backup row: `- {claim: minecraft-server-data, namespace: minecraft, kind: sqlite, db: ["plugins/**/*.db", "plugins/**/*.sqlite"]}` if `prepare.py` supports those patterns; otherwise explicitly list the generated DB paths from the running beta server and keep the row `kind: sqlite`; never use `kind: files` for live databases without noting consistency.
-- Docs page includes the approved rules: no economy/war, solo towns by default, claim/outpost formula, slow revert and accepted claim race, no permanent ruins, lobby wilderness unbuildable, farm grave/corpse run, one-way mailbox, border formula, French player-facing server text, reset procedure and the fact that `replicaCount` is still 0 until verification.
+- Docs page includes the approved rules: no economy/war, solo towns by default, claim/outpost formula, slow revert and accepted claim race, no permanent ruins, lobby wilderness unbuildable, farm grave/corpse run, one-way mailbox, border formula, French player-facing server text, client-mod waiver rule (no required client mods by default; any specific mod/modpack only under an explicit operator waiver recorded before adoption), reset procedure and the fact that `replicaCount` is still 0 until verification.
 
 - [ ] **Step 1: Add failing backup/doc checks** to `test_minecraft_chart.py`: `test_backup_matrix_has_minecraft_row` asserts the `streaming.claims` row exists with namespace `minecraft`, claim `minecraft-server-data`, and a `kind`/`db` matching the actual DB paths; assert `docs/how-it-works/minecraft.md` exists and `mkdocs.yml` names it; assert the chart README states `replicaCount: 0` until the beta gate and no `latest`.
 - [ ] **Step 2: Run tests; expect FAIL.**
