@@ -31,6 +31,7 @@ once the rules below are proven.
 - The map stays bounded and the world border only grows, never shrinks, within a map's life.
 - No client mods. No custom Java plugin. Server-side plugins and standard datapacks only.
 - No economy plugin: Towny runs with `using_economy: false`.
+- **Beta is whitelist-only.** The vanilla server whitelist stays enforced from the first start through the beta: no unlisted account can join, including viewers who have not been manually approved from Discord. Whitelist is server-wide; the friends world stays permission-gated even for whitelisted viewers/VIPs. Public access is a later, explicit operator change, never a default.
 
 ## Non-goals and anti-goals
 
