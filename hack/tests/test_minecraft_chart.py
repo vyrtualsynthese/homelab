@@ -866,19 +866,53 @@ class MinecraftWorldTests(unittest.TestCase):
             )
             if match:
                 world, value = match.groups()
+                # WorldEdit CommandContext.getJoinedStrings(2) joins the
+                # unquoted remaining args with single spaces; quotes stay
+                # literal in the value, so the bootstrap line must be unquoted.
+                self.assertNotIn('"', value, f"{world} blocked-cmds must be unquoted")
+                self.assertNotIn("'", value, f"{world} blocked-cmds must be unquoted")
                 blocked.setdefault(world, set()).update(
                     part.strip().lower() for part in value.split(",") if part.strip()
                 )
         self.assertEqual(set(blocked), set(FARM_WORLDS))
-        for world in FARM_WORLDS:
-            self.assertTrue(
-                {"/mb register", "/mailbox register", "/mba register",
-                 "/mailboxgui register"} <= blocked[world],
-                f"{world} missing register aliases: {blocked[world]}",
+
+        mb_roots = (
+            "mailbox",
+            "mb",
+            "mailboxgui",
+            "boîteauxlettres",
+            "bal",
+        )
+        admin_roots = (
+            "mba",
+            "mailboxadmin",
+            "boîteauxlettresadmin",
+            "bala",
+        )
+        expected_blocked = set()
+        for root in mb_roots:
+            expected_blocked.update(
+                f"/{root} {suffix}"
+                for suffix in (
+                    "register",
+                    "inscrire",
+                    "admin register",
+                    "admin inscrire",
+                    "administration register",
+                    "administration inscrire",
+                )
             )
-            self.assertTrue(
-                any(entry.endswith(" admin register") for entry in blocked[world]),
-                f"{world} missing admin register block",
+        for root in admin_roots:
+            expected_blocked.update(
+                f"/{root} {suffix}" for suffix in ("register", "inscrire")
+            )
+        self.assertEqual(len(expected_blocked), 38)
+
+        for world in FARM_WORLDS:
+            self.assertEqual(
+                blocked[world],
+                expected_blocked,
+                f"{world} blocked-cmds is not the exact register/admin list",
             )
             self.assertNotIn("/mb open", blocked[world])
             self.assertNotIn("/mb send package", blocked[world])
@@ -900,15 +934,16 @@ class MinecraftWorldTests(unittest.TestCase):
             return True
 
         farm_denied = blocked["farm_s1"]
-        for attempt in (
-            "/mb register",
-            "/mb   register",
-            "/mailboxgui:mb register",
-            "/minecraft:mb admin register",
-            "/mba register",
-            "/mailboxgui register",
-            "/mb admin register",
-        ):
+        attempts = set(expected_blocked)
+        for entry in tuple(expected_blocked):
+            attempts.add(entry.replace(" ", "  ", 1))
+        for entry in tuple(expected_blocked):
+            if entry.startswith("/mb "):
+                attempts.add("/mailboxgui:" + entry[1:])
+                attempts.add("/mailboxgui:" + entry[1:].replace(" ", "   ", 1))
+            elif entry.startswith("/mba "):
+                attempts.add("/mailboxgui:" + entry[1:])
+        for attempt in sorted(attempts):
             self.assertFalse(
                 wg_allows(attempt, farm_denied),
                 f"farm bypass not blocked: {attempt}",
@@ -918,6 +953,9 @@ class MinecraftWorldTests(unittest.TestCase):
             "/mb send package",
             "/mailbox send package",
             "/mailboxgui:mb send package",
+            "/boîteauxlettres envoyer colis",
+            "/boîteauxlettres ouvrir",
+            "/bal envoyer colis",
         ):
             self.assertTrue(
                 wg_allows(allowed, farm_denied),

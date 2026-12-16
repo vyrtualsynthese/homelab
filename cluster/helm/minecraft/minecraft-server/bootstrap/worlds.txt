@@ -114,13 +114,29 @@
 # with the allowed `/mb send package`), and right-click open checks only
 # ownership/registration. WorldEdit + WorldGuard are loaded for this filter
 # only. WorldGuard's global `blocked-cmds` flag on each farm world blocks the
-# registration subcommand and all of MailboxGUI's command aliases (including
-# admin registration) with WorldGuard's CommandFilter, which normalizes
-# whitespace and strips namespaces. Lobby worlds are not restricted, so
-# physical mailboxes remain lobby-only while `/mb send package` stays allowed
-# in farm and `/mb open` stays lobby-only. Beta check:
-#   /rg flags -w farm_s1 __global__     -> blocked-cmds lists mb register
+# registration subcommand and all MailboxGUI command roots/subcommand aliases,
+# in English and French, including admin registration. Verified from
+# MailboxGUI 6.1.0 command-aliases.yml: roots mailbox/mb/mailboxgui,
+# mailboxadmin, mba, boîteauxlettres, bal, boîteauxlettresadmin and bala;
+# register = register/inscrire; admin = admin/administration. WorldGuard's
+# CommandFilter normalizes whitespace and strips namespaces.
+#
+# WorldGuard 7.0.19 parser evidence: RegionCommands.flag collects
+# `args.getJoinedStrings(2)`, and WorldEdit CommandContext.getJoinedStrings
+# joins the remaining unquoted tokens with single spaces while keeping quote
+# characters literal in the value. The value below is therefore unquoted on
+# purpose; quotes would become part of the blocked command and fail to match.
+#
+# Lobby worlds are not restricted, so physical mailboxes remain lobby-only
+# while `/mb send package` stays allowed in farm and `/mb open` stays
+# lobby-only. WorldGuard stores flags per world under
+# /data/plugins/WorldGuard/worlds/<world>/: every new season world `farm_sN`
+# (including `farm_sN_nether` and `farm_sN_the_end`) needs the same three
+# `/rg flag` commands added and run.
+# Beta check:
+#   /rg flags -w farm_s1 __global__     -> blocked-cmds lists this exact list
 #   /mb register in a farm world        -> denied by WorldGuard
-/rg flag -w farm_s1 __global__ blocked-cmds /mb register,/mailbox register,/mailboxgui register,/mba register,/mb admin register,/mailbox admin register,/mailboxgui admin register,/mba admin register
-/rg flag -w farm_s1_nether __global__ blocked-cmds /mb register,/mailbox register,/mailboxgui register,/mba register,/mb admin register,/mailbox admin register,/mailboxgui admin register,/mba admin register
-/rg flag -w farm_s1_the_end __global__ blocked-cmds /mb register,/mailbox register,/mailboxgui register,/mba register,/mb admin register,/mailbox admin register,/mailboxgui admin register,/mba admin register
+#   /boîteauxlettres inscrire in farm   -> denied by WorldGuard
+/rg flag -w farm_s1 __global__ blocked-cmds /mailbox register,/mailbox inscrire,/mailbox admin register,/mailbox admin inscrire,/mailbox administration register,/mailbox administration inscrire,/mb register,/mb inscrire,/mb admin register,/mb admin inscrire,/mb administration register,/mb administration inscrire,/mailboxgui register,/mailboxgui inscrire,/mailboxgui admin register,/mailboxgui admin inscrire,/mailboxgui administration register,/mailboxgui administration inscrire,/boîteauxlettres register,/boîteauxlettres inscrire,/boîteauxlettres admin register,/boîteauxlettres admin inscrire,/boîteauxlettres administration register,/boîteauxlettres administration inscrire,/bal register,/bal inscrire,/bal admin register,/bal admin inscrire,/bal administration register,/bal administration inscrire,/mba register,/mba inscrire,/mailboxadmin register,/mailboxadmin inscrire,/boîteauxlettresadmin register,/boîteauxlettresadmin inscrire,/bala register,/bala inscrire
+/rg flag -w farm_s1_nether __global__ blocked-cmds /mailbox register,/mailbox inscrire,/mailbox admin register,/mailbox admin inscrire,/mailbox administration register,/mailbox administration inscrire,/mb register,/mb inscrire,/mb admin register,/mb admin inscrire,/mb administration register,/mb administration inscrire,/mailboxgui register,/mailboxgui inscrire,/mailboxgui admin register,/mailboxgui admin inscrire,/mailboxgui administration register,/mailboxgui administration inscrire,/boîteauxlettres register,/boîteauxlettres inscrire,/boîteauxlettres admin register,/boîteauxlettres admin inscrire,/boîteauxlettres administration register,/boîteauxlettres administration inscrire,/bal register,/bal inscrire,/bal admin register,/bal admin inscrire,/bal administration register,/bal administration inscrire,/mba register,/mba inscrire,/mailboxadmin register,/mailboxadmin inscrire,/boîteauxlettresadmin register,/boîteauxlettresadmin inscrire,/bala register,/bala inscrire
+/rg flag -w farm_s1_the_end __global__ blocked-cmds /mailbox register,/mailbox inscrire,/mailbox admin register,/mailbox admin inscrire,/mailbox administration register,/mailbox administration inscrire,/mb register,/mb inscrire,/mb admin register,/mb admin inscrire,/mb administration register,/mb administration inscrire,/mailboxgui register,/mailboxgui inscrire,/mailboxgui admin register,/mailboxgui admin inscrire,/mailboxgui administration register,/mailboxgui administration inscrire,/boîteauxlettres register,/boîteauxlettres inscrire,/boîteauxlettres admin register,/boîteauxlettres admin inscrire,/boîteauxlettres administration register,/boîteauxlettres administration inscrire,/bal register,/bal inscrire,/bal admin register,/bal admin inscrire,/bal administration register,/bal administration inscrire,/mba register,/mba inscrire,/mailboxadmin register,/mailboxadmin inscrire,/boîteauxlettresadmin register,/boîteauxlettresadmin inscrire,/bala register,/bala inscrire

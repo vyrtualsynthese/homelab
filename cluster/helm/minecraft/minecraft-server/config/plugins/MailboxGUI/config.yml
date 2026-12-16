@@ -13,12 +13,14 @@
 # checks only `mailboxgui.player.use` (shared with farm `/mb send package`) and
 # right-click open checks only ownership/registration. The farm worlds are
 # therefore enforced by WorldGuard's global `blocked-cmds` flag in
-# `bootstrap/worlds.txt`, which blocks `/mb register` and every MailboxGUI
-# alias/admin-register form in `farm_s1`, `farm_s1_nether` and
-# `farm_s1_the_end`; lobby worlds stay unrestricted, so physical mailboxes
-# remain lobby-only while `/mb send package` works in farm and `/mb open` works
-# in lobby. The beta check in Task 7 confirms `/rg flags -w farm_s1 __global__`
-# and that `/mb register` fails in farm worlds.
+# `bootstrap/worlds.txt`, which blocks every MailboxGUI register/admin-register
+# form in `farm_s1`, `farm_s1_nether` and `farm_s1_the_end`, including the
+# French roots and labels registered here (`boîteauxlettres`/`bal`/`bala`,
+# `inscrire`, `administration`); lobby worlds stay unrestricted, so physical
+# mailboxes remain lobby-only while `/mb send package` and its French
+# `envoyer colis` form work in farm and `/mb open` works in lobby. The beta
+# check in Task 7 confirms `/rg flags -w farm_s1 __global__` and that
+# `/mb register` and `/boîteauxlettres inscrire` fail in farm worlds.
 #
 # Money mail and Cash On Delivery are off (no Vault/economy on this server),
 # and MailboxGUI sends or requires no resource pack (`gui-customization` stays
