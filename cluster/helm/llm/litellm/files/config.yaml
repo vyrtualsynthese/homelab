@@ -238,18 +238,17 @@ router_settings:
   # A quota error is terminal for that wallet; retrying only adds latency.
   num_retries: 0
   allowed_fails: 0
-  # After a 429/402, skip that deployment for a while instead of paying the
-  # failed hop on every request.
+  # After a 429/402/timeout, skip that deployment for a while instead of
+  # paying the failed hop on every request.
   #
-  # 30 minutes (2026-12-03, operator's call): the walls this exists for are
-  # monthly (Go's pool), weekly (CommandCode) or a spent free pool, none of
-  # which clears in a minute. At 60 s an exhausted hop was re-tested once a
-  # minute per lane, which is a wasted round trip on every burst. The cost runs
-  # the other way too: a hop that failed for a transient reason is also out for
-  # 30 minutes. A single hop that has to come back sooner can carry
-  # `cooldown_time` in its own `litellm_params`, which this build honours per
-  # deployment; set it there rather than lowering this for every wallet.
-  cooldown_time: 1800
+  # One minute, not 30: on 2026-12-16 a single transient `Request timed out`
+  # on the paid Go hop benched `build-paid` for the whole 30-minute cooldown
+  # (02:02:16 -> 02:32:16), so every long-context session fell onto
+  # CommandCode, whose stalled streams outlasted OpenCode's 120 s chunk
+  # timeout. An exhausted wallet is retried at most once a minute per lane,
+  # which is one cheap round trip; the pacing job is what closes a wallet at
+  # its calendar line, not this cooldown.
+  cooldown_time: 60
   # Check max_input_tokens before dispatch, so a 1M session never starts on a
   # 200k free twin.
   enable_pre_call_checks: true
@@ -305,11 +304,14 @@ litellm_settings:
   # Do not strip reasoning_effort / thinking: OpenCode's #low/#high/#max
   # variants travel in the request body and must survive the proxy.
   drop_params: false
-  # 180 s, not 900: at 15 minutes a stalled hop and the client waited on each
-  # other, and a spent-wallet session hung for about an hour (2026-12-03).
-  # A silent upstream now fails inside the request and the router moves to the
-  # next wallet instead of holding the step.
-  request_timeout: 180
+  # 110 s: OpenCode's chunkTimeout is 120 s (opencode/local.jsonc), so a
+  # stalled hop must fail and fall back to the next wallet *before* the client
+  # gives up. At 180 s the client timed out at 120 s first (measured
+  # 2026-12-16: three `Timed out waiting for response data` sessions), so the
+  # router's fallback never reached the client. 110 s leaves the next hop ten
+  # seconds to start streaming; still far below the 900 s that held a step for
+  # an hour on 2026-12-03.
+  request_timeout: 110
   num_retries: 0
   # The image ships the Prometheus integration; enabling it mounts /metrics on
   # the gateway port. Prometheus scrapes by pod annotation without a bearer

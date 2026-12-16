@@ -60,7 +60,9 @@ curl -sG --cacert ~/.config/secrets/kub-local/local-ca.pem \
 ## Configuration and secrets
 
 `files/config.yaml` is copied from the workstation's `~/projets/scripts/litellm/config.yaml`; it
-carries the lane list, fallback chains, cooldowns, 180-second request timeout, `store_model_in_db`
+carries the lane list, fallback chains, one-minute cooldowns, the 110-second request timeout
+(below OpenCode's 120-second chunk limit so a stalled hop fails over before the client gives up),
+`store_model_in_db`
 and the reader-lane fallbacks. It contains no secret: every key is an `os.environ/` reference.
 The chart renders it as ConfigMap `litellm-config` and mounts it at `/app/config.yaml` through a
 `subPath`. A `subPath` mount does not update in place, so a config change takes effect on the next
