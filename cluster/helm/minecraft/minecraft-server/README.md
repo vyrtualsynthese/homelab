@@ -90,9 +90,15 @@ WorldGuard 7.0.19 (with WorldEdit 7.4.6) is pinned for its global
 `blocked-cmds` flag on the three `farm_s1*` worlds in `bootstrap/worlds.txt`,
 blocking every MailboxGUI register/admin-register alias; lobby worlds are
 unrestricted, so physical mailboxes remain lobby-only while commands keep the
-one-way split. Public access mailboxes, Post Office NPCs and the starter
-mailbox kit are also disabled/denied in the MailboxGUI config and LuckPerms
-bootstrap.
+one-way split. The block list covers the English and French command roots
+(`mb`, `mailbox`, `mailboxgui`, `boîteauxlettres`, `bal`, `mba`,
+`mailboxadmin`, `boîteauxlettresadmin`, `bala`) and their
+`register`/`inscrire`/`admin`/`administration` forms; WorldGuard stores flags
+per world under `/data/plugins/WorldGuard/worlds/<world>/`, so every new
+season world `farm_sN` (including `farm_sN_nether` and `farm_sN_the_end`)
+needs the same `/rg flag` commands from `bootstrap/worlds.txt`. Public access
+mailboxes, Post Office NPCs and the starter mailbox kit are also
+disabled/denied in the MailboxGUI config and LuckPerms bootstrap.
 
 **Villager block.** NoCure 1.2.1 is a Paper 26.2 plugin that blocks curing a
 zombie villager. With the lobby datapack removing village structures and the
