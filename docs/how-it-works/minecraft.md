@@ -44,10 +44,26 @@ overworld — no portal crosses from one base to another.
 The nine lobby worlds (three bases times overworld, Nether and End) are created with Multiverse's
 `--no-structures` flag, so villages, trial chambers, mineshafts, strongholds, fortresses, bastions and
 end cities do not generate there. Ore-Control disables every vanilla ore placed feature in those nine
-lobby worlds through per-world config files; `farm_s1*` has no such folder and keeps its ores. A
-small data pack, `lobby-strip` (a folder of world-generation rules the server loads), turns off
-`monster_room` dungeon generation globally because Paper loads worldgen data packs from the primary
-save for every Multiverse world. The accepted costs are listed under [Known limits](#known-limits).
+lobby worlds through per-world config files; `farm_s1*` has no such folder and keeps its ores. Its
+inner `world/minecraft` config path is unverified for the Nether and End dimensions, so the beta
+probes fresh chunks in a lobby Nether and End for absent ores and structures. A small data pack,
+`lobby-strip` (a folder of world-generation rules the server loads), turns off `monster_room` dungeon
+generation globally because Paper loads worldgen data packs from the primary save for every
+Multiverse world; `config-copy` copies it to `/data/world/datapacks/lobby-strip` on every pod start
+(idempotently). The accepted costs are listed under [Known limits](#known-limits).
+
+**The primary world `world` is not playable.** Paper creates `/data/world` as its primary save and
+the global datapack host, and Multiverse auto-imports that save as the world named `world`. It is
+not a lobby: it has no Towny rules, claims, border, keep-inventory or grave protection, and it must
+never be a spawn or destination. The managed Multiverse-Core config
+(`config/plugins/Multiverse-Core/config.yml`) sets `world.enforce-access: true`,
+`spawn.first-spawn-override: true` and `spawn.first-spawn-location: community`; LuckPerms explicitly
+denies `multiverse.access.world` for `viewer`, `vip`, `friend`, `admin` and `default`; and
+`bootstrap/worlds.txt` adds defense-in-depth settings on `world` (PvP and hunger off, respawn in
+`community`, keep-inventory on). The operator must never grant access to `world` or teleport players
+there — admin work inside it is console-only. Run `bootstrap/worlds.txt` before adding anyone to the
+whitelist or letting any player join: `community` exists only after that script runs, and until then
+a first join cannot be sent there and would land in `world`.
 
 The Nether and End respawn for each base's overworld, so dying in `friends_nether` returns you to
 `friends`, not to another map. `friends` is permission-gated to the `friend` and `admin` groups even
@@ -152,12 +168,18 @@ chest reaches the lobby that way. To move resources out, MailboxGUI provides the
 - In the lobby worlds a player may open `/mb open` and receive packages, and may **not** send one.
 
 LuckPerms world contexts enforce both directions in all twelve beta worlds. Physical mailboxes are
-lobby-only as well: MailboxGUI 6.1.0 has no world-aware registration permission, so WorldGuard's
-global `blocked-cmds` flag on the three `farm_s1*` worlds blocks every `register`/`inscrire` alias,
-including admin forms, in English and French. Public-access mailboxes, Post Office NPCs and the
-starter mailbox kit are disabled or denied. The mailbox config contains no economy and forces no
-resource pack on clients. Each new season world needs the same three `/rg flag` lines added to its
-bootstrap.
+lobby-only as well: MailboxGUI 6.1.0 has no world-aware registration permission, and its
+`mailboxgui.player.use` node defaults to `true` for every player and is shared by both the allowed
+farm `/mb send package` and `/mb register`, so it cannot be denied in the farm without breaking the
+required send command. WorldGuard's global `blocked-cmds` flag on the three `farm_s1*` worlds
+therefore blocks every `register`/`inscrire` alias, including admin forms, in English and French.
+Public-access mailboxes, Post Office NPCs and the starter mailbox kit are disabled or denied. The
+mailbox config contains no economy and forces no resource pack on clients. Each new season world
+needs the same three `/rg flag` lines added to its bootstrap. The two live probes — lobby `/mb send
+package` refused, and farm `/mb open` refused plus physical mailbox registration refused while
+`/rg flags -w farm_s1 __global__` shows the active 38-entry `blocked-cmds` — are **load-bearing beta
+gate items, not optional checks**: because the shared `mailboxgui.player.use` default fails open, a
+failure in either probe keeps `replicaCount: 0` until the filter or permission split is fixed.
 
 ## Borders
 
@@ -210,33 +232,40 @@ is in [Backups](backups.md).
 
 The chart renders fourteen plugin jars pinned to exact releases for Paper 26.2 (no `latest` URLs),
 and the managed files under `cluster/helm/minecraft/minecraft-server/config/` into a ConfigMap:
-Towny, Multiverse-Inventories, Multiverse-NetherPortals, MailboxGUI, SpawnProtection, GravesX
-(including its French locale), NoCure, the nine per-world Ore-Control lobby configs and the
-`lobby-strip` data pack. LuckPerms, WorldEdit and WorldGuard have no files under `config/`; their
-setup lives in the `bootstrap/` command lists below. One `config-copy` init container copies only those files into
-`/data` before the server starts, chowns each copied file to `1000:1000` and never replaces world
-data, plugin databases or unmanaged files. A checksum annotation on the pod rolls it when a managed
-file changes.
+Multiverse-Core (the primary-world access and first-spawn config), Towny, Multiverse-Inventories,
+Multiverse-NetherPortals, MailboxGUI, SpawnProtection, GravesX (including its French locale),
+NoCure, the nine per-world Ore-Control lobby configs and the `lobby-strip` data pack. LuckPerms,
+WorldEdit and WorldGuard have no files under `config/`; their setup lives in the `bootstrap/`
+command lists below. One `config-copy` init container copies those files into `/data` on every pod
+start (idempotently), including `/data/world/datapacks/lobby-strip`, chowns each copied path to
+`1000:1000` and never replaces world data, plugin databases or unmanaged files. A checksum
+annotation on the pod rolls it when a managed file changes.
 
 The `bootstrap/` files are operator-run lists, never executed automatically by the chart:
 
-1. `worlds.txt` runs once from the console after the server has generated its plugin configs: it
-   creates the twelve worlds, French aliases, respawn worlds, Nether/End links, borders,
-   `keep_inventory` per world, the farm-world WorldGuard command blocks and the initial Towny world
-   setup order.
+1. `worlds.txt` runs once from the console after the server has generated its plugin configs and
+   **before anyone is whitelisted or joins**: it re-asserts the Multiverse-Core settings, locks down
+   the non-playable primary world `world`, creates the twelve playable worlds, French aliases,
+   respawn worlds, Nether/End links, borders, `keep_inventory` per world, the farm-world WorldGuard
+   command blocks and the initial Towny world setup order.
 2. `towny-worlds.txt` runs once on the console after the worlds exist; it turns on Towny and claims
    per world, disables war, enables `revertunclaim` and sets PvP off in the lobbies and on in the
    farm.
 3. `luckperms.txt` creates the four groups and applies the world-context permissions for lobby
-   access, `towny.wild.*`, the one-way mailbox and the grave teleport denial.
+   access, the explicit `multiverse.access.world` denial for every role and `default`,
+   `towny.wild.*`, the one-way mailbox and the grave teleport denial. Assign each whitelisted player
+   exactly one role group, never the default group.
 4. `farm-spawn.txt` runs as an in-game admin standing at `farm_s1` spawn (not from the console): it
    creates the NPC-owned `spawn_ferme` town, claims the spawn buffer and locks its flags.
 
 ## Known limits
 
 - The server has not booted since the Longhorn failure; plugin behaviour on Paper 26.2, the
-  Ore-Control newer-than-built warning, the heap and JVM flags, and every rule above are beta
+  Ore-Control newer-than-built warning and its `world/minecraft` Nether/End path semantics, the
+  `/datapack list` check for `lobby-strip`, the heap and JVM flags, and every rule above are beta
   verification items, not measured facts.
+- The primary world `world` is only the datapack host under `/data/world`; it is non-playable, and
+  its access denial and first-spawn-to-`community` behaviour must be proven by the beta probes.
 - The `lobby-strip` data pack turns off dungeon monster rooms globally, so `farm_s1*` loses dungeon
   spawners and loot chests. It keeps villages, mineshafts, fortresses, bastions, trial chambers,
   ancient cities and end cities.

@@ -2,8 +2,8 @@ set -eu
 src_root=/config-template
 dst_root=/data
 # Copy every managed config file except the datapack tree; the datapack is
-# copied once into the primary server world below (Paper loads worldgen
-# datapacks globally from the primary save).
+# copied into the primary server world below on every pod start (idempotent;
+# Paper loads worldgen datapacks globally from the primary save).
 find "$src_root" -type f | while IFS= read -r src; do
   rel="${src#$src_root/}"
   case "$rel" in

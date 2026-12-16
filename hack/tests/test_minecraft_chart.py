@@ -90,6 +90,7 @@ PINNED_PLUGINS = {
 # alphanumerics, `-`, `_` and `.`), so the template writes each path with `/`
 # replaced by `-` and the volume's `items` list restores the directory tree.
 MANAGED_PATHS = (
+    "plugins/Multiverse-Core/config.yml",
     "plugins/Towny/settings/config.yml",
     "plugins/Towny/settings/townyperms.yml",
     "plugins/SpawnProtection/config.yml",
@@ -207,6 +208,37 @@ class MinecraftChartTests(unittest.TestCase):
         self.assertEqual(sorted(mounted.values()), config_files)
         for path in config_files:
             self.assertEqual(mounted.get(key_for(path)), path)
+
+    def test_configmap_flat_keys_are_unique(self):
+        config_files = sorted(
+            str(p.relative_to(CHART / "config")).replace("\\", "/")
+            for p in (CHART / "config").rglob("*")
+            if p.is_file()
+        )
+        keys = [key_for(path) for path in config_files]
+        self.assertEqual(
+            len(keys),
+            len(set(keys)),
+            "flattening config paths with '-' produced a duplicate ConfigMap key",
+        )
+        data = configmap().get("data", {})
+        self.assertEqual(set(data), set(keys))
+        for key in data:
+            self.assertRegex(key, r"^[-._a-zA-Z0-9]+$")
+
+    def test_configmap_size_is_well_under_limit(self):
+        data = configmap().get("data", {})
+        total = sum(
+            len(key.encode("utf-8")) + len(value.encode("utf-8"))
+            for key, value in data.items()
+        )
+        self.assertGreater(len(data), 0)
+        self.assertLess(
+            total,
+            700_000,
+            f"rendered ConfigMap key+value data is {total} bytes; split before 700 KB",
+        )
+        self.assertLess(total, 1024 * 1024, "Kubernetes ConfigMap 1 MiB limit")
 
     def test_init_container_copies_config_and_chowns_only_copied_paths(self):
         pod = pod_spec()
@@ -1005,19 +1037,24 @@ class MinecraftWorldTests(unittest.TestCase):
             )
             if match:
                 aliases[match.group(1)] = match.group(2)
-        self.assertEqual(set(aliases), set(BETA_WORLDS))
+        # The non-playable primary world `world` also carries a French alias
+        # so a leak shows it is out of play; the playable worlds stay exact.
+        self.assertEqual(set(aliases) - {"world"}, set(BETA_WORLDS))
+        self.assertIn("world", aliases)
+        self.assertIn("hors jeu", aliases["world"].lower())
         french_bases = set(FRENCH_ALIASES.values())
         for world, alias in aliases.items():
-            base_alias = FRENCH_ALIASES[world_base(world)]
-            self.assertIn(base_alias, alias)
-            self.assertTrue(
-                any(alias.startswith(name) for name in french_bases),
-                f"{world} alias is not French: {alias!r}",
-            )
-            self.assertNotEqual(alias, world)
-            self.assertNotIn("_", alias)
-            self.assertNotIn("_nether", alias)
-            self.assertNotIn("_the_end", alias)
+            if world != "world":
+                base_alias = FRENCH_ALIASES[world_base(world)]
+                self.assertIn(base_alias, alias)
+                self.assertTrue(
+                    any(alias.startswith(name) for name in french_bases),
+                    f"{world} alias is not French: {alias!r}",
+                )
+                self.assertNotEqual(alias, world)
+                self.assertNotIn("_", alias)
+                self.assertNotIn("_nether", alias)
+                self.assertNotIn("_the_end", alias)
         for base, alias in FRENCH_ALIASES.items():
             self.assertEqual(aliases[base], alias)
             self.assertRegex(alias, r"[A-Za-zÀ-ÿ]")
@@ -1265,7 +1302,7 @@ class MinecraftLobbyStrippingTests(unittest.TestCase):
                     f"unexpected non-config file {path}",
                 )
 
-    def test_global_dungeon_datapack_is_minimal_and_copied_once(self):
+    def test_global_dungeon_datapack_is_minimal_and_copied_each_start(self):
         pack_meta = json.loads(
             (DATAPACK / "pack.mcmeta").read_text(encoding="utf-8")
         )
@@ -1342,7 +1379,8 @@ class MinecraftLobbyStrippingTests(unittest.TestCase):
                     (DATAPACK / relative).read_text(encoding="utf-8"),
                 )
             # The primary world may already exist; only its datapacks subtree
-            # is touched, and the pack is copied exactly once globally.
+            # is touched, and the pack is copied there on every start
+            # (idempotent), globally and only once in the tree.
             copies = sorted(
                 path
                 for path in dst_root.rglob("pack.mcmeta")
@@ -1675,7 +1713,11 @@ class MinecraftDeathAndClaimSafetyTests(unittest.TestCase):
             value, world = match.groups()
             self.assertNotIn(world, keep_true | keep_false, f"duplicate keep_inventory for {world}")
             (keep_true if value == "true" else keep_false).add(world)
-        self.assertEqual(keep_true, set(LOBBY_WORLDS))
+        # The non-playable primary world `world` also gets keep_inventory as
+        # defense in depth; all nine playable lobby worlds and the farm keep
+        # their exact rules.
+        self.assertIn("world", keep_true)
+        self.assertEqual(keep_true - {"world"}, set(LOBBY_WORLDS))
         self.assertEqual(keep_false, set(FARM_WORLDS))
 
         config = load_yaml_file(TOWNY_CONFIG)
@@ -1863,9 +1905,123 @@ class MinecraftDeathAndClaimSafetyTests(unittest.TestCase):
 
 
 MINECRAFT_DOCS_PAGE = ROOT / "docs/how-it-works/minecraft.md"
+PRIMARY_WORLD_CONFIG = CHART / "config/plugins/Multiverse-Core/config.yml"
+DATAPACK_README = DATAPACK / "README.md"
+
+
+class MinecraftPrimaryWorldTests(unittest.TestCase):
+    def test_primary_world_is_not_playable(self):
+        # Verified from Multiverse-Core 5.8.3 CoreConfigNodes/CoreConfig:
+        # `world.enforce-access` defaults to false, `spawn.first-spawn-override`
+        # defaults to false and `spawn.first-spawn-location` defaults to empty.
+        # The first-spawn destination accepts a bare world name (WorldDestination
+        # is the default destination id `w`).
+        config = load_yaml_file(PRIMARY_WORLD_CONFIG)
+        self.assertIs(
+            config["world"]["enforce-access"],
+            True,
+            "world.enforce-access must be true or all players can enter any world",
+        )
+        spawn = config["spawn"]
+        self.assertIs(
+            spawn["first-spawn-override"],
+            True,
+            "spawn.first-spawn-override must be true or first join lands in world",
+        )
+        location = str(spawn["first-spawn-location"]).strip()
+        self.assertEqual(location, "community")
+        self.assertNotIn("world", location.split(":"))
+        self.assertNotEqual(location.removeprefix("w:"), "world")
+
+        grants = luckperms_permissions()
+        for role in (*LUCKPERMS_ROLES, "default"):
+            self.assertIs(
+                grants.get((role, "multiverse.access.world", None)),
+                False,
+                f"{role} must be explicitly denied multiverse.access.world",
+            )
+        for (group, node, world), value in grants.items():
+            if value and node in ("multiverse.access.world", "multiverse.access.*"):
+                self.fail(f"{group} must not be granted {node}")
+
+        # The bootstrap re-asserts the Multiverse config and adds
+        # defense-in-depth settings to the non-playable primary world.
+        lines = {
+            line.strip()
+            for line in WORLDS_BOOTSTRAP.read_text(encoding="utf-8").splitlines()
+            if line.strip() and not line.strip().startswith("#")
+        }
+        for command in (
+            "/mv config enforce-access true",
+            "/mv config first-spawn-override true",
+            "/mv config first-spawn-location community",
+            "/mv modify world set pvp false",
+            "/mv modify world set hunger false",
+            "/mv modify world set respawn-world community",
+            "/mv gamerule set keep_inventory true world",
+        ):
+            self.assertIn(command, lines, f"worlds.txt lacks {command}")
+
+        for path in (CHART_README, MINECRAFT_DOCS_PAGE):
+            lower = flatten(path.read_text(encoding="utf-8"))
+            self.assertRegex(
+                lower,
+                r"non-playable|not playable|datapack host only",
+                f"{path.name} must say the primary world is not playable",
+            )
+            self.assertIn("multiverse.access.world", lower, path.name)
+            self.assertRegex(
+                lower,
+                r"never grant|never .{0,40}grant .{0,40}access|never .{0,60}teleport",
+                f"{path.name} must warn the operator never to grant access/teleport there",
+            )
+            self.assertRegex(
+                lower,
+                r"worlds\.txt.{0,240}before.{0,80}(whitelist|join)|before.{0,80}(whitelist|join).{0,240}worlds\.txt",
+                f"{path.name} must document running worlds.txt before whitelist/join",
+            )
 
 
 class MinecraftDocsTests(unittest.TestCase):
+    def test_mailbox_denial_probes_are_load_bearing_beta_gate(self):
+        for path in (CHART_README, MINECRAFT_DOCS_PAGE):
+            lower = flatten(path.read_text(encoding="utf-8"))
+            self.assertIn("load-bearing", lower, path.name)
+            self.assertIn("beta gate", lower, path.name)
+            self.assertIn("mailboxgui.player.use", lower, path.name)
+            self.assertIn("shared", lower, path.name)
+            self.assertIn("/mb send package", lower, path.name)
+            self.assertIn("/mb open", lower, path.name)
+            self.assertIn("/mb register", lower, path.name)
+            self.assertIn("blocked-cmds", lower, path.name)
+
+    def test_lobby_strip_copy_is_idempotent_and_probes_are_documented(self):
+        for path in (CHART_README, MINECRAFT_DOCS_PAGE, DATAPACK_README):
+            text = path.read_text(encoding="utf-8")
+            lower = text.lower()
+            self.assertNotRegex(lower, r"copied once|copy once|copié une seule fois")
+            self.assertRegex(
+                lower,
+                r"every (?:pod )?start|chaque démarrage|à chaque démarrage",
+                f"{path.name} must say the pack is copied on every start",
+            )
+            self.assertRegex(lower, r"idempotent|idempotente", path.name)
+
+        readme = CHART_README.read_text(encoding="utf-8")
+        lower = readme.lower()
+        self.assertIn("/datapack list", readme)
+        self.assertIn("lobby-strip", readme)
+        self.assertIn("world/minecraft", readme)
+        self.assertRegex(lower, r"nether.{0,120}end|end.{0,120}nether")
+
+    def test_chart_readme_records_configmap_measurement(self):
+        readme = CHART_README.read_text(encoding="utf-8")
+        self.assertRegex(
+            readme,
+            r"(?is)configmap.{0,300}\d+\s+keys.{0,300}\d[\d,]*\s+bytes"
+            r"|configmap.{0,300}\d[\d,]*\s+bytes.{0,300}\d+\s+keys",
+            "README known facts must record measured ConfigMap key count and bytes",
+        )
     def test_baseline_page_exists_and_is_in_nav(self):
         self.assertTrue(
             MINECRAFT_DOCS_PAGE.is_file(),
