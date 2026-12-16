@@ -145,6 +145,29 @@ class PaceNetworkPolicyTests(unittest.TestCase):
         _, ports = pace_peers[0]
         self.assertEqual(ports, [{"protocol": "TCP", "port": 4000}])
 
+    def test_gateway_can_reach_authentik_for_oidc_sign_in(self):
+        policy = self.policy("allow-egress-litellm")
+        rules = policy["spec"]["egress"]
+        peers = [peer for rule in rules for peer in rule.get("to") or []]
+        self.assertTrue(
+            any(p.get("ipBlock", {}).get("cidr") == "192.168.1.46/32" for p in peers),
+            "authentik's LAN address must be allowed on 443",
+        )
+        self.assertTrue(
+            any(
+                (p.get("namespaceSelector") or {}).get("matchLabels", {}).get(
+                    "kubernetes.io/metadata.name"
+                )
+                == "kube-system"
+                and (p.get("podSelector") or {}).get("matchLabels", {}).get(
+                    "app.kubernetes.io/name"
+                )
+                == "traefik"
+                for p in peers
+            ),
+            "the Traefik pod is the endpoint the authentik hostname DNATs to",
+        )
+
     def test_gateway_pod_carries_the_component_label(self):
         deployment = next(d for d in render(CHART) if d["kind"] == "Deployment")
         labels = deployment["spec"]["template"]["metadata"]["labels"]

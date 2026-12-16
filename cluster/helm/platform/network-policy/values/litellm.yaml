@@ -42,6 +42,25 @@ egress:
           podSelector:
             app: postgres
           ports: [5432]
+        # The Admin UI signs in through authentik's OIDC endpoints;
+        # `authentik.kub.home.ashudev.com` resolves to Traefik's LAN address,
+        # so the provider is the LAN host, not the in-cluster Service. This is
+        # the same grant `values/vikunja.yaml` and `values/filebrowser.yaml`
+        # carry for their OIDC login.
+        - cidr: 192.168.1.46/32
+          ports: [443]
+        # The egress policy sees K3s's svclb-traefik pod, not the node address,
+        # because the hostPort DNAT runs first.
+        - namespace: kube-system
+          podSelector:
+            svccontroller.k3s.cattle.io/svcname: traefik
+          ports: [443]
+        # And the Traefik pod itself, the endpoint the Service DNATs to, on the
+        # target ports the pod listens on.
+        - namespace: kube-system
+          podSelector:
+            app.kubernetes.io/name: traefik
+          ports: [8000, 8443]
         - cidr: 0.0.0.0/0
           except:
             - 10.42.0.0/16
