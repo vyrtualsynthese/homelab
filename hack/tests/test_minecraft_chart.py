@@ -1877,12 +1877,20 @@ class MinecraftDocsTests(unittest.TestCase):
     def test_chart_readme_states_beta_gate_no_latest_and_backup_row_order(self):
         readme = CHART_README.read_text(encoding="utf-8")
         lower = readme.lower()
-        self.assertRegex(lower, r"replicacount`:? 0|replicacount: 0")
+        self.assertRegex(lower, r"replicacount`:?\s*0|replicacount:\s*0")
         self.assertIn("beta gate", lower)
         self.assertRegex(lower, r"no\s+`?latest`?")
-        self.assertIn("backup", lower)
-        self.assertIn("after first boot", lower)
-        self.assertIn("claim binds", lower)
+        self.assertRegex(
+            lower,
+            r"(?s)`?minecraft-server-data`? row.{0,400}after first boot.{0,200}claim binds",
+            "README must place the backup row after first boot, once the claim binds",
+        )
+        self.assertRegex(
+            lower,
+            r"router forwards `?25565/tcp`? today",
+            "README must record the measured fact that 25565 is forwarded",
+        )
+        self.assertIn("rule is not applied", lower)
 
 
 if __name__ == "__main__":
