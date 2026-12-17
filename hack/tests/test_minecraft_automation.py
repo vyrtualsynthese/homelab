@@ -55,15 +55,25 @@ def read_packet(conn):
 class FakeRconServer:
     """Minimal RCON server that speaks the same packet shape as Paper."""
 
-    def __init__(self, password, responses, auth_fail=False):
+    def __init__(
+        self,
+        password,
+        responses,
+        auth_fail=False,
+        max_connections=1,
+        drop_commands=None,
+    ):
         self.password = password
         self.responses = responses
         self.auth_fail = auth_fail
+        self.max_connections = max_connections
+        self.drop_commands = dict(drop_commands or {})
         self.commands = []
+        self.attempts = []
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self.sock.bind(("127.0.0.1", 0))
-        self.sock.listen(1)
+        self.sock.listen(max_connections)
         self.port = self.sock.getsockname()[1]
         self.thread = threading.Thread(target=self.serve, daemon=True)
         self.error = None
@@ -80,32 +90,42 @@ class FakeRconServer:
 
     def serve(self):
         try:
-            conn, _ = self.sock.accept()
-            with conn:
-                auth = read_packet(conn)
-                if auth is None:
-                    return
-                request_id, packet_type, body = auth
-                if (
-                    packet_type != 3
-                    or self.auth_fail
-                    or body != self.password
-                ):
-                    conn.sendall(pack_packet(-1, 2, ""))
-                    return
-                conn.sendall(pack_packet(request_id, 2, ""))
-                request = read_packet(conn)
-                sentinel = read_packet(conn)
-                if request is None or sentinel is None:
-                    return
-                command_id, command_type, command = request
-                sentinel_id, sentinel_type, _ = sentinel
-                if command_type != 2 or sentinel_type != 0:
-                    return
-                self.commands.append(command)
-                for chunk in self.responses.get(command, [""]):
-                    conn.sendall(pack_packet(command_id, 0, chunk))
-                conn.sendall(pack_packet(sentinel_id, 0, ""))
+            for _ in range(self.max_connections):
+                try:
+                    conn, _ = self.sock.accept()
+                except OSError:
+                    break
+                with conn:
+                    auth = read_packet(conn)
+                    if auth is None:
+                        continue
+                    request_id, packet_type, body = auth
+                    if (
+                        packet_type != 3
+                        or self.auth_fail
+                        or body != self.password
+                    ):
+                        conn.sendall(pack_packet(-1, 2, ""))
+                        continue
+                    conn.sendall(pack_packet(request_id, 2, ""))
+                    request = read_packet(conn)
+                    sentinel = read_packet(conn)
+                    if request is None or sentinel is None:
+                        continue
+                    command_id, command_type, command = request
+                    sentinel_id, sentinel_type, _ = sentinel
+                    if command_type != 2 or sentinel_type != 0:
+                        continue
+                    self.attempts.append(command)
+                    if self.drop_commands.get(command, 0) > 0:
+                        # Close without a response, as Paper does after
+                        # certain commands (notably `/mv create`).
+                        self.drop_commands[command] -= 1
+                        continue
+                    self.commands.append(command)
+                    for chunk in self.responses.get(command, [""]):
+                        conn.sendall(pack_packet(command_id, 0, chunk))
+                    conn.sendall(pack_packet(sentinel_id, 0, ""))
         except Exception as exc:  # pragma: no cover - surfaced by __exit__
             self.error = exc
 
@@ -158,6 +178,74 @@ class MinecraftRconTests(unittest.TestCase):
         )
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("MINECRAFT_RCON_PASSWORD", result.stderr)
+
+    def test_bootstrap_uses_a_fresh_connection_per_command(self):
+        lines = []
+        with FakeRconServer(
+            "secret",
+            {"say un": ["ok"], "say deux": ["ok"]},
+            max_connections=2,
+        ) as server:
+            sent = ops.run_bootstrap(
+                ["say un", "say deux"],
+                "127.0.0.1",
+                server.port,
+                "secret",
+                output=lines.append,
+            )
+            self.assertEqual(sent, 2)
+            self.assertEqual(server.commands, ["say un", "say deux"])
+        self.assertFalse(any("retrying" in line for line in lines), lines)
+
+    def test_bootstrap_retries_a_closed_connection_once_and_names_it(self):
+        lines = []
+        with FakeRconServer(
+            "secret",
+            {"say un": ["ok"], "list": ["ok"]},
+            max_connections=3,
+            drop_commands={"list": 1},
+        ) as server:
+            sent = ops.run_bootstrap(
+                ["say un", "list"],
+                "127.0.0.1",
+                server.port,
+                "secret",
+                output=lines.append,
+            )
+            self.assertEqual(sent, 2)
+            self.assertEqual(server.attempts, ["say un", "list", "list"])
+            self.assertEqual(server.commands, ["say un", "list"])
+        self.assertTrue(
+            any("retrying list" in line and "RCON" in line for line in lines),
+            lines,
+        )
+
+    def test_bootstrap_cli_survives_one_connection_per_command(self):
+        commands = list(ops.bootstrap_commands(CHART))
+        with FakeRconServer(
+            "secret",
+            {},
+            max_connections=len(commands),
+        ) as server:
+            env = dict(os.environ)
+            env.update(
+                {
+                    "MINECRAFT_RCON_HOST": "127.0.0.1",
+                    "MINECRAFT_RCON_PORT": str(server.port),
+                    "MINECRAFT_RCON_PASSWORD": "secret",
+                }
+            )
+            result = subprocess.run(
+                [sys.executable, str(HACK / "minecraft_ops.py"), "bootstrap"],
+                cwd=ROOT,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn(f"sent {len(commands)} bootstrap commands", result.stdout)
+            self.assertEqual(server.commands, [ops.strip_slash(c) for c in commands])
 
 
 class MinecraftAutomationRenderTests(unittest.TestCase):
@@ -280,6 +368,12 @@ class MinecraftAutomationRenderTests(unittest.TestCase):
         self.assertFalse(any(command.endswith(" end --no-structures") for command in commands))
         self.assertFalse(any("townyadmin" in command for command in commands))
         self.assertEqual(commands[0], "/mv config enforce-access true")
+        # A fresh server creates community first; setting the first-spawn
+        # destination before the create makes the first pass report that the
+        # world does not exist.
+        community_create = commands.index("/mv create community normal --no-structures")
+        first_spawn = commands.index("/mv config first-spawn-location community")
+        self.assertGreater(first_spawn, community_create)
 
     def test_bootstrap_dry_run_needs_no_credentials(self):
         env = {k: v for k, v in os.environ.items() if k != "MINECRAFT_RCON_PASSWORD"}

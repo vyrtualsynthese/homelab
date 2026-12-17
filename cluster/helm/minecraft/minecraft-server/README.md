@@ -399,7 +399,9 @@ python3 hack/minecraft_ops.py bootstrap
 `rcon` sends one command (leading slash optional) and prints Paper's reply.
 `bootstrap --dry-run` prints the ordered worlds → Towny worlds → LuckPerms
 groups → LuckPerms permissions sequence without credentials; `bootstrap` sends
-the same sequence over one RCON connection, creating the role groups before
+the same sequence with a fresh RCON connection per command (Paper closes the
+connection after some commands, notably `/mv create`), retrying a failed command
+once and printing which command was retried, and creating the role groups before
 their permissions. The player-run lists (`farm-spawn.txt`, `docs-signs.txt`)
 are excluded from the RCON helper because Towny's NPC-mayor town needs a
 player sender and a vanilla `/setblock` executes in the sender's current
