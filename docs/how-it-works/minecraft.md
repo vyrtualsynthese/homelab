@@ -354,10 +354,14 @@ La proximité vocale (Simple Voice Chat) n'est **pas installée** : elle exige u
 chaque joueur et un port UDP. Le chat texte couvre le besoin sans mod ; la voix demanderait une
 dérogation écrite de l'opérateur et un changement dédié.
 
-L'aide en jeu est un datapack `guide` : à la première connexion, il souhaite la bienvenue et
-ouvre le menu ; `/trigger aide` rouvre les pages françaises cliquables (règles, mondes, villes,
-mort, boîte aux lettres, commandes). Les panneaux sont générés depuis `automation/guide.yml` et
-placés une fois par un administrateur en jeu. La carte et les fichiers qui en dépendent sont
+L'aide en jeu est un datapack `guide` : à la première connexion, il souhaite la bienvenue (en
+nommant `/trigger aide` et `Premiers pas`) et ouvre le menu ; `/trigger aide` rouvre les pages
+françaises cliquables, dont `premiers_pas` en première position après le menu, puis `connexion`,
+`regles`, `mondes`, `claims`, `mort`, `ressources` et `commandes`. Les boutons du menu lancent
+`/trigger aide set <n>` ; les lignes de commande de jeu sont cliquables pour remplir le chat
+(`suggest_command`, par exemple `/mvtp farm_s1`, `/mvtp community`, `/town new`, `/plot claim`,
+`/mb send package`, `/mb open`, `/helpop`) et le joueur appuie ensuite sur Entrée. Les panneaux
+sont générés depuis `automation/guide.yml` et placés une fois par un administrateur en jeu. La carte et les fichiers qui en dépendent sont
 générés depuis `automation/map.yml` (`python3 hack/minecraft_automation.py render`) : changer
 `season` passe la ferme à `farm_s2` et met à jour mondes, liens, permissions, inventaires, boîte
 aux lettres, tombes, canaux de monde et la liste de commandes de spawn.

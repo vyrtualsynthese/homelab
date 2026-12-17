@@ -2711,7 +2711,10 @@ class MinecraftChatAndPartyTests(unittest.TestCase):
 
         guide = load_yaml_file(CHART / "automation/guide.yml")
         commands_page = next(page for page in guide["pages"] if page["id"] == "commandes")
-        lines = "\n".join(commands_page["lines"])
+        lines = "\n".join(
+            line if isinstance(line, str) else line["text"]
+            for line in commands_page["lines"]
+        )
         self.assertIn("/vchat <message>", lines)
         self.assertIn("/nchat <message>", lines)
         self.assertIn("/c list", lines)
@@ -2848,7 +2851,10 @@ class MinecraftDocsTests(unittest.TestCase):
 
         guide = yaml.safe_load((CHART / "automation/guide.yml").read_text(encoding="utf-8"))
         page = next(page for page in guide["pages"] if page["id"] == "connexion")
-        lines = "\n".join(page["lines"])
+        lines = "\n".join(
+            line if isinstance(line, str) else line["text"]
+            for line in page["lines"]
+        )
         self.assertIn("minecraft.ashuvidz.com", lines)
         self.assertIn("25565", lines)
         self.assertIn("26.3", lines)

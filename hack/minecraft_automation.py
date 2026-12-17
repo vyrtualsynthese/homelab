@@ -735,24 +735,27 @@ def _button_component(label: str, page_number: int, hover: str) -> dict[str, Any
     }
 
 
-def _guide_line_component(line: Any) -> dict[str, Any]:
+def _guide_line_component(line: Any, farm_base: str = "farm_s1") -> dict[str, Any]:
     if isinstance(line, dict):
-        component = _text_component(str(line.get("text", "")), "white")
+        text = str(line.get("text", "")).replace("{farm}", farm_base)
+        component = _text_component(text, "white")
         command = line.get("command")
         if command is not None:
             component["click_event"] = {
                 "action": "suggest_command",
-                "command": str(command),
+                "command": str(command).replace("{farm}", farm_base),
             }
             component["hover_event"] = {
                 "action": "show_text",
                 "value": "Remplir la commande",
             }
         return component
-    return _text_component(str(line), "white")
+    return _text_component(str(line).replace("{farm}", farm_base), "white")
 
 
-def _render_guide_files(guide_doc: dict[str, Any]) -> dict[str, str]:
+def _render_guide_files(
+    guide_doc: dict[str, Any], farm_base: str = "farm_s1"
+) -> dict[str, str]:
     pages = list(guide_doc.get("pages") or [])
     if not pages or pages[0].get("id") != "menu":
         raise ValueError("guide.yml pages must start with the menu page")
@@ -833,7 +836,7 @@ def _render_guide_files(guide_doc: dict[str, Any]) -> dict[str, str]:
         )
         for line in page.get("lines") or []:
             lines.append(
-                f"tellraw @s {_tellraw_json([_guide_line_component(line)])}"
+                f"tellraw @s {_tellraw_json([_guide_line_component(line, farm_base)])}"
             )
         lines.append(
             f"tellraw @s {_tellraw_json([_button_component(f'[{return_label}]', 1, 'Revenir au menu principal')])}"
@@ -849,7 +852,8 @@ client et n'ajoute aucun plugin Java.
 - À la première connexion d'un joueur, le pack envoie le message de bienvenue
   puis ouvre le menu.
 - `/trigger aide` ouvre le menu ; les boutons cliquables lancent
-  `/trigger aide set <page>` pour afficher les pages French.
+  `/trigger aide set <page>` pour afficher les pages en français, et les
+  commandes de jeu sont cliquables pour remplir le chat (`suggest_command`).
 - Les pages sont : {", ".join("`" + page_id + "`" for page_id in page_ids)}.
 - `bootstrap/docs-signs.txt` place les panneaux déclarés dans
   `automation/guide.yml` avec `/setblock` ; les coordonnées sont explicites car
@@ -895,7 +899,8 @@ def expected_files(
         "config/plugins/Strings/channels.yml": _render_strings_channels(rows),
     }
     files[HIDDENORE_CONFIG] = _render_hiddenore_config(rows)
-    files.update(_render_guide_files(guide_doc))
+    farm_base = next(row["base"] for row in rows if row["kind"] == "farm")
+    files.update(_render_guide_files(guide_doc, farm_base))
     return files
 
 

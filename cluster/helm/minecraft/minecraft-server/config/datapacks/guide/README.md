@@ -6,8 +6,9 @@ client et n'ajoute aucun plugin Java.
 - À la première connexion d'un joueur, le pack envoie le message de bienvenue
   puis ouvre le menu.
 - `/trigger aide` ouvre le menu ; les boutons cliquables lancent
-  `/trigger aide set <page>` pour afficher les pages French.
-- Les pages sont : `menu`, `connexion`, `regles`, `mondes`, `claims`, `mort`, `ressources`, `commandes`.
+  `/trigger aide set <page>` pour afficher les pages en français, et les
+  commandes de jeu sont cliquables pour remplir le chat (`suggest_command`).
+- Les pages sont : `menu`, `premiers_pas`, `connexion`, `regles`, `mondes`, `claims`, `mort`, `ressources`, `commandes`.
 - `bootstrap/docs-signs.txt` place les panneaux déclarés dans
   `automation/guide.yml` avec `/setblock` ; les coordonnées sont explicites car
   le point de spawn sûr dépend de la carte générée.
