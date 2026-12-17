@@ -11,6 +11,9 @@ spec:
   syncPolicy:
     syncOptions:
       - CreateNamespace=true
+      # The rendered config ConfigMap is over 256 KiB, so client-side apply's
+      # last-applied-configuration annotation is rejected; sync server-side.
+      - ServerSideApply=true
   source:
     repoURL: 'https://github.com/vyrtualsynthese/homelab.git'
     targetRevision: develop
