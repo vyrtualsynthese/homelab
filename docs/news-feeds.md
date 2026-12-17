@@ -106,6 +106,9 @@ picks items out of the HTML, with selectors that travel in the OPML (see "XPath 
 | Steam | native | `https://store.steampowered.com/feeds/news.xml?l=english` |
 | Discord blog | native | `https://discord.com/blog/rss.xml` |
 | Star Citizen comm-link | XPath | `https://robertsspaceindustries.com/comm-link` |
+| Squadron 42 | XPath | `https://robertsspaceindustries.com/en/comm-link` |
+| The Witcher | XPath | `https://www.thewitcher.com/en/news` |
+| Cyberpunk | XPath | `https://www.cyberpunk.net/en/news/` |
 | Final Fantasy XIV | XPath | `https://na.finalfantasyxiv.com/lodestone/news/` |
 | Elite Dangerous | XPath | `https://www.elitedangerous.com/news` |
 | Vampire Survivors | native | `https://store.steampowered.com/feeds/news/app/1794680/?cc=US&l=english` |
@@ -127,6 +130,11 @@ picks items out of the HTML, with selectors that travel in the OPML (see "XPath 
 | Black Mesa | native | `https://store.steampowered.com/feeds/news/app/362890/?cc=US&l=english` |
 | Sandfall Interactive | native | `https://www.sandfall.co/blog-feed.xml` |
 | Clair Obscur: Expedition 33 | native | `https://www.expedition33.com/blog-feed.xml` |
+| Brotato | native | `https://store.steampowered.com/feeds/news/app/1942280/?cc=US&l=english` |
+| Forza Horizon 4 | native | `https://store.steampowered.com/feeds/news/app/1293830/?cc=US&l=english` |
+| Forza Horizon 5 | native | `https://store.steampowered.com/feeds/news/app/1551360/?cc=US&l=english` |
+| Forza Horizon 6 | native | `https://store.steampowered.com/feeds/news/app/2483190/?cc=US&l=english` |
+| Forza Motorsport | native | `https://store.steampowered.com/feeds/news/app/2440510/?cc=US&l=english` |
 
 Star Citizen has no separate CCU-only official feed; the comm-link page is the one official channel,
 and the feed carries its transmission and ship-upgrade posts. Poncle publishes no site feed of its
@@ -134,7 +142,9 @@ own; the two games' Steam news feeds carry their announcements. The NVIDIA feed 
 GeForce articles whose title names a driver, so it is the driver release news rather than NVIDIA's
 general AI blog. Resident Evil reads Capcom's press feed across the whole licence and auto-reads
 every release whose title and body do not mention Resident Evil; the Requiem-only Steam feed is
-gone.
+gone. Squadron 42 reads the same RSI comm-link page as Star Citizen and keeps the transmissions that
+mention Squadron 42. The Witcher and Cyberpunk read CD PROJEKT RED's own news pages, which cover
+the whole licences rather than one game's Steam feed.
 
 ### Dev
 
@@ -298,7 +308,7 @@ through an aggregator.
 
 ## XPath selectors
 
-Eleven feeds read their items out of an HTML page; their selectors travel in the OPML itself, as
+Fourteen feeds read their items out of an HTML page; their selectors travel in the OPML itself, as
 `frss:xPathItem*` attributes — the format FreshRSS writes on export and reads on import.
 
 Importing the file is how the feeds are *created*: *Subscription management* → *Import / export* →
@@ -312,6 +322,9 @@ selectors because the GReader API does not carry them.
 | Feed | Item | Title | Link |
 |---|---|---|---|
 | Star Citizen comm-link | `//a[contains(@href,'/comm-link/transmission/')]` | `.//div[contains(@class,'title-holder')]` | `@href` |
+| Squadron 42 | `//a[contains(@href,'/comm-link/transmission/') and contains(.,'Squadron 42')]` | `.//div[contains(@class,'title-holder')]` | `@href` |
+| The Witcher | `//a[contains(@href,'/news/') and contains(@href,'-')]` | `normalize-space(.//div[contains(@class,'title')])` | `@href` |
+| Cyberpunk | `//a[contains(@class,'c-news') and contains(@href,'/en/news/')]` | `normalize-space(.//h2)` | `@href` |
 | Final Fantasy XIV | `//a[contains(@href,'/lodestone/news/detail/')]` | `.//p[contains(@class,'news__list--title')]` | `@href` |
 | Elite Dangerous | `//*[contains(@class,'__article-info')]//a[starts-with(@href,'/news/') and not(contains(@href,'/news/updates/'))]` | `normalize-space(.)` | `@href` |
 | Anthropic / Claude | `//li[@data-listing-row][.//a[contains(@class,'_title-link')][contains(.,'Opus') or contains(.,'Sonnet') or contains(.,'Haiku') or contains(.,'Fable') or contains(.,'Mythos')]]//a[contains(@class,'_title-link')]` | `normalize-space(.)` | `@href` |
@@ -323,9 +336,9 @@ selectors because the GReader API does not carry them.
 | Z.ai / GLM | `//div[contains(@class,'update-container')]` | `concat(string(./div[1]/button), ' — ', normalize-space(.//*[@data-component-part='update-description']))` | `concat('https://docs.z.ai/release-notes/new-released#', @id)` |
 | Command Code | `//div[starts-with(@id,'v') and .//span[contains(@class,'leading-relaxed')][contains(.,'GOAT')]]` | `concat(@id, ' — ', normalize-space(.//span[contains(@class,'leading-relaxed')][contains(.,'GOAT')]))` | `concat('https://commandcode.ai/changelog#', @id)` |
 
-Counts observed on 2026-12-17, from the live pages: Star Citizen 9, Final Fantasy XIV 9, Elite
-Dangerous 12, Anthropic 1, Remedy Games 6, NVIDIA drivers 1, Streamer.bot 36, Zsh archive 137,
-DeepSeek 5, Z.ai / GLM 8, Command Code 2.
+Counts observed on 2026-12-18, from the live pages: Star Citizen 9, Squadron 42 1, The Witcher 12,
+Cyberpunk 17, Final Fantasy XIV 9, Elite Dangerous 12, Anthropic 1, Remedy Games 6, NVIDIA drivers
+1, Streamer.bot 36, Zsh archive 137, DeepSeek 5, Z.ai / GLM 8, Command Code 2.
 
 Both news pages print the same story several times, so neither can be read with "every link that
 looks like an article":

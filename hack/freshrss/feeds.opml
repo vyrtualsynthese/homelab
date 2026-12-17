@@ -11,6 +11,21 @@
                frss:xPathItem="//a[contains(@href,'/comm-link/transmission/')]"
                frss:xPathItemTitle=".//div[contains(@class,'title-holder')]"
                frss:xPathItemUri="@href"/>
+      <outline type="HTML+XPath" text="Squadron 42" title="Squadron 42"
+               xmlUrl="https://robertsspaceindustries.com/en/comm-link" htmlUrl="https://robertsspaceindustries.com/en/comm-link"
+               frss:xPathItem="//a[contains(@href,'/comm-link/transmission/') and contains(.,'Squadron 42')]"
+               frss:xPathItemTitle=".//div[contains(@class,'title-holder')]"
+               frss:xPathItemUri="@href"/>
+      <outline type="HTML+XPath" text="The Witcher" title="The Witcher"
+               xmlUrl="https://www.thewitcher.com/en/news" htmlUrl="https://www.thewitcher.com/en/news"
+               frss:xPathItem="//a[contains(@href,'/news/') and contains(@href,'-')]"
+               frss:xPathItemTitle="normalize-space(.//div[contains(@class,'title')])"
+               frss:xPathItemUri="@href"/>
+      <outline type="HTML+XPath" text="Cyberpunk" title="Cyberpunk"
+               xmlUrl="https://www.cyberpunk.net/en/news/" htmlUrl="https://www.cyberpunk.net/en/news/"
+               frss:xPathItem="//a[contains(@class,'c-news') and contains(@href,'/en/news/')]"
+               frss:xPathItemTitle="normalize-space(.//h2)"
+               frss:xPathItemUri="@href"/>
       <outline type="HTML+XPath" text="Final Fantasy XIV" title="Final Fantasy XIV"
                xmlUrl="https://na.finalfantasyxiv.com/lodestone/news/" htmlUrl="https://na.finalfantasyxiv.com/lodestone/news/"
                frss:xPathItem="//a[contains(@href,'/lodestone/news/detail/')]"
@@ -57,6 +72,11 @@
       <outline type="rss" text="Black Mesa" title="Black Mesa" xmlUrl="https://store.steampowered.com/feeds/news/app/362890/?cc=US&amp;l=english"/>
       <outline type="rss" text="Sandfall Interactive" title="Sandfall Interactive" xmlUrl="https://www.sandfall.co/blog-feed.xml"/>
       <outline type="rss" text="Clair Obscur: Expedition 33" title="Clair Obscur: Expedition 33" xmlUrl="https://www.expedition33.com/blog-feed.xml"/>
+      <outline type="rss" text="Brotato" title="Brotato" xmlUrl="https://store.steampowered.com/feeds/news/app/1942280/?cc=US&amp;l=english"/>
+      <outline type="rss" text="Forza Horizon 4" title="Forza Horizon 4" xmlUrl="https://store.steampowered.com/feeds/news/app/1293830/?cc=US&amp;l=english"/>
+      <outline type="rss" text="Forza Horizon 5" title="Forza Horizon 5" xmlUrl="https://store.steampowered.com/feeds/news/app/1551360/?cc=US&amp;l=english"/>
+      <outline type="rss" text="Forza Horizon 6" title="Forza Horizon 6" xmlUrl="https://store.steampowered.com/feeds/news/app/2483190/?cc=US&amp;l=english"/>
+      <outline type="rss" text="Forza Motorsport" title="Forza Motorsport" xmlUrl="https://store.steampowered.com/feeds/news/app/2440510/?cc=US&amp;l=english"/>
     </outline>
     <outline text="Dev" title="Dev">
       <outline type="rss" text="Docker blog" title="Docker blog" xmlUrl="https://www.docker.com/feed/" frss:cssFullContent=".entry-content"/>

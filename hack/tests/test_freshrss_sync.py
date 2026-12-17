@@ -53,9 +53,9 @@ def serve(page=ARTICLE, fail=()):
 
 
 class ParseTests(unittest.TestCase):
-    def test_the_shipped_opml_yields_88_feeds_in_six_categories(self):
+    def test_the_shipped_opml_yields_96_feeds_in_six_categories(self):
         feeds = mod.parse_opml(OPML_PATH.read_text())
-        self.assertEqual(len(feeds), 88)
+        self.assertEqual(len(feeds), 96)
         self.assertEqual({f.category for f in feeds},
                          {"Jeux", "Dev", "IA", "Boutiques", "Veille", "Homelab"})
 
@@ -81,7 +81,7 @@ class ParseTests(unittest.TestCase):
 
     def test_the_xpath_feeds_carry_their_selectors_for_import(self):
         text = OPML_PATH.read_text()
-        self.assertEqual(text.count("frss:xPathItem="), 11)
+        self.assertEqual(text.count("frss:xPathItem="), 14)
         self.assertIn('xmlns:frss="https://freshrss.org/opml"', text)
 
     def test_fifteen_feeds_carry_a_full_content_selector(self):
