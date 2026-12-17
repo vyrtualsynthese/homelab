@@ -4,10 +4,13 @@
 > Ashulab.
 >
 > **Use it when** vous voulez jouer sur le serveur, demander l'accès en whitelist ou savoir quels
-> mods client sont acceptés · **Verified** 2026-12-16 · **Kind:** how-to
+> mods client sont acceptés · **Verified** pending — written 2026-12-17 from the Prism instance
+> « 26.3 Fabric » and the pack index; the clean Windows account check is still to run ·
+> **Kind:** how-to
 >
 > **Sources** `cluster/helm/minecraft/minecraft-server/values.yaml`,
-> `cluster/helm/minecraft/minecraft-server/automation/guide.yml`, `docs/how-it-works/minecraft.md`
+> `cluster/helm/minecraft/minecraft-server/automation/guide.yml`, `docs/how-it-works/minecraft.md`,
+> `docs/assets/minecraft/ashulab-26.3-fabric-1.0.0.mrpack`
 
 ## Se connecter
 
@@ -68,6 +71,39 @@ Les règles complètes, les commandes et le détail des mondes sont dans
   enregistrée avant adoption.
 - La voix par proximité (Simple Voice Chat) n'est pas installée : elle exigerait un mod client et
   un port UDP dédiés.
+
+## Modpack Prism : rejoindre en un clic (optionnel)
+
+Le modpack client est **entièrement optionnel** : le serveur reste jouable sur un client vanilla.
+Pour ceux qui veulent les mods de confort et de performance, le shader et les réglages déjà prêts,
+le pack « Ashulab 26.3 Fabric » reprend l'instance Prism « 26.3 Fabric » : 29 mods côté client
+(performance, carte Xaero, Jade, Zoomify, etc.), le shader Complementary Reimagined, l'interface en
+français (`fr_fr`), la résolution 2560×1440 en plein écran, les touches par défaut et l'entrée du
+serveur déjà enregistrée.
+
+- **[Importer dans Prism Launcher](prismlauncher://import?url=https%3A%2F%2Fdocs.kub.internal%2Fhomelab%2Fdevelop%2Fassets%2Fminecraft%2Fashulab-26.3-fabric-1.0.0.mrpack)** :
+  ouvre Prism Launcher et crée l'instance prête à jouer.
+- **[Télécharger le modpack (.mrpack)](../assets/minecraft/ashulab-26.3-fabric-1.0.0.mrpack)** :
+  solution de repli si le bouton d'import ne s'ouvre pas (Prism Launcher → **Add Instance** →
+  **Import** → choisir le fichier).
+
+### Installer et rejoindre, étape par étape
+
+1. Installez [Prism Launcher](https://prismlauncher.org/download/) (Windows, macOS ou Linux) et
+   ouvrez-le une première fois.
+2. Connectez-vous dans Prism avec un compte Microsoft qui possède **Minecraft Java Edition**
+   (l'authentification du serveur est en mode en ligne).
+3. Cliquez sur **Importer dans Prism Launcher** ci-dessus, ou téléchargez le fichier `.mrpack` et
+   ouvrez-le depuis Prism (**Add Instance** → **Import**). L'instance « 26.3 Fabric » est créée
+   avec ses mods, son shader et ses réglages.
+4. Lancez l'instance « 26.3 Fabric ». Le premier lancement télécharge Minecraft 26.3, Fabric Loader
+   et les mods depuis Modrinth : il faut une connexion internet et quelques minutes.
+5. Dans **Multijoueur**, l'entrée `Ashulab` (`minecraft.ashuvidz.com`) est déjà là : connectez-vous
+   une fois votre compte ajouté à la liste blanche.
+
+L'interface du jeu est en français (`lang:fr_fr`). La plupart des mods fournissent leurs propres
+traductions françaises et suivent la langue du jeu ; quelques mods sans fichier français restent en
+anglais.
 
 ## Aide
 
