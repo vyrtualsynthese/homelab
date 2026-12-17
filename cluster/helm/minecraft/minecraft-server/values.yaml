@@ -286,6 +286,12 @@ plugins:
   - name: GrimAC
     url: https://cdn.modrinth.com/data/LJNGWSvH/versions/8UNOqvp2/grimac-bukkit-2.3.75-a5e8a5d.jar
     sha256: 2b9353dc305b323c72be82288e35f3aed783578f17c560cab42a3a58efa4398e
+  # TPS/MSPT metric source (card #1698): exposes mc_tps and tick duration
+  # percentiles/histogram on the pod-only HTTP listener configured in
+  # config/plugins/TickScope/config.yml; scraped by the minecraft-tickscope job.
+  - name: TickScope
+    url: https://github.com/gzimbric/TickScope/releases/download/v2.1.1/TickScope-2.1.1.jar
+    sha256: df388478d1d2e014416735bedc26c11178da94bfb5972883b21bdfb05ee5ce5f
 
 service:
   # -- No NodePort and no LoadBalancer: the Traefik TCP route is the only way in.

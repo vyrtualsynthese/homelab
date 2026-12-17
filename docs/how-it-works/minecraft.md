@@ -126,9 +126,10 @@ The rest of the boundary is recorded beside that door:
 - The Livebox table holds one enabled `minecraft` rule (`25565/TCP` → `192.168.1.46`), no DMZ
   host and no rule for RCON's `30575` or `25575` (measured 2026-12-16).
 - The `allow-minecraft-server` NetworkPolicy admits only Traefik on `25565`, Prometheus on `8080`
-  and the backup stream on `25575`; RCON is a cluster-only ClusterIP Service on `25575` (no
-  NodePort `30575`, card #1701), reached by an administrator through `kubectl port-forward` and
-  never behind Traefik or forwarded by the router.
+  (mc-monitor) and `9101` (TickScope, the `minecraft-tickscope` scrape job) and the backup stream
+  on `25575`; RCON is a cluster-only ClusterIP Service on `25575` (no NodePort `30575`, card
+  #1701), reached by an administrator through `kubectl port-forward` and never behind Traefik or
+  forwarded by the router.
 - CrowdSec's firewall bouncer on `streaming` drops a banned address on every forwarded port,
   including `25565`, but it does read only HTTP; it does not inspect Minecraft connections, so
   its contribution is the shared blocklist while online mode, the whitelist and the Paper
@@ -486,10 +487,11 @@ route for it. From an admin session, `kubectl -n minecraft port-forward svc/mine
 
 ## Known limits
 
-- The server has not booted since the Longhorn failure; plugin behaviour on Paper 26.3 (all 21
-  pins enabled on a disposable 26.3 start; HiddenOre's per-world ore removal is checked on a local
-  chunk generation), the `/datapack list` check for `lobby-strip`, the heap and JVM flags, and
-  every rule above are beta verification items, not measured facts.
+- The beta booted on Paper 26.3 on 2026-12-17; plugin behaviour on Paper 26.3 (the 21 baseline
+  pins enabled on a disposable 26.3 start, plus TickScope 2.1.1 on a separate 26.3 start;
+  HiddenOre's per-world ore removal is checked on a local chunk generation), the `/datapack list`
+  check for `lobby-strip`, the heap and JVM flags, and every rule above are beta verification
+  items, not measured facts.
 - Replacing Ore-Control with HiddenOre restored the eleven non-ore `minecraft:ore_*` features
   (andesite, diorite, granite, tuff, dirt, gravel, clay, magma, soul sand, infested stone,
   blackstone) in lobby worlds; only the nineteen ore blocks are removed. HiddenOre 1.6.3 is a young
