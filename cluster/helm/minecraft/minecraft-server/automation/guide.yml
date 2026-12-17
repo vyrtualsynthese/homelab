@@ -5,6 +5,7 @@
 #   bootstrap/docs-signs.txt - /execute in ... setblock commands for the signs
 #                              and lecterns declared below (signs + books)
 #   bootstrap/spawn.txt      - the community spawn platform, portals and spawn
+#                              from the `spawn` block of `automation/map.yml`
 #
 # The first page must be `menu`; its buttons open the other pages. Lines are
 # plain text (or {"text", "command"} to fill the chat with a command) and must

@@ -17,6 +17,7 @@ import re
 import shutil
 import sys
 from typing import Any
+from urllib.parse import urlparse
 
 import yaml
 
@@ -687,6 +688,8 @@ def _volume_fill(
     """Emit fills split vertically so no command exceeds 30,000 blocks."""
     width = x2 - x1 + 1
     depth = z2 - z1 + 1
+    if width * depth > 32768:
+        raise ValueError("fill footprint exceeds the 32,768-block command limit")
     max_layers = max(1, 30000 // (width * depth))
     y = y1
     while y <= y2:
@@ -727,6 +730,14 @@ def _render_spawn(map_doc: dict[str, Any], rows: list[dict[str, Any]]) -> str:
         raise ValueError("spawn path_half_width is out of range")
 
     prefix = f"/execute in minecraft:{world} run "
+
+    def inside(px: int, py: int, pz: int) -> bool:
+        return (
+            x - radius <= px <= x + radius
+            and z - radius <= pz <= z + radius
+            and foundation <= py <= ceiling
+        )
+
     commands: list[str] = []
 
     # Clear the trees/high ground, build a solid foundation and a flat surface.
@@ -813,6 +824,13 @@ def _render_spawn(map_doc: dict[str, Any], rows: list[dict[str, Any]]) -> str:
         inner = (nx1 + 1, ny1 + 1, nz1, nx2 - 1, ny2 - 1, nz2)
     else:
         raise ValueError("nether portal must lie in a single x or z plane")
+    if not all(
+        inside(px, py, pz)
+        for px in (nx1, nx2)
+        for py in (ny1, ny2)
+        for pz in (nz1, nz2)
+    ):
+        raise ValueError("nether portal lies outside the force-loaded spawn area")
     commands.append(
         f"{prefix}fill {nx1} {ny1} {nz1} {nx2} {ny2} {nz2} "
         f"{nether.get('frame', 'minecraft:obsidian')}"
@@ -828,6 +846,10 @@ def _render_spawn(map_doc: dict[str, Any], rows: list[dict[str, Any]]) -> str:
     ex = int(end["center_x"])
     ey = int(end["center_y"])
     ez = int(end["center_z"])
+    if not all(
+        inside(ex + dx, ey, ez + dz) for dx in (-2, 0, 2) for dz in (-2, 0, 2)
+    ):
+        raise ValueError("end portal lies outside the force-loaded spawn area")
     end_frame = str(end.get("frame", "minecraft:end_portal_frame"))
     end_portal = str(end.get("portal", "minecraft:end_portal"))
     commands.append(
@@ -864,7 +886,7 @@ def _book_pages(guide_doc: dict[str, Any], farm_base: str) -> list[str]:
     for page in guide_doc.get("pages") or []:
         if page.get("id") == "menu":
             continue
-        title = str(page.get("title", page["id"]))
+        title = str(page.get("title", page.get("id", "")))
         chunks: list[str] = []
         current = [title]
         size = len(title)
@@ -884,12 +906,14 @@ def _book_pages(guide_doc: dict[str, Any], farm_base: str) -> list[str]:
             size += 1 + len(text)
         chunks.append("\n".join(current))
         pages.extend(chunks)
-    if len(pages) > 100:
-        raise ValueError("guide book exceeds 100 written-book pages")
     return pages
 
 
-def _render_signs(guide_doc: dict[str, Any], rows: list[dict[str, Any]]) -> str:
+def _render_signs(
+    guide_doc: dict[str, Any],
+    rows: list[dict[str, Any]],
+    spawn: dict[str, Any] | None = None,
+) -> str:
     valid_worlds = {row["id"] for row in rows}
     overworld_lobbies = {
         row["id"]
@@ -902,6 +926,23 @@ def _render_signs(guide_doc: dict[str, Any], rows: list[dict[str, Any]]) -> str:
         "# `execute in minecraft:<world>` so `hack/minecraft_ops.py spawn` can apply",
         "# it over RCON after force-loading the chunks; coordinates are explicit.",
     ]
+    def check_spawn_area(kind: str, index: int, world: str, x: int, y: int, z: int) -> None:
+        if spawn is None:
+            return
+        sx, sy, sz = (int(spawn[key]) for key in ("x", "y", "z"))
+        sr = int(spawn["radius"])
+        sf = int(spawn.get("foundation", sy - 10))
+        sc = int(spawn["ceiling"])
+        if (
+            world != str(spawn.get("world", ""))
+            or not sx - sr <= x <= sx + sr
+            or not sz - sr <= z <= sz + sr
+            or not sf <= y <= sc
+        ):
+            raise ValueError(
+                f"{kind} {index} lies outside the force-loaded spawn area"
+            )
+
     commands: list[str] = []
     for index, sign in enumerate(guide_doc.get("signs") or []):
         world = str(sign.get("world", ""))
@@ -914,6 +955,7 @@ def _render_signs(guide_doc: dict[str, Any], rows: list[dict[str, Any]]) -> str:
                 f"sign {index} must name an overworld lobby world: {world!r}"
             )
         x, y, z = (int(sign[key]) for key in ("x", "y", "z"))
+        check_spawn_area("sign", index, world, x, y, z)
         rotation = int(sign.get("rotation", 0))
         if not 0 <= rotation <= 15:
             raise ValueError(f"sign {index} rotation must be 0-15")
@@ -942,14 +984,18 @@ def _render_signs(guide_doc: dict[str, Any], rows: list[dict[str, Any]]) -> str:
     if not commands:
         lines.append("# No signs configured yet (signs: [] in automation/guide.yml).")
 
-    book_pages = _book_pages(guide_doc, _farm_base(rows))
-    for index, lectern in enumerate(guide_doc.get("lecterns") or []):
+    lecterns = guide_doc.get("lecterns") or []
+    book_pages = _book_pages(guide_doc, _farm_base(rows)) if lecterns else []
+    if lecterns and len(book_pages) > 100:
+        raise ValueError("guide book exceeds 100 written-book pages")
+    for index, lectern in enumerate(lecterns):
         world = str(lectern.get("world", ""))
         if world not in overworld_lobbies:
             raise ValueError(
                 f"lectern {index} must name an overworld lobby world: {world!r}"
             )
         x, y, z = (int(lectern[key]) for key in ("x", "y", "z"))
+        check_spawn_area("lectern", index, world, x, y, z)
         facing = str(lectern.get("facing", "north"))
         if facing not in ("north", "south", "east", "west"):
             raise ValueError(f"lectern {index} has invalid facing {facing!r}")
@@ -976,10 +1022,15 @@ def _render_signs(guide_doc: dict[str, Any], rows: list[dict[str, Any]]) -> str:
                 f"value {{text:{_snbt_string(page)}}}"
             )
     if commands:
-        for sign in guide_doc.get("signs") or []:
-            lines.append(f"# Sign world: {sign['world']}.")
-        for lectern in guide_doc.get("lecterns") or []:
-            lines.append(f"# Lectern world: {lectern['world']}.")
+        worlds = list(
+            dict.fromkeys(
+                str(item["world"])
+                for key in ("signs", "lecterns")
+                for item in (guide_doc.get(key) or [])
+            )
+        )
+        for world in worlds:
+            lines.append(f"# Signs and lecterns world: {world}.")
         lines.extend(commands)
     return "\n".join(lines) + "\n"
 
@@ -1022,9 +1073,12 @@ def _guide_line_component(line: Any, farm_base: str) -> dict[str, Any]:
             }
         url = line.get("url")
         if url is not None:
+            if command is not None:
+                raise ValueError("guide line cannot carry both command and url")
             url = str(url)
-            if not url.startswith("https://"):
-                raise ValueError(f"guide line url must be https: {url!r}")
+            parsed = urlparse(url)
+            if parsed.scheme != "https" or not parsed.netloc:
+                raise ValueError(f"guide line url must be a full https URL: {url!r}")
             component["click_event"] = {"action": "open_url", "url": url}
             component["hover_event"] = {
                 "action": "show_text",
@@ -1174,7 +1228,7 @@ def expected_files(
         "bootstrap/luckperms.txt": _render_luckperms(map_doc, rows),
         "bootstrap/farm-spawn.txt": _render_farm_spawn(map_doc, rows),
         "bootstrap/spawn.txt": _render_spawn(map_doc, rows),
-        "bootstrap/docs-signs.txt": _render_signs(guide_doc, rows),
+        "bootstrap/docs-signs.txt": _render_signs(guide_doc, rows, map_doc.get("spawn")),
         "config/plugins/Multiverse-Inventories/groups.yml": _render_inventory_groups(rows),
         "config/plugins/Multiverse-NetherPortals/links.yml": _render_portal_links(rows),
         "config/plugins/MailboxGUI/config.yml": _render_mailbox_config(rows),
