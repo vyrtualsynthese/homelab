@@ -27,6 +27,9 @@ La bêta n'est pas encore ouverte au public : le serveur reste en liste blanche 
 tant que la bêta n'est pas lancée. L'adresse et le port ci-dessus sont ceux à saisir dans
 **Multijoueur → Ajouter un serveur** une fois l'ouverture annoncée.
 
+Page publique (FR/EN) : <https://ashuvidz.com/minecraft/> — à partager avec les viewers ; ce guide
+interne reste la référence.
+
 ## Demander l'accès
 
 La bêta est uniquement sur liste blanche : un compte non listé ne peut pas rejoindre le serveur,
