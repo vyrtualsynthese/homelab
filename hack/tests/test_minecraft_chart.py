@@ -751,6 +751,47 @@ class MinecraftChartTests(unittest.TestCase):
                     "punishments",
                 )
 
+    def test_config_copy_follows_configmap_symlinks_and_skips_hidden_data_dir(self):
+        script = (CHART / "files/config-copy.sh").read_text(encoding="utf-8")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            src = root / "config-template"
+            dst = root / "data"
+            # kubelet projects a ConfigMap into an atomic timestamped directory,
+            # symlinks ..data to it, and makes each item path a symlink through
+            # ..data. A find that refuses symlinks copies nothing.
+            data_dir = src / "..2026_12_17_01_50_00.000000000"
+            (data_dir / "plugins/foo").mkdir(parents=True)
+            (data_dir / "log4j2.xml").write_text("<Configuration/>", encoding="utf-8")
+            (data_dir / "plugins/foo/config.yml").write_text(
+                "managed: true", encoding="utf-8"
+            )
+            (src / "plugins/foo").mkdir(parents=True)
+            (src / "datapacks").mkdir(parents=True)
+            os.symlink(data_dir.name, src / "..data")
+            os.symlink(data_dir / "log4j2.xml", src / "log4j2.xml")
+            os.symlink(
+                data_dir / "plugins/foo/config.yml", src / "plugins/foo/config.yml"
+            )
+            dst.mkdir(parents=True)
+            rewritten = script.replace(
+                "src_root=/config-template", f"src_root={src}"
+            ).replace("dst_root=/data", f"dst_root={dst}").replace(
+                "chown 1000:1000", ":"
+            )
+            script_path = root / "config-copy.sh"
+            script_path.write_text(rewritten, encoding="utf-8")
+            subprocess.run(["sh", str(script_path)], check=True)
+            self.assertEqual(
+                (dst / "log4j2.xml").read_text(encoding="utf-8"), "<Configuration/>"
+            )
+            self.assertEqual(
+                (dst / "plugins/foo/config.yml").read_text(encoding="utf-8"),
+                "managed: true",
+            )
+            self.assertFalse((dst / "..data").exists())
+            self.assertFalse((dst / "..2026_12_17_01_50_00.000000000").exists())
+
     def test_no_serviceaccount_token_or_new_secret(self):
         pod = pod_spec()
         self.assertIs(pod["automountServiceAccountToken"], False)
