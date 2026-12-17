@@ -30,16 +30,17 @@ While it is off, ArgoCD reports the Application as **Progressing**, not
 drift — the Application is `Synced` against `develop`, and the Deployment is at
 0/0.
 
-The claim is also not in the backup matrix yet. Adding the
-`minecraft-server-data` row while the claim is `Pending` would make
+The claim is in the backup matrix: the `minecraft-server-data` row was added
+under `nodes.streaming` in `cluster/helm/backup/values.yaml` **after first boot**,
+once the claim binds and the measured 460.1 MB size and five actual plugin
+SQLite paths exist (Task 7 Step 5, card `/tasks/422`). Adding it while
+the claim was `Pending` would have made
 `cluster/helm/backup/files/prepare.py` fail with
 `no directory matching *_minecraft_minecraft-server-data` and break the nightly
-`nodes-streaming` job. Add the row under `nodes.streaming` in
-`cluster/helm/backup/values.yaml` **after first boot**, once the claim binds and
-the measured size and actual plugin SQLite paths exist (Task 7 Step 5).
-[`docs/how-it-works/backups.md`](../../../../docs/how-it-works/backups.md) names
-`minecraft-server-data` as not-backed until then, and card `/tasks/422` adds the
-row and removes the table entry.
+`nodes-streaming` job.
+[`docs/how-it-works/backups.md`](../../../../docs/how-it-works/backups.md)
+carries the matrix and the restore drill is in
+[`docs/runbooks/restore.md`](../../../../docs/runbooks/restore.md).
 
 The `IngressRouteTCP` is kept exactly as the live object has it — Traefik's `mc`
 entryPoint, `HostSNI(*)`, this chart's Service, and no middleware. The house router

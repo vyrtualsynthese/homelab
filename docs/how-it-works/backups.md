@@ -30,7 +30,7 @@ own restic repository inside it, so a broken stream cannot damage another's hist
 |---|---|---|---|
 | `nodes-nas` | `backup-node-nas` | 04:30 | the PostgreSQL dumps and their `globals.sql`, Grafana's database, CrowdSec's decision database and its configuration |
 | `nodes-nuc0` | `backup-node-nuc0` | 05:00 | eleven claims from ten applications, the node's `/etc` |
-| `nodes-streaming` | `backup-node-streaming` | 05:30 | the media stack's configuration, the node's `/etc` |
+| `nodes-streaming` | `backup-node-streaming` | 05:30 | the media stack's configuration, Minecraft's world and plugin databases, and the node's `/etc` |
 | `nfs` | `backup-nfs` | 06:00 | syncthing, koillection's uploads, the ACME store |
 | `edge-rbp0` | `hosts-pi.sh stream` on `rbp0` | 04:30 | Pi-hole's `gravity.db` and its blocklist config, wg-easy's database (panel account and peers), the host's boot files |
 | `edge-rbp1` | the same on `rbp1` | 04:30 | the same |
@@ -130,7 +130,7 @@ art, caches, an application's own rotating copies. It is reserved for what is la
 something else. A row may also carry `pv:` when two directories on the disk match the same claim name
 — a deleted claim leaves its directory behind, and the job refuses to guess.
 
-Five live claims are deliberately left without a row. Each is a decision, not a gap, and the reason
+Four live claims are deliberately left without a row. Each is a decision, not a gap, and the reason
 is written here because a claim nobody backs up is the one thing this page must never leave implicit:
 
 | Claim | Node | Why it is not backed up |
@@ -138,7 +138,6 @@ is written here because a claim nobody backs up is the one thing this page must 
 | `docs-site-site` | `nuc0` | the site is rebuilt from every repository's `docs/` folder every minute by its own CronJob; the claim holds only the published tree and the builder's state file (repository names, shas, build errors), all of it rewritten by the next build, so a restore buys nothing |
 | `postgres-data` | `nas` | a running database's directory is not a consistent copy; the dumps on `postgres-dumps` are the restore path |
 | `prometheus-server`, `storage-loki-0` | `nas` | the Loki and Prometheus exclusion in [What is deliberately not backed up](#what-is-deliberately-not-backed-up) below |
-| `minecraft-server-data` | `streaming` | the world claim stays `Pending` until the first beta boot binds it (`replicaCount: 0`), and a matrix row before then fails `prepare.py`; `/tasks/422` adds the row and removes this entry |
 
 Alongside the claims, the two control-plane jobs copy `/host/etc/rancher/k3s`, `/host/etc/exports`,
 `/host/etc/netplan` and a short list of systemd units. That is not a rebuild; it stops the files a
@@ -291,9 +290,12 @@ inconsistent snapshot is written as a success. The hook's happy and failure path
 `hack/tests/test_backup_rcon.py`, and `python3 cluster/helm/backup/files/rcon_hook.py --dry-run pre`
 prints the two pre-snapshot commands without connecting.
 
-The `minecraft-server-data` row itself is still added after the first beta boot by card #422, with
-the measured size and actual plugin SQLite paths. The RCON guard is wired now so the first snapshot
-that carries the row does not need a second change.
+The `minecraft-server-data` row was added on 2026-12-17 (card #422) after the first beta boot bound
+the claim: 460.1 MB on disk, with the five live plugin SQLite databases (`teams.db`, GrimAC's
+`history.v1.db`, MailboxGUI's `data.db`, WorldGuard's `profiles.sqlite` and `prism.db`) staged
+through SQLite's backup API. The first snapshot with that row, `cbe6498c` on 2026-12-17 15:01Z, was
+taken with the RCON guard above; the same day it was restored into a scratch claim, booted, and
+recorded in the drill log of [`restore.md`](../runbooks/restore.md).
 
 ## The five ways it fails
 

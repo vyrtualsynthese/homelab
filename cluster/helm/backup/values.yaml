@@ -361,3 +361,17 @@ nodes:
       # No file in the 2026-11-22 snapshot: nothing was waiting to be filed. The thumbnails live
       # in the config claim above, where they are excluded, not here.
       - {claim: calibre-web-automated-ingest, namespace: media-stack, kind: files, exclude: ["thumbnails/"]}
+      # 460.1 MB on disk (du -sb, 2026-12-17): the Paper server, plugins, the 53.0 MB world and
+      # the plugin databases. The live SQLite files are staged through SQLite's backup API and
+      # the rest of the claim is file-copied while the RCON snapshot guard holds saves off. The
+      # plugin list is measured from the running beta server: the two H2 databases
+      # (LuckPerms and GravesX) are not SQLite and remain part of the claim copy.
+      - claim: minecraft-server-data
+        namespace: minecraft
+        kind: sqlite
+        db:
+          - plugins/DonutTeams/teams.db
+          - plugins/GrimAC/data/history.v1.db
+          - plugins/MailboxGUI/data/data.db
+          - plugins/WorldGuard/cache/profiles.sqlite
+          - plugins/prism/prism.db
