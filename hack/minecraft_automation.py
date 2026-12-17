@@ -727,9 +727,29 @@ def _button_component(label: str, page_number: int, hover: str) -> dict[str, Any
     return {
         "text": label,
         "color": "aqua",
-        "clickEvent": {"action": "run_command", "value": f"/trigger aide set {page_number}"},
-        "hoverEvent": {"action": "show_text", "contents": hover},
+        "click_event": {
+            "action": "run_command",
+            "command": f"/trigger aide set {page_number}",
+        },
+        "hover_event": {"action": "show_text", "value": hover},
     }
+
+
+def _guide_line_component(line: Any) -> dict[str, Any]:
+    if isinstance(line, dict):
+        component = _text_component(str(line.get("text", "")), "white")
+        command = line.get("command")
+        if command is not None:
+            component["click_event"] = {
+                "action": "suggest_command",
+                "command": str(command),
+            }
+            component["hover_event"] = {
+                "action": "show_text",
+                "value": "Remplir la commande",
+            }
+        return component
+    return _text_component(str(line), "white")
 
 
 def _render_guide_files(guide_doc: dict[str, Any]) -> dict[str, str]:
@@ -813,7 +833,7 @@ def _render_guide_files(guide_doc: dict[str, Any]) -> dict[str, str]:
         )
         for line in page.get("lines") or []:
             lines.append(
-                f"tellraw @s {_tellraw_json([_text_component(str(line), 'white')])}"
+                f"tellraw @s {_tellraw_json([_guide_line_component(line)])}"
             )
         lines.append(
             f"tellraw @s {_tellraw_json([_button_component(f'[{return_label}]', 1, 'Revenir au menu principal')])}"

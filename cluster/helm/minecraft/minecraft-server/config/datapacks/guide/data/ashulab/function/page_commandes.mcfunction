@@ -11,4 +11,4 @@ tellraw @s [{"text":"/plot claim : réclamer une parcelle libre dans votre ville
 tellraw @s [{"text":"/plot toggle pvp on|off : activer le PvP sur votre parcelle en ferme.","color":"white"}]
 tellraw @s [{"text":"/mb send package : envoyer un colis depuis la ferme.","color":"white"}]
 tellraw @s [{"text":"/mb open : ouvrir votre boîte aux lettres dans un lobby.","color":"white"}]
-tellraw @s [{"text":"[Retour au menu]","color":"aqua","clickEvent":{"action":"run_command","value":"/trigger aide set 1"},"hoverEvent":{"action":"show_text","contents":"Revenir au menu principal"}}]
+tellraw @s [{"text":"[Retour au menu]","color":"aqua","click_event":{"action":"run_command","command":"/trigger aide set 1"},"hover_event":{"action":"show_text","value":"Revenir au menu principal"}}]

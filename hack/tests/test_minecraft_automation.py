@@ -312,11 +312,46 @@ class MinecraftAutomationRenderTests(unittest.TestCase):
         self.assertIn("ashulab:join", tick)
         self.assertIn("ashulab:menu", tick)
         self.assertIn("tellraw @s", menu)
-        self.assertIn("clickEvent", menu)
+        self.assertIn(
+            '"click_event":{"action":"run_command","command":"/trigger aide set 2"}',
+            menu,
+        )
+        self.assertIn(
+            '"hover_event":{"action":"show_text","value":"Ouvrir cette page"}',
+            menu,
+        )
         self.assertIn("/trigger aide set", menu)
         self.assertIn("Règles", menu)
         for marker in ("Bienvenue", "Aide"):
             self.assertRegex(menu + files["config/datapacks/guide/data/ashulab/function/join.mcfunction"], marker)
+        for path, content in files.items():
+            if path.startswith("config/datapacks/guide/") and path.endswith(".mcfunction"):
+                for old_key in ("clickEvent", "hoverEvent", "contents"):
+                    self.assertNotIn(old_key, content, path)
+
+    def test_guide_command_line_suggests_a_command_instead_of_running_it(self):
+        guide_doc = {
+            "welcome": "Bienvenue !",
+            "pages": [
+                {"id": "menu", "title": "Aide"},
+                {
+                    "id": "voyage",
+                    "title": "Voyage",
+                    "lines": [
+                        {"text": "Aller à la ferme : /mvtp farm_s1", "command": "/mvtp farm_s1"}
+                    ],
+                },
+            ],
+        }
+        files = automation.expected_files(
+            map_doc=yaml.safe_load((CHART / "automation/map.yml").read_text(encoding="utf-8")),
+            guide_doc=guide_doc,
+        )
+        page = files["config/datapacks/guide/data/ashulab/function/page_voyage.mcfunction"]
+        line = next(row for row in page.splitlines() if "Aller à la ferme" in row)
+        self.assertIn('"action":"suggest_command"', line)
+        self.assertIn('"command":"/mvtp farm_s1"', line)
+        self.assertNotIn("run_command", line)
 
     def test_guide_signs_are_generated_from_configured_positions(self):
         map_doc = yaml.safe_load((CHART / "automation/map.yml").read_text(encoding="utf-8"))
