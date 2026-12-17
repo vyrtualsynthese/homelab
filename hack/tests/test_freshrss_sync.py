@@ -81,12 +81,20 @@ class ParseTests(unittest.TestCase):
 
     def test_the_xpath_feeds_carry_their_selectors_for_import(self):
         text = OPML_PATH.read_text()
-        self.assertEqual(text.count("frss:xPathItem="), 10)
+        self.assertEqual(text.count("frss:xPathItem="), 11)
         self.assertIn('xmlns:frss="https://freshrss.org/opml"', text)
 
     def test_fifteen_feeds_carry_a_full_content_selector(self):
         text = OPML_PATH.read_text()
         self.assertEqual(text.count("frss:cssFullContent="), 15)
+
+    def test_command_code_filters_to_the_goat_plan_and_litellm_tracks_project_releases(self):
+        feeds = mod.parse_opml(OPML_PATH.read_text())
+        cc = next(f for f in feeds if f.title == "Command Code")
+        llm = next(f for f in feeds if f.title == "LiteLLM")
+        self.assertEqual(cc.kind, "xpath")
+        self.assertIn("'GOAT'", dict(cc.settings)["xPathItem"])
+        self.assertEqual(llm.url, "https://github.com/BerriAI/litellm/releases.atom")
 
     def test_the_scraped_titles_read_the_title_element_not_the_whole_card(self):
         """Star Citizen and FFXIV embedded a type label and script text in their titles."""

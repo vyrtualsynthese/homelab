@@ -143,18 +143,23 @@ general AI blog.
 | WSL2 | native | `https://devblogs.microsoft.com/commandline/feed/` |
 | Logseq blog | native | `https://blog.logseq.com/rss/` |
 | opencode | native | `https://opencode.ai/changelog.xml` |
-| Command Code | native | `https://commandcode.ai/rss.xml` |
+| Command Code | XPath | `https://commandcode.ai/changelog` |
 | Ubuntu blog | native | `https://ubuntu.com/blog/feed` |
 | GitHub blog | native | `https://blog.github.com/feed/` |
 | Git | native | `https://github.com/git/git/releases.atom` |
 | Neovim | native | `https://neovim.io/news.xml` |
 | Zsh announce | XPath | `https://www.zsh.org/mla/announce/` |
 | Oh My Zsh | native | `https://github.com/ohmyzsh/ohmyzsh/commits/master.atom` |
-| LiteLLM blog | native | `https://docs.litellm.ai/blog/rss.xml` |
+| LiteLLM | native | `https://github.com/BerriAI/litellm/releases.atom` |
 
 The Logseq blog is dormant: its newest article is from August 2024. The feed stays because the
 project may resume; it costs one line in the folder. Oh My Zsh publishes no releases or blog; its
 commit feed is the only official signal and is the one feed of that shape.
+
+Command Code's changelog feed carries every CLI and desktop release, so the XPath feed reads the
+changelog page and keeps only the entries mentioning the GOAT subscription. LiteLLM's blog mixes
+project posts with model-provider pricing and day-0 announcements; its GitHub releases feed carries
+the project's own release notes instead.
 
 ### IA
 
@@ -287,7 +292,7 @@ through an aggregator.
 
 ## XPath selectors
 
-Ten feeds read their items out of an HTML page; their selectors travel in the OPML itself, as
+Eleven feeds read their items out of an HTML page; their selectors travel in the OPML itself, as
 `frss:xPathItem*` attributes — the format FreshRSS writes on export and reads on import.
 
 Importing the file is how the feeds are *created*: *Subscription management* → *Import / export* →
@@ -310,10 +315,11 @@ selectors because the GReader API does not carry them.
 | Zsh announce | `//a[starts-with(@href,'msg')]` | `.` | `concat('https://www.zsh.org/mla/announce/', @href)` |
 | DeepSeek | `//a[contains(@class,'ds-news-hero-card') or contains(@class,'ds-news-list-item')]` | `.//h2 | .//h3` | `@href` |
 | Z.ai / GLM | `//div[contains(@class,'update-container')]` | `concat(string(./div[1]/button), ' — ', normalize-space(.//*[@data-component-part='update-description']))` | `concat('https://docs.z.ai/release-notes/new-released#', @id)` |
+| Command Code | `//div[starts-with(@id,'v') and .//span[contains(@class,'leading-relaxed')][contains(.,'GOAT')]]` | `concat(@id, ' — ', normalize-space(.//span[contains(@class,'leading-relaxed')][contains(.,'GOAT')]))` | `concat('https://commandcode.ai/changelog#', @id)` |
 
 Counts observed on 2026-12-17, from the live pages: Star Citizen 9, Final Fantasy XIV 9, Elite
 Dangerous 12, Anthropic 24, Remedy Games 6, NVIDIA drivers 1, Streamer.bot 36, Zsh archive 137,
-DeepSeek 5, Z.ai / GLM 8.
+DeepSeek 5, Z.ai / GLM 8, Command Code 2.
 
 Both news pages print the same story several times, so neither can be read with "every link that
 looks like an article":

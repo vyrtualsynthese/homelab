@@ -64,7 +64,11 @@
       <outline type="rss" text="WSL2" title="WSL2" xmlUrl="https://devblogs.microsoft.com/commandline/feed/" frss:cssFullContent=".entry-content"/>
       <outline type="rss" text="Logseq blog" title="Logseq blog" xmlUrl="https://blog.logseq.com/rss/" frss:cssFullContent="article"/>
       <outline type="rss" text="opencode" title="opencode" xmlUrl="https://opencode.ai/changelog.xml"/>
-      <outline type="rss" text="Command Code" title="Command Code" xmlUrl="https://commandcode.ai/rss.xml"/>
+      <outline type="HTML+XPath" text="Command Code" title="Command Code"
+               xmlUrl="https://commandcode.ai/changelog" htmlUrl="https://commandcode.ai/changelog"
+               frss:xPathItem="//div[starts-with(@id,'v') and .//span[contains(@class,'leading-relaxed')][contains(.,'GOAT')]]"
+               frss:xPathItemTitle="concat(@id, ' — ', normalize-space(.//span[contains(@class,'leading-relaxed')][contains(.,'GOAT')]))"
+               frss:xPathItemUri="concat('https://commandcode.ai/changelog#', @id)"/>
       <outline type="rss" text="Ubuntu blog" title="Ubuntu blog" xmlUrl="https://ubuntu.com/blog/feed"/>
       <outline type="rss" text="GitHub blog" title="GitHub blog" xmlUrl="https://blog.github.com/feed/"/>
       <outline type="rss" text="Git" title="Git" xmlUrl="https://github.com/git/git/releases.atom"/>
@@ -75,7 +79,7 @@
                frss:xPathItemTitle="."
                frss:xPathItemUri="concat('https://www.zsh.org/mla/announce/', @href)"/>
       <outline type="rss" text="Oh My Zsh" title="Oh My Zsh" xmlUrl="https://github.com/ohmyzsh/ohmyzsh/commits/master.atom"/>
-      <outline type="rss" text="LiteLLM blog" title="LiteLLM blog" xmlUrl="https://docs.litellm.ai/blog/rss.xml"/>
+      <outline type="rss" text="LiteLLM" title="LiteLLM" xmlUrl="https://github.com/BerriAI/litellm/releases.atom"/>
     </outline>
     <outline text="IA" title="IA">
       <outline type="rss" text="Mistral" title="Mistral" xmlUrl="https://mistral.ai/news/rss#force_feed"/>
