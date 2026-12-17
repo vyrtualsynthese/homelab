@@ -628,7 +628,10 @@ The `config-copy` init container (`busybox:1.38.0`, pinned; script at
 refuses `.sh` under `templates/`) runs as root only to `mkdir`, `cp` and
 `chown 1000:1000` each copied file and its managed directories. It copies only the files in `/config-template` and never runs a
 recursive copy or `chown -R /data`, so world region files, plugin databases
-and unmanaged files in `/data` survive a restart. It drops all capabilities
+and unmanaged files in `/data` survive a restart. kubelet mounts a ConfigMap
+through an atomic `..data` directory and exposes every item as a symlink through
+it, so the script's walk accepts symlinks and prunes hidden `..*` entries; a
+`find -type f` alone copies nothing. A test reproduces that mount layout. It drops all capabilities
 except `CHOWN`, `FOWNER` and `DAC_OVERRIDE`, with `allowPrivilegeEscalation:
 false`, `readOnlyRootFilesystem: true` and the runtime seccomp profile. The
 server container still mounts only the world claim at `/data`.
@@ -728,9 +731,20 @@ curl -sG --cacert ~/.config/secrets/kub-local/local-ca.pem \
 
 On the beta boot, confirm `{namespace="minecraft"} |= "joined the game"` (and
 the command/moderation lines from the probe) is present while INFO startup spam
-is absent. **Pending:** the beta pod has not booted yet, so this live Loki
-evidence has not been recorded; card `/tasks/1699` carries the verification
-step and this page records its query.
+is absent. **Measured 2026-12-17 (first beta boot, 01:50 CET):** the pod did not
+use the managed file. `config-copy`'s `find -type f` skipped kubelet's ConfigMap
+symlinks, so `/data/log4j2.xml` was absent when the image's start script ran;
+the image logged `Generating log4j2.xml from template in /data/log4j2.xml` and
+generated the default template at `info` despite `REGENERATE_LOG4J2=false`,
+because its condition is `[ ! -e "$LOGFILE" ] || isTrue REGENERATE_LOG4J2`.
+Loki `{namespace="minecraft"}` therefore held INFO chatter, including
+`[RCON Listener #1/INFO]` lines and `Server thread/INFO` startup and chat lines,
+and `/data/log4j2.xml` had no `ThresholdFilter`. The `config-copy` walk now
+follows symlinks and prunes the hidden `..data` entries. **Pending:** after the
+next pod start, confirm the image logs `log4j2.xml already exists and is up to
+date, skipping generation`, `/data/log4j2.xml` matches the rendered ConfigMap
+key, and Loki `{namespace="minecraft"}` shows joined/left/command/moderation
+lines without the INFO chatter. Card `/tasks/1699` carries the verification.
 
 ## Bootstrap commands (generated, agent-run over RCON or player-run in game)
 

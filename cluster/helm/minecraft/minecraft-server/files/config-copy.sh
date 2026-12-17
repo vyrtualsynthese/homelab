@@ -8,7 +8,10 @@ chmod 0777 "$dst_root"
 # Copy every managed config file except the datapack tree; datapacks are
 # copied into the primary server world below on every pod start (idempotent;
 # Paper loads worldgen/function datapacks globally from the primary save).
-find "$src_root" -type f | while IFS= read -r src; do
+# kubelet mounts a ConfigMap through an atomic ..data directory and makes every
+# item path a symlink through it, so the walk must accept symlinks and prune
+# the hidden ..data target or it copies nothing.
+find "$src_root" -mindepth 1 -name '..*' -prune -o \( -type f -o -type l \) -print | while IFS= read -r src; do
   rel="${src#$src_root/}"
   case "$rel" in
     datapacks/*) continue ;;
@@ -19,7 +22,7 @@ find "$src_root" -type f | while IFS= read -r src; do
   cp "$src" "$dst"
   chown 1000:1000 "$dst"
 done
-find "$src_root" -type d | while IFS= read -r dir; do
+find "$src_root" -mindepth 1 -name '..*' -prune -o -type d -print | while IFS= read -r dir; do
   rel="${dir#$src_root}"
   if [ -n "$rel" ]; then
     case "$rel" in
