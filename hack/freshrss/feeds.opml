@@ -53,7 +53,7 @@
                frss:xPathItemTitle="preceding::h2[starts-with(normalize-space(.),'Streamer.bot v')][1]"
                frss:xPathItemUri="@href"
                frss:cssFullContent="main"/>
-      <outline type="rss" text="Resident Evil Requiem" title="Resident Evil Requiem" xmlUrl="https://store.steampowered.com/feeds/news/app/3764200/?cc=US&amp;l=english"/>
+      <outline type="rss" text="Resident Evil" title="Resident Evil" xmlUrl="https://press.capcom.com/news/rss" frss:filtersActionRead="!intitle:/Resident Evil/i !intext:/Resident Evil/i"/>
       <outline type="rss" text="Black Mesa" title="Black Mesa" xmlUrl="https://store.steampowered.com/feeds/news/app/362890/?cc=US&amp;l=english"/>
       <outline type="rss" text="Sandfall Interactive" title="Sandfall Interactive" xmlUrl="https://www.sandfall.co/blog-feed.xml"/>
       <outline type="rss" text="Clair Obscur: Expedition 33" title="Clair Obscur: Expedition 33" xmlUrl="https://www.expedition33.com/blog-feed.xml"/>
@@ -84,7 +84,7 @@
       <outline type="rss" text="Mistral" title="Mistral" xmlUrl="https://mistral.ai/news/rss#force_feed"/>
       <outline type="HTML+XPath" text="Anthropic / Claude" title="Anthropic / Claude"
                xmlUrl="https://www.anthropic.com/news" htmlUrl="https://www.anthropic.com/news"
-               frss:xPathItem="//li[@data-listing-row]//a[contains(@class,'_title-link')]"
+               frss:xPathItem="//li[@data-listing-row][.//a[contains(@class,'_title-link')][contains(.,'Opus') or contains(.,'Sonnet') or contains(.,'Haiku') or contains(.,'Fable') or contains(.,'Mythos')]]//a[contains(@class,'_title-link')]"
                frss:xPathItemTitle="normalize-space(.)"
                frss:xPathItemUri="@href"
                frss:cssFullContent="article"/>
@@ -102,8 +102,10 @@
                frss:xPathItemUri="concat('https://docs.z.ai/release-notes/new-released#', @id)"
                frss:xPathItemContent=".//*[@data-component-part='update-content']"
                frss:xPathItemUid="@id"/>
-      <outline type="rss" text="OpenAI / ChatGPT" title="OpenAI / ChatGPT" xmlUrl="https://openai.com/news/rss.xml"/>
-      <outline type="rss" text="Google AI" title="Google AI" xmlUrl="https://blog.google/innovation-and-ai/technology/ai/rss/"/>
+      <outline type="rss" text="OpenAI / ChatGPT" title="OpenAI / ChatGPT" xmlUrl="https://openai.com/news/rss.xml"
+               frss:filtersActionRead="!intitle:/^(Introducing|Hello|Previewing|Meet)\b.*(GPT.{0,4}\d|GPT-.|gpt-|OpenAI o\d|\bo\d\b|Sora|DALL|Images?\s+\d|image generation|audio models)|^(GPT.{0,4}\d|GPT-.|Sora\s+\d|OpenAI o\d|DALL)[^:]*:|^(GPT.{0,4}\d|GPT-.)[^:]*(is here|is now available|now available|next generation|new generation|frontier intelligence)/i"/>
+      <outline type="rss" text="Google AI" title="Google AI" xmlUrl="https://blog.google/innovation-and-ai/technology/ai/rss/"
+               frss:filtersActionRead="!intitle:/(^Introducing\b|^Meet\b|^Previewing\b|^Announcing\b).*(Gemini\s+(?!API\b)[0-9A-Z]|\w*Gemma\b|Nano Banana|Veo|Imagen|Genie|Lyria)|^(Gemini\s+(?!API\b)[0-9A-Z]|\w*Gemma\b|Nano Banana|Veo|Imagen|Genie|Lyria)|(Gemini\s+(?!API\b)[0-9A-Z]|\w*Gemma\b|Nano Banana\s+\d|Veo\s+\d|Imagen\s+\d|Genie\s+\d|Lyria\s+\d)/i&#10;intitle:/^(How|See what|Try|What|The latest|3 |Join|Inside|Here's|Google Search gets|Bringing )|Gemini API|holiday|trends|prompts/i"/>
     </outline>
     <outline text="Boutiques" title="Boutiques">
       <outline type="rss" text="Rise of Gunpla — new kits" title="Rise of Gunpla — new kits" xmlUrl="https://riseofgunpla.com/feed?post_type=product" frss:cssFullContent=".woocommerce-product-gallery, .elementor-widget-woocommerce-product-title, .elementor-widget-woocommerce-product-price, .elementor-widget-woocommerce-product-stock"/>
