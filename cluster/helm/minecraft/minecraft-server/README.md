@@ -801,13 +801,14 @@ grant `OPS` as a shortcut for player access.
 - **The claim is `-data`, not `-config`, and it is `20Gi`.** It holds a Minecraft
   world, not a settings file. `local-path` is hostPath-backed, so the world lives
   on the `streaming` node's `/mnt/ssd0` and follows that node, not the cluster.
-- **The pod starts as root and the image demotes itself to uid 1000.** The
-  entrypoint rewrites its `minecraft` account, chowns `/data`, then `gosu`s to
-  1000, so the game process is not root. It keeps `CHOWN`/`SETUID`/`SETGID` for
-  that path; `allowPrivilegeEscalation: false` and the runtime seccomp profile are
-  set. Running as 1000 from the start would drop those capabilities, but it
-  depends on `HOME` being writable, which the image does not set, and no pod has
-  run to prove it. That is a first-start experiment, not a chart default.
+- **The pod starts directly as uid 1000, not as root.** The image entrypoint's
+  root-then-`gosu` path hung at `setuid` on the cluster kernel with image
+  `2026.12.0` (measured 2026-12-17: gosu stayed uid 0 with gid 1000, spinning,
+  the server never reached `start-configuration`). The chart sets `runAsUser` and
+  `runAsGroup` to 1000 with `allowPrivilegeEscalation: false` and no capabilities;
+  the image's start script takes its non-root branch, `HOME` is pinned to `/data`
+  and `config-copy` makes the claim root writable (`chmod 0777`, child paths
+  chowned to 1000).
 - **The world claim is new and empty.** The old claim `minecraft-lh-2` died with
   Longhorn; the world it held was abandoned by decision
   ([longhorn-disposition](../../../../docs/cleanup/longhorn-disposition.md)). A

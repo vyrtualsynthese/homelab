@@ -1,6 +1,10 @@
 set -eu
 src_root=/config-template
 dst_root=/data
+mkdir -p "$dst_root"
+# The server container runs as uid 1000 without the root entrypoint, so the claim
+# root itself must be writable on a fresh volume; child dirs and files are chowned below.
+chmod 0777 "$dst_root"
 # Copy every managed config file except the datapack tree; datapacks are
 # copied into the primary server world below on every pod start (idempotent;
 # Paper loads worldgen/function datapacks globally from the primary save).

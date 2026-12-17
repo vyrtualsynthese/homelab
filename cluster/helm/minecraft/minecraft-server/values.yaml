@@ -101,22 +101,20 @@ podSecurityContext:
 
 # -- Container-level security.
 #
-# The image's entrypoint starts as root, rewrites its own `minecraft` user to the
-# configured UID/GID, chowns `/data`, writes `/etc/nsswitch.conf`, then `gosu`s to
-# uid 1000. Running it as 1000 directly skips that path but depends on `HOME` being
-# a writable directory, which the image does not set — and the chart has never had
-# a running pod to prove it. So the entrypoint keeps the capabilities it uses:
-# CHOWN for `/data`, SETUID/SETGID for `gosu`. The server process itself is uid
-# 1000, the image's own account; verify it on the first start.
+# The server runs directly as uid 1000 instead of through the image entrypoint's
+# root-then-gosu path: gosu 1.20 in image 2026.12.0 hangs at setuid on the
+# cluster's kernel (measured 2026-12-17: uid stayed 0, gid moved to 1000, CPU
+# spinning, server never reached start-configuration). The image's start script
+# takes its non-root branch when uid is already 1000 and execs start-configuration
+# directly; HOME is pinned to /data and config-copy makes the claim root writable.
+# The server process keeps no capabilities.
 securityContext:
+  runAsUser: 1000
+  runAsGroup: 1000
   allowPrivilegeEscalation: false
   capabilities:
     drop:
       - ALL
-    add:
-      - CHOWN
-      - SETUID
-      - SETGID
 
 # -- Server settings, passed as plain environment variables. Changing one changes
 # the pod template, so the Deployment rolls by itself.
@@ -133,6 +131,9 @@ securityContext:
 # log at warning while keeping join/leave, command and moderation lines; the
 # rolling file stays at info. See the README's "Server logging (log4j2)" section.
 env:
+  # -- The image's start script removes $HOME/.rcon-cli.env before switching to
+  # start-configuration, which pins HOME=/data itself; give it the same writable home.
+  HOME: "/data"
   EULA: "TRUE"
   TYPE: "PAPER"
   VERSION: "26.3"
