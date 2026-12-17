@@ -113,7 +113,8 @@
       <outline type="rss" text="Authentik" title="Authentik" xmlUrl="https://goauthentik.io/blog/rss.xml"/>
       <outline type="rss" text="Dashy" title="Dashy" xmlUrl="https://github.com/lissy93/dashy/releases.atom"/>
       <outline type="rss" text="pgAdmin" title="pgAdmin" xmlUrl="https://github.com/pgadmin-org/pgadmin4/releases.atom"/>
-      <outline type="rss" text="PostgreSQL" title="PostgreSQL" xmlUrl="https://www.postgresql.org/news.rss"/>
+      <outline type="rss" text="PostgreSQL releases" title="PostgreSQL releases" xmlUrl="https://www.postgresql.org/news/pgsql.rss"/>
+      <outline type="rss" text="PostgreSQL changelog" title="PostgreSQL changelog" xmlUrl="https://www.postgresql.org/versions.rss"/>
       <outline type="rss" text="FileBrowser Quantum" title="FileBrowser Quantum" xmlUrl="https://github.com/gtsteffaniak/filebrowser/releases.atom"/>
       <outline type="rss" text="Koillection" title="Koillection" xmlUrl="https://github.com/benjaminjonard/koillection/releases.atom"/>
       <outline type="rss" text="Autobrr" title="Autobrr" xmlUrl="https://autobrr.com/release-notes/rss.xml"/>
