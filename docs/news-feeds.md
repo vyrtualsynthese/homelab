@@ -3,20 +3,23 @@
 > **In one line.** The FreshRSS feed set, the sources that have no feed, how much of each article you
 > get, and how to replay the list onto a rebuilt instance.
 >
-> **Use it when** you add or audit a feed, or rebuild FreshRSS · **Verified** 2026-12-15 ·
+> **Use it when** you add or audit a feed, or rebuild FreshRSS · **Verified** 2026-12-17 ·
 > **Kind:** reference
 >
 > **Sources** `hack/freshrss/feeds.opml`, `hack/freshrss_sync.py`, and the live FreshRSS instance at
 > `https://freshrss.kub.home.ashudev.com`
 
-FreshRSS at `https://freshrss.kub.home.ashudev.com` is the main news intake.
+FreshRSS at `https://freshrss.kub.home.ashudev.com` is the main news intake. It holds 88 feeds in six
+categories, and the OPML is the source of truth.
 
 Two rules decide what is in the set:
 
 - **Official sources only.** No Reddit, no Google News, no re-post. If the publisher does not
   publish it, it is not in the set.
-- **Blog and news only.** No changelog, no release notes, no patch notes. A topic whose only
-  official output is a changelog has no feed here.
+- **The publisher's own news first, release feeds where that is all it publishes.** On 2026-12-17 the
+  operator asked for games, tools and homelab applications that publish news only as Steam updates,
+  GitHub releases, a changelog or a mailing list. Those first-party feeds are in the set; the rule
+  keeps third-party aggregation out, not the publisher's own update feed.
 
 ## Where the list lives
 
@@ -26,35 +29,35 @@ rebuilt instance gets the same set by replaying the file.
 ```bash
 uv run hack/freshrss_sync.py apply --dry-run   # show what would change
 uv run hack/freshrss_sync.py apply             # subscribe what the file lists
-uv run hack/freshrss_sync.py check             # exit 1 when a listed feed is missing
+uv run hack/freshrss_sync.py check             # exit 1 when a listed feed is missing or moved
 uv run hack/freshrss_sync.py verify            # fetch every URL, check each full-content selector
 uv run hack/freshrss_sync.py state             # what the instance holds, per feed; fetches nothing
 uv run hack/freshrss_sync.py drop <url>…       # unsubscribe, so an import can re-create with settings
 ```
 
 `state` reads the instance and nobody else: one line per feed, either the date the instance last
-stored an item and that item's title, or `never` when the instance has stored no item for it yet (every poll failed, or none has landed). It is the command to
-reach for while a publisher refuses the pod's fetches, because `verify` fetches from the runner and
-spends the same address's budget — see "KBDfans: dropped, the shop refuses the pod's client".
+stored an item and that item's title, or `never` when the instance has stored no item for it yet. It
+is the command to reach for while a publisher refuses the pod's fetches, because `verify` fetches from
+the runner and spends the same address's budget — see "KBDfans: dropped, the shop refuses the pod's
+client".
 
 `apply` and `check` cover subscriptions and categories only. The per-feed settings the file
 carries — the CSS selector that pulls the whole article, an XPath feed's selectors and kind, and a
-poll interval (`frss:ttl`, in seconds) — travel in the OPML and reach the instance through a
-FreshRSS OPML import (see "Re-applying a setting after the OIDC switch" below); the GReader API
-does not expose them. `verify` is what checks a selector still extracts text.
+poll interval (`frss:ttl`, in seconds) — travel in the OPML and reach the instance through a FreshRSS
+OPML import (see "Re-applying a setting after the OIDC switch" below); the GReader API does not
+expose them. `verify` is what checks a selector still extracts text.
 
-`check` fails on two things: a feed the file lists and the instance lacks, and a listed feed sitting
-in another category. A feed the instance holds and the file does not is printed with a `-` and does
-not fail the run: `apply` never removes
-one without `--prune`, so an extra is not drift. A second row for an address the file already lists
-is an extra too — the instance can hold one feed twice, once with `#force_feed` and once without,
-and only the row that spells the file's address exactly is kept. A label counts as in place when it
-is one of the labels the instance reports, so a feed that also carries a second, stale label is not
-drift either. Two things are left out of the comparison: an address is compared without its
-fragment, so the `#force_feed` marker is not a different feed, and the instance's own release feed
-(`https://github.com/FreshRSS/FreshRSS/releases.atom`), which FreshRSS subscribes itself to and the
-file can never list.
-Exit codes are `0` clean, `1` any of the above, `2` credentials missing or refused, or a usage error.
+`check` fails on two things: a feed the file lists and the instance lacks, and a listed feed sitting in
+another category. A feed the instance holds and the file does not is printed with a `-` and does not
+fail the run: `apply` never removes one without `--prune`, so an extra is not drift. A second row for
+an address the file already lists is an extra too — the instance can hold one feed twice, once with
+`#force_feed` and once without, and only the row that spells the file's address exactly is kept. A
+label counts as in place when it is one of the labels the instance reports, so a feed that also
+carries a second, stale label is not drift either. Two things are left out of the comparison: an
+address is compared without its fragment, so the `#force_feed` marker is not a different feed, and
+the instance's own release feed (`https://github.com/FreshRSS/FreshRSS/releases.atom`), which
+FreshRSS subscribes itself to and the file can never list. Exit codes are `0` clean, `1` any of the
+above, `2` credentials missing or refused, or a usage error.
 
 `verify` fetches every URL and exits 1 when a feed does not answer, when the newest article page
 answers badly, or when a full-content selector picks nothing out of the newest article.
@@ -86,6 +89,10 @@ provider's claim (`vyrtualsynthese`), not the local account name it replaced. A 
 `verify` fetches each URL from the machine that runs it, not from inside the cluster, so a 403 or
 429 there can be the runner's IP rather than the feed being broken.
 
+FreshRSS rewrites a feed's stored URL to the address it ends at after redirects. The OPML lists those
+final addresses where a publisher redirects (`blog.github.com`, `www.sandfall.co`, the Koillection
+owner, and so on), so a replay stays clean after the first refresh.
+
 ## The feeds
 
 *Native* means the publisher ships RSS or Atom. *XPath* means FreshRSS reads the official page and
@@ -101,6 +108,31 @@ picks items out of the HTML, with selectors that travel in the OPML (see "XPath 
 | Star Citizen comm-link | XPath | `https://robertsspaceindustries.com/comm-link` |
 | Final Fantasy XIV | XPath | `https://na.finalfantasyxiv.com/lodestone/news/` |
 | Elite Dangerous | XPath | `https://www.elitedangerous.com/news` |
+| Vampire Survivors | native | `https://store.steampowered.com/feeds/news/app/1794680/?cc=US&l=english` |
+| Vampire Crawlers | native | `https://store.steampowered.com/feeds/news/app/3265700/?cc=US&l=english` |
+| Remedy Games | XPath | `https://remedygames.com/news` |
+| Alan Wake / Alan Wake 2 | native | `https://www.alanwake.com/story/feed/` |
+| Control | native | `https://store.steampowered.com/feeds/news/app/870780/?cc=US&l=english` |
+| Control Resonant | native | `https://store.steampowered.com/feeds/news/app/3669870/?cc=US&l=english` |
+| Enshrouded | native | `https://store.steampowered.com/feeds/news/app/1203620/?cc=US&l=english` |
+| GUNDAM ROGUE ORBIT | native | `https://store.steampowered.com/feeds/news/app/1963680/?cc=US&l=english` |
+| Umamusume: Pretty Derby | native | `https://store.steampowered.com/feeds/news/app/3224770/?cc=US&l=english` |
+| Cell to Singularity | native | `https://store.steampowered.com/feeds/news/app/977400/?cc=US&l=english` |
+| Playnite | native | `https://github.com/JosefNemec/Playnite/releases.atom` |
+| NVIDIA drivers | XPath | `https://www.nvidia.com/en-us/geforce/news/` |
+| Aitum Stream Suite | native | `https://github.com/Aitum/obs-aitum-stream-suite/releases.atom` |
+| OBS Studio | native | `https://obsproject.com/blog/rss` |
+| Streamer.bot | XPath | `https://streamer.bot/changelogs` |
+| Resident Evil Requiem | native | `https://store.steampowered.com/feeds/news/app/3764200/?cc=US&l=english` |
+| Black Mesa | native | `https://store.steampowered.com/feeds/news/app/362890/?cc=US&l=english` |
+| Sandfall Interactive | native | `https://www.sandfall.co/blog-feed.xml` |
+| Clair Obscur: Expedition 33 | native | `https://www.expedition33.com/blog-feed.xml` |
+
+Star Citizen has no separate CCU-only official feed; the comm-link page is the one official channel,
+and the feed carries its transmission and ship-upgrade posts. Poncle publishes no site feed of its
+own; the two games' Steam news feeds carry their announcements. The NVIDIA feed is filtered to the
+GeForce articles whose title names a driver, so it is the driver release news rather than NVIDIA's
+general AI blog.
 
 ### Dev
 
@@ -110,16 +142,31 @@ picks items out of the HTML, with selectors that travel in the OPML (see "XPath 
 | Kubernetes blog | native | `https://kubernetes.io/feed.xml` |
 | WSL2 | native | `https://devblogs.microsoft.com/commandline/feed/` |
 | Logseq blog | native | `https://blog.logseq.com/rss/` |
+| opencode | native | `https://opencode.ai/changelog.xml` |
+| Command Code | native | `https://commandcode.ai/rss.xml` |
+| Ubuntu blog | native | `https://ubuntu.com/blog/feed` |
+| GitHub blog | native | `https://blog.github.com/feed/` |
+| Git | native | `https://github.com/git/git/releases.atom` |
+| Neovim | native | `https://neovim.io/news.xml` |
+| Zsh announce | XPath | `https://www.zsh.org/mla/announce/` |
+| Oh My Zsh | native | `https://github.com/ohmyzsh/ohmyzsh/commits/master.atom` |
+| LiteLLM blog | native | `https://docs.litellm.ai/blog/rss.xml` |
 
 The Logseq blog is dormant: its newest article is from August 2024. The feed stays because the
-project may resume; it costs one line in the folder.
+project may resume; it costs one line in the folder. Oh My Zsh publishes no releases or blog; its
+commit feed is the only official signal and is the one feed of that shape.
 
 ### IA
 
 | Feed | How | URL |
 |---|---|---|
-| Mistral | native | `https://mistral.ai/news/rss` |
+| Mistral | native | `https://mistral.ai/news/rss#force_feed` |
 | Anthropic / Claude | XPath | `https://www.anthropic.com/news` |
+| DeepSeek | XPath | `https://www.deepseek.com/en/news` |
+| Qwen Research | native | `https://qwen.ai/research/rss` |
+| Z.ai / GLM | XPath | `https://docs.z.ai/release-notes/new-released` |
+| OpenAI / ChatGPT | native | `https://openai.com/news/rss.xml` |
+| Google AI | native | `https://blog.google/innovation-and-ai/technology/ai/rss/` |
 
 Mistral serves its feed as `content-type: text/plain`, and the parser FreshRSS uses refuses that
 content type before it looks at the body. The subscription therefore carries FreshRSS's force-feed
@@ -127,8 +174,10 @@ marker: the file asks for `https://mistral.ai/news/rss#force_feed`, which tells 
 the body without the check. The plain URL is what returns nothing. See "Feeds the instance cannot
 fetch" below.
 
-OpenAI and ChatGPT were dropped by decision, not for lack of a feed: its official feed carries 1413
-items of backlog.
+Qwen's old GitHub Pages blog stopped in September 2025; `https://qwen.ai/research/rss` is the current
+official feed. Z.ai has no blog index feed, so the XPath feed reads its release-notes page and takes
+each model update as an item. OpenAI's feed carries its full history (1474 entries on the first
+refresh); it is included because the operator asked for ChatGPT news.
 
 ### Boutiques
 
@@ -136,15 +185,21 @@ items of backlog.
 |---|---|---|
 | Rise of Gunpla — new kits | native | `https://riseofgunpla.com/feed?post_type=product` |
 
+The shop's RSS item text is only the generic "article appeared first" paragraph. The full-content
+selector is a comma list that takes the product gallery, title, stock and price from the product page,
+so each article carries the kit's photos and price. `verify` prints `4 chars` for that line because it
+reports the first matching node, the gallery, whose text is only `SALE` on a sale item; the gallery
+still brings the images, and the title and price nodes follow it in the same extraction.
+
 KBDfans is out of the set entirely since 2026-11-20. *Restock* re-lists products that are back,
 which is not what "new products" means here, and *new arrivals* is refused by the shop whatever the
 instance does: eight scheduled polls answered `429` and none answered `200`, while the same address
 fetches the feed with `200` from a workstation. The measurement is in "KBDfans: dropped, the shop
 refuses the pod's client" below, and the replacement fetcher, if it is ever wanted, is Vikunja #463.
 
-An old Rise of Gunpla kit coming back in stock is **not** covered. FreshRSS drops an item it
-already holds, so the same product cannot fire twice. That needs a change tracker, which is a
-separate decision.
+An old Rise of Gunpla kit coming back in stock is **not** covered. FreshRSS drops an item it already
+holds, so the same product cannot fire twice. That needs a change tracker, which is a separate
+decision.
 
 ### Veille
 
@@ -153,8 +208,62 @@ separate decision.
 | selfh.st | native | `https://selfh.st/rss/` |
 
 Four feeds left this category on 2026-11-19 by decision: Phoronix, Simon Willison, the Hacker News
-front page and Lobsters. Their feeds were fine — they were not read often enough to hold a place,
-so the list stays short rather than complete.
+front page and Lobsters. Their feeds were fine — they were not read often enough to hold a place, so
+the list stays short rather than complete.
+
+### Homelab
+
+| Feed | How | URL |
+|---|---|---|
+| Argo CD | native | `https://blog.argoproj.io/feed` |
+| Authentik | native | `https://goauthentik.io/blog/rss.xml` |
+| Dashy | native | `https://github.com/lissy93/dashy/releases.atom` |
+| pgAdmin | native | `https://github.com/pgadmin-org/pgadmin4/releases.atom` |
+| PostgreSQL | native | `https://www.postgresql.org/news.rss` |
+| FileBrowser Quantum | native | `https://github.com/gtsteffaniak/filebrowser/releases.atom` |
+| Koillection | native | `https://github.com/benjaminjonard/koillection/releases.atom` |
+| Autobrr | native | `https://autobrr.com/release-notes/rss.xml` |
+| Bazarr | native | `https://github.com/morpheus65535/bazarr/releases.atom` |
+| Calibre-Web Automated | native | `https://github.com/crocodilestick/Calibre-Web-Automated/releases.atom` |
+| Cross-seed | native | `https://github.com/cross-seed/cross-seed/releases.atom` |
+| FlareSolverr | native | `https://github.com/FlareSolverr/FlareSolverr/releases.atom` |
+| Kavita | native | `https://github.com/Kareadita/Kavita/releases.atom` |
+| Lidarr | native | `https://github.com/Lidarr/Lidarr/releases.atom` |
+| Maintainerr | native | `https://github.com/maintainerr/maintainerr/releases.atom` |
+| Plex | native | `https://www.plex.tv/feed/` |
+| Prowlarr | native | `https://github.com/Prowlarr/Prowlarr/releases.atom` |
+| qBittorrent | native | `https://www.qbittorrent.org/news_feed.atom` |
+| Radarr | native | `https://github.com/Radarr/Radarr/releases.atom` |
+| Recyclarr | native | `https://github.com/recyclarr/recyclarr/releases.atom` |
+| Seerr | native | `https://github.com/seerr-team/seerr/releases.atom` |
+| Sonarr | native | `https://github.com/Sonarr/Sonarr/releases.atom` |
+| Tautulli | native | `https://github.com/Tautulli/Tautulli/releases.atom` |
+| Unpackerr | native | `https://github.com/Unpackerr/unpackerr/releases.atom` |
+| Renovate | native | `https://github.com/renovatebot/renovate/releases.atom` |
+| Vikunja | native | `https://github.com/go-vikunja/vikunja/releases.atom` |
+| Syncthing | native | `https://github.com/syncthing/syncthing/releases.atom` |
+| The Lounge | native | `https://github.com/thelounge/thelounge/releases.atom` |
+| PaperMC | native | `https://papermc.io/news/rss.xml` |
+| CrowdSec | native | `https://www.crowdsec.net/blog/rss` |
+| Prometheus | native | `https://prometheus.io/blog/feed.xml` |
+| Grafana | native | `https://grafana.com/blog/index.xml` |
+| Loki | native | `https://github.com/grafana/loki/releases.atom` |
+| Fluent Bit | native | `https://fluentbit.io/blog/index.xml` |
+| K3s | native | `https://docs.k3s.io/blog/rss.xml` |
+| Helm | native | `https://helm.sh/blog/rss.xml` |
+| Ansible | native | `https://www.redhat.com/en/rss/blog/channel/red-hat-ansible-automation` |
+| Pi-hole | native | `https://pi-hole.net/feed/` |
+| n8n | native | `https://blog.n8n.io/rss/` |
+| Traefik | native | `https://traefik.io/rss.xml` |
+| NVIDIA GPU Operator | native | `https://github.com/NVIDIA/gpu-operator/releases.atom` |
+
+The category follows the applications in `docs/how-it-works/applications.md`: each deployed
+application that publishes a news or release feed is listed. Docker, Kubernetes and LiteLLM stay in
+Dev because they are the operator's development tools too. Renovate uses its own release feed rather
+than Mend's company blog. FreshRSS already subscribes itself to its own release feed under
+Uncategorized, so it is not duplicated here. WireGuard publishes no news feed; the helper exporters
+and this repository's own charts (alert-relay, security-exporter, the docs site and the network
+policies) have no upstream news source of their own.
 
 ## Sources with no feed
 
@@ -165,22 +274,16 @@ through an aggregator.
 |---|---|
 | Guild Wars 3 | No official site yet. ArenaNet announcements arrive in the Guild Wars 2 feed. |
 | NieR | No active official news channel; the last game's site is dormant. |
-| Umamusume | `umamusume.com` is a JavaScript app with no server-rendered list. |
 | Twitch blog | `blog.twitch.tv` renders client-side and publishes no feed. |
 | Gateron | Cloudflare answers 403 to non-browser clients on `/blog` and `/collections`. |
-| ZSH | No blog. The official channel is the `zsh-announce` mailing list. |
-| opencode | Only `/changelog`, which is release notes and excluded by the blog-only rule. |
-| DeepSeek | `api-docs.deepseek.com/news/` exposes one article link; `deepseek.com/en/news` refuses non-browser clients. |
-| Renovate | `renovatebot.com/blog` has no feed and now renders Mend's corporate blog. |
-
-Renovate has a near miss worth knowing about: `https://www.mend.io/feed/` is a working official
-feed, but it carries Mend's company blog, not Renovate's. It is not in the set; add it by hand if
-that trade is worth it.
+| Poncle | No official site feed; the Vampire Survivors and Vampire Crawlers Steam feeds carry the game announcements. |
+| Free games ping (Epic Games Store, Amazon Luna Prime) | Neither store publishes a feed for its free-game claims, and both pages are JavaScript or behind Cloudflare. A ping needs a fetcher outside FreshRSS: Vikunja #1739. |
+| WireGuard | No official news feed. |
 
 ## XPath selectors
 
-The four XPath feeds carry their selectors in the OPML itself, as `frss:xPathItem*` attributes —
-the format FreshRSS writes on export and reads on import.
+Ten feeds read their items out of an HTML page; their selectors travel in the OPML itself, as
+`frss:xPathItem*` attributes — the format FreshRSS writes on export and reads on import.
 
 Importing the file is how the feeds are *created*: *Subscription management* → *Import / export* →
 *OPML* → choose `hack/freshrss/feeds.opml` → *Upload*. That route skips a feed the instance already
@@ -192,13 +295,20 @@ selectors because the GReader API does not carry them.
 
 | Feed | Item | Title | Link |
 |---|---|---|---|
-| Star Citizen comm-link | `//a[contains(@href,'/comm-link/transmission/')]` | `normalize-space(.)` | `@href` |
-| Final Fantasy XIV | `//a[contains(@href,'/lodestone/news/detail/')]` | `normalize-space(.)` | `@href` |
+| Star Citizen comm-link | `//a[contains(@href,'/comm-link/transmission/')]` | `.//div[contains(@class,'title-holder')]` | `@href` |
+| Final Fantasy XIV | `//a[contains(@href,'/lodestone/news/detail/')]` | `.//p[contains(@class,'news__list--title')]` | `@href` |
 | Elite Dangerous | `//*[contains(@class,'__article-info')]//a[starts-with(@href,'/news/') and not(contains(@href,'/news/updates/'))]` | `normalize-space(.)` | `@href` |
 | Anthropic / Claude | `//li[@data-listing-row]//a[contains(@class,'_title-link')]` | `normalize-space(.)` | `@href` |
+| Remedy Games | `//a[contains(@class,'news-card')]` | `.//p[contains(@class,'news-card_title')]` | `@href` |
+| NVIDIA drivers | `//div[contains(@class,'article-comp-title')]/a[contains(translate(., 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), 'driver')]` | `.` | `@href` |
+| Streamer.bot | `//a[starts-with(@href,'/changelogs/v')]` | `preceding::h2[starts-with(normalize-space(.),'Streamer.bot v')][1]` | `@href` |
+| Zsh announce | `//a[starts-with(@href,'msg')]` | `.` | `concat('https://www.zsh.org/mla/announce/', @href)` |
+| DeepSeek | `//a[contains(@class,'ds-news-hero-card') or contains(@class,'ds-news-list-item')]` | `.//h2 | .//h3` | `@href` |
+| Z.ai / GLM | `//div[contains(@class,'update-container')]` | `concat(string(./div[1]/button), ' — ', normalize-space(.//*[@data-component-part='update-description']))` | `concat('https://docs.z.ai/release-notes/new-released#', @id)` |
 
-Counts observed on 2026-11-19, from the live pages: Star Citizen 9, Final Fantasy XIV 9, Elite
-Dangerous 12, Anthropic 24.
+Counts observed on 2026-12-17, from the live pages: Star Citizen 9, Final Fantasy XIV 9, Elite
+Dangerous 12, Anthropic 24, Remedy Games 6, NVIDIA drivers 1, Streamer.bot 36, Zsh archive 137,
+DeepSeek 5, Z.ai / GLM 8.
 
 Both news pages print the same story several times, so neither can be read with "every link that
 looks like an article":
@@ -214,6 +324,9 @@ looks like an article":
   `/claude-sonnet-5-5` — so a rule over `/news/` links dropped them without saying so. Each story is
   one `<li data-listing-row>`, and its title link is the only `_title-link` inside it: 24 stories,
   all of them, once each.
+- **Star Citizen** and **Final Fantasy XIV** took the whole anchor's text, so the title carried the
+  card's type label, comment count and posted age on Star Citizen and the date script's JavaScript
+  source on FFXIV. Their title expressions now read the card's title element alone.
 
 `verify` reads every one of those expressions with `lxml`, including Elite Dangerous' container and
 exclusion and Anthropic's attribute predicate on the `<li>`. A line that still ends `sel … unchecked`
@@ -240,25 +353,26 @@ with the part of that page a CSS selector picks (a CSS selector is the rule a st
 target one element — `.entry-content` means "the element carrying the `entry-content` class"). The
 selector travels in the OPML as `frss:cssFullContent`, so a rebuilt instance gets it from the file.
 
-Eleven feeds carry a selector. The column is what `verify` printed on 2026-11-19, read from the
-newest article of each feed; Elite Dangerous and Anthropic were the exceptions, read by hand the same
-way, because `verify` could not evaluate their item expressions then (see "XPath selectors"). Since
-2026-11-20 `verify` reads Elite Dangerous' expression and prints `sel main 2348 chars`, and since
-2026-12-15 it reads Anthropic's too instead of printing `unchecked`.
+Fifteen feeds carry a selector. The column is what `verify` printed on 2026-12-17, read from the
+newest article of each feed.
 
 | Feed | Selector | Text taken from one article (characters) |
 |---|---|---|
-| Guild Wars 2 | `#content` | 2794 |
-| Discord blog | `article` | 2106 |
-| Docker blog | `.entry-content` | 20013 |
-| Kubernetes blog | `main` | 9336 |
-| WSL2 | `.entry-content` | 5693 |
-| Logseq blog | `article` | 9519 |
-| Rise of Gunpla — new kits | `.entry-content` | 461 |
-| selfh.st | `article` | 10899 |
-| Final Fantasy XIV | `article` | 1435 |
-| Elite Dangerous | `main` | 2348 |
-| Anthropic / Claude | `article` | 1952 |
+| Guild Wars 2 | `#content` | 8002 |
+| Discord blog | `article` | 1289 |
+| Docker blog | `.entry-content` | 19351 |
+| Kubernetes blog | `main` | 33662 |
+| WSL2 | `.entry-content` | 5886 |
+| Logseq blog | `article` | 9655 |
+| Rise of Gunpla — new kits | `.woocommerce-product-gallery, .elementor-widget-woocommerce-product-title, .elementor-widget-woocommerce-product-price, .elementor-widget-woocommerce-product-stock` | 4 (plus the photos, title and price) |
+| selfh.st | `article` | 14774 |
+| Final Fantasy XIV | `article` | 1442 |
+| Elite Dangerous | `main` | 2277 |
+| Anthropic / Claude | `article` | 21272 |
+| Remedy Games | `.w-richtext` | 475 |
+| NVIDIA drivers | `.general-container-text` | 266 |
+| Streamer.bot | `main` | 24281 |
+| DeepSeek | `article` | 2063 |
 
 What it costs: one extra request per new article, made by the pod, so the source sees the cluster's
 address rather than yours. What it breaks on: a redesign makes the selector match nothing, and the
@@ -272,25 +386,16 @@ extraction is empty, naming the page it read.
 combinators, attribute tests and pseudo-classes — through `soupsieve`. A selector `soupsieve`
 cannot parse reports `unsupported` and fails the run.
 
-On 2026-11-19 every one of the eleven reads a body: the smallest is Rise of Gunpla at 461
-characters (the newest kit is a short description), the largest Docker blog at 20013.
+Rise of Gunpla is the one feed whose selector is a comma list. FreshRSS concatenates every matched
+node, so one article carries the product gallery images, the title, the stock line and the price;
+its feed item alone held only the generic site paragraph.
 
-Seven feeds carry a picture in the item already, so the list shows a thumbnail without a selector:
-Discord, Docker, Kubernetes, WSL2, Logseq, selfh.st and Guild Wars 2. Every one of those seven also
-carries a selector. The four that carry a selector without a picture in the item are Rise of Gunpla,
-Final Fantasy XIV, Elite Dangerous and Anthropic — there the selector is what brings the pictures,
-since the feed itself carries none.
+The feeds without a selector either carry the whole item in the feed already or have no server-side
+article body. Steam's store announcements are already the whole text, and Star Citizen's article is
+built by JavaScript, so the HTML the fetcher receives is empty. Mistral is served as `text/plain`, so
+the URL needs the force-feed marker; the publisher's summary is the whole article.
 
-Three get nothing, and the reason is the source rather than a missing setting:
-
-| Feed | Why not |
-|---|---|
-| Steam | the items are store announcements, already the whole text, and 2 images across 20 items |
-| Star Citizen comm-link | the article is built by JavaScript, so the HTML the fetcher receives is empty |
-| Mistral | served as `text/plain`, so the URL needs the force-feed marker; the publisher's summary is the whole article |
-
-On the instance the eleven feeds carry these selectors, and its copy of them came from the
-LinuxServer data root rather than from the file. `apply` used to be what wrote them — it put the
+On the instance the fifteen feeds carry these selectors. `apply` used to write them — it put the
 file's `frss:cssFullContent` into the feed's *Retrieve full content* field — but it cannot since the
 app moved behind OIDC: that form sits behind a login the instance no longer serves, and an OPML
 import skips a feed it already holds. A selector edited in the file reaches the instance through a
@@ -331,6 +436,11 @@ kubectl -n news exec deploy/news-freshrss -- su www-data -s /bin/sh -c \
   also adds a second row for a feed whose address differs only by `#force_feed`, since the import
   matches on the address it is given; `check` reports the spare row as an extra and `apply --prune`
   removes it.
+- After the import, refresh the feeds with
+  `php /var/www/FreshRSS/cli/actualize-user.php --user vyrtualsynthese` as `www-data` if you do not
+  want to wait for the cron, then run `check` and `state`. On 2026-12-17 the 88 feeds were imported
+  and the refresh stored 3692 historical articles across them; the first poll of a new subscription
+  carries that backlog.
 
 Three specimens from that day. Mistral is served as `text/plain`, so its address carries
 `#force_feed` and a row without it answers "A feed could not be found". Elite Dangerous moved its
@@ -348,8 +458,8 @@ with KBDfans leaving the feed set.
 
 The 500 carried no message because FreshRSS logs API errors to
 `/config/data/users/_/log_api.txt`, and that directory was missing from the data root on 2026-11-19,
-although the image carries one. The logger's
-write fails, throws, and PHP dies mid-request before the API can answer anything but an empty 500.
+although the image carries one. The logger's write fails, throws, and PHP dies mid-request before the
+API can answer anything but an empty 500.
 
 Restore it (the data root is `DATA_PATH`, `/config/data`) and the API answers `400 Bad Request`
 instead, with the reason in that file:
@@ -402,4 +512,5 @@ small job of its own — is Vikunja #463, and it stays a decision rather than pe
 
 ## Categories
 
-`Jeux`, `Dev`, `IA`, `Boutiques`, `Veille`. Nothing else; `Uncategorized` stays empty.
+`Jeux`, `Dev`, `IA`, `Boutiques`, `Veille`, `Homelab`. Nothing else; `Uncategorized` stays empty
+except for the release feed FreshRSS subscribes itself to.
