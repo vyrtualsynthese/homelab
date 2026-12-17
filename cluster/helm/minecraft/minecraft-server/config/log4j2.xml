@@ -14,14 +14,14 @@
         <Console name="SysOut" target="SYSTEM_OUT">
             <Filters>
                 <ThresholdFilter level="WARN" onMatch="ACCEPT" onMismatch="NEUTRAL" />
-                <RegexFilter regex="(?is).*(joined the game|left the game|logged in with entity id|lost connection|issued server command:|\b(?:ban|banned|unban|unbanned|kick|kicked|mute|muted|unmute|unmuted|warn|warned|pardon|pardoned|whitelist|whitelisted|blacklist|blacklisted)\b|banni|bannir|expuls|muté|muter|averti|avertir|puni|punir|sanction).*" onMatch="ACCEPT" onMismatch="DENY" />
+                <RegexFilter regex="(?is).*(joined the game|left the game|logged in with entity id|lost connection|issued server command:|(?&lt;![A-Za-zÀ-ÿ])(?:ban|banned|unban|unbanned|kick|kicked|mute|muted|unmute|unmuted|warn|warned|pardon|pardoned|whitelist|whitelisted|blacklist|blacklisted|banni(?:r|e|s|es)?|bannissement(?:s)?|expuls(?:é|ée|és|ées|er|ion|ions)?|muté(?:e|s|es)?|muter|averti(?:r|e|s|es|ssement|ssements)?|puni(?:r|e|s|es|tion|tions)?|sanction(?:ner|né|née|nés|nées|s)?)(?![A-Za-zÀ-ÿ])).*" onMatch="ACCEPT" onMismatch="DENY" />
             </Filters>
             <PatternLayout pattern="[%d{HH:mm:ss}] [%t/%level]: %msg%n" />
         </Console>
         <Queue name="TerminalConsole">
             <Filters>
                 <ThresholdFilter level="WARN" onMatch="ACCEPT" onMismatch="NEUTRAL" />
-                <RegexFilter regex="(?is).*(joined the game|left the game|logged in with entity id|lost connection|issued server command:|\b(?:ban|banned|unban|unbanned|kick|kicked|mute|muted|unmute|unmuted|warn|warned|pardon|pardoned|whitelist|whitelisted|blacklist|blacklisted)\b|banni|bannir|expuls|muté|muter|averti|avertir|puni|punir|sanction).*" onMatch="ACCEPT" onMismatch="DENY" />
+                <RegexFilter regex="(?is).*(joined the game|left the game|logged in with entity id|lost connection|issued server command:|(?&lt;![A-Za-zÀ-ÿ])(?:ban|banned|unban|unbanned|kick|kicked|mute|muted|unmute|unmuted|warn|warned|pardon|pardoned|whitelist|whitelisted|blacklist|blacklisted|banni(?:r|e|s|es)?|bannissement(?:s)?|expuls(?:é|ée|és|ées|er|ion|ions)?|muté(?:e|s|es)?|muter|averti(?:r|e|s|es|ssement|ssements)?|puni(?:r|e|s|es|tion|tions)?|sanction(?:ner|né|née|nés|nées|s)?)(?![A-Za-zÀ-ÿ])).*" onMatch="ACCEPT" onMismatch="DENY" />
             </Filters>
             <PatternLayout pattern="[%d{HH:mm:ss} %level]: %msg%n" />
         </Queue>

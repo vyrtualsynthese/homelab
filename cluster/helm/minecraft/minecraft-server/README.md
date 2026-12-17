@@ -744,11 +744,22 @@ Loki `{namespace="minecraft"}` therefore held INFO chatter, including
 `[RCON Listener #1/INFO]` lines and `Server thread/INFO` startup and chat lines,
 and `/data/log4j2.xml` had no `ThresholdFilter`. The `config-copy` walk now
 follows kubelet's symlinked directory and file entries with `find -L` and
-prunes hidden `..*` entries. **Pending:** after the next pod start, confirm the
-image logs `log4j2.xml already exists and is up to
-date, skipping generation`, `/data/log4j2.xml` matches the rendered ConfigMap
-key, and Loki `{namespace="minecraft"}` shows joined/left/command/moderation
-lines without the INFO chatter. Card `/tasks/1699` carries the verification.
+prunes hidden `..*` entries; kubelet also symlinks the top-level directories
+(`config`, `plugins`, `datapacks`) through `..data`, so the directory walks use
+`-L` too. **Measured 2026-12-17 03:10 CET on pod
+`minecraft-server-5f688fcc68-tgbt2`:** the image logged `log4j2.xml already
+exists and is up to date, skipping generation`, `/data/log4j2.xml` matched the
+rendered ConfigMap key (SHA-256
+`153de3ecc75431fd8f3a6cc7e13859eaca773653c1b0d32f77a2130b1d33ba6a`) with 2
+`ThresholdFilter` entries, and container stdout held only WARN lines except one
+INFO line from LibertyBans
+(`Database: jdbc:hsqldb:file:.../punishments-database`) because the unanchored
+French `puni` stem matched inside `punishments`. The allowlist now bounds every
+token with non-letter lookarounds and names the French forms, so that startup
+line is filtered. **Pending:** after the pod rolls with the bounded filter,
+confirm Loki `{namespace="minecraft"}` has no INFO startup lines and record a
+join/leave, command and moderation line from the beta probes. Card
+`/tasks/1699` carries the verification.
 
 ## Bootstrap commands (generated, agent-run over RCON or player-run in game)
 
