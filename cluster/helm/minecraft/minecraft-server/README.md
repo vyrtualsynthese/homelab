@@ -72,8 +72,9 @@ Nothing here is exposed over HTTP.
 
 ## Plugin stack, verified for Paper 26.2
 
-Every plugin is pinned to an exact release URL in `env.PLUGINS` (no `latest`,
-no floating tag) and was checked against Paper 26.2 on 2026-12-16:
+Every plugin is pinned to an exact release URL and the SHA-256 of its jar in
+the `plugins` list in `values.yaml` (no `latest`, no floating tag) and was
+checked against Paper 26.2 on 2026-12-16:
 
 | Plugin | Release | Role | Source (pinned URL) | SHA-256 |
 |---|---|---|---|---|
@@ -98,6 +99,25 @@ no floating tag) and was checked against Paper 26.2 on 2026-12-16:
 | TownyChat | 0.122 | town/nation chat (`/vchat`, `/nchat`) with remapped commands | [GitHub](https://github.com/TownyAdvanced/TownyChat/releases/download/0.122/TownyChat-0.122.jar) | `725669475433d685febb12a5b5c7aa753c79d4f356f6e6d70105d26226836b8e` |
 | LibertyBans | 1.1.4 | ban, mute, warn, kick, history and undo with French messages | [Modrinth](https://cdn.modrinth.com/data/PgXAUxLZ/versions/7WLjonzv/LibertyBans_Release-1.1.4.jar) | `57303df011ff49747856af4ed818546f19b5dd84b8c627a6666431d0df962634` |
 | GrimAC | 2.3.75-a5e8a5d | simulation anticheat for reach, freecam, movement and combat | [Modrinth](https://cdn.modrinth.com/data/LJNGWSvH/versions/8UNOqvp2/grimac-bukkit-2.3.75-a5e8a5d.jar) | `2b9353dc305b323c72be82288e35f3aed783578f17c560cab42a3a58efa4398e` |
+
+**Checksum enforcement at boot (card #1704).** The SHA-256 column is not
+documentation only. The same URL and hash pair live in the `plugins` list in
+`values.yaml`, rendered into the `<fullname>-plugins` ConfigMap as one
+`<sha256> <url>` line per jar, and read by the `plugin-bootstrap` init
+container (`files/plugin-bootstrap.sh`, same pinned `busybox:1.38.0`) at
+`/plugin-manifest/manifest`. On every pod start it checks each jar already in
+`/data/plugins` offline and downloads only a jar that is missing or whose hash
+does not match; a downloaded file whose SHA-256 differs from the pinned value
+fails the init container and refuses to start the server. Any top-level `.jar`
+in `/data/plugins` that is not in the manifest is removed, while plugin data
+directories are never touched. The server container no longer receives
+`PLUGINS`, so the itzg image cannot download jars around the check. A CI-only
+download test was rejected: nothing runs on pull request except CodeQL, so a
+tampered artifact would only be caught if someone ran the suite locally; the
+cost of boot-time verification is one network download on a cold claim or after
+a plugin version bump, and none on an ordinary restart. Changing a URL or hash
+changes the pod's `checksum/plugins` annotation and rolls the Deployment.
+All 21 jars in the table are enforced at boot this way; none is CI-only.
 
 **Party and text chat (merged from the playful-wolf session).** Donut Teams 2.0.2
 is stripped to the party basics: `levels.enabled`, `bank.enabled`,
@@ -267,7 +287,7 @@ are in [`docs/runbooks/minecraft-moderation.md`](../../../../docs/runbooks/minec
 
 Prism 4.5 records block and container changes (`block-break`, `block-place`, `item-insert` and
 `item-remove` are enabled in the managed config) across every world. It declares `depend: NBTAPI`
-in its own `plugin.yml`; the chart pins NBT API 2.16.2 in `env.PLUGINS`, because without that
+in its own `plugin.yml`; the chart pins NBT API 2.16.2 in the `plugins` manifest, because without that
 dependency Prism never enables.
 
 The managed files are `config/plugins/prism/prism.conf` and `storage.conf`. Storage is SQLite,
@@ -601,6 +621,15 @@ and unmanaged files in `/data` survive a restart. It drops all capabilities
 except `CHOWN`, `FOWNER` and `DAC_OVERRIDE`, with `allowPrivilegeEscalation:
 false`, `readOnlyRootFilesystem: true` and the runtime seccomp profile. The
 server container still mounts only the world claim at `/data`.
+
+The `plugin-bootstrap` init container runs after `config-copy` with the same
+pinned busybox image, security context and resources. It mounts the
+`<fullname>-plugins` ConfigMap read-only at `/plugin-manifest` and the world
+claim at `/data`, checks the pinned jar hashes and installs the verified jars
+in `/data/plugins`; a mismatch or download failure exits non-zero so the server
+container never starts (see [Plugin stack](#plugin-stack-verified-for-paper-262)).
+Its `checksum/plugins` pod annotation rolls the Deployment when a URL or hash
+changes.
 
 The files under `config/` carry the managed Multiverse-Core primary-world
 config, the managed plugin configs (Towny, Multiverse links/groups, MailboxGUI,

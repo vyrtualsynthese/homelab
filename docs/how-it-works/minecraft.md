@@ -430,8 +430,13 @@ is still pending with card #422.
 
 ## What the chart delivers, and what the operator runs once
 
-The chart renders twenty plugin jars pinned to exact releases for Paper 26.2 (no `latest` URLs),
-and the managed files under `cluster/helm/minecraft/minecraft-server/config/` into a ConfigMap:
+The chart pins the plugin jars to exact releases for Paper 26.2 (no `latest` URLs) with their
+SHA-256 in `cluster/helm/minecraft/minecraft-server/values.yaml`'s `plugins` list. A
+`plugin-bootstrap` init container downloads each jar into `/data/plugins`, verifies it against that
+hash and fails the pod before the server starts on a mismatch; the server container no longer
+receives a `PLUGINS` URL list, so the server image cannot download around the check. The same
+chart renders the managed files under `cluster/helm/minecraft/minecraft-server/config/` into a
+ConfigMap:
 Paper's global and world-defaults configs, Multiverse-Core (the primary-world access and
 first-spawn config), Towny, Multiverse-Inventories, Multiverse-NetherPortals, MailboxGUI,
 SpawnProtection, GravesX (including its French locale), NoCure, Donut Teams, Strings,
@@ -442,8 +447,8 @@ packs. GrimAC, LuckPerms, WorldEdit and WorldGuard have no files under
 command lists. One `config-copy` init
 container copies those files into `/data` on every pod start (idempotently), including both packs
 under `/data/world/datapacks/`, chowns each copied path to `1000:1000` and never replaces world
-data, plugin databases or unmanaged files. A checksum annotation on the pod rolls it when a
-managed file changes.
+data, plugin databases or unmanaged files. Checksum annotations on the pod roll it when a managed
+file, a plugin URL or a plugin hash changes.
 
 The `bootstrap/` files are generated from `automation/map.yml` and `automation/guide.yml`; worlds,
 Towny and LuckPerms lists are applied from an admin session over the RCON port-forward with

@@ -1,9 +1,9 @@
 # minecraft — the Java server.
 #
 # Every outbound connection is HTTPS: the image fetches the Paper server, the
-# pinned plugins in `PLUGINS` and their dependencies from GitHub, LuckPerms and
-# Modrinth, and online-mode verifies accounts against Mojang's session servers.
-# Players connect inbound through Traefik's 25565 entry point.
+# plugin-bootstrap init container fetches the pinned plugin jars from GitHub,
+# LuckPerms and Modrinth, and online-mode verifies accounts against Mojang's
+# session servers. Players connect inbound through Traefik's 25565 entry point.
 # Ingress floor: players reach the server through Traefik's mc entry point on
 # 25565, and Prometheus scrapes the mc-monitor sidecar on 8080 (the pod
 # template's prometheus.io annotation). RCON on 25575 is cluster-only: no LAN

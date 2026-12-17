@@ -46,7 +46,7 @@ the explicit permissions in `bootstrap/luckperms.txt`.
 history and no appeal record. LibertyBans 1.1.4 is the maintained open-source punishment plugin
 (AGPL-3.0-or-later, supports Paper 26.2, released 2026-07-04, French messages bundled as
 `messages_fr.yml`), keeps every punishment in one local HyperSQL database and enforces chat mutes.
-It replaces the vanilla commands and is pinned in `env.PLUGINS`; `config/commands.yml` routes every
+It replaces the vanilla commands and is pinned with its SHA-256 in the chart's `plugins` list; `config/commands.yml` routes every
 moderation alias to it because Paper can otherwise pick either the vanilla or the plugin command
 at random. No separate jail plugin is added: Towny's built-in jail belongs to a town mayor and its
 cells, not to server staff, and the moderation set needs temporary removal (mute, kick, tempban)

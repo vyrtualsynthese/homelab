@@ -15,6 +15,7 @@ spec:
     metadata:
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        checksum/plugins: {{ include (print $.Template.BasePath "/plugin-manifest.yaml") . | sha256sum }}
         {{- with .Values.podAnnotations }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
@@ -49,6 +50,25 @@ spec:
           volumeMounts:
             - name: config-template
               mountPath: /config-template
+              readOnly: true
+            - name: data
+              mountPath: {{ .Values.storage.mountPath }}
+        - name: plugin-bootstrap
+          securityContext:
+            {{- toYaml .Values.configCopy.securityContext | nindent 12 }}
+          image: "{{ .Values.configCopy.image.repository }}:{{ .Values.configCopy.image.tag }}"
+          imagePullPolicy: {{ .Values.configCopy.image.pullPolicy }}
+          command:
+            - /bin/sh
+            - -ec
+          args:
+            - |
+              {{- .Files.Get "files/plugin-bootstrap.sh" | nindent 14 }}
+          resources:
+            {{- toYaml .Values.configCopy.resources | nindent 12 }}
+          volumeMounts:
+            - name: plugin-manifest
+              mountPath: /plugin-manifest
               readOnly: true
             - name: data
               mountPath: {{ .Values.storage.mountPath }}
@@ -140,6 +160,9 @@ spec:
         - name: data
           persistentVolumeClaim:
             claimName: {{ include "app.dataClaimName" . }}
+        - name: plugin-manifest
+          configMap:
+            name: {{ include "app.fullname" . }}-plugins
         - name: config-template
           configMap:
             name: {{ include "app.fullname" . }}-config

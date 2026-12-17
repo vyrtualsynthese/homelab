@@ -550,8 +550,10 @@ contract's `-config` and the size is world-sized, both on purpose.
 Two changes there were corrections rather than copies. The exporter inherited the server's `12Gi`
 limit and `1000m` request for a sidecar that polls the server list ping; it now has `32Mi`/`64Mi`.
 And the plugin list was passed as `MODS`; on a plugin-only type the image copies either `MODS` or
-`PLUGINS` into `/data/plugins`, so the jars did install, but the chart now says `PLUGINS` and matches
-the image's own Paper documentation. Whether the previous world ever had Multiverse and LuckPerms is
+`PLUGINS` into `/data/plugins`, so the jars did install, and the chart then switched to `PLUGINS`.
+Card #1704 later replaced that with the chart's own `plugins` manifest and checksum-verified
+`plugin-bootstrap` init container, so the image no longer downloads plugin URLs itself. Whether the
+previous world ever had Multiverse and LuckPerms is
 unverifiable: the server has not started since 2026-08-28.
 
 The image has no `USER` instruction: the entrypoint starts as root, rewrites its `minecraft` account,
