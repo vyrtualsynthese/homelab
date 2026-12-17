@@ -149,6 +149,7 @@ env:
   OPS: "vsynthese"
   MAX_WORLD_SIZE: "12500"
   VIEW_DISTANCE: "10"
+  SIMULATION_DISTANCE: "10"
   ANNOUNCE_PLAYER_ACHIEVEMENTS: "FALSE"
   # -- Server list surface. Status stays on so a whitelisted player and the
   # beta probe can read the MOTD; hide-online-players drops the player sample
@@ -163,11 +164,13 @@ env:
   # can still upload signed chat, so absolute report suppression needs a
   # proxy/plugin and is recorded as a limit.
   ENFORCE_SECURE_PROFILE: "FALSE"
-  # -- Leaving the watchdog off lets a long GC pause pass without a restart. The
-  # performance work revisits this with measured tick times.
-  MAX_TICK_TIME: "-1"
-  # -- Meowice's Aikar-derived JVM flags. Unmeasured on this hardware; the
-  # performance task owns the measurement.
+  # -- Paper watchdog (ms): a single tick that never returns is killed instead of
+  # hanging the server for good. Measured on the 10-player load test (#417): the
+  # longest G1 GC pause was 51.6 ms over 278 pauses, so 60 s is three orders of
+  # magnitude above any GC pause and still catches a hung tick loop.
+  MAX_TICK_TIME: "60000"
+  # -- Meowice's Aikar-derived JVM flags, measured on the 10-player load test
+  # (#417): 2,000 MiB heap peak, 3.1 GiB RSS, 20 TPS held for 30 minutes.
   USE_MEOWICE_FLAGS: "true"
   USE_MEOWICE_GRAALVM_FLAGS: "true"
   # -- The server saves its world on SIGTERM; the pod gets ten minutes for it.
@@ -292,6 +295,11 @@ plugins:
   - name: TickScope
     url: https://github.com/gzimbric/TickScope/releases/download/v2.1.1/TickScope-2.1.1.jar
     sha256: df388478d1d2e014416735bedc26c11178da94bfb5972883b21bdfb05ee5ce5f
+  # World pre-generation (card #417): generates every playable world inside its
+  # world border before players join, so exploration does not spike MSPT.
+  - name: Chunky
+    url: https://cdn.modrinth.com/data/fALzjamp/versions/IGu4woND/Chunky-Paper-1.5.120.jar
+    sha256: 9a389d6f33b6eb26c69dee6054e45877acca5a49aa26850c67ebdf43113d1b4a
 
 service:
   # -- No NodePort and no LoadBalancer: the Traefik TCP route is the only way in.
