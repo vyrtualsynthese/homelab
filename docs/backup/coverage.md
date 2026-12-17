@@ -2,7 +2,7 @@
 
 # What is backed up, and where
 
-> **Generated page.** 36 rows over 4 streams, rendered from
+> **Generated page.** 37 rows over 4 streams, rendered from
 > `cluster/helm/backup/values.yaml` by `hack/gen_docs.py`. Do not edit it: the matrix is the
 > values file.
 
@@ -60,6 +60,7 @@ nothing, which is a defect rather than a quiet night: the verifier fails it.
 | `kavita-config` | `media-stack` | streaming | sqlite |
 | `calibre-web-automated-config` | `media-stack` | streaming | sqlite |
 | `calibre-web-automated-ingest` | `media-stack` | streaming | files |
+| `minecraft-server-data` | `minecraft` | streaming | sqlite |
 
 ## `nfs` — 0 6 * * *
 

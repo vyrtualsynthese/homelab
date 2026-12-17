@@ -2921,6 +2921,29 @@ class MinecraftDocsTests(unittest.TestCase):
         self.assertIn("no velocity", lower)
         self.assertIn("minecraft-exposure.md", readme)
 
+    def test_backup_matrix_has_minecraft_row(self):
+        backup = yaml.safe_load(
+            (ROOT / "cluster/helm/backup/values.yaml").read_text(encoding="utf-8")
+        )
+        rows = backup["nodes"]["streaming"]["claims"]
+        minecraft = [r for r in rows if r["claim"] == "minecraft-server-data"]
+        self.assertEqual(len(minecraft), 1)
+        row = minecraft[0]
+        self.assertEqual(row["namespace"], "minecraft")
+        self.assertEqual(row["kind"], "sqlite")
+        self.assertEqual(
+            row["db"],
+            [
+                "plugins/DonutTeams/teams.db",
+                "plugins/GrimAC/data/history.v1.db",
+                "plugins/MailboxGUI/data/data.db",
+                "plugins/WorldGuard/cache/profiles.sqlite",
+                "plugins/prism/prism.db",
+            ],
+        )
+        backups_doc = (ROOT / "docs/how-it-works/backups.md").read_text(encoding="utf-8")
+        self.assertNotIn("| `minecraft-server-data` | `streaming` |", backups_doc)
+
     def test_exposure_runbook_records_direct_front_door_controls_and_checks(self):
         runbook = ROOT / "docs/runbooks/minecraft-exposure.md"
         self.assertTrue(runbook.is_file(), "exposure runbook is missing")

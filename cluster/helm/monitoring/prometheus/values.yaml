@@ -49,6 +49,9 @@ restoreDrills:
   - stream: edge-rbp1
     drill: edge-state
     at: 1795651200
+  - stream: nodes-streaming
+    drill: minecraft-world
+    at: 1797465600
 
 prometheus:
   fullnameOverride: prometheus

@@ -414,25 +414,26 @@ used.
 ## Backups
 
 The world and the plugins' databases live on the `local-path` claim `minecraft-server-data` (`20Gi`,
-pinned to `streaming`), not on NFS; the claim is `Pending` while `replicaCount: 0` because
-`local-path` waits for the first pod that mounts it. **The backup matrix does not carry the
-`minecraft-server-data` row yet.** A row is added under `nodes.streaming` in
-`cluster/helm/backup/values.yaml` only after the first boot, once the claim binds and the measured
-size and actual plugin SQLite paths exist (Task 7 Step 5). Adding it earlier would make
-`prepare.py` fail with `no directory matching *_minecraft_minecraft-server-data` and break the
-nightly `nodes-streaming` job, since no claim directory exists under `/mnt/ssd0` yet. Until that
-row lands and a nightly job succeeds, the server's data is not backed up; the general backup shape
-is in [Backups](backups.md).
+pinned to `streaming`), not on NFS. The claim is in the backup matrix as the
+`minecraft-server-data` row under `nodes.streaming` in `cluster/helm/backup/values.yaml` (added
+2026-12-17, card #422): it measured 460.1 MB on disk and stages all five live plugin SQLite
+databases through SQLite's backup API — `plugins/DonutTeams/teams.db`,
+`plugins/GrimAC/data/history.v1.db`, `plugins/MailboxGUI/data/data.db`,
+`plugins/WorldGuard/cache/profiles.sqlite` and `plugins/prism/prism.db` — while the rest of the
+claim is file-copied. The two H2 plugin databases (LuckPerms and GravesX) are not SQLite and travel
+in the claim copy. The general backup shape is in [Backups](backups.md).
 
-Snapshot consistency is already wired into the backup chart's `nodes-streaming` job (card #1700):
-around staging and restic it sends `save-off`, `save-all flush` and then always `save-on` over RCON in
-a `finally` block, so the server pod never runs the backup and the world files are not copied while
+Snapshot consistency is wired into the backup chart's `nodes-streaming` job (card #1700): around
+staging and restic it sends `save-off`, `save-all flush` and then always `save-on` over RCON in a
+`finally` block, so the server pod never runs the backup and the world files are not copied while
 half-written. The job reads the password from Secret `backup-minecraft-rcon` in the `backup`
-namespace (same value as `minecraft/minecraft-rcon`; create it before the first snapshot) and reaches
-the RCON Service directly on port `25575`, never through the router. If a job is killed mid-snapshot
-and saving is left off, recover from an admin session with the RCON port-forward running and
-`python3 hack/minecraft_ops.py rcon "save-on"`, then confirm the reply says saving is enabled. The beta evidence that flush and re-enable work on the running server
-is still pending with card #422.
+namespace (same value as `minecraft/minecraft-rcon`) and reaches the RCON Service directly on port
+`25575`, never through the router. If a job is killed mid-snapshot and saving is left off, recover
+from an admin session with the RCON port-forward running and `python3 hack/minecraft_ops.py rcon
+"save-on"`, then confirm the reply says saving is enabled. On the running beta server the RCON
+guard held saves off around the first snapshot with this row and `save-on` replied
+`Saving is already turned on` afterwards; the restore drill is recorded in the drill log of
+[`restore.md`](../runbooks/restore.md).
 
 ## What the chart delivers, and what the operator runs once
 
@@ -514,8 +515,8 @@ route for it. From an admin session, `kubectl -n minecraft port-forward svc/mine
 - LibertyBans 1.1.4 and the moderator role have not run on the beta yet: whether its mute blocks
   every Strings and TownyChat chat path, and whether the non-admin moderator can run the command
   set, are the beta probes in [the moderation runbook](../runbooks/minecraft-moderation.md). The
-  punishment database lives on `minecraft-server-data`, whose backup row is still pending first
-  boot.
+  punishment database lives on `minecraft-server-data`, which is in the `nodes-streaming` backup
+  matrix (card #422).
 - GrimAC runs its generated defaults and the Paper anti-xray / packet-limiter configs were loaded
   offline by Paper 26.3 build 277, but no cheat client, X-ray client or ping-flood probe has
   exercised them on the beta yet; those probes are in the chart README's beta checklist. Anti-xray
@@ -525,8 +526,7 @@ route for it. From an admin session, `kubectl -n minecraft port-forward svc/mine
 - RCON is cluster-only: its Service is `ClusterIP` on 25575 (the LAN NodePort 30575 was removed by
   card #1701), the namespace NetworkPolicy admits only the backup pod on 25575, and administrators
   reach it through `kubectl port-forward`; Traefik and the Livebox stay clear of 30575/25575.
-- The `minecraft-server-data` backup row is pending first boot as described under [Backups](#backups).
-  The RCON `save-off`/`save-all flush`/`save-on` guard is implemented and covered by offline tests,
-  but the beta evidence that it works against the running server is pending. The router forwards
-  `25565/TCP` as the chosen direct beta front door; only `replicaCount: 0` keeps nothing answering,
-  and the outside ping, join, flood and RCON checks are pending the beta boot.
+- The `minecraft-server-data` backup row is in the `nodes-streaming` matrix as described under
+  [Backups](#backups), and the RCON `save-off`/`save-all flush`/`save-on` guard has run against the
+  live beta server. The router forwards `25565/TCP` as the chosen direct beta front door; the
+  outside account checks remain with card `/tasks/423`.

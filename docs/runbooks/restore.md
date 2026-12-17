@@ -9,8 +9,9 @@ Section 2's put-back was drilled on 2026-11-22; section 4 was rehearsed the same
 > the drill log that says which of these has actually been tried.
 >
 > **Use it when** something was deleted, a claim is gone, a database has to be rebuilt, or the
-> monthly restore drill is due · **Verified** 2026-12-15: sections 1–3 restored and read back, Sonarr
-> stopped and restarted from a snapshot put back onto its live claim (32 s of downtime), the etcd
+> monthly restore drill is due · **Verified** 2026-12-17: sections 1–3 restored and read back, Sonarr
+> stopped and restarted from a snapshot put back onto its live claim (32 s of downtime), the
+> Minecraft world restored from a snapshot into a scratch claim and booted on it, the etcd
 > snapshot restored into a throwaway single-node K3s, all four repositories read from a laptop
 > outside the cluster · **Kind:** how-to
 >
@@ -65,6 +66,8 @@ apiVersion: v1
 kind: Pod
 metadata:
   name: restic-shell
+  labels:
+    app.kubernetes.io/name: backup
 spec:
   restartPolicy: Never
   nodeSelector:
@@ -141,13 +144,22 @@ means.
 
 ## Section 2 — an application's configuration
 
-> **Minecraft world.** The `minecraft-server-data` row is added after the first beta boot (card #422).
-> Its snapshot is taken under the RCON guard described in
-> [Backups](../how-it-works/backups.md#pausing-minecraft-saves-around-the-snapshot): if a restore is
-> exercised, stop the server, put the restored claim in place and confirm `python3
-> hack/minecraft_ops.py rcon "save-on"` (with an admin `kubectl -n minecraft port-forward
-> svc/minecraft-server-rcon 25575:25575` running) reports saving enabled before trusting the world;
-> a backup killed between `save-off` and `save-on` is recovered with the same command.
+> **Minecraft world.** The `minecraft-server-data` row is in the `nodes-streaming` matrix since
+> 2026-12-17 (card #422). Its snapshot is taken under the RCON guard described in
+> [Backups](../how-it-works/backups.md#pausing-minecraft-saves-around-the-snapshot). For a drill,
+> restore both its include paths (`/staging/claims/minecraft/minecraft-server-data` and
+> `/mnt/ssd0/pvc-<pv>_minecraft_minecraft-server-data` for the claim's PV, `pvc-0da74d0e-8f18-4258-9f47-59a9618a52a1`
+> on 2026-12-17), overlay the staged databases onto the restored tree's paths, `chown -R 1000:1000`,
+> and copy the tree into a fresh `local-path` claim pinned to `streaming`. Boot the server image on
+> that scratch claim without the chart's init containers; the claim holds the world, plugins and
+> server files, so it reaches `Done` with all 15 worlds. Never put a restore on the live claim while
+> the server runs: stop the Deployment first and confirm `python3 hack/minecraft_ops.py rcon
+> "save-on"` (with an admin `kubectl -n minecraft port-forward svc/minecraft-server-rcon 25575:25575`
+> running) reports saving enabled before trusting the world; a backup killed between `save-off` and
+> `save-on` is recovered with the same command. The 2026-12-17 drill restored snapshot `cbe6498c`
+> (7 s restic wall time, 460.8 MB on disk by `du -sb` across the claim and staged databases, 435.9 MiB
+> of restored files), copied it to the scratch claim in 5 s, and booted to `Done (21.875s)!` with pod
+> Ready 61 s after creation; the drill log below records the details.
 
 Two kinds of claim, and the difference decides which path to restore; a `sqlite` one is
 written in two places:
@@ -401,7 +413,9 @@ kubectl -n backup delete pod restic-shell
 ```
 
 The pod's `/out` is an `emptyDir`: it disappears with the pod, which is why everything is copied out
-before the pod is deleted. The bucket is untouched by every command above.
+before the pod is deleted. The bucket is untouched by every command above. The `app.kubernetes.io/name:
+backup` label is what the `backup` namespace's NetworkPolicy admits to port 443 out of the cluster;
+without it the pod retries `connection refused` to the OVH endpoint forever.
 
 ## The drill log
 
@@ -419,6 +433,7 @@ of the table is that the next person can see what has been tried recently, not w
 | 2026-11-26 | Section 4 — the snapshot restored twice, to prove the access re-check ([`restore-etcd.md`](restore-etcd.md) Steps 3 and 6) | ~2 min, 6 s per reset | Snapshot `etcd-snapshot-streaming-1795712405.zip` (8 615 061 B, taken 17:00:05Z) restored into `v1.36.6+k3s1` in a privileged container, host network, `--disable traefik,servicelb`. That restored state was then drifted — a `drill-revoked` namespace with a ServiceAccount, RoleBinding and Secret, `opencode-mcp-view` deleted, a key added to `argocd-initial-admin-secret` — and the same snapshot restored again. The two diffs, 283 RBAC lines and 363 Secret hashes, named all three cases: `opencode-mcp-view` in the restored state only, the three `drill-revoked` objects in the pre-restore read only, the admin Secret's hash rolled back. `k3s-serving` and `k3s-drill.node-password.k3s` also differed, the restoring node re-issuing its own credentials at start | opencode (agent) |
 | 2026-11-26 | Section 5 — an edge Pi's own state (`edge-rbp0`) | ~1 min | Snapshot `da386656` restored to `/tmp/pi-restore` on the host itself: `dockers/etc-pihole/gravity.db` `pragma integrity_check` → `ok`, 205 `domainlist` rows; `dockers/config/wg-easy.db` → `ok`; `dockers/pihole.env` present (286 B); `boot/config.txt` and `boot/cmdline.txt` both there. No cluster consulted | operator |
 | 2026-11-26 | Section 5 — the same on `edge-rbp1` | ~1 min | Snapshot `17748451`: the same four checks, `pragma integrity_check` → `ok` on both databases, 205 `domainlist` rows, `pihole.env` 286 B | operator |
+| 2026-12-17 | Section 2 — the Minecraft world on a scratch claim (`nodes-streaming`) | 7 s restic restore + 5 s copy; 61 s to Ready | Snapshot `cbe6498c` (15:01:04Z; 2.782 GiB stream, taken under the RCON guard): restored both include paths into `/out` (2114 entries, 435.9 MiB); the five staged SQLite databases all answered `pragma integrity_check` → `ok` (Prism 2 279 activities, GrimAC 69 checks / 1 player, MailboxGUI 18 tables, DonutTeams 9 tables, WorldGuard 1 table), claim tree 459 753 222 B plus staged 1 024 000 B, world 53 412 531 B across 15 dimensions and 60 region files. Copied both trees into scratch `minecraft-restore-drill` (`local-path`, `streaming`) with `chown 1000:1000`; the server image started without chart init containers and logged `Done (21.875s)!` at 15:09:25Z (all 15 worlds, LuckPerms, Prism, Towny, GrimAC, MailboxGUI and GravesX H2 loaded), pod Ready at 15:09:55Z. Scratch pod, writer, PVC, PV and `/data` removed afterwards; live `save-on` replied `Saving is already turned on` | opencode (agent) |
 
 **Recorded 2026-11-22.** Sections 1–3 have each been restored and read back, section 2 has now been put
 back onto the live claim and served from it, section 4 has been restored into a throwaway K3s with its
