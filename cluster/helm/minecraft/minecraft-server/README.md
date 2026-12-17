@@ -629,9 +629,12 @@ refuses `.sh` under `templates/`) runs as root only to `mkdir`, `cp` and
 `chown 1000:1000` each copied file and its managed directories. It copies only the files in `/config-template` and never runs a
 recursive copy or `chown -R /data`, so world region files, plugin databases
 and unmanaged files in `/data` survive a restart. kubelet mounts a ConfigMap
-through an atomic `..data` directory and exposes every item as a symlink through
-it, so the script's walk accepts symlinks and prunes hidden `..*` entries; a
-`find -type f` alone copies nothing. A test reproduces that mount layout. It drops all capabilities
+through an atomic `..data` directory and exposes every top-level item path as a
+symlink through it, including directory symlinks for paths like `plugins/` and
+`config/`, so the script uses `find -L`, copies only regular files, and prunes
+hidden `..*` entries; a `find -type f` alone copies nothing and keeping the
+symlinked directories in the copy list fails on `cp`. A test reproduces that
+mount layout. It drops all capabilities
 except `CHOWN`, `FOWNER` and `DAC_OVERRIDE`, with `allowPrivilegeEscalation:
 false`, `readOnlyRootFilesystem: true` and the runtime seccomp profile. The
 server container still mounts only the world claim at `/data`.
@@ -740,8 +743,9 @@ because its condition is `[ ! -e "$LOGFILE" ] || isTrue REGENERATE_LOG4J2`.
 Loki `{namespace="minecraft"}` therefore held INFO chatter, including
 `[RCON Listener #1/INFO]` lines and `Server thread/INFO` startup and chat lines,
 and `/data/log4j2.xml` had no `ThresholdFilter`. The `config-copy` walk now
-follows symlinks and prunes the hidden `..data` entries. **Pending:** after the
-next pod start, confirm the image logs `log4j2.xml already exists and is up to
+follows kubelet's symlinked directory and file entries with `find -L` and
+prunes hidden `..*` entries. **Pending:** after the next pod start, confirm the
+image logs `log4j2.xml already exists and is up to
 date, skipping generation`, `/data/log4j2.xml` matches the rendered ConfigMap
 key, and Loki `{namespace="minecraft"}` shows joined/left/command/moderation
 lines without the INFO chatter. Card `/tasks/1699` carries the verification.

@@ -9,9 +9,10 @@ chmod 0777 "$dst_root"
 # copied into the primary server world below on every pod start (idempotent;
 # Paper loads worldgen/function datapacks globally from the primary save).
 # kubelet mounts a ConfigMap through an atomic ..data directory and makes every
-# item path a symlink through it, so the walk must accept symlinks and prune
-# the hidden ..data target or it copies nothing.
-find "$src_root" -mindepth 1 -name '..*' -prune -o \( -type f -o -type l \) -print | while IFS= read -r src; do
+# top-level item path a symlink through it, including directory symlinks. Follow
+# symlinks with -L, keep only regular files for the copy loop, and prune hidden
+# ..* entries so the ..data target is neither walked twice nor copied.
+find -L "$src_root" -mindepth 1 -name '..*' -prune -o -type f -print | while IFS= read -r src; do
   rel="${src#$src_root/}"
   case "$rel" in
     datapacks/*) continue ;;
@@ -22,7 +23,7 @@ find "$src_root" -mindepth 1 -name '..*' -prune -o \( -type f -o -type l \) -pri
   cp "$src" "$dst"
   chown 1000:1000 "$dst"
 done
-find "$src_root" -mindepth 1 -name '..*' -prune -o -type d -print | while IFS= read -r dir; do
+find -L "$src_root" -mindepth 1 -name '..*' -prune -o -type d -print | while IFS= read -r dir; do
   rel="${dir#$src_root}"
   if [ -n "$rel" ]; then
     case "$rel" in
@@ -42,16 +43,16 @@ chown 1000:1000 "$world_dir"
 chown 1000:1000 "$datapacks_dir"
 # The documented destination is /data/world/datapacks/lobby-strip; guide is
 # copied beside it the same way. Never copy a pack into a per-world folder.
-find "$datapacks_src" -mindepth 1 -maxdepth 1 -type d | while IFS= read -r pack_src; do
+find -L "$datapacks_src" -mindepth 1 -maxdepth 1 -type d | while IFS= read -r pack_src; do
   pack_name="${pack_src##*/}"
   pack_dst="$datapacks_dir/$pack_name"
-  find "$pack_src" -type d | while IFS= read -r src_dir; do
+  find -L "$pack_src" -type d | while IFS= read -r src_dir; do
     rel="${src_dir#$pack_src}"
     target="$pack_dst$rel"
     mkdir -p "$target"
     chown 1000:1000 "$target"
   done
-  find "$pack_src" -type f | while IFS= read -r src; do
+  find -L "$pack_src" -type f | while IFS= read -r src; do
     rel="${src#$pack_src/}"
     dst="$pack_dst/$rel"
     cp "$src" "$dst"
