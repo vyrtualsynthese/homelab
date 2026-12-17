@@ -110,6 +110,16 @@ anglais.
 
 ## Aide
 
-En jeu, `/trigger aide` ouvre ou rouvre le guide français cliquable (connexion, règles, mondes,
-villes, mort, boîte aux lettres, commandes). Pour toute question, demande d'accès ou signalement,
-passez par le Discord Ashulab.
+En jeu, `/trigger aide` ouvre ou rouvre le guide français cliquable. La page **Premiers pas**
+donne les sept étapes des dix premières minutes (se connecter, fonder sa ville, réclamer une
+parcelle, aller dans la ferme, mort, boîte aux lettres, aide) ; les pages **Connexion**,
+**Règles**, **Les mondes**, **Villes et parcelles**, **Mort et tombe**, **Boîte aux lettres** et
+**Commandes utiles** complètent la référence. Les lignes de commande sont cliquables pour remplir
+le chat (`/mvtp farm_s1`, `/mvtp community`, `/town new`, `/plot claim`, `/mb send package`,
+`/mb open`, `/helpop`) : le joueur relit la commande puis appuie sur Entrée.
+
+Les mêmes contenus sont publiés sur le site :
+[Premiers pas en 10 minutes](https://ashuvidz.com/minecraft/premiers-pas/) et
+[Guide complet](https://ashuvidz.com/minecraft/guide/), reliés depuis
+[la page Minecraft](https://ashuvidz.com/minecraft/). Pour toute question, demande d'accès ou
+signalement, passez par le Discord Ashulab.

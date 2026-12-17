@@ -329,6 +329,35 @@ class MinecraftAutomationRenderTests(unittest.TestCase):
                 for old_key in ("clickEvent", "hoverEvent", "contents"):
                     self.assertNotIn(old_key, content, path)
 
+    def test_guide_premiers_pas_and_player_commands(self):
+        files = automation.expected_files()
+        fn_root = "config/datapacks/guide/data/ashulab/function"
+        self.assertIn(f"{fn_root}/page_premiers_pas.mcfunction", files)
+        menu = files[f"{fn_root}/menu.mcfunction"]
+        self.assertLess(menu.index("Premiers pas"), menu.index("Connexion"))
+        pages = "\n".join(
+            content
+            for path, content in files.items()
+            if path.startswith(fn_root + "/page_") and path.endswith(".mcfunction")
+        )
+        for command in (
+            "/trigger aide",
+            "/mvtp farm_s1",
+            "/mvtp community",
+            "/town new",
+            "/plot claim",
+            "/mb send package",
+            "/mb open",
+            "/helpop",
+        ):
+            self.assertIn(command, pages, command)
+        join = files[f"{fn_root}/join.mcfunction"]
+        self.assertIn("Premiers pas", join)
+        self.assertIn("/trigger aide", join)
+        premiers = files[f"{fn_root}/page_premiers_pas.mcfunction"]
+        self.assertIn('"action":"suggest_command"', premiers)
+        self.assertNotIn("clickEvent", premiers)
+
     def test_guide_command_line_suggests_a_command_instead_of_running_it(self):
         guide_doc = {
             "welcome": "Bienvenue !",

@@ -5,8 +5,9 @@
 #   bootstrap/docs-signs.txt - one /setblock per configured sign
 #
 # The first page must be `menu`; its buttons open the other pages. Lines are
-# plain text and must stay French because players read them in game.
-welcome: "Bienvenue sur Ashulab ! Tapez /trigger aide pour ouvrir le guide."
+# plain text (or {"text", "command"} to fill the chat with a command) and must
+# stay French because players read them in game.
+welcome: "Bienvenue sur Ashulab ! Tapez /trigger aide pour ouvrir le guide, puis Premiers pas."
 menu_title: "Aide en jeu"
 menu_intro: "Choisissez une page :"
 return_label: "Retour au menu"
@@ -14,6 +15,26 @@ return_label: "Retour au menu"
 pages:
   - id: menu
     title: "Aide"
+  - id: premiers_pas
+    title: "Premiers pas"
+    lines:
+      - "1. Se connecter : minecraft.ashuvidz.com, port 25565, compte Microsoft officiel."
+      - "   Touche T pour ouvrir le chat, puis /trigger aide pour rouvrir ce guide :"
+      - {"text": "   /trigger aide", "command": "/trigger aide"}
+      - "2. Vous arrivez dans le lobby Communauté : zones protégées, pas de PvP, inventaire conservé."
+      - "3. Fonder votre ville puis réclamer votre parcelle :"
+      - {"text": "   /town new <nom>", "command": "/town new"}
+      - {"text": "   /town add <joueur>", "command": "/town add"}
+      - {"text": "   /plot claim", "command": "/plot claim"}
+      - "4. Aller dans la ferme pour miner et construire (remise à zéro à chaque saison) :"
+      - {"text": "   /mvtp {farm}", "command": "/mvtp {farm}"}
+      - "5. À la mort : au lobby vous gardez tout ; en ferme, une tombe privée garde l'inventaire et la moitié de l'expérience."
+      - "6. Rapporter vos ressources au lobby par la boîte aux lettres :"
+      - {"text": "   /mb send package (dans la ferme)", "command": "/mb send package"}
+      - {"text": "   /mb open (dans un lobby)", "command": "/mb open"}
+      - "7. Demander de l'aide ou signaler un problème :"
+      - {"text": "   /helpop <message>", "command": "/helpop"}
+      - "   ou le Discord Ashulab (voir la page Connexion)."
   - id: connexion
     title: "Connexion"
     lines:
@@ -24,7 +45,10 @@ pages:
       - "Aucun mod client n'est requis ; le client vanilla suffit."
       - "Mods optionnels côté client acceptés (performance, accessibilité)."
       - "Un mod ou modpack imposé demande l'accord écrit de l'opérateur."
-      - "Aide : /trigger aide ou le Discord Ashulab."
+      - "Touche T pour ouvrir le chat ; le chat normal est de proximité."
+      - {"text": "/trigger aide : rouvrir ce guide.", "command": "/trigger aide"}
+      - {"text": "/helpop <message> : appeler un modérateur en jeu.", "command": "/helpop"}
+      - "Aide et demande d'accès : le Discord Ashulab."
   - id: regles
     title: "Règles"
     lines:
@@ -32,6 +56,8 @@ pages:
       - "Ferme : PvP dans la nature ; les parcelles sont protégées."
       - "Construisez uniquement dans les parcelles de votre ville."
       - "Le portail du Nether et de l'End reste dans son propre monde."
+      - "Ni économie, ni impôts, ni guerre ; les réclamations ne peuvent pas être prises par un autre joueur."
+      - "Ne partagez pas votre compte : chaque joueur se connecte avec le sien."
   - id: mondes
     title: "Les mondes"
     lines:
@@ -40,10 +66,20 @@ pages:
       - "VIP : monde lobby réservé aux abonnés et VIP."
       - "Ferme : monde saisonnier pour les ressources, remis à zéro."
       - "Chaque monde a son propre Nether et son propre End."
+      - "Le monde technique world n'est pas jouable."
+      - {"text": "Rejoindre le lobby Communauté : /mvtp community", "command": "/mvtp community"}
+      - {"text": "Aller dans la ferme : /mvtp {farm}", "command": "/mvtp {farm}"}
   - id: claims
     title: "Villes et parcelles"
     lines:
       - "Chaque joueur peut fonder sa propre ville ; rejoindre une ville est volontaire."
+      - {"text": "Fonder votre ville : /town new <nom>", "command": "/town new"}
+      - {"text": "Inviter un habitant dans votre ville : /town add <joueur>", "command": "/town add"}
+      - {"text": "Revenir au point de départ de votre ville : /town spawn", "command": "/town spawn"}
+      - {"text": "Réclamer une parcelle libre dans votre ville : /plot claim", "command": "/plot claim"}
+      - {"text": "Quitter votre ville : /town leave", "command": "/town leave"}
+      - {"text": "Activer ou couper le PvP sur votre parcelle : /plot toggle pvp on|off", "command": "/plot toggle pvp"}
+      - "Une parcelle est une zone protégée de 16×16 blocs ; son propriétaire y construit et gère les accès."
       - "Les parcelles protègent les constructions et les coffres."
       - "Le maire gère les parcelles de la ville, pas celles des habitants."
       - "Quitter une ville remet ses parcelles à la ville ; réfléchissez avant."
@@ -59,25 +95,38 @@ pages:
   - id: ressources
     title: "Boîte aux lettres"
     lines:
-      - "Dans la ferme : /mb send package envoie un colis à vous-même."
-      - "Dans un lobby : /mb open ouvre votre boîte aux lettres."
+      - {"text": "Dans la ferme : /mb send package envoie un colis à vous-même.", "command": "/mb send package"}
+      - {"text": "Dans un lobby : /mb open ouvre votre boîte aux lettres.", "command": "/mb open"}
       - "Le lobby ne peut pas envoyer de colis ; la ferme ne peut pas ouvrir."
       - "Les boîtes aux lettres physiques sont réservées aux mondes lobby."
       - "Les minerais et les structures utiles sont dans la ferme."
   - id: commandes
     title: "Commandes utiles"
     lines:
-      - "/trigger aide : rouvrir ce guide."
-      - "/team : menu d'équipe ; /tc message : parler à votre équipe."
+      - {"text": "/trigger aide : rouvrir ce guide.", "command": "/trigger aide"}
+      - {"text": "/team : ouvrir le menu d'équipe.", "command": "/team"}
+      - {"text": "/tc <message> : parler à votre équipe.", "command": "/tc"}
       - "Le chat normal est de proximité (100 blocs)."
-      - "/c list : voir les canaux ; /c <canal> : changer de canal."
-      - "/vchat <message> : parler à votre ville ; /nchat <message> : parler à votre nation."
-      - "/msg <joueur> <message> : chuchoter ; /r : répondre."
-      - "/town spawn : revenir au point de départ de votre ville."
-      - "/plot claim : réclamer une parcelle libre dans votre ville."
-      - "/plot toggle pvp on|off : activer le PvP sur votre parcelle en ferme."
-      - "/mb send package : envoyer un colis depuis la ferme."
-      - "/mb open : ouvrir votre boîte aux lettres dans un lobby."
+      - {"text": "/c list : voir les canaux.", "command": "/c list"}
+      - {"text": "/c <canal> : changer de canal actif.", "command": "/c"}
+      - {"text": "/vchat <message> : parler à votre ville.", "command": "/vchat"}
+      - {"text": "/nchat <message> : parler à votre nation.", "command": "/nchat"}
+      - {"text": "/msg <joueur> <message> : chuchoter à un joueur.", "command": "/msg"}
+      - {"text": "/r <message> : répondre au dernier chuchotement.", "command": "/r"}
+      - {"text": "/ignore <joueur> : bloquer un joueur.", "command": "/ignore"}
+      - {"text": "/broadcast <message> : annoncer un message à tous.", "command": "/broadcast"}
+      - {"text": "/rules : afficher les règles du serveur.", "command": "/rules"}
+      - {"text": "/helpop <message> : signaler un problème à l'équipe.", "command": "/helpop"}
+      - {"text": "/town new <nom> : fonder votre ville.", "command": "/town new"}
+      - {"text": "/town add <joueur> : inviter un habitant.", "command": "/town add"}
+      - {"text": "/town spawn : revenir au point de départ de votre ville.", "command": "/town spawn"}
+      - {"text": "/town leave : quitter votre ville.", "command": "/town leave"}
+      - {"text": "/plot claim : réclamer une parcelle libre dans votre ville.", "command": "/plot claim"}
+      - {"text": "/plot toggle pvp on|off : activer le PvP sur votre parcelle en ferme.", "command": "/plot toggle pvp"}
+      - {"text": "/mvtp community : rejoindre le lobby Communauté.", "command": "/mvtp community"}
+      - {"text": "/mvtp {farm} : aller dans la ferme.", "command": "/mvtp {farm}"}
+      - {"text": "/mb send package : envoyer un colis depuis la ferme.", "command": "/mb send package"}
+      - {"text": "/mb open : ouvrir votre boîte aux lettres dans un lobby.", "command": "/mb open"}
 
 # Signs are placed by `bootstrap/docs-signs.txt` over RCON. Coordinates are
 # explicit because the safe spot at spawn depends on the generated map: set

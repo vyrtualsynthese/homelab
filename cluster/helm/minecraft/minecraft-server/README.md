@@ -896,7 +896,8 @@ managed HiddenOre ore-removal config, the root `config/log4j2.xml` server log
 configuration (see [Server logging](#server-logging-log4j2)), and the two managed
 datapacks:
 `lobby-strip` (no dungeon feature) and `guide` (French `/trigger aide` chat
-pages). No placeholder config remains. The complete baseline rules are on
+pages, with `Premiers pas` first in the menu and click-to-fill command lines).
+No placeholder config remains. The complete baseline rules are on
 [`docs/how-it-works/minecraft.md`](../../../../docs/how-it-works/minecraft.md).
 
 **Generated map and guide source.** `automation/map.yml` is the single source
@@ -1040,11 +1041,19 @@ jobs. Re-render after editing `automation/map.yml` or `automation/guide.yml`.
   run `render`, then an in-game admin runs each generated `/setblock` block in
   the named overworld. A vanilla `/setblock` runs in the sender's Multiverse
   world, which is why this list is not sent over RCON; the chat guide itself
-  (`/trigger aide` and first-join welcome) is delivered automatically by the
-  `guide` datapack in the ConfigMap. The `connexion` page carries the player
-  version, address (`minecraft.ashuvidz.com`, port `25565`), whitelist request
-  path (Discord Ashulab), client-mod rule and help pointer; the player-facing
-  French onboarding page is `docs/how-it-works/minecraft-onboarding.md`.
+  (`/trigger aide` and first-join welcome naming `Premiers pas`) is delivered
+  automatically by the `guide` datapack in the ConfigMap. The menu opens with
+  the `premiers_pas` page (seven first-ten-minutes steps), then `connexion`,
+  `regles`, `mondes`, `claims`, `mort`, `ressources` and `commandes`; gameplay
+  command lines use `suggest_command` (`/mvtp farm_s1`, `/mvtp community`,
+  `/town new`, `/plot claim`, `/mb send package`, `/mb open`, `/helpop`) so a
+  click fills chat and the player presses Enter, while menu and return buttons
+  run `/trigger aide set <n>`. The `connexion` page carries the player version,
+  address (`minecraft.ashuvidz.com`, port `25565`), whitelist request path
+  (Discord Ashulab), client-mod rule and help pointer; the player-facing French
+  onboarding page is `docs/how-it-works/minecraft-onboarding.md` and the public
+  pages are `https://ashuvidz.com/minecraft/premiers-pas/` and
+  `https://ashuvidz.com/minecraft/guide/`.
 
 Changing `season` in `automation/map.yml` and running `render` regenerates
 every season-dependent file and command list; the `check` test keeps the
@@ -1198,6 +1207,10 @@ runs this sequence from an admin session:
      there; a whitelisted viewer/VIP cannot enter `friends` by command, portal
      or respawn, and cannot read its claims; the friend account can enter
      `friends`;
+   - world travel and guide: a regular role (viewer) runs `/mvtp farm_s1` from
+     `community` and `/mvtp community` from the farm, while `/mvtp world` stays
+     refused; in the 26.3 client a menu button opens a page and a gameplay
+     command line fills the chat without running;
    - lobby: wilderness `towny.wild.*` denied, build only inside a claim, no
      PvP, `keep_inventory` keeps items and XP on death;
    - farm: build/break in wilderness, personal claim, mobs/spawners, owner
