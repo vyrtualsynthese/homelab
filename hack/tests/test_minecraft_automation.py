@@ -453,6 +453,46 @@ class MinecraftAutomationRenderTests(unittest.TestCase):
         self.assertIn("save-all flush", commands)
         self.assertTrue(commands[-1].startswith("execute in minecraft:community run forceload remove "))
 
+    def test_guide_links_must_use_https(self):
+        map_doc = yaml.safe_load((CHART / "automation/map.yml").read_text(encoding="utf-8"))
+        guide_doc = yaml.safe_load((CHART / "automation/guide.yml").read_text(encoding="utf-8"))
+        guide_doc["pages"][1]["lines"].append(
+            {"text": "Lien non sécurisé", "url": "http://example.com/minecraft/"}
+        )
+        with self.assertRaises(ValueError):
+            automation.expected_files(map_doc=map_doc, guide_doc=guide_doc)
+
+    def test_spawn_command_failure_still_releases_the_force_load(self):
+        commands = list(ops.spawn_commands(CHART))
+        failing = ops.strip_slash(commands[3])
+        cleanup_save = ops.strip_slash(commands[-2])
+        cleanup_unload = ops.strip_slash(commands[-1])
+        with FakeRconServer(
+            "secret",
+            {},
+            max_connections=len(commands) + 10,
+            drop_commands={failing: 2},
+        ) as server:
+            env = dict(os.environ)
+            env.update(
+                {
+                    "MINECRAFT_RCON_HOST": "127.0.0.1",
+                    "MINECRAFT_RCON_PORT": str(server.port),
+                    "MINECRAFT_RCON_PASSWORD": "secret",
+                }
+            )
+            result = subprocess.run(
+                [sys.executable, str(HACK / "minecraft_ops.py"), "spawn"],
+                cwd=ROOT,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(cleanup_save, server.commands)
+            self.assertIn(cleanup_unload, server.commands)
+
     def test_bootstrap_plan_creates_groups_before_permissions_and_skips_player_town(self):
         commands = list(ops.bootstrap_commands(CHART))
         self.assertGreater(len(commands), 100)

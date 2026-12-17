@@ -566,6 +566,8 @@ route for it. From an admin session, `kubectl -n minecraft port-forward svc/mine
 - The server-list ping still exposes version, protocol, MOTD and player counts, and blocking the
   client report UI absolutely needs a proxy or plugin; these are recorded limits. The MOTD shows
   the site URL as plain text only because vanilla server-list text has no clickable link.
+- Requiring signed chat profiles refuses a client that cannot present a Mojang-signed profile;
+  the beta matrix confirms a vanilla client and the optional Fabric/Prism pack can still chat.
 - RCON is cluster-only: its Service is `ClusterIP` on 25575 (the LAN NodePort 30575 was removed by
   card #1701), the namespace NetworkPolicy admits only the backup pod on 25575, and administrators
   reach it through `kubectl port-forward`; Traefik and the Livebox stay clear of 30575/25575.
