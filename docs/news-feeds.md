@@ -123,7 +123,7 @@ picks items out of the HTML, with selectors that travel in the OPML (see "XPath 
 | Aitum Stream Suite | native | `https://github.com/Aitum/obs-aitum-stream-suite/releases.atom` |
 | OBS Studio | native | `https://obsproject.com/blog/rss` |
 | Streamer.bot | XPath | `https://streamer.bot/changelogs` |
-| Resident Evil Requiem | native | `https://store.steampowered.com/feeds/news/app/3764200/?cc=US&l=english` |
+| Resident Evil | native | `https://press.capcom.com/news/rss` |
 | Black Mesa | native | `https://store.steampowered.com/feeds/news/app/362890/?cc=US&l=english` |
 | Sandfall Interactive | native | `https://www.sandfall.co/blog-feed.xml` |
 | Clair Obscur: Expedition 33 | native | `https://www.expedition33.com/blog-feed.xml` |
@@ -132,7 +132,9 @@ Star Citizen has no separate CCU-only official feed; the comm-link page is the o
 and the feed carries its transmission and ship-upgrade posts. Poncle publishes no site feed of its
 own; the two games' Steam news feeds carry their announcements. The NVIDIA feed is filtered to the
 GeForce articles whose title names a driver, so it is the driver release news rather than NVIDIA's
-general AI blog.
+general AI blog. Resident Evil reads Capcom's press feed across the whole licence and auto-reads
+every release whose title and body do not mention Resident Evil; the Requiem-only Steam feed is
+gone.
 
 ### Dev
 
@@ -180,8 +182,13 @@ fetch" below.
 
 Qwen's old GitHub Pages blog stopped in September 2025; `https://qwen.ai/research/rss` is the current
 official feed. Z.ai has no blog index feed, so the XPath feed reads its release-notes page and takes
-each model update as an item. OpenAI's feed carries its full history (1474 entries on the first
-refresh); it is included because the operator asked for ChatGPT news.
+each model update as an item.
+
+The Anthropic XPath feed keeps only titles naming a Claude model family (Opus, Sonnet, Haiku, Fable
+or Mythos). OpenAI's feed carries its full history (1474 entries on the first refresh) and is
+filtered to model-release titles; Google AI is filtered to model names and launches and drops
+use-case, feature and round-up posts. The regexes live in each feed's `frss:filtersActionRead`
+lines in the OPML: FreshRSS marks non-matching entries read, so only the kept entries show as unread.
 
 ### Boutiques
 
@@ -307,7 +314,7 @@ selectors because the GReader API does not carry them.
 | Star Citizen comm-link | `//a[contains(@href,'/comm-link/transmission/')]` | `.//div[contains(@class,'title-holder')]` | `@href` |
 | Final Fantasy XIV | `//a[contains(@href,'/lodestone/news/detail/')]` | `.//p[contains(@class,'news__list--title')]` | `@href` |
 | Elite Dangerous | `//*[contains(@class,'__article-info')]//a[starts-with(@href,'/news/') and not(contains(@href,'/news/updates/'))]` | `normalize-space(.)` | `@href` |
-| Anthropic / Claude | `//li[@data-listing-row]//a[contains(@class,'_title-link')]` | `normalize-space(.)` | `@href` |
+| Anthropic / Claude | `//li[@data-listing-row][.//a[contains(@class,'_title-link')][contains(.,'Opus') or contains(.,'Sonnet') or contains(.,'Haiku') or contains(.,'Fable') or contains(.,'Mythos')]]//a[contains(@class,'_title-link')]` | `normalize-space(.)` | `@href` |
 | Remedy Games | `//a[contains(@class,'news-card')]` | `.//p[contains(@class,'news-card_title')]` | `@href` |
 | NVIDIA drivers | `//div[contains(@class,'article-comp-title')]/a[contains(translate(., 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), 'driver')]` | `.` | `@href` |
 | Streamer.bot | `//a[starts-with(@href,'/changelogs/v')]` | `preceding::h2[starts-with(normalize-space(.),'Streamer.bot v')][1]` | `@href` |
@@ -317,7 +324,7 @@ selectors because the GReader API does not carry them.
 | Command Code | `//div[starts-with(@id,'v') and .//span[contains(@class,'leading-relaxed')][contains(.,'GOAT')]]` | `concat(@id, ' — ', normalize-space(.//span[contains(@class,'leading-relaxed')][contains(.,'GOAT')]))` | `concat('https://commandcode.ai/changelog#', @id)` |
 
 Counts observed on 2026-12-17, from the live pages: Star Citizen 9, Final Fantasy XIV 9, Elite
-Dangerous 12, Anthropic 24, Remedy Games 6, NVIDIA drivers 1, Streamer.bot 36, Zsh archive 137,
+Dangerous 12, Anthropic 1, Remedy Games 6, NVIDIA drivers 1, Streamer.bot 36, Zsh archive 137,
 DeepSeek 5, Z.ai / GLM 8, Command Code 2.
 
 Both news pages print the same story several times, so neither can be read with "every link that
@@ -423,9 +430,10 @@ therefore makes no web login attempt and covers subscriptions, labels, verificat
 
 Four things live on the feed row and nowhere else: the XPath expressions of an HTML+XPath feed, the
 CSS selector of the article body, the poll interval (`frss:ttl`), and the `#force_feed` marker a
-wrong `Content-Type` needs. The GReader API sets none of them, and OPML import sets all of them **but
-only for a feed it does not already hold** — `addFeedObject` returns as soon as the address matches.
-So a setting that changes in the file reaches an existing feed by neither route.
+wrong `Content-Type` needs. The auto-read filters (`frss:filtersActionRead`) are the same: the
+import writes them when it creates the feed. The GReader API sets none of them, and OPML import sets
+all of them **but only for a feed it does not already hold** — `addFeedObject` returns as soon as
+the address matches. So a setting that changes in the file reaches an existing feed by neither route.
 
 The way through is to remove the row and let an import create it again:
 

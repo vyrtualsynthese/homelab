@@ -75,6 +75,7 @@ SETTING_FIELDS = {
     "xPathItemThumbnail": "xPathItemThumbnail",
     "xPathItemCategories": "xPathItemCategories",
     "xPathItemUid": "xPathItemUid",
+    "filtersActionRead": "filtersActionRead",
     "ttl": "ttl",
 }
 # The instance subscribes itself to its own release feed. The file can never list it, so holding it

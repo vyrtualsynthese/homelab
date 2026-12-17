@@ -96,6 +96,14 @@ class ParseTests(unittest.TestCase):
         self.assertIn("'GOAT'", dict(cc.settings)["xPathItem"])
         self.assertEqual(llm.url, "https://github.com/BerriAI/litellm/releases.atom")
 
+    def test_topic_filters_travel_in_the_opml_as_auto_read_actions(self):
+        feeds = mod.parse_opml(OPML_PATH.read_text())
+        by_title = {f.title: f for f in feeds}
+        self.assertIn("Opus", dict(by_title["Anthropic / Claude"].settings)["xPathItem"])
+        self.assertIn("Resident Evil", dict(by_title["Resident Evil"].settings)["filtersActionRead"])
+        for title in ("OpenAI / ChatGPT", "Google AI"):
+            self.assertIn("!intitle:/", dict(by_title[title].settings)["filtersActionRead"])
+
     def test_the_scraped_titles_read_the_title_element_not_the_whole_card(self):
         """Star Citizen and FFXIV embedded a type label and script text in their titles."""
         feeds = mod.parse_opml(OPML_PATH.read_text())
@@ -126,7 +134,7 @@ class ParseTests(unittest.TestCase):
         anth = next(f for f in feeds if f.title == "Anthropic / Claude")
         self.assertEqual(dict(anth.settings), {
             "path_entries": "article",
-            "xPathItem": "//li[@data-listing-row]//a[contains(@class,'_title-link')]",
+            "xPathItem": "//li[@data-listing-row][.//a[contains(@class,'_title-link')][contains(.,'Opus') or contains(.,'Sonnet') or contains(.,'Haiku') or contains(.,'Fable') or contains(.,'Mythos')]]//a[contains(@class,'_title-link')]",
             "xPathItemTitle": "normalize-space(.)",
             "xPathItemUri": "@href",
         })
