@@ -146,6 +146,10 @@ def _base_worlds(rows):
     return [row["base"] for row in rows if row["dimension"] == "normal"]
 
 
+def _farm_base(rows):
+    return next(row["base"] for row in rows if row["kind"] == "farm")
+
+
 def _render_worlds(map_doc: dict[str, Any], rows: list[dict[str, Any]]) -> str:
     borders = map_doc.get("borders") or {}
     base = int(borders.get("base_radius", 2000))
@@ -330,7 +334,7 @@ def _render_luckperms(map_doc: dict[str, Any], rows: list[dict[str, Any]]) -> st
             lines.append(
                 f"lp group {role} permission set multiverse.access.{row['id']} {value}"
             )
-    farm_base = next(row["base"] for row in rows if row["kind"] == "farm")
+    farm_base = _farm_base(rows)
     travel_targets = ["community", farm_base]
     lines.extend(
         [
@@ -735,7 +739,7 @@ def _button_component(label: str, page_number: int, hover: str) -> dict[str, Any
     }
 
 
-def _guide_line_component(line: Any, farm_base: str = "farm_s1") -> dict[str, Any]:
+def _guide_line_component(line: Any, farm_base: str) -> dict[str, Any]:
     if isinstance(line, dict):
         text = str(line.get("text", "")).replace("{farm}", farm_base)
         component = _text_component(text, "white")
@@ -754,7 +758,7 @@ def _guide_line_component(line: Any, farm_base: str = "farm_s1") -> dict[str, An
 
 
 def _render_guide_files(
-    guide_doc: dict[str, Any], farm_base: str = "farm_s1"
+    guide_doc: dict[str, Any], farm_base: str
 ) -> dict[str, str]:
     pages = list(guide_doc.get("pages") or [])
     if not pages or pages[0].get("id") != "menu":
@@ -899,8 +903,7 @@ def expected_files(
         "config/plugins/Strings/channels.yml": _render_strings_channels(rows),
     }
     files[HIDDENORE_CONFIG] = _render_hiddenore_config(rows)
-    farm_base = next(row["base"] for row in rows if row["kind"] == "farm")
-    files.update(_render_guide_files(guide_doc, farm_base))
+    files.update(_render_guide_files(guide_doc, _farm_base(rows)))
     return files
 
 

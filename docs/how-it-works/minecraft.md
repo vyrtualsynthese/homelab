@@ -80,8 +80,11 @@ never be a spawn or destination. The managed Multiverse-Core config
 denies `multiverse.access.world` for `viewer`, `vip`, `friend`, `moderator`, `admin` and `default`;
 every playable role instead holds the base node `multiverse.teleport.self.w` plus the finer nodes
 `multiverse.teleport.self.w.community` and `multiverse.teleport.self.w.farm_s1` (the farm node
-follows the season), so `/mvtp farm_s1` and `/mvtp community` work while `/mvtp world` stays
-refused and no teleport node or wildcard is granted for `world`. `bootstrap/worlds.txt` adds
+follows the season). Multiverse's finer-teleport mode requires both the base node and the target's
+finer node, so `/mvtp farm_s1` and `/mvtp community` work while `/mvtp world` stays refused: no
+finer node or wildcard for `world` is granted, and `multiverse.access.world` stays denied. Only
+`community` and the current farm get finer nodes; `friends`/`vip` travel is not widened here.
+`bootstrap/worlds.txt` adds
 defense-in-depth settings on `world` (PvP and hunger off, respawn in `community`, keep-inventory
 on). The operator must never grant access to `world` or teleport players there — admin work inside
 it is console-only. Run `bootstrap/worlds.txt` before adding anyone to the

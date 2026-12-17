@@ -708,9 +708,13 @@ protection, and must never be a player spawn or destination. The managed
 one role group, never left in the default group. For normal travel, every
 playable role holds the base node `multiverse.teleport.self.w` plus the finer
 nodes `multiverse.teleport.self.w.community` and
-`multiverse.teleport.self.w.farm_s1` (the farm node follows the season), so
-`/mvtp farm_s1` and `/mvtp community` work while `/mvtp world` stays refused;
-no teleport node or wildcard is granted for `world`. `bootstrap/worlds.txt`
+`multiverse.teleport.self.w.farm_s1` (the farm node follows the season).
+Multiverse's finer-teleport mode requires both the base node and the target's
+finer node, so `/mvtp farm_s1` and `/mvtp community` work while `/mvtp world`
+stays refused: no finer node or wildcard for `world` is granted, and
+`multiverse.access.world` stays denied. Only `community` and the current farm
+get finer nodes; `friends`/`vip` travel is not widened here and no wildcard is
+used. `bootstrap/worlds.txt`
 re-asserts those config values and adds defense-in-depth to `world` (French
 alias "Monde technique (hors jeu)", PvP off, hunger off, respawn-world
 `community`, `keep_inventory true`), so an accidental entry cannot become a
@@ -920,7 +924,10 @@ Generated outputs are `bootstrap/worlds.txt`, `towny-worlds.txt`,
 `config/datapacks/guide/`. A new season is a
 one-line `season` bump plus `render`: worlds, links, permissions, inventory
 groups, MailboxGUI whitelist, GravesX world filter, Strings world channels and
-the farm spawn town text follow. `check` is part of the test suite.
+the farm spawn town text follow. A season bump moves the finer travel node to
+`farm_s<season>`; the previous season's node stays in LuckPerms because
+bootstrap only sets permissions, and is inert unless its old save is restored.
+`check` is part of the test suite.
 
 The `config-copy` init container copies every directory under `datapacks/`
 (`lobby-strip`, `guide`) into `/data/world/datapacks/<name>` on every pod start
