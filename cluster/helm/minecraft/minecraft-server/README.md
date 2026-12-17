@@ -60,8 +60,9 @@ behind Traefik. There is no proxy or tunnel (no Velocity). See
 
 | Object | Name |
 |---|---|
-| Deployment | `<fullname>` (init `config-copy`, the server, and the `-monitor` sidecar) |
+| Deployment | `<fullname>` (init `config-copy`, `plugin-bootstrap`, the server, and the `-monitor` sidecar) |
 | ConfigMap | `<fullname>-config`, the managed `config/` tree |
+| ConfigMap | `<fullname>-plugins`, the pinned plugin URL + SHA-256 manifest |
 | Service | `<fullname>`, ClusterIP, port `25565` |
 | Service (RCON) | `<fullname>-rcon`, ClusterIP `25575`, cluster-only |
 | ServiceAccount | `<fullname>`, token not mounted |
@@ -70,11 +71,11 @@ behind Traefik. There is no proxy or tunnel (no Velocity). See
 
 Nothing here is exposed over HTTP.
 
-## Plugin stack, verified for Paper 26.2
+## Plugin stack, verified for Paper 26.3
 
 Every plugin is pinned to an exact release URL and the SHA-256 of its jar in
 the `plugins` list in `values.yaml` (no `latest`, no floating tag) and was
-checked against Paper 26.2 on 2026-12-16:
+checked against Paper 26.3 on 2026-12-17:
 
 | Plugin | Release | Role | Source (pinned URL) | SHA-256 |
 |---|---|---|---|---|
@@ -92,7 +93,7 @@ checked against Paper 26.2 on 2026-12-16:
 | NoCure | 1.2.1 | blocks zombie-villager curing in the lobby | [Modrinth](https://cdn.modrinth.com/data/t8uQzGuv/versions/XXQYfh32/NoCure-1.2.1.jar) | `584054efe0a286d32134da8a3dc87a7838d87dc219f6afa23ebb125b8a1802b5` |
 | WorldEdit | 7.4.6 | WorldGuard dependency | [Modrinth](https://cdn.modrinth.com/data/1u6JkXh5/versions/YFnqiUlL/worldedit-bukkit-7.4.6.jar) | `e0ce67d870ad1fef8a40dd9d7926360caf3bb44722438545d6b20b55f82a0c91` |
 | WorldGuard | 7.0.19 | farm-world `blocked-cmds` filter for `/mb register` | [Modrinth](https://cdn.modrinth.com/data/DKY9btbd/versions/TtfwTyi6/worldguard-bukkit-7.0.19.jar) | `396df065f1cf38bab9878a0f53a776d5a085ebbf3c41813938b73f95d4eaca03` |
-| Ore-Control | 2026.08.23 | disables all ores in the nine lobby worlds only | [GitHub](https://github.com/DerFrZocker/Ore-Control/releases/download/v2026.08.23/ore-control-2026.08.23.jar) | `106fe03f37f7d6d3eefe70aa6e79576dd4bc5617b0c291ea0f3c67762c2a8254` |
+| HiddenOre | 1.6.3 | removes vanilla ores in newly generated lobby chunks only; reward/vein pipeline disabled | [Hangar](https://hangarcdn.papermc.io/plugins/VolmitSoftware/hiddenore/versions/1.6.3-26.1.2-26.3/PAPER/HiddenOre%20v1.6.3%20%5BCraftBukkit%5D%2026.1.2-26.3.jar) | `9dfa2002ee395953b529a12acc3713f188c1867f965a6d6d5efebc9e227e1ed6` |
 | Donut Teams | 2.0.2 | party invitations, team chat (`/tc`), friendly-fire toggle | [Modrinth](https://cdn.modrinth.com/data/W75KfqfW/versions/noH5GMA9/DonutTeams-2.0.2.jar) | `14b455f82cd0e73852de3a33fafb00d6a9dc4e6ad751ecf7d73e0ead86da13be` |
 | Strings | 1.8.0 | proximity-default French chat, world channels, whisper, broadcast, ignore | [Modrinth](https://cdn.modrinth.com/data/I0GlpBxu/versions/LnUuAFYe/strings-bukkit-1.8.0.jar) | `253f2895032b3ffdc567944527edb60f8add0e65214662c39b06fe5d727a7c79` |
 | StringsModeration | 1.8.0 | chat cooldown, link filter and banned-word filter | [Modrinth](https://cdn.modrinth.com/data/LYIgkhBF/versions/A2HzSnDp/strings-moderation-1.8.0.jar) | `3f730b012dff7706ef06a596697deba7a231e15a8ab326ca5fa64f180615c499` |
@@ -212,8 +213,8 @@ and adds `minecraft:ping_request` and `minecraft:status_request` per-connection
 overrides (5 / 7 s → `DROP`) so one connection spamming server-list status or
 ping is dropped instead of answered. Paper's limiter is per connection; a flood
 across fresh connections is not governed by these overrides (recorded limit).
-Both files are Paper 26.2 build 135 (`_version: 31`) defaults with only those
-changes and were loaded by a local Paper 26.2 start. `unsupported-settings` was
+Both files are Paper 26.3 build 277 (`_version: 31`) defaults with only those
+changes and were loaded by a local Paper 26.3 start. `unsupported-settings` was
 reviewed and all safe defaults kept: headless pistons, permanent block-break
 exploits, piston duplication and unsafe end-portal teleportation are off,
 username validation and equipment updates stay on, `dont-sanitize` is empty,
@@ -255,7 +256,7 @@ RCON port answers.
 
 ## Moderation, reports and appeals
 
-LibertyBans 1.1.4 (`AGPL-3.0-or-later`, Paper 26.2 support, French messages bundled in the jar)
+LibertyBans 1.1.4 (`AGPL-3.0-or-later`, upstream metadata lists Paper 26.2, enabled on our local Paper 26.3 start, French messages bundled in the jar)
 is the moderation record and command set. Paper's vanilla `/ban` and `/kick` have no mute, timed
 punishment or history, and conflict with the plugin's aliases; `config/commands.yml` maps every
 moderation alias to `libertybans` so the server always takes the plugin command. The managed
@@ -295,6 +296,9 @@ database `prism`, with Prism's default path `.` meaning the plugin folder, so th
 `/data/plugins/prism/prism.db` on the `minecraft-server-data` claim (plus `prism.db-wal` and
 `prism.db-shm` while the server runs). Card #422's backup row must therefore name
 `/data/plugins/prism/prism.db` as a live `sqlite` database, not a `files` copy.
+
+The rehearsal measurements below were taken on a disposable Paper 26.2 (build 135) copy before the
+26.3 upgrade; the beta boot re-checks them on 26.3.
 
 **Retention: 30 days**, matching Loki's 30-day retention (`retention_period: 720h` in
 `cluster/helm/monitoring/loki/values.yaml`) and the appeal window. `prism.conf` runs
@@ -427,13 +431,21 @@ commands without connecting.
 **Lobby stripping (per-world where possible).** All nine lobby worlds
 (`friends`, `community`, `vip` and their `_nether`/`_the_end`) are created with
 Multiverse-Core 5.8.3 `--no-structures` in `bootstrap/worlds.txt`; farm worlds
-keep structures. Ore-Control 2026.08.23 disables every vanilla ore placed
-feature through per-world configs under
-`config/plugins/Ore-Control/data/configs/<lobby-world>/` (only the nine lobby
-directories exist, so `farm_s1*` keeps default ores). Ore-Control 2026.08.23 is
-the latest release; its jar selects `NMSReplacer_v26_1_base` for versions newer
-than 26.1.2 (so Paper 26.2) and logs a newer-than-built warning, to verify on
-the first beta boot. One minimal 26.2 data
+keep structures. HiddenOre 1.6.3 replaces the nineteen vanilla ore blocks (coal,
+copper, iron, gold, diamond, redstone, lapis, emerald and their deepslate forms,
+nether gold, nether quartz, ancient debris) with stone, deepslate or netherrack
+in newly generated chunks of the nine lobby worlds only. The generated
+`config/plugins/HiddenOre/hiddenore.toml` leaves the global policy off
+(`default = false`) and lists each lobby world key as an exception, so
+`farm_s1*` and later farm seasons keep vanilla ores without editing the file;
+its mining reward and vein pipeline is inert (only unbreakable bedrock is
+managed and its single drop rule has chance 0). HiddenOre was adopted on
+2026-12-17 because Ore-Control 2026.08.23 fails to enable on Paper 26.3
+(`NoClassDefFoundError` on the removed `FeatureConfiguration` class; upstream
+issue #59 is open with no fix). Accepted behaviour change: the eleven non-ore
+`minecraft:ore_*` features (andesite, diorite, granite, tuff, dirt, gravel,
+clay, magma, soul sand, infested stone, blackstone) generate again in lobby
+worlds; only the nineteen ore blocks are removed. One minimal 26.3 data
 pack, `config/datapacks/lobby-strip`, is copied to the primary world's
 `/data/world/datapacks/lobby-strip` on every pod start (idempotent) by the
 `config-copy` init container: Paper loads worldgen datapacks globally from that
@@ -441,10 +453,9 @@ save, so it neutralises the `monster_room` dungeon feature everywhere. Accepted
 farm cost: `farm_s1*` loses dungeon spawners and chests; it keeps villages,
 mineshafts, fortresses, bastions, trial chambers, ancient cities and end cities
 as sources. Any lobby world already generated without these settings must be
-reset and rescanned. Ore-Control's per-world configs use the inner path
-`world/minecraft`; that its semantics are identical for the Nether and End
-dimensions is unverified until the beta checks fresh chunks there (see the
-beta checklist).
+reset and rescanned. HiddenOre only touches newly generated chunks: the beta
+checks fresh chunks in a lobby overworld, Nether and End for absent ore blocks
+and in `farm_s1*` for present ones (see the beta checklist).
 
 **Primary world `world` (non-playable datapack host only).** Paper creates
 `/data/world` as its primary save, and Minecraft loads worldgen datapacks (such
@@ -515,8 +526,8 @@ items, not optional checks**: if any of them fails, keep `replicaCount: 0` and
 fix the filter before opening the beta, because the fail-open
 `mailboxgui.player.use` default leaves stock readable in the farm otherwise.
 
-**Villager block.** NoCure 1.2.1 is a Paper 26.2 plugin that blocks curing a
-zombie villager. Its jar has no world filter and its config only holds
+**Villager block.** NoCure 1.2.1 blocks curing a zombie villager (upstream
+metadata lists Paper 26.2; it enabled on our local Paper 26.3 start). Its jar has no world filter and its config only holds
 `notifications`, so curing is blocked in every world including `farm_s1`
 (recorded limitation: farm villagers must come from generated villages or an
 admin). Lobby villages are removed by `--no-structures`; no villager or trading
@@ -524,12 +535,12 @@ hall can be obtained in the lobby worlds.
 
 ### Death, graves and spawn protection
 
-**Lobby worlds keep inventory.** `bootstrap/worlds.txt` sets the vanilla 26.2
+**Lobby worlds keep inventory.** `bootstrap/worlds.txt` sets the vanilla 26.3
 `keep_inventory` gamerule per world through Multiverse-Core 5.8.3
 `/mv gamerule set keep_inventory true <lobby>` for all nine lobby worlds and
 `false` for the three `farm_s1*` worlds. Verified from decompiled
 `GameruleCommand` (`<gamerule> <value> [worlds|*]`, permission
-`multiverse.core.gamerule.set`) and the 26.2 gamerule ID `keep_inventory`.
+`multiverse.core.gamerule.set`) and the 26.3 gamerule ID `keep_inventory`.
 Lobby death costs only the respawn; GravesX also skips grave creation when
 `keep_inventory` is on, and its world filter lists only `farm_s1`,
 `farm_s1_nether` and `farm_s1_the_end`.
@@ -627,7 +638,7 @@ pinned busybox image, security context and resources. It mounts the
 `<fullname>-plugins` ConfigMap read-only at `/plugin-manifest` and the world
 claim at `/data`, checks the pinned jar hashes and installs the verified jars
 in `/data/plugins`; a mismatch or download failure exits non-zero so the server
-container never starts (see [Plugin stack](#plugin-stack-verified-for-paper-262)).
+container never starts (see [Plugin stack](#plugin-stack-verified-for-paper-263)).
 Its `checksum/plugins` pod annotation rolls the Deployment when a URL or hash
 changes.
 
@@ -635,7 +646,7 @@ The files under `config/` carry the managed Multiverse-Core primary-world
 config, the managed plugin configs (Towny, Multiverse links/groups, MailboxGUI,
 SpawnProtection, GravesX, NoCure, Donut Teams, Strings, StringsModeration,
 TownyChat and LibertyBans), the root `config/commands.yml` alias routing, the
-per-world Ore-Control lobby configs, the root `config/log4j2.xml` server log
+managed HiddenOre ore-removal config, the root `config/log4j2.xml` server log
 configuration (see [Server logging](#server-logging-log4j2)), and the two managed
 datapacks:
 `lobby-strip` (no dungeon feature) and `guide` (French `/trigger aide` chat
@@ -657,8 +668,9 @@ Generated outputs are `bootstrap/worlds.txt`, `towny-worlds.txt`,
 `luckperms.txt`, `farm-spawn.txt`, `docs-signs.txt`,
 `config/plugins/Multiverse-Inventories/groups.yml`,
 `Multiverse-NetherPortals/links.yml`, `MailboxGUI/config.yml`,
-`GravesX/config/grave.yml`, `Strings/channels.yml`, the whole lobby
-Ore-Control `configs/` tree, and `config/datapacks/guide/`. A new season is a
+`GravesX/config/grave.yml`, `Strings/channels.yml`,
+`config/plugins/HiddenOre/hiddenore.toml` (the nine lobby exceptions), and
+`config/datapacks/guide/`. A new season is a
 one-line `season` bump plus `render`: worlds, links, permissions, inventory
 groups, MailboxGUI whitelist, GravesX world filter, Strings world channels and
 the farm spawn town text follow. `check` is part of the test suite.
@@ -679,7 +691,7 @@ to it or teleport a player there.
 The chart owns `config/log4j2.xml`, copied by `config-copy` to
 `/data/log4j2.xml` (the itzg image writes and reads the file at the server root,
 not under `/data/config/`). The file is a managed copy of the template the
-`ghcr.io/itzg/minecraft-server` image generates for Paper 26.2 when
+`ghcr.io/itzg/minecraft-server` image generates for Paper 26.3 when
 `ENABLE_ROLLING_LOGS=true`, with the console filters added here. Two image
 variables interact with it:
 
@@ -828,13 +840,14 @@ grant `OPS` as a shortcut for player access.
   flush succeeds, saves are back on and the database files are consistent is
   still pending on the running server (card #422).
 - **Known fact — ConfigMap size (measured 2026-12-17):** the rendered
-  `minecraft-server-config` ConfigMap holds 419 keys and 318,887 bytes of
-  key+value data (max key length 96). That is
-  well under Kubernetes' 1 MiB ConfigMap limit, and
+  `minecraft-server-config` ConfigMap holds 51 keys and 235,289 bytes of
+  key+value data (max key length 83); the `<fullname>-plugins` ConfigMap holds
+  one `manifest` key and 3,264 bytes. Both are well under Kubernetes' 1 MiB
+  ConfigMap limit, and
   `hack/tests/test_minecraft_chart.py` enforces a 700,000-byte ceiling; split
   the tree before it crosses that ceiling.
 - **Paper config dumps freeze the reviewed defaults.** `paper-global.yml` and
-  `paper-world-defaults.yml` are complete Paper 26.2 build 135 files
+  `paper-world-defaults.yml` are complete Paper 26.3 build 277 files
   (`_version: 31`); a Paper image bump must be re-diffed against the new
   generated defaults before merging, or the old defaults silently persist for
   every key not named here.
@@ -845,7 +858,7 @@ grant `OPS` as a shortcut for player access.
   layer.
 - The heap (`MAX_MEMORY: 6G`), the memory reservation and the Meowice JVM flags are
   **unmeasured**. The server has not run since the Longhorn failure.
-- The twenty-one plugin URLs are pinned by hand for Paper 26.2; Renovate does not follow them. GrimAC's generated config is not managed in the ConfigMap (defaults are used); if a later change needs a GrimAC setting, add a managed `plugins/GrimAC/config.yml` and a chart test rather than editing `/data` by hand.
+- The twenty-one plugin URLs are pinned by hand for Paper 26.3; Renovate does not follow them. GrimAC's generated config is not managed in the ConfigMap (defaults are used); if a later change needs a GrimAC setting, add a managed `plugins/GrimAC/config.yml` and a chart test rather than editing `/data` by hand.
 - The managed config files under `config/` are complete, but SpawnProtection
   1.5 hardcodes some English player strings and GravesX has no keep-equipment
   on respawn; both gaps are recorded above and for the Task 7 beta check.
@@ -942,8 +955,10 @@ runs this sequence from an admin session:
      no ores, loot chests, spawners, villages, chest loot or
      villager/zombie-villager curing, while wood/stone/sand remain and hunger
      does not drop — probe fresh chunks in a lobby **Nether and End** for
-     absent ores and structures too, because Ore-Control's inner
-     `world/minecraft` path semantics for those dimensions are unverified;
+     absent ores and structures too, and in `farm_s1*` for present ores, since
+     HiddenOre acts per world key on newly generated chunks; the non-ore
+     `minecraft:ore_*` blobs (andesite, dirt, gravel, tuff, etc.) are expected
+     to generate in lobby worlds;
      links stay within each base; run one `/mv worldborder` line from
      `worlds.txt` and read it back with `/mv worldborder get`, and confirm the
      `B0` monotonic formula;
@@ -967,7 +982,7 @@ runs this sequence from an admin session:
      change its status from pending to proved;
    - exposure: follow
      [`docs/runbooks/minecraft-exposure.md`](../../../../docs/runbooks/minecraft-exposure.md)
-     from outside the LAN — a status ping returns version `26.2`, an unlisted
+     from outside the LAN — a status ping returns version `26.3`, an unlisted
      account is refused, a whitelisted friend/VIP joins and lands in
      `community`, a bounded ping flood stays bounded by Paper's packet-limiter
      without pinning CPU, and no RCON port (`30575` is no longer a NodePort,

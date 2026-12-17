@@ -17,7 +17,7 @@ pages:
   - id: connexion
     title: "Connexion"
     lines:
-      - "Version : Minecraft Java 26.2 (serveur Paper 26.2)."
+      - "Version : Minecraft Java 26.3 (serveur Paper 26.3)."
       - "Adresse : minecraft.ashuvidz.com — port 25565 (port par défaut)."
       - "Accès : whitelist obligatoire ; demande sur le Discord Ashulab."
       - "Compte Microsoft officiel requis (mode en ligne)."

@@ -1,11 +1,11 @@
-# lobby-strip — retrait global des donjons (Paper 26.2)
+# lobby-strip — retrait global des donjons (Paper 26.3)
 
 Datapack serveur minimal, sans mod client ni plugin Java. Il ne contient que
 le retrait de la fonctionnalité de donjon `monster_room` :
 
-- `pack.mcmeta` : format 26.2 (`min_format: [107, 1]`, `max_format: 107`,
-  identique aux packs intégrés du client 26.2 : `data_major: 107`,
-  `data_minor: 1`).
+- `pack.mcmeta` : format 26.3 (`min_format: [121, 0]`, `max_format: 121`,
+  identique aux packs intégrés du client 26.3 : `data_major: 121`,
+  `data_minor: 0`).
 - `data/minecraft/worldgen/configured_feature/monster_room.json` :
   `minecraft:monster_room` remplacé par `minecraft:no_op`.
 - `data/minecraft/worldgen/placed_feature/monster_room.json` et
@@ -28,14 +28,21 @@ le retrait de la fonctionnalité de donjon `monster_room` :
   retire villages, chambres d'épreuve, mineshafts, strongholds, forteresses,
   bastions, cités de l'End et toutes les structures à loot côté lobby
   uniquement ; les mondes `farm_s1*` gardent leurs structures.
-- **Minerais lobby** : le plugin `Ore-Control` 2026.08.23 désactive les
-  40 features `minecraft:ore_*` / `scattered_ore` dans les neuf mondes lobby
-  uniquement via `config/plugins/Ore-Control/data/configs/<monde>/`. Aucun
-  dossier de config pour `farm_s1*` : la ferme garde les minerais par défaut.
-  La sémantique du chemin interne `world/minecraft` pour les dimensions
-  Nether/End n'est pas vérifiée en direct : la bêta doit inspecter des chunks
-  neufs dans un Nether et un End lobby (absence de minerais et de structures à
-  butin) avant de valider la porte.
+- **Minerais lobby** : le plugin `HiddenOre` 1.6.3 remplace les dix-neuf blocs
+  de minerai vanilla (charbon, cuivre, fer, or, diamant, redstone, lapis,
+  émeraude et leurs variantes deepslate, or du Nether, quartz du Nether,
+  débris antiques) par de la pierre, du deepslate ou du netherrack dans les
+  chunks nouvellement générés des neuf mondes lobby uniquement, via
+  `config/plugins/HiddenOre/hiddenore.toml` (politique globale désactivée,
+  exception par clé de monde lobby). La ferme `farm_s1*` et les saisons
+  futures gardent les minerais par défaut. Les onze autres features
+  `minecraft:ore_*` (andésite, diorite, granite, tuf, terre, gravier, argile,
+  magma, sable des âmes, pierre infestée, blackstone) se génèrent de nouveau
+  dans les mondes lobby : limite acceptée du remplacement d'Ore-Control.
+  HiddenOre n'agit que sur les chunks neufs : la bêta doit inspecter des chunks
+  neufs dans un overworld, un Nether et un End lobby (absence de minerais et de
+  structures à butin) et dans `farm_s1*` (minerais présents) avant de valider
+  la porte.
 - **Villageois** : `NoCure` 1.2.1 bloque globalement la guérison des
   villageois zombies (`config/plugins/NoCure/config.yml`). Le lobby n'a plus de
   village via `--no-structures` et la guérison y est bloquée. Limite acceptée :

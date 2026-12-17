@@ -3,7 +3,7 @@
 `automation/map.yml` owns the world set, season, aliases and borders.
 `automation/guide.yml` owns the French chat guide and optional sign locations.
 Running `render` rewrites the generated bootstrap lists, per-world plugin
-configs, lobby Ore-Control tree and `config/datapacks/guide`; `check` fails when
+configs, the HiddenOre ore-removal config and `config/datapacks/guide`; `check` fails when
 any generated file differs from the source. The chart's ConfigMap/init copy
 delivers the generated config tree to `/data`.
 """
@@ -24,7 +24,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 CHART = ROOT / "cluster/helm/minecraft/minecraft-server"
 TEMPLATES = CHART / "automation/templates"
 GUIDE_ROOT = "config/datapacks/guide"
-ORE_ROOT = "config/plugins/Ore-Control/data/configs"
+HIDDENORE_CONFIG = "config/plugins/HiddenOre/hiddenore.toml"
 
 DIMENSIONS = (
     ("", "normal", ""),
@@ -55,31 +55,6 @@ BLOCKED_MAILBOX_COMMANDS = (
     "/boîteauxlettresadmin inscrire,/bala register,/bala inscrire"
 )
 
-# All 40 vanilla 26.2 placed features whose configured feature is an ore.
-ORE_FEATURES = (
-    "ore_ancient_debris_large", "ore_andesite_lower", "ore_andesite_upper", "ore_blackstone",
-    "ore_clay", "ore_coal_lower", "ore_coal_upper", "ore_copper", "ore_copper_large",
-    "ore_debris_small", "ore_diamond", "ore_diamond_buried", "ore_diamond_large",
-    "ore_diamond_medium", "ore_diorite_lower", "ore_diorite_upper", "ore_dirt",
-    "ore_emerald", "ore_gold", "ore_gold_deltas", "ore_gold_extra", "ore_gold_lower",
-    "ore_gold_nether", "ore_granite_lower", "ore_granite_upper", "ore_gravel",
-    "ore_gravel_nether", "ore_infested", "ore_iron_middle", "ore_iron_small",
-    "ore_iron_upper", "ore_lapis", "ore_lapis_buried", "ore_magma", "ore_quartz_deltas",
-    "ore_quartz_nether", "ore_redstone", "ore_redstone_lower", "ore_soul_sand", "ore_tuff",
-)
-
-ORE_DISABLE = {
-    "placement_modifier_configurations": [
-        {
-            "placement_modifier_type": "feature:activation",
-            "activate": {
-                "activate_type": "feature:fixed_boolean",
-                "value": False,
-            },
-        }
-    ]
-}
-
 GENERATED_TOP_LEVEL = (
     "bootstrap/worlds.txt",
     "bootstrap/towny-worlds.txt",
@@ -91,8 +66,9 @@ GENERATED_TOP_LEVEL = (
     "config/plugins/MailboxGUI/config.yml",
     "config/plugins/GravesX/config/grave.yml",
     "config/plugins/Strings/channels.yml",
+    HIDDENORE_CONFIG,
 )
-GENERATED_TREES = (ORE_ROOT, GUIDE_ROOT)
+GENERATED_TREES = (GUIDE_ROOT,)
 
 
 def _load_yaml(path: pathlib.Path) -> dict[str, Any]:
@@ -539,15 +515,16 @@ def _render_grave_config(rows: list[dict[str, Any]]) -> str:
     return text
 
 
-def _render_ore_configs(rows: list[dict[str, Any]]) -> dict[str, str]:
-    files: dict[str, str] = {}
-    disable = json.dumps(ORE_DISABLE, separators=(",", ":")) + "\n"
-    for world in _lobby_worlds(rows):
-        root = f"{ORE_ROOT}/{world}"
-        files[f"{root}/config-info.yml"] = f"world-name: {world}\nconfig-type: WORLD\n"
-        for feature in ORE_FEATURES:
-            files[f"{root}/world/minecraft/{feature}.json"] = disable
-    return files
+def _render_hiddenore_config(rows: list[dict[str, Any]]) -> str:
+    template = (TEMPLATES / "HiddenOre/hiddenore.toml").read_text(encoding="utf-8")
+    blocks = "".join(
+        f'[ore-removal.exceptions."minecraft:{world}"]\ndefault = true\n\n'
+        for world in _lobby_worlds(rows)
+    )
+    text = template.replace("@@LOBBY_EXCEPTIONS@@\n", blocks)
+    if "@@" in text:
+        raise ValueError("unreplaced placeholder in HiddenOre template")
+    return text
 
 
 def _render_strings_channels(rows: list[dict[str, Any]]) -> str:
@@ -747,8 +724,8 @@ def _render_guide_files(guide_doc: dict[str, Any]) -> dict[str, str]:
     pack = {
         "pack": {
             "description": "Ashulab : aide en jeu (/trigger aide) et accueil des joueurs",
-            "min_format": [107, 1],
-            "max_format": 107,
+            "min_format": [121, 0],
+            "max_format": 121,
         }
     }
     files[f"{GUIDE_ROOT}/pack.mcmeta"] = json.dumps(pack, ensure_ascii=False, indent=2) + "\n"
@@ -821,7 +798,7 @@ def _render_guide_files(guide_doc: dict[str, Any]) -> dict[str, str]:
         lines.append("")
         files[f"{fn_root}/page_{page['id']}.mcfunction"] = "\n".join(lines)
 
-    files[f"{GUIDE_ROOT}/README.md"] = f"""# guide — aide en jeu (Paper 26.2)
+    files[f"{GUIDE_ROOT}/README.md"] = f"""# guide — aide en jeu (Paper 26.3)
 
 Datapack serveur généré depuis `automation/guide.yml`. Il ne demande aucun mod
 client et n'ajoute aucun plugin Java.
@@ -845,6 +822,7 @@ def _read_templates_ok() -> None:
     for path in (
         TEMPLATES / "MailboxGUI/config.yml",
         TEMPLATES / "GravesX/grave.yml",
+        TEMPLATES / "HiddenOre/hiddenore.toml",
     ):
         if not path.is_file():
             raise FileNotFoundError(path)
@@ -873,7 +851,7 @@ def expected_files(
         "config/plugins/GravesX/config/grave.yml": _render_grave_config(rows),
         "config/plugins/Strings/channels.yml": _render_strings_channels(rows),
     }
-    files.update(_render_ore_configs(rows))
+    files[HIDDENORE_CONFIG] = _render_hiddenore_config(rows)
     files.update(_render_guide_files(guide_doc))
     return files
 

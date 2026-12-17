@@ -13,7 +13,7 @@
 
 | Réglage | Valeur |
 |---|---|
-| Édition | Minecraft Java 26.2 (serveur Paper 26.2) |
+| Édition | Minecraft Java 26.3 (serveur Paper 26.3) |
 | Adresse | `minecraft.ashuvidz.com` |
 | Port | `25565` (port par défaut) |
 

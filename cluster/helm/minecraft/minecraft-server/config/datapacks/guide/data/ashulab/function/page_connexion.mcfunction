@@ -1,6 +1,6 @@
 scoreboard players set @s aide 0
 tellraw @s [{"text":"Connexion","color":"gold","bold":true}]
-tellraw @s [{"text":"Version : Minecraft Java 26.2 (serveur Paper 26.2).","color":"white"}]
+tellraw @s [{"text":"Version : Minecraft Java 26.3 (serveur Paper 26.3).","color":"white"}]
 tellraw @s [{"text":"Adresse : minecraft.ashuvidz.com — port 25565 (port par défaut).","color":"white"}]
 tellraw @s [{"text":"Accès : whitelist obligatoire ; demande sur le Discord Ashulab.","color":"white"}]
 tellraw @s [{"text":"Compte Microsoft officiel requis (mode en ligne).","color":"white"}]

@@ -1,4 +1,4 @@
-# guide — aide en jeu (Paper 26.2)
+# guide — aide en jeu (Paper 26.3)
 
 Datapack serveur généré depuis `automation/guide.yml`. Il ne demande aucun mod
 client et n'ajoute aucun plugin Java.

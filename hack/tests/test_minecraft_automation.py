@@ -13,6 +13,7 @@ import struct
 import subprocess
 import sys
 import threading
+import tomllib
 import unittest
 
 import yaml
@@ -189,28 +190,26 @@ class MinecraftAutomationRenderTests(unittest.TestCase):
         ):
             self.assertIn(path, files)
             self.assertIn("farm_s2", files[path], path)
-        # Lobby ore stripping still covers the nine lobby worlds only.
-        ore_dirs = {
-            path.split("/")[5]
-            for path in files
-            if path.startswith("config/plugins/Ore-Control/data/configs/")
-        }
+        # HiddenOre still strips ores in the nine lobby worlds only; the new
+        # farm season is covered by the global default = false, never listed.
+        hidden = tomllib.loads(files["config/plugins/HiddenOre/hiddenore.toml"])
         self.assertEqual(
-            ore_dirs,
+            set(hidden["ore-removal"]["exceptions"]),
             {
-                f"{base}{suffix}"
+                f"minecraft:{base}{suffix}"
                 for base in ("friends", "community", "vip")
                 for suffix in ("", "_nether", "_the_end")
             },
         )
+        self.assertNotIn("farm_s2", files["config/plugins/HiddenOre/hiddenore.toml"])
 
     def test_guide_datapack_has_chat_pages_and_trigger(self):
         files = automation.expected_files()
         meta_path = "config/datapacks/guide/pack.mcmeta"
         self.assertIn(meta_path, files)
         pack = json.loads(files[meta_path])["pack"]
-        self.assertEqual(pack["min_format"], [107, 1])
-        self.assertEqual(pack["max_format"], 107)
+        self.assertEqual(pack["min_format"], [121, 0])
+        self.assertEqual(pack["max_format"], 121)
 
         load_tag = json.loads(files["config/datapacks/guide/data/minecraft/tags/function/load.json"])
         tick_tag = json.loads(files["config/datapacks/guide/data/minecraft/tags/function/tick.json"])

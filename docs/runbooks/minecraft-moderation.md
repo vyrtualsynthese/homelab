@@ -44,7 +44,7 @@ the explicit permissions in `bootstrap/luckperms.txt`.
 
 **Why LibertyBans 1.1.4.** Paper's vanilla `/ban` and `/kick` have no mute, no timed punishment, no
 history and no appeal record. LibertyBans 1.1.4 is the maintained open-source punishment plugin
-(AGPL-3.0-or-later, supports Paper 26.2, released 2026-07-04, French messages bundled as
+(AGPL-3.0-or-later, upstream metadata lists Paper 26.2 and it enabled on our local Paper 26.3 start, released 2026-07-04, French messages bundled as
 `messages_fr.yml`), keeps every punishment in one local HyperSQL database and enforces chat mutes.
 It replaces the vanilla commands and is pinned with its SHA-256 in the chart's `plugins` list; `config/commands.yml` routes every
 moderation alias to it because Paper can otherwise pick either the vanilla or the plugin command
@@ -95,7 +95,7 @@ not optional: a rollback changes real blocks and preview is the check before it.
   03:00, matching Loki's `retention_period: 720h`
   (`cluster/helm/monitoring/loki/values.yaml`) and the appeal window. Its SQLite database lives at
   `/data/plugins/prism/prism.db` on the `minecraft-server-data` claim. Confirm that path and the
-  purge schedule on the first live beta boot; a rehearsal on a disposable Paper 26.2 copy rolled
+  purge schedule on the first live beta boot; a rehearsal on a disposable Paper 26.2 copy (before the 26.3 upgrade) rolled
   back a ten-minute window of two-account block changes and is recorded on card #419 and in the
   chart README.
 

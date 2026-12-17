@@ -1,0 +1,42 @@
+# HiddenOre 1.6.3, managed by this chart. Only its ore-removal populator is used:
+# the mining reward/vein pipeline stays inert. The loader still requires one
+# managed block and one drop rule, so it names bedrock (unbreakable in survival)
+# and a zero-chance command rule that never rolls.
+language = "en_US"
+metrics = false
+update_notifications = false
+auto_pickup_drops = false
+suppress_block_drop_on_custom_drop = true
+
+[ore-removal]
+# Replace every supported vanilla ore (coal, copper, iron, gold, diamond,
+# redstone, lapis, emerald, their deepslate forms, nether gold/quartz and
+# ancient debris) with stone, deepslate or netherrack in newly generated chunks.
+enabled = true
+
+[ore-removal.global]
+# Farm seasons and any future world keep vanilla ores by default.
+default = false
+
+# The lobby worlds strip ores; generated from automation/map.yml. Keys are the
+# worlds' fully qualified keys.
+@@LOBBY_EXCEPTIONS@@
+
+[blocks.bedrock]
+drop = "bedrock"
+
+[veins]
+generation = "seeded"
+allow_placed_blocks = false
+max_targets_per_chunk = 1024
+
+[blast_mining]
+enabled = false
+
+[[drops]]
+type = "command"
+commands = ["say HiddenOre reward pipeline disabled"]
+chance = 0.0
+min_y = -64
+max_y = 320
+execute_as = "console"

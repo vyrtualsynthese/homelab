@@ -156,7 +156,7 @@ Run these from a machine or phone on mobile data, not from the house LAN.
    PY
    ```
 
-   Expect a reply whose version name contains `26.2` (record the exact string, the player count
+   Expect a reply whose version name contains `26.3` (record the exact string, the player count
    and the maximum). A refused connection means Traefik or the chart has no endpoint: check
    `kubectl -n minecraft get deploy,svc` and the `mc` entry point before going further.
 
@@ -221,7 +221,7 @@ Run these from a machine or phone on mobile data, not from the house LAN.
 
 Post the measured table, the exact commands and the results on card #423, then update the status
 line of this page only after every check above has run. The beta is ready for the gate only when
-the status ping answers `26.2`, the unlisted account is refused, the whitelisted friend/VIP joins
+the status ping answers `26.3`, the unlisted account is refused, the whitelisted friend/VIP joins
 `community`, RCON is cluster-only (unreachable from outside and the LAN, with no NodePort), and
 the flood check leaves CPU bounded with the packet limiter recorded.
 
