@@ -219,7 +219,8 @@ the list stays short rather than complete.
 | Authentik | native | `https://goauthentik.io/blog/rss.xml` |
 | Dashy | native | `https://github.com/lissy93/dashy/releases.atom` |
 | pgAdmin | native | `https://github.com/pgadmin-org/pgadmin4/releases.atom` |
-| PostgreSQL | native | `https://www.postgresql.org/news.rss` |
+| PostgreSQL releases | native | `https://www.postgresql.org/news/pgsql.rss` |
+| PostgreSQL changelog | native | `https://www.postgresql.org/versions.rss` |
 | FileBrowser Quantum | native | `https://github.com/gtsteffaniak/filebrowser/releases.atom` |
 | Koillection | native | `https://github.com/benjaminjonard/koillection/releases.atom` |
 | Autobrr | native | `https://autobrr.com/release-notes/rss.xml` |
@@ -264,6 +265,10 @@ than Mend's company blog. FreshRSS already subscribes itself to its own release 
 Uncategorized, so it is not duplicated here. WireGuard publishes no news feed; the helper exporters
 and this repository's own charts (alert-relay, security-exporter, the docs site and the network
 policies) have no upstream news source of their own.
+
+PostgreSQL's general `news.rss` mixes third-party extension releases and community notices into the
+project's announcements, so the set carries its two narrower official feeds instead: `pgsql.rss` for
+PostgreSQL releases and `versions.rss` for the release notes of each supported version.
 
 ## Sources with no feed
 
