@@ -5,7 +5,7 @@
 > farming world resets each season, and what players bring home crosses the mailbox one way only.
 >
 > **Use it when** you need the in-game rules, wonder where a resource or a death drop went, or are
-> checking what the beta still leaves open · **Verified** 2026-12-16 · **Kind:** explanation
+> checking what the beta still leaves open · **Verified** 2026-12-17 · **Kind:** explanation
 >
 > **Sources** `cluster/helm/minecraft/minecraft-server/values.yaml`,
 > `cluster/helm/minecraft/minecraft-server/README.md`,
@@ -13,6 +13,8 @@
 > `cluster/helm/minecraft/minecraft-server/bootstrap/towny-worlds.txt`,
 > `cluster/helm/minecraft/minecraft-server/bootstrap/luckperms.txt`,
 > `cluster/helm/minecraft/minecraft-server/bootstrap/farm-spawn.txt`,
+> `cluster/helm/minecraft/minecraft-server/bootstrap/spawn.txt`,
+> `cluster/helm/minecraft/minecraft-server/bootstrap/docs-signs.txt`,
 > `cluster/helm/minecraft/minecraft-server/config/config/paper-global.yml`,
 > `cluster/helm/minecraft/minecraft-server/config/config/paper-world-defaults.yml`,
 > `cluster/helm/minecraft/minecraft-server/config/plugins/Towny/settings/config.yml`,
@@ -95,6 +97,25 @@ The Nether and End respawn for each base's overworld, so dying in `friends_nethe
 `friends`, not to another map. `friends` is permission-gated to the `friend`, `moderator` and `admin`
 groups even among whitelisted players; `viewer` and `vip` cannot enter it by command, portal or
 respawn.
+
+## The spawn hub
+
+`community` spawn is `0.5, 72, 0.5`, facing south, on a flat platform at y=71
+built by `bootstrap/spawn.txt` from the `spawn` block of `automation/map.yml`:
+the forest around the origin is cleared to y=105, the ground is filled solid,
+and the surface has a stone-brick plaza (radius 7), four cardinal paths and
+four lantern posts. The east path holds the Nether portal frame linked to
+`community_nether`; the west path holds the horizontal End portal linked to
+`community_the_end` (both through the existing Multiverse-NetherPortals links).
+Six French signs round the plaza explain `/trigger aide`, `/town new <nom>`,
+`/plot claim`, `/mvtp farm_s1`, `/rules`, `/helpop`, whitelist access through
+the Discord Ashulab, and each portal. Two lecterns hold a written book built
+from the same guide pages as `/trigger aide` (connexion with the public site and
+Discord links, rules, worlds, claims, death, mailbox and commands). Sign lines
+and lectern positions live in `automation/guide.yml`; `render` regenerates the
+lists and `python3 hack/minecraft_ops.py spawn` applies them over RCON
+(force-load, `save-all flush`, release). A reset rebuilds the same hub from the
+chart.
 
 ## Beta status, whitelist and reset
 
@@ -191,12 +212,16 @@ and `bukkit.command.paper` to every player role, `moderator` and `default`
 (the `admin` group keeps them for maintenance). The server-list ping still
 reveals the MOTD, exact Paper version/protocol and online/max counts, and
 command names remain in chat help/tab completion — stock Paper cannot hide
-those without a proxy or plugin. `ENFORCE_SECURE_PROFILE: "FALSE"` lets
-vanilla clients stop signing chat for Mojang reporting; a modified client can
-still upload signed chat, so absolute report suppression needs a proxy/plugin,
-and the server's own record is LibertyBans, Prism, Loki and the Discord report
-channel. `OPS` names only `vsynthese`; no player role holds op or a wildcard
-beyond the scoped `libertybans.*`/`prism.*` trees on `admin`.
+those without a proxy or plugin. `ENFORCE_SECURE_PROFILE: "TRUE"` requires
+Mojang-signed chat profiles, matching online mode: legitimate Microsoft accounts
+sign chat, the login popup warning about editable chat is gone, and a client
+without a signed profile is refused. The server's own moderation record stays
+LibertyBans, Prism, Loki and the Discord report channel; blocking the client
+report UI absolutely still needs a proxy or plugin. The French MOTD is two lines
+and shows `https://ashuvidz.com/minecraft/` as plain text because vanilla
+server-list MOTD has no clickable link without a proxy or plugin. `OPS` names
+only `vsynthese`; no player role holds op or a wildcard beyond the scoped
+`libertybans.*`/`prism.*` trees on `admin`.
 
 **RCON exposure (checked 2026-12-16, re-checked 2026-12-17).** RCON exists
 only on the `minecraft-server-rcon` Service as `ClusterIP` port `25575` (no
@@ -363,21 +388,26 @@ françaises cliquables, dont `premiers_pas` en première position après le menu
 `regles`, `mondes`, `claims`, `mort`, `ressources` et `commandes`. Les boutons du menu lancent
 `/trigger aide set <n>` ; les lignes de commande de jeu sont cliquables pour remplir le chat
 (`suggest_command`, par exemple `/mvtp farm_s1`, `/mvtp community`, `/town new`, `/plot claim`,
-`/mb send package`, `/mb open`, `/helpop`) et le joueur appuie ensuite sur Entrée. Les panneaux
-sont générés depuis `automation/guide.yml` et placés une fois par un administrateur en jeu. La carte et les fichiers qui en dépendent sont
-générés depuis `automation/map.yml` (`python3 hack/minecraft_automation.py render`) : changer
-`season` passe la ferme à `farm_s2` et met à jour mondes, liens, permissions, inventaires, boîte
-aux lettres, tombes, canaux de monde et la liste de commandes de spawn.
+`/mb send package`, `/mb open`, `/helpop`) et le joueur appuie ensuite sur Entrée. La page
+`connexion` contient aussi des liens cliquables vers `https://ashuvidz.com/minecraft/` et le
+Discord Ashulab, et rappelle que la bêta peut être remise à zéro. Le spawn de `community` est bâti
+par `bootstrap/spawn.txt` (plateforme, portails Nether et End) ; `automation/guide.yml` déclare les
+panneaux français et deux pupitres dont les livres sont générés depuis les mêmes pages ;
+`python3 hack/minecraft_ops.py spawn` applique les deux listes par RCON. La carte et les fichiers
+qui en dépendent sont générés depuis `automation/map.yml`
+(`python3 hack/minecraft_automation.py render`) : changer `season` passe la ferme à `farm_s2` et
+met à jour mondes, liens, permissions, inventaires, boîte aux lettres, tombes, canaux de monde et
+la liste de commandes de spawn.
 
 L'agent conduit le serveur par RCON sur le Service `minecraft-server-rcon` (ClusterIP, port
 `25575`), accessible uniquement depuis le cluster : jamais en NodePort, jamais derrière Traefik ni
 le routeur. Un administrateur ouvre `kubectl -n minecraft port-forward svc/minecraft-server-rcon
 25575:25575` depuis une session admin, puis `python3 hack/minecraft_ops.py rcon "<commande>"`
 (envoie une commande, `127.0.0.1:25575` par défaut) ; `bootstrap` applique les listes mondes,
-Towny et LuckPerms. Le mot de passe vit dans le Secret `minecraft-rcon` et dans
-`MINECRAFT_RCON_PASSWORD`, jamais dans git. Deux listes
-restent jouées en jeu par un administrateur : `farm-spawn.txt` (la ville NPC de Towny exige un
-joueur) et `docs-signs.txt` (`/setblock` agit dans le monde Multiverse du joueur).
+Towny et LuckPerms, et `spawn` construit le spawn, les panneaux et les livres. Le mot de passe vit
+dans le Secret `minecraft-rcon` et dans `MINECRAFT_RCON_PASSWORD`, jamais dans git. Une seule
+liste reste jouée en jeu par un administrateur : `farm-spawn.txt` (la ville NPC de Towny exige un
+joueur).
 
 ## Moderation, reports and appeals
 
@@ -487,9 +517,10 @@ Towny and LuckPerms lists are applied from an admin session over the RCON port-f
    default group.
 4. `farm-spawn.txt` runs as an in-game admin standing at `farm_s1` spawn (not from the console): it
    creates the NPC-owned `spawn_ferme` town, claims the spawn buffer and locks its flags.
-5. `docs-signs.txt` runs as an in-game admin in the named overworld after coordinates are set in
-   `automation/guide.yml`; `/setblock` only works in the sender's Multiverse world, so it is not
-   sent over RCON.
+5. `spawn.txt` and `docs-signs.txt` are applied together by
+   `python3 hack/minecraft_ops.py spawn`: the helper force-loads the spawn chunks, builds the
+   community platform, Nether and End portals, sets the world spawn to `0.5, 72, 0.5`, places the
+   French signs and fills the lectern books, saves, and releases the force-load.
 
 Before the first boot, create the Secret `minecraft-rcon` with key `password`; the chart maps it to
 Paper's `RCON_PASSWORD` and never renders a literal. The RCON Service is cluster-only (ClusterIP,
@@ -532,8 +563,9 @@ route for it. From an admin session, `kubectl -n minecraft port-forward svc/mine
   offline by Paper 26.3 build 277, but no cheat client, X-ray client or ping-flood probe has
   exercised them on the beta yet; those probes are in the chart README's beta checklist. Anti-xray
   engine mode 2 with `air` can show fake Nether ores in overworld stone and cost client FPS.
-- The server-list ping still exposes version, protocol, MOTD and player counts, and a modified
-  client can still upload signed chat; both need a proxy or plugin to hide and are recorded limits.
+- The server-list ping still exposes version, protocol, MOTD and player counts, and blocking the
+  client report UI absolutely needs a proxy or plugin; these are recorded limits. The MOTD shows
+  the site URL as plain text only because vanilla server-list text has no clickable link.
 - RCON is cluster-only: its Service is `ClusterIP` on 25575 (the LAN NodePort 30575 was removed by
   card #1701), the namespace NetworkPolicy admits only the backup pod on 25575, and administrators
   reach it through `kubectl port-forward`; Traefik and the Livebox stay clear of 30575/25575.

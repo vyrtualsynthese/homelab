@@ -3,6 +3,7 @@
 Usage:
   python3 hack/minecraft_ops.py rcon "say bonjour"
   python3 hack/minecraft_ops.py bootstrap [--dry-run]
+  python3 hack/minecraft_ops.py spawn [--dry-run]
 
 Connection settings come from the environment, never from arguments:
   MINECRAFT_RCON_HOST      default 127.0.0.1 (a kubectl port-forward)
@@ -13,9 +14,10 @@ Start the port-forward in an admin session first:
   kubectl -n minecraft port-forward svc/minecraft-server-rcon 25575:25575
 
 `bootstrap` applies the generated RCON-safe lists (worlds, Towny worlds,
-LuckPerms groups and permissions). `bootstrap/farm-spawn.txt` and
-`bootstrap/docs-signs.txt` are player-run because Towny's NPC-mayor town needs
-a player sender and `/setblock` needs a player in the target Multiverse world.
+LuckPerms groups and permissions). `spawn` builds the community spawn hub from
+`bootstrap/spawn.txt` and `bootstrap/docs-signs.txt` after force-loading the
+area, saves, and releases the force-load. `bootstrap/farm-spawn.txt` stays
+player-run because Towny's NPC-mayor town needs a player sender.
 """
 
 from __future__ import annotations
@@ -65,6 +67,23 @@ def bootstrap_commands(chart: pathlib.Path = CHART) -> Iterator[str]:
     for role in roles_from_map(chart):
         yield f"lp creategroup {role}"
     yield from command_lines(chart / "bootstrap/luckperms.txt")
+
+
+def spawn_commands(chart: pathlib.Path = CHART) -> Iterator[str]:
+    """Build the spawn hub, signs/lecterns, save, then stop force-loading."""
+    data = yaml.safe_load((chart / "automation/map.yml").read_text(encoding="utf-8"))
+    spawn = data["spawn"]
+    world = str(spawn["world"])
+    x = int(spawn["x"])
+    z = int(spawn["z"])
+    radius = int(spawn["radius"])
+    prefix = f"execute in minecraft:{world} run "
+    x1, x2, z1, z2 = x - radius, x + radius, z - radius, z + radius
+    yield f"{prefix}forceload add {x1} {z1} {x2} {z2}"
+    yield from command_lines(chart / "bootstrap/spawn.txt")
+    yield from command_lines(chart / "bootstrap/docs-signs.txt")
+    yield "save-all flush"
+    yield f"{prefix}forceload remove {x1} {z1} {x2} {z2}"
 
 
 def connection_settings(env: Mapping[str, str]) -> tuple[str, int, str]:
@@ -138,6 +157,14 @@ def main(argv: list[str] | None = None, env: Mapping[str, str] | None = None) ->
         action="store_true",
         help="print the command sequence without connecting",
     )
+    spawn_parser = sub.add_parser(
+        "spawn", help="build the spawn hub, signs and lecterns from bootstrap/spawn.txt"
+    )
+    spawn_parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="print the command sequence without connecting",
+    )
 
     args = parser.parse_args(argv)
     if args.action == "rcon":
@@ -155,12 +182,27 @@ def main(argv: list[str] | None = None, env: Mapping[str, str] | None = None) ->
             print(response)
         return 0
 
+    if args.action == "spawn":
+        commands = list(spawn_commands(CHART))
+        if args.dry_run:
+            for command in commands:
+                print(command)
+            return 0
+        try:
+            host, port, password = connection_settings(env)
+            sent = run_bootstrap(commands, host, port, password)
+        except RconError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+        print(f"sent {sent} spawn commands")
+        return 0
+
     commands = list(bootstrap_commands(CHART))
     if args.dry_run:
         for command in commands:
             print(command)
         print(
-            "# player-run lists are not sent over RCON: bootstrap/farm-spawn.txt, bootstrap/docs-signs.txt",
+            "# player-run list is not sent over RCON: bootstrap/farm-spawn.txt",
             file=sys.stderr,
         )
         return 0

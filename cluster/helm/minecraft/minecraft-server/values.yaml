@@ -139,11 +139,13 @@ env:
   VERSION: "26.3"
   MODE: "survival"
   SERVER_NAME: "ashulab"
-  # -- Player-facing server list text in French. Verified in the itzg image's
+  # -- Player-facing server list text in French, two lines. Vanilla MOTD
+  # supports § formatting only (no clickable link without a proxy/plugin), so
+  # the public page URL is shown as text. Verified in the itzg image's
   # `files/property-definitions.json`: `motd` maps from `MOTD` (literal `\n`
   # translated), while `SERVER_NAME` maps to `server-name` and stays the
   # neutral proper noun `ashulab`.
-  MOTD: "\u00A76Ashulab \u00A77- \u00A7fBienvenue sur le serveur survie ! Bon jeu à tous."
+  MOTD: "\u00A76Ashulab \u00A77- \u00A7fBienvenue en bêta !\\n\u00A7fSite : \u00A7bhttps://ashuvidz.com/minecraft/"
   ONLINE_MODE: "TRUE"
   PVP: "TRUE"
   OPS: "vsynthese"
@@ -158,12 +160,13 @@ env:
   # proxy or plugin (recorded in README). Query is off in its own block below.
   ENABLE_STATUS: "TRUE"
   HIDE_ONLINE_PLAYERS: "TRUE"
-  # -- Do not require signed chat profiles. Vanilla clients then do not sign
-  # chat for Mojang reporting; the server keeps its own moderation record
-  # (LibertyBans, Prism, Loki and #signalements-minecraft). A modified client
-  # can still upload signed chat, so absolute report suppression needs a
-  # proxy/plugin and is recorded as a limit.
-  ENFORCE_SECURE_PROFILE: "FALSE"
+  # -- Require Mojang-signed chat profiles (vanilla default). Online mode is
+  # already on, so legitimate Microsoft accounts sign chat; setting this true
+  # removes the client login popup warning that chat messages can be modified,
+  # and lets the server's own moderation record (LibertyBans, Prism, Loki and
+  # the Discord report channel) keep signed evidence. A client without a
+  # signed profile is refused; that is recorded in the README.
+  ENFORCE_SECURE_PROFILE: "TRUE"
   # -- Paper watchdog (ms): a single tick that never returns is killed instead of
   # hanging the server for good. Measured on the 10-player load test (#417): the
   # longest G1 GC pause was 51.6 ms over 278 pauses, so 60 s is three orders of

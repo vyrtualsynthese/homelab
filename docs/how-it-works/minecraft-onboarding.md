@@ -43,6 +43,21 @@ même avec la bonne adresse.
 L'accès public reste un changement décidé par l'opérateur, jamais le réglage par défaut. Ne
 partagez pas votre compte : chaque joueur se connecte avec le sien.
 
+## À l'arrivée au spawn
+
+Vous apparaissez dans le lobby **Communauté**, sur la place du spawn (`0.5, 72, 0.5`, face au
+sud). Six panneaux français rappellent le guide (`/trigger aide`), la création de ville
+(`/town new <nom>`), la réclamation de parcelle (`/plot claim`), le voyage vers la ferme
+(`/mvtp farm_s1`), les règles (`/rules`) et l'aide (`/helpop`). Deux pupitres portent un livre
+écrit avec le guide complet (connexion, site, Discord, règles, mondes, parcelles, tombe, boîte aux
+lettres et commandes). Les portails du Nether et de l'End sont sur les allées est et ouest de la
+place ; chacun relie le monde Communauté à son propre Nether ou End, et ne mène jamais dans un
+autre groupe de mondes.
+
+La bêta peut être remise à zéro à tout moment avant la sortie : rien de ce que vous construisez
+pendant la bêta n'est garanti permanent. Le site public est
+[ashuvidz.com/minecraft](https://ashuvidz.com/minecraft/).
+
 ## Les règles en résumé
 
 - **Lobby** (Amis, Communauté, VIP) : PvP interdit et inventaire conservé à la mort.

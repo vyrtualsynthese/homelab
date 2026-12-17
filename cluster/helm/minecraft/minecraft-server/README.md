@@ -463,12 +463,16 @@ keeps them for maintenance; `OPS` still names only `vsynthese`). What remains
 visible by protocol: the server list ping still reports the MOTD, the exact
 Paper version/protocol number and online/max player counts, which stock Paper
 cannot hide without a proxy or plugin; `/help` and tab completion still expose
-command names. `ENFORCE_SECURE_PROFILE: "FALSE"` means clients are not required
-to sign chat and vanilla clients stop signing for Mojang reporting; the server
+command names. `ENFORCE_SECURE_PROFILE: "TRUE"` requires Mojang-signed chat
+profiles, matching `ONLINE_MODE: "TRUE"`: legitimate Microsoft accounts sign
+chat, the client no longer shows the login popup warning that chat messages can
+be edited, and a client without a signed profile is refused. The server also
 keeps its own moderation evidence (LibertyBans, Prism, Loki and the Discord
-report channel). A modified client can still sign and upload chat, and there
-is no Paper config switch that blocks the client report UI — that needs a
-proxy or plugin and is recorded as a limit.
+report channel); there is no Paper config switch that blocks the client report
+UI — that needs a proxy or plugin and is recorded as a limit. The MOTD is French
+text in two lines and carries `https://ashuvidz.com/minecraft/`; vanilla
+server-list MOTD supports legacy § formatting only, not a clickable link (that
+would need a proxy/plugin).
 
 **RCON exposure check (2026-12-16, re-checked 2026-12-17).** The chart renders
 exactly one RCON service, `minecraft-server-rcon`, as `ClusterIP` on port
@@ -635,11 +639,13 @@ groups → LuckPerms permissions sequence without credentials; `bootstrap` sends
 the same sequence with a fresh RCON connection per command (Paper closes the
 connection after some commands, notably `/mv create`), retrying a failed command
 once and printing which command was retried, and creating the role groups before
-their permissions. The player-run lists (`farm-spawn.txt`, `docs-signs.txt`)
-are excluded from the RCON helper because Towny's NPC-mayor town needs a
-player sender and a vanilla `/setblock` executes in the sender's current
-Multiverse world. An agent can still run RCON commands directly, and the
-operator runs the two player lists in game.
+their permissions. `spawn` builds the community spawn hub from
+`bootstrap/spawn.txt` and then applies `bootstrap/docs-signs.txt`: it force-loads
+the spawn chunks, runs the platform/portals/signs/lecterns (every block command
+is wrapped in `execute in minecraft:community`), saves with `save-all flush`, and
+removes the force-load; `spawn --dry-run` prints that sequence. Only
+`bootstrap/farm-spawn.txt` remains player-run because Towny's NPC-mayor town
+needs a player sender.
 
 ### Backup snapshot guard (card #1700)
 
@@ -905,9 +911,9 @@ No placeholder config remains. The complete baseline rules are on
 [`docs/how-it-works/minecraft.md`](../../../../docs/how-it-works/minecraft.md).
 
 **Generated map and guide source.** `automation/map.yml` is the single source
-of truth for the world set, season (`farm_s<season>`), aliases, role access
-and borders; `automation/guide.yml` owns the French chat pages and optional sign
-locations. One renderer rewrites every dependent file:
+of truth for the world set, season (`farm_s<season>`), aliases, role access,
+borders and the community spawn hub; `automation/guide.yml` owns the French chat
+pages, signs and lecterns. One renderer rewrites every dependent file:
 
 ```bash
 python3 hack/minecraft_automation.py render
@@ -916,7 +922,7 @@ uv run --with-requirements hack/tests/requirements.txt python -m pytest -q hack/
 ```
 
 Generated outputs are `bootstrap/worlds.txt`, `towny-worlds.txt`,
-`luckperms.txt`, `farm-spawn.txt`, `docs-signs.txt`,
+`luckperms.txt`, `farm-spawn.txt`, `spawn.txt`, `docs-signs.txt`,
 `config/plugins/Multiverse-Inventories/groups.yml`,
 `Multiverse-NetherPortals/links.yml`, `MailboxGUI/config.yml`,
 `GravesX/config/grave.yml`, `Strings/channels.yml`,
@@ -928,6 +934,18 @@ the farm spawn town text follow. A season bump moves the finer travel node to
 `farm_s<season>`; the previous season's node stays in LuckPerms because
 bootstrap only sets permissions, and is inert unless its old save is restored.
 `check` is part of the test suite.
+
+`bootstrap/spawn.txt` clears the trees around the `community` origin, builds a
+solid foundation and a stone-brick plaza at y=71 with four cardinal paths and
+lantern posts, builds the Nether portal frame (linked to `community_nether`) on
+the east path and the horizontal End portal (linked to `community_the_end`) on
+the west path, and sets the world spawn to `0.5, 72, 0.5` facing south.
+`automation/guide.yml` declares the French signs and two lecterns whose written
+book pages are rendered from the same guide pages as `/trigger aide`;
+`bootstrap/docs-signs.txt` places both with `execute in minecraft:community`.
+`hack/minecraft_ops.py spawn` force-loads the area, applies `spawn.txt` then
+`docs-signs.txt`, saves, and removes the force-load. The checked-in lists are the
+source for any rebuild after a world reset.
 
 The `config-copy` init container copies every directory under `datapacks/`
 (`lobby-strip`, `guide`) into `/data/world/datapacks/<name>` on every pod start
@@ -1043,13 +1061,16 @@ jobs. Re-render after editing `automation/map.yml` or `automation/guide.yml`.
   `farm_s1` spawn and runs it (Towny's NPC-mayor town needs a player sender),
   creating the `spawn_ferme` claim and locking its plot flags. Verify with
   `/plot perm` and `/town spawn_ferme`.
-- `bootstrap/docs-signs.txt` is **player-run**: after choosing the safe sign
-  spot at spawn, set its coordinates in `automation/guide.yml` under `signs`,
-  run `render`, then an in-game admin runs each generated `/setblock` block in
-  the named overworld. A vanilla `/setblock` runs in the sender's Multiverse
-  world, which is why this list is not sent over RCON; the chat guide itself
-  (`/trigger aide` and first-join welcome naming `Premiers pas`) is delivered
-  automatically by the `guide` datapack in the ConfigMap. The menu opens with
+- `bootstrap/spawn.txt` and `bootstrap/docs-signs.txt` are **agent-run over
+  RCON**: after editing the `spawn` block in `automation/map.yml` or the signs
+  and lecterns in `automation/guide.yml`, run `render`, then
+  `python3 hack/minecraft_ops.py spawn` (or `spawn --dry-run` to inspect). Each
+  block command is wrapped in `execute in minecraft:community`, so the helper
+  force-loads the spawn chunks, applies the platform, portals, signs and
+  lecterns (with a written book on each lectern built page by page), saves and
+  releases the force-load. The chat guide itself (`/trigger aide` and first-join
+  welcome naming `Premiers pas`) is delivered automatically by the `guide`
+  datapack in the ConfigMap. The menu opens with
   the `premiers_pas` page (seven first-ten-minutes steps), then `connexion`,
   `regles`, `mondes`, `claims`, `mort`, `ressources` and `commandes`; gameplay
   command lines use `suggest_command` (`/mvtp farm_s1`, `/mvtp community`,
@@ -1198,11 +1219,12 @@ runs this sequence from an admin session:
    (assign each whitelisted player exactly one role group, never leave them in
    `default`), then an in-game admin at `farm_s1` spawn runs
    `bootstrap/farm-spawn.txt` and reads `/plot perm` and `/town spawn_ferme`
-   back. Sign placement (`bootstrap/docs-signs.txt`) follows once coordinates
-   are set in `automation/guide.yml` and rendered; it is player-run in the named
-   world. Confirm `/mvnp list` shows one linked Nether and End per base,
-   `/mv config enforce-access` shows `true`, `/mv config first-spawn-location`
-   shows `community`, and only then add whitelisted players.
+   back. Then run `python3 hack/minecraft_ops.py spawn` to build the community
+   spawn platform, portals, French signs and lectern books; confirm `/mv info
+   community` shows spawn `0.5, 72, 0.5` and `/mvnp list` shows one linked
+   Nether and End per base, `/mv config enforce-access` shows `true`,
+   `/mv config first-spawn-location` shows `community`, and only then add
+   whitelisted players.
 4. **Run the beta matrix with two test accounts** (a friend and a viewer/VIP)
    on a disposable map:
    - whitelist and primary world: an unlisted account is refused at join; a
@@ -1352,8 +1374,9 @@ temporary beta boot in step 1 of the checklist uses the same sequence.
    **before adding any player to the whitelist**: `python3 hack/minecraft_ops.py
    bootstrap` for worlds/links, Towny worlds and LuckPerms (including the
    explicit `multiverse.access.world` deny and role groups), then
-   `farm-spawn.txt` as an in-game admin at `farm_s1` spawn, then
-   `docs-signs.txt` in the named overworld once coordinates are rendered.
+   `farm-spawn.txt` as an in-game admin at `farm_s1` spawn, and
+   `python3 hack/minecraft_ops.py spawn` for the community spawn hub, signs,
+   lecterns and portals.
 6. Confirm uid 1000 owns what it writes:
    `kubectl -n minecraft exec deploy/minecraft-server -c minecraft-server -- ls -ln /data`
 7. Join from the LAN through the `mc` entryPoint. `OPS` names `vsynthese`; set

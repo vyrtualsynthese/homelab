@@ -60,6 +60,7 @@ GENERATED_TOP_LEVEL = (
     "bootstrap/towny-worlds.txt",
     "bootstrap/luckperms.txt",
     "bootstrap/farm-spawn.txt",
+    "bootstrap/spawn.txt",
     "bootstrap/docs-signs.txt",
     "config/plugins/Multiverse-Inventories/groups.yml",
     "config/plugins/Multiverse-NetherPortals/links.yml",
@@ -663,17 +664,243 @@ def _render_farm_spawn(map_doc: dict[str, Any], rows: list[dict[str, Any]]) -> s
 
 
 def _snbt_string(value: str) -> str:
-    return "'" + value.replace("\\", "\\\\").replace("'", "\\'") + "'"
+    escaped = (
+        value.replace("\\", "\\\\")
+        .replace("'", "\\'")
+        .replace("\n", "\\n")
+        .replace("\r", "\\r")
+    )
+    return "'" + escaped + "'"
+
+
+def _volume_fill(
+    commands: list[str],
+    prefix: str,
+    x1: int,
+    y1: int,
+    z1: int,
+    x2: int,
+    y2: int,
+    z2: int,
+    block: str,
+) -> None:
+    """Emit fills split vertically so no command exceeds 30,000 blocks."""
+    width = x2 - x1 + 1
+    depth = z2 - z1 + 1
+    max_layers = max(1, 30000 // (width * depth))
+    y = y1
+    while y <= y2:
+        end = min(y2, y + max_layers - 1)
+        commands.append(
+            f"{prefix}fill {x1} {y} {z1} {x2} {end} {z2} {block}"
+        )
+        y = end + 1
+
+
+def _render_spawn(map_doc: dict[str, Any], rows: list[dict[str, Any]]) -> str:
+    spawn = map_doc.get("spawn")
+    if not isinstance(spawn, dict):
+        raise ValueError("map.yml needs a spawn mapping")
+    world = str(spawn.get("world", ""))
+    valid_worlds = {
+        row["id"]
+        for row in rows
+        if row["kind"] == "lobby" and row["dimension"] == "normal"
+    }
+    if world not in valid_worlds:
+        raise ValueError(f"spawn names unknown or non-lobby overworld {world!r}")
+    x, y, z = (int(spawn[key]) for key in ("x", "y", "z"))
+    radius = int(spawn["radius"])
+    foundation = int(spawn.get("foundation", y - 10))
+    ceiling = int(spawn["ceiling"])
+    if radius < 8 or foundation >= y or ceiling <= y + 2:
+        raise ValueError("spawn radius/foundation/ceiling are out of range")
+    plaza_radius = int(spawn.get("plaza_radius", 7))
+    if not 1 <= plaza_radius < radius:
+        raise ValueError("spawn plaza_radius must be smaller than radius")
+    foundation_material = str(spawn.get("foundation_material", "minecraft:stone"))
+    surface_material = str(spawn.get("surface_material", "minecraft:grass_block"))
+    plaza_material = str(spawn.get("plaza_material", "minecraft:stone_bricks"))
+    path_material = str(spawn.get("path_material", "minecraft:stone_bricks"))
+    path_half = int(spawn.get("path_half_width", 1))
+    if path_half < 1 or path_half >= plaza_radius:
+        raise ValueError("spawn path_half_width is out of range")
+
+    prefix = f"/execute in minecraft:{world} run "
+    commands: list[str] = []
+
+    # Clear the trees/high ground, build a solid foundation and a flat surface.
+    _volume_fill(
+        commands, prefix,
+        x - radius, y + 1, z - radius,
+        x + radius, ceiling, z + radius,
+        "minecraft:air",
+    )
+    _volume_fill(
+        commands, prefix,
+        x - radius, foundation, z - radius,
+        x + radius, y - 1, z + radius,
+        foundation_material,
+    )
+    _volume_fill(
+        commands, prefix,
+        x - radius, y, z - radius,
+        x + radius, y, z + radius,
+        surface_material,
+    )
+    # Plaza and the four cardinal paths.
+    _volume_fill(
+        commands, prefix,
+        x - plaza_radius, y, z - plaza_radius,
+        x + plaza_radius, y, z + plaza_radius,
+        plaza_material,
+    )
+    _volume_fill(
+        commands, prefix,
+        x - path_half, y, z + plaza_radius + 1,
+        x + path_half, y, z + radius,
+        path_material,
+    )
+    _volume_fill(
+        commands, prefix,
+        x - path_half, y, z - radius,
+        x + path_half, y, z - plaza_radius - 1,
+        path_material,
+    )
+    _volume_fill(
+        commands, prefix,
+        x + plaza_radius + 1, y, z - path_half,
+        x + radius, y, z + path_half,
+        path_material,
+    )
+    _volume_fill(
+        commands, prefix,
+        x - radius, y, z - path_half,
+        x - plaza_radius - 1, y, z + path_half,
+        path_material,
+    )
+    # Lantern posts on the four plaza corners.
+    corner = plaza_radius + 1
+    for lx, lz in (
+        (x - corner, z - corner),
+        (x - corner, z + corner),
+        (x + corner, z - corner),
+        (x + corner, z + corner),
+    ):
+        commands.append(
+            f"{prefix}setblock {lx} {y + 1} {lz} minecraft:stone_brick_wall"
+        )
+        commands.append(
+            f"{prefix}setblock {lx} {y + 2} {lz} minecraft:lantern[hanging=false]"
+        )
+
+    # Nether portal: a 4x5 frame standing on the floor plane, 2x3 portal inside.
+    nether = spawn.get("nether_portal") or {}
+    nx1, ny1, nz1, nx2, ny2, nz2 = (
+        int(nether[key]) for key in ("x1", "y1", "z1", "x2", "y2", "z2")
+    )
+    if nx1 == nx2:
+        if nz2 < nz1:
+            nz1, nz2 = nz2, nz1
+        if nz2 - nz1 + 1 < 3 or ny2 - ny1 + 1 < 4:
+            raise ValueError("nether portal must be at least 3 wide and 4 tall")
+        inner = (nx1, ny1 + 1, nz1 + 1, nx2, ny2 - 1, nz2 - 1)
+    elif nz1 == nz2:
+        if nx2 < nx1:
+            nx1, nx2 = nx2, nx1
+        if nx2 - nx1 + 1 < 3 or ny2 - ny1 + 1 < 4:
+            raise ValueError("nether portal must be at least 3 wide and 4 tall")
+        inner = (nx1 + 1, ny1 + 1, nz1, nx2 - 1, ny2 - 1, nz2)
+    else:
+        raise ValueError("nether portal must lie in a single x or z plane")
+    commands.append(
+        f"{prefix}fill {nx1} {ny1} {nz1} {nx2} {ny2} {nz2} "
+        f"{nether.get('frame', 'minecraft:obsidian')}"
+    )
+    commands.append(
+        f"{prefix}fill {inner[0]} {inner[1]} {inner[2]} "
+        f"{inner[3]} {inner[4]} {inner[5]} "
+        f"{nether.get('portal', 'minecraft:nether_portal')}"
+    )
+
+    # End portal: 5x5 ring (corners kept as path) around a 3x3 floor portal.
+    end = spawn.get("end_portal") or {}
+    ex = int(end["center_x"])
+    ey = int(end["center_y"])
+    ez = int(end["center_z"])
+    end_frame = str(end.get("frame", "minecraft:end_portal_frame"))
+    end_portal = str(end.get("portal", "minecraft:end_portal"))
+    commands.append(
+        f"{prefix}fill {ex - 2} {ey} {ez - 2} {ex + 2} {ey} {ez + 2} {end_frame}"
+    )
+    for cx, cz in (
+        (ex - 2, ez - 2),
+        (ex - 2, ez + 2),
+        (ex + 2, ez - 2),
+        (ex + 2, ez + 2),
+    ):
+        commands.append(f"{prefix}setblock {cx} {ey} {cz} {path_material}")
+    commands.append(
+        f"{prefix}fill {ex - 1} {ey} {ez - 1} {ex + 1} {ey} {ez + 1} {end_portal}"
+    )
+
+    # Spawn at the plaza centre facing south (+Z), feet on the surface layer.
+    commands.append(
+        f"/mv setspawn {world}:{x + 0.5},{y + 1},{z + 0.5},0,0"
+    )
+    lines = [
+        "# GENERATED by `python3 hack/minecraft_automation.py render` from automation/map.yml.",
+        "# Community spawn hub: cleared plaza, lantern posts, Nether and End portals,",
+        "# and the world spawn. `hack/minecraft_ops.py spawn` force-loads the area,",
+        "# runs this list and docs-signs.txt, saves, then removes the force-load.",
+    ]
+    lines.extend(commands)
+    return "\n".join(lines) + "\n"
+
+
+def _book_pages(guide_doc: dict[str, Any], farm_base: str) -> list[str]:
+    """Render every non-menu guide page into written-book pages."""
+    pages: list[str] = []
+    for page in guide_doc.get("pages") or []:
+        if page.get("id") == "menu":
+            continue
+        title = str(page.get("title", page["id"]))
+        chunks: list[str] = []
+        current = [title]
+        size = len(title)
+        for line in page.get("lines") or []:
+            if isinstance(line, dict):
+                text = str(line.get("text", ""))
+            else:
+                text = str(line)
+            text = text.replace("{farm}", farm_base)
+            if not text:
+                continue
+            if size + 1 + len(text) > 700 and len(current) > 1:
+                chunks.append("\n".join(current))
+                current = [title]
+                size = len(title)
+            current.append(text)
+            size += 1 + len(text)
+        chunks.append("\n".join(current))
+        pages.extend(chunks)
+    if len(pages) > 100:
+        raise ValueError("guide book exceeds 100 written-book pages")
+    return pages
 
 
 def _render_signs(guide_doc: dict[str, Any], rows: list[dict[str, Any]]) -> str:
     valid_worlds = {row["id"] for row in rows}
+    overworld_lobbies = {
+        row["id"]
+        for row in rows
+        if row["kind"] == "lobby" and row["dimension"] == "normal"
+    }
     lines = [
         "# GENERATED by `python3 hack/minecraft_automation.py render` from automation/guide.yml.",
-        "# Player-run list: never send these over RCON. A vanilla /setblock command",
-        "# acts in the sender's current Multiverse world, so an in-game admin runs",
-        "# each line's block standing in the named overworld after choosing the safe",
-        "# spot at spawn. Coordinates are explicit because spawn depends on the map.",
+        "# Signs and lecterns in the spawn hub. Every block command is wrapped in",
+        "# `execute in minecraft:<world>` so `hack/minecraft_ops.py spawn` can apply",
+        "# it over RCON after force-loading the chunks; coordinates are explicit.",
     ]
     commands: list[str] = []
     for index, sign in enumerate(guide_doc.get("signs") or []):
@@ -682,9 +909,9 @@ def _render_signs(guide_doc: dict[str, Any], rows: list[dict[str, Any]]) -> str:
             raise ValueError(f"sign {index} names unknown world {world!r}")
         if "dimension" in sign and sign["dimension"] in ("nether", "end"):
             raise ValueError("signs must be in overworld worlds; use a numeric Y position")
-        if world not in {row["base"] for row in rows if row["dimension"] == "normal"}:
+        if world not in overworld_lobbies:
             raise ValueError(
-                f"sign {index} must name an overworld base world: {world!r}"
+                f"sign {index} must name an overworld lobby world: {world!r}"
             )
         x, y, z = (int(sign[key]) for key in ("x", "y", "z"))
         rotation = int(sign.get("rotation", 0))
@@ -693,7 +920,10 @@ def _render_signs(guide_doc: dict[str, Any], rows: list[dict[str, Any]]) -> str:
         material = str(sign.get("material", "oak_sign"))
         if not re.fullmatch(r"[a-z0-9_]+_sign", material):
             raise ValueError(f"sign {index} has invalid sign material {material!r}")
-        raw_lines = [str(line) for line in (sign.get("lines") or [])]
+        raw_lines = [
+            str(line).replace("{farm}", _farm_base(rows))
+            for line in (sign.get("lines") or [])
+        ]
         if not 1 <= len(raw_lines) <= 4:
             raise ValueError(f"sign {index} must have 1 to 4 lines")
         while len(raw_lines) < 4:
@@ -705,14 +935,51 @@ def _render_signs(guide_doc: dict[str, Any], rows: list[dict[str, Any]]) -> str:
             )
             messages.append(_snbt_string(component))
         commands.append(
-            f"/setblock {x} {y} {z} {material}[rotation={rotation}]"
+            f"/execute in minecraft:{world} run setblock {x} {y} {z} "
+            f"{material}[rotation={rotation}]"
             f"{{front_text:{{messages:[{','.join(messages)}]}}}}"
         )
     if not commands:
         lines.append("# No signs configured yet (signs: [] in automation/guide.yml).")
-    else:
+
+    book_pages = _book_pages(guide_doc, _farm_base(rows))
+    for index, lectern in enumerate(guide_doc.get("lecterns") or []):
+        world = str(lectern.get("world", ""))
+        if world not in overworld_lobbies:
+            raise ValueError(
+                f"lectern {index} must name an overworld lobby world: {world!r}"
+            )
+        x, y, z = (int(lectern[key]) for key in ("x", "y", "z"))
+        facing = str(lectern.get("facing", "north"))
+        if facing not in ("north", "south", "east", "west"):
+            raise ValueError(f"lectern {index} has invalid facing {facing!r}")
+        title = str(lectern.get("title", "Guide Ashulab"))
+        author = str(lectern.get("author", "Ashulab"))
+        book = (
+            '{id:"minecraft:written_book",count:1,components:{'
+            '"minecraft:written_book_content":{'
+            f"title:{{raw:{_snbt_string(title)}}},"
+            f"author:{_snbt_string(author)},"
+            "pages:[]}}}"
+        )
+        commands.append(
+            f"/execute in minecraft:{world} run setblock {x} {y} {z} "
+            f"minecraft:lectern[facing={facing},has_book=true]"
+            f"{{Book:{book}}}"
+        )
+        # Append one page per command so no RCON packet exceeds the command
+        # length limit; the setblock above resets the book on every re-run.
+        for page in book_pages:
+            commands.append(
+                f"/execute in minecraft:{world} run data modify block {x} {y} {z} "
+                'Book.components."minecraft:written_book_content".pages append '
+                f"value {{text:{_snbt_string(page)}}}"
+            )
+    if commands:
         for sign in guide_doc.get("signs") or []:
-            lines.append(f"# Sign world: {sign['world']} (run this block as an in-game admin in that world).")
+            lines.append(f"# Sign world: {sign['world']}.")
+        for lectern in guide_doc.get("lecterns") or []:
+            lines.append(f"# Lectern world: {lectern['world']}.")
         lines.extend(commands)
     return "\n".join(lines) + "\n"
 
@@ -752,6 +1019,16 @@ def _guide_line_component(line: Any, farm_base: str) -> dict[str, Any]:
             component["hover_event"] = {
                 "action": "show_text",
                 "value": "Remplir la commande",
+            }
+        url = line.get("url")
+        if url is not None:
+            url = str(url)
+            if not url.startswith(("https://", "http://")):
+                raise ValueError(f"guide line url must be http(s): {url!r}")
+            component["click_event"] = {"action": "open_url", "url": url}
+            component["hover_event"] = {
+                "action": "show_text",
+                "value": "Ouvrir le lien",
             }
         return component
     return _text_component(str(line).replace("{farm}", farm_base), "white")
@@ -859,9 +1136,10 @@ client et n'ajoute aucun plugin Java.
   `/trigger aide set <page>` pour afficher les pages en français, et les
   commandes de jeu sont cliquables pour remplir le chat (`suggest_command`).
 - Les pages sont : {", ".join("`" + page_id + "`" for page_id in page_ids)}.
-- `bootstrap/docs-signs.txt` place les panneaux déclarés dans
-  `automation/guide.yml` avec `/setblock` ; les coordonnées sont explicites car
-  le point de spawn sûr dépend de la carte générée.
+- `bootstrap/docs-signs.txt` place les panneaux et les pupitres (livre écrit
+  généré depuis les pages ci-dessus) déclarés dans `automation/guide.yml` avec
+  `execute in minecraft:<monde> run setblock` ; les coordonnées sont explicites
+  car ils reposent sur le spawn bâti par `bootstrap/spawn.txt`.
 
 Le pack est copié avec tous les autres datapacks dans
 `/data/world/datapacks/guide` à chaque démarrage du pod (idempotent).
@@ -895,6 +1173,7 @@ def expected_files(
         "bootstrap/towny-worlds.txt": _render_towny_worlds(rows),
         "bootstrap/luckperms.txt": _render_luckperms(map_doc, rows),
         "bootstrap/farm-spawn.txt": _render_farm_spawn(map_doc, rows),
+        "bootstrap/spawn.txt": _render_spawn(map_doc, rows),
         "bootstrap/docs-signs.txt": _render_signs(guide_doc, rows),
         "config/plugins/Multiverse-Inventories/groups.yml": _render_inventory_groups(rows),
         "config/plugins/Multiverse-NetherPortals/links.yml": _render_portal_links(rows),
