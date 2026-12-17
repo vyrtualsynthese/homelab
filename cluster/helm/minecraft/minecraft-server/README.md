@@ -202,7 +202,67 @@ response metrics.
 The pinned hash is the GitHub release asset fetched on 2026-12-17; like every
 server plugin it runs inside the game JVM with the server's privileges (world
 claim, `server.properties`), so the boot-time SHA-256 gate is the supply-chain
-control. The managed `config/plugins/TickScope/config.yml` sets
+control.
+
+### Source and release-provenance review (card `/tasks/1719`)
+
+Reviewed against the source at tag `v2.1.1` on 2026-12-17. The tag is annotated
+(tag object `873bd93450149c8df458dd7f154422a75e1f5348`) and resolves to commit
+`49d51562f1e411f4cb4d5ae847e94a912f0a6675`, cut 2026-12-11 02:11:02 UTC; the
+GitHub release was published 35 s later and its `TickScope-2.1.1.jar` digest
+(`sha256:df388478…5e5f`) matches both the `.sha256` asset and the chart pin.
+The tag commit is an ancestor of `main`; `main` moved later the same day to
+`5a6bf7f` ("Harden the release and CI workflows (#19)"), which does not change
+the tagged source or the asset. The jar contains only `cc.zimbri.tickscope`
+classes plus `config.yml`, `plugin.yml` and embedded Maven metadata, and its
+embedded `pom.xml`, `config.yml` and `plugin.yml` match the tag. The release
+workflow builds from `refs/tags/<tag>`, refuses a tag whose POM version or
+commit does not match, and checks out the tag by full ref. Rebuilding the tag
+on 2026-12-17 with Maven 3.9.9 and Temurin JDK 17 (`mvn -B clean verify`, 110
+tests passing, umask 022 because the file modes are archived) produced a jar
+byte-identical to the published asset (`df388478…5e5f`). The risk accepted:
+the project is young and
+single-maintainer, but the tagged source is a plain read-only metrics exporter
+with no outbound calls, no dependency loading and no process execution, and the
+chart runs it behind the pod-only listener, the NetworkPolicy and the boot-time
+SHA-256 gate.
+
+**Startup.** `onEnable()` calls `saveDefaultConfig()` (writes the shipped
+default `config.yml` only if absent), reads `plugins/TickScope/config.yml`,
+registers listeners (`AsyncPlayerPreLoginEvent`, join/quit/kick/command/death
+counters, chat counter, chunk load/unload counters, and `ServerTickEndEvent`
+for tick durations on Paper), binds a plain `ServerSocket` on the configured
+`bind-address:port` (`0.0.0.0:9101` here) and starts one accept thread, four
+request workers and one deadline thread. On Paper it schedules one synchronous
+snapshot immediately and a repeating snapshot every `collection-interval-ticks`
+(100 ticks = 5 s), plus a per-tick world-scan step only when `per-world` or
+`entity-types.enabled` is on; this chart turns both off. On Folia it uses the
+global-region scheduler and reflection on the Folia/Bukkit scheduling and
+region TPS/MSPT APIs. It registers `/tickscope` (alias `/ts`) with
+`status`/`reload` subcommands, permission `tickscope.admin` (default `op`).
+`reload` re-reads and validates `config.yml`; an invalid file is refused and
+the running settings stay active, and an endpoint change rebinds the listener
+(rolling back to the previous endpoint if the new bind fails).
+
+**Listener paths.** The HTTP server answers only the configured `path`
+(`/metrics` here) on `GET` (200, exposition body) and `HEAD` (200, headers
+only). Every other path is `404`; every other method (with the right path) is
+`405` with `Allow: GET, HEAD`; a missing or wrong bearer token when tokens are
+configured is `401` with `WWW-Authenticate: Bearer` before the path is checked
+(no tokens configured here, so the gate is the NetworkPolicy); malformed request
+lines are `400`; request lines over 8 KiB are `414` and header blocks over 64
+lines are `431`; a render failure is `500`. It sends `Connection: close`, has
+no keep-alive, no TLS, no other route or health endpoint, enforces a 3 s read
+timeout and a 15 s exchange deadline, caps source addresses at
+`max-connections-per-address` (2) and drops connections when the four workers
+and eight-slot queue are full. **Outbound calls:** none (the only socket is the
+listening `ServerSocket`; imports and bytecode contain no HTTP client, URL
+connection or process execution); file reads are `config.yml` only, and
+`saveDefaultConfig()` is the only write. Event handlers only increment
+counters; collectors read Bukkit/Paper APIs, JVM MXBeans and the open-fd count
+through `UnixOperatingSystemMXBean`.
+
+The managed `config/plugins/TickScope/config.yml` sets
 `server-id: minecraft-server` (matching the Loki `service_name` label), binds
 `0.0.0.0:9101` at `/metrics`, leaves auth empty because no Service or Ingress
 exists and the NetworkPolicy admits only the Prometheus server pod, and turns
