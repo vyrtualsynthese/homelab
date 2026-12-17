@@ -845,7 +845,11 @@ grant `OPS` as a shortcut for player access.
   one `manifest` key and 3,264 bytes. Both are well under Kubernetes' 1 MiB
   ConfigMap limit, and
   `hack/tests/test_minecraft_chart.py` enforces a 700,000-byte ceiling; split
-  the tree before it crosses that ceiling.
+  the tree before it crosses that ceiling. The Application syncs server-side
+  (`ServerSideApply=true`, like Traefik): client-side apply writes the whole
+  manifest into the `kubectl.kubernetes.io/last-applied-configuration`
+  annotation, which is capped at 262,144 bytes, so the 249 KB rendered
+  ConfigMap failed its first sync with `metadata.annotations: Too long`.
 - **Paper config dumps freeze the reviewed defaults.** `paper-global.yml` and
   `paper-world-defaults.yml` are complete Paper 26.3 build 277 files
   (`_version: 31`); a Paper image bump must be re-diffed against the new
