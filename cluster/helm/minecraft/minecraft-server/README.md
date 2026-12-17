@@ -746,20 +746,22 @@ and `/data/log4j2.xml` had no `ThresholdFilter`. The `config-copy` walk now
 follows kubelet's symlinked directory and file entries with `find -L` and
 prunes hidden `..*` entries; kubelet also symlinks the top-level directories
 (`config`, `plugins`, `datapacks`) through `..data`, so the directory walks use
-`-L` too. **Measured 2026-12-17 03:10 CET on pod
-`minecraft-server-5f688fcc68-tgbt2`:** the image logged `log4j2.xml already
+`-L` too. **Measured 2026-12-17 03:25 CET on pod
+`minecraft-server-644469d598-wf9jk`:** the image logged `log4j2.xml already
 exists and is up to date, skipping generation`, `/data/log4j2.xml` matched the
 rendered ConfigMap key (SHA-256
-`153de3ecc75431fd8f3a6cc7e13859eaca773653c1b0d32f77a2130b1d33ba6a`) with 2
-`ThresholdFilter` entries, and container stdout held only WARN lines except one
-INFO line from LibertyBans
-(`Database: jdbc:hsqldb:file:.../punishments-database`) because the unanchored
-French `puni` stem matched inside `punishments`. The allowlist now bounds every
-token with non-letter lookarounds and names the French forms, so that startup
-line is filtered. **Pending:** after the pod rolls with the bounded filter,
-confirm Loki `{namespace="minecraft"}` has no INFO startup lines and record a
-join/leave, command and moderation line from the beta probes. Card
-`/tasks/1699` carries the verification.
+`d913b74761610b2fb9e9e2d21482d7c164dae3f2e9009f850722271adefd857a`) with 2
+`ThresholdFilter` entries, container stdout held 15 `/WARN]` lines and zero
+`/INFO]` lines, and Loki `{namespace="minecraft"}` from the pod start held 55
+lines: 16 `/WARN]`, zero `/INFO]` and zero matches for `punishments`. The RCON
+listener and startup INFO lines remain in the pod-local
+`/data/logs/latest.log`, absent from stdout and Loki. Moderation tokens are
+bounded with non-letter lookarounds so startup chatter like LibertyBans'
+`punishments-database` no longer matches; the chart test covers join/leave,
+command and English/French moderation forms. Live player audit lines arrive
+when a player joins or runs a command during the beta probes; query
+`{namespace="minecraft"} |= "joined the game"` or `|= "issued server command:"`
+to confirm them. Card `/tasks/1699` carries the verification.
 
 ## Bootstrap commands (generated, agent-run over RCON or player-run in game)
 
