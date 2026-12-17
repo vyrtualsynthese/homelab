@@ -84,6 +84,39 @@ def connection_settings(env: Mapping[str, str]) -> tuple[str, int, str]:
     return host, port, password
 
 
+def run_bootstrap(
+    commands: list[str],
+    host: str,
+    port: int,
+    password: str,
+    output=print,
+) -> int:
+    """Send bootstrap commands, one fresh RCON connection per command.
+
+    Paper closes the connection after some commands (notably `/mv create`).
+    A failed command is retried once on a new connection and the retry names
+    the command.
+    """
+    sent = 0
+    for command in commands:
+        payload = strip_slash(command)
+        response = ""
+        for attempt in (1, 2):
+            try:
+                with RconClient(host, port, password) as client:
+                    response = client.command(payload)
+                break
+            except RconError as exc:
+                if attempt == 2:
+                    raise
+                output(f"retrying {command} after RCON error: {exc}")
+        output(f"> {command}")
+        if response:
+            output(response)
+        sent += 1
+    return sent
+
+
 def main(argv: list[str] | None = None, env: Mapping[str, str] | None = None) -> int:
     if env is None:
         env = os.environ
@@ -133,16 +166,11 @@ def main(argv: list[str] | None = None, env: Mapping[str, str] | None = None) ->
         return 0
     try:
         host, port, password = connection_settings(env)
-        with RconClient(host, port, password) as client:
-            for command in commands:
-                response = client.command(strip_slash(command))
-                print(f"> {command}")
-                if response:
-                    print(response)
+        sent = run_bootstrap(commands, host, port, password)
     except RconError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
-    print(f"sent {len(commands)} bootstrap commands")
+    print(f"sent {sent} bootstrap commands")
     return 0
 
 

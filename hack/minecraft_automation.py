@@ -169,7 +169,6 @@ def _render_worlds(map_doc: dict[str, Any], rows: list[dict[str, Any]]) -> str:
         "# --- Primary world `world`: non-playable datapack host only ---",
         "/mv config enforce-access true",
         "/mv config first-spawn-override true",
-        "/mv config first-spawn-location community",
         '/mv modify world set alias "Monde technique (hors jeu)"',
         "/mv modify world set pvp false",
         "/mv modify world set hunger false",
@@ -182,7 +181,15 @@ def _render_worlds(map_doc: dict[str, Any], rows: list[dict[str, Any]]) -> str:
         flag = " --no-structures" if row["kind"] == "lobby" else ""
         environment = MULTIVERSE_ENVIRONMENTS[row["dimension"]]
         lines.append(f"/mv create {row['id']} {environment}{flag}")
-    lines.extend(["", "# --- French display aliases ---"])
+    lines.extend(
+        [
+            "",
+            "# --- First-spawn destination: community exists after the creates above ---",
+            "/mv config first-spawn-location community",
+            "",
+            "# --- French display aliases ---",
+        ]
+    )
     for row in rows:
         lines.append(f'/mv modify {row["id"]} set alias "{row["alias"]}"')
     lines.extend(["", "# --- Respawn worlds: every dimension returns to its own overworld base ---"])

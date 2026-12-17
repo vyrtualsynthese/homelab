@@ -15,7 +15,6 @@
 # --- Primary world `world`: non-playable datapack host only ---
 /mv config enforce-access true
 /mv config first-spawn-override true
-/mv config first-spawn-location community
 /mv modify world set alias "Monde technique (hors jeu)"
 /mv modify world set pvp false
 /mv modify world set hunger false
@@ -35,6 +34,9 @@
 /mv create farm_s1 normal
 /mv create farm_s1_nether nether
 /mv create farm_s1_the_end THE_END
+
+# --- First-spawn destination: community exists after the creates above ---
+/mv config first-spawn-location community
 
 # --- French display aliases ---
 /mv modify friends set alias "Amis"
