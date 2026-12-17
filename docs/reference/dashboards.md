@@ -1,19 +1,19 @@
-# Dashboards: the thirteen Homelab screens
+# Dashboards: the fourteen Homelab screens
 
-> **In one line.** The thirteen Grafana dashboards in the `Homelab` folder, what each is for, and the API
+> **In one line.** The fourteen Grafana dashboards in the `Homelab` folder, what each is for, and the API
 > calls that change one.
 >
 > **Use it when** you need to know where to look, are adding or editing a panel, or are explaining why
-> a dashboard is not in git · **Verified** 2026-12-16 · **Kind:** reference
+> a dashboard is not in git · **Verified** 2026-12-17 · **Kind:** reference
 >
 > **Sources** `cluster/helm/monitoring/grafana/export/traefik/` and `cluster/helm/monitoring/grafana/export/security/`,
 > the two snapshots in git and nothing that applies them; the live Grafana instance and its Prometheus
 > and Loki datasources, read through the HTTP API on 2026-11-21, 2026-11-25, 2026-12-10,
-> 2026-12-11, 2026-12-15 and 2026-12-16.
+> 2026-12-11, 2026-12-15, 2026-12-16 and 2026-12-17.
 
 ## Dashboards
 
-All thirteen live in the **Homelab** folder, created through the HTTP API. Health, Applications,
+All fourteen live in the **Homelab** folder, created through the HTTP API. Health, Applications,
 Backups, Logs, Media, Showcase and Cloud were moved in from the default `General` folder on
 2026-12-10, so the MCP service account's `dashboards:read` on `folders:uid:homelab` covers every
 screen:
@@ -33,6 +33,7 @@ screen:
 | Homelab · Traefik | `homelab-traefik` | 14 + rows | The router in front of everything: traffic by router and by entry point, status classes, p95/p99, 5xx share, bytes and open connections by entry point, failed and slow requests from the access log, the certificate store, config reloads, the CrowdSec plugin's load failures, scrape health |
 | Homelab · Security | `homelab-security` | 21 | Danger state, bans, posture; the CrowdSec detector's own decisions, alerts, hits, LAPI callers, heartbeat table and WAF; the CrowdSec detail row (bans by scenario and country, a world map of alert origins, top cities in 24 h, recent alerts and decisions); the CAPI guard on the LAN; volume, rejected share, top addresses, sign-in outcomes, host blocks |
 | Homelab · LiteLLM | `homelab-litellm` | 13 + rows | Model gateway and inference: failed-request share, request rate by lane, p95/p99 request latency and time to first token, fallbacks and cool-downs, deployment failures, spend and tokens by lane and wallet, gateway warnings and errors |
+| Homelab · Minecraft | `homelab-minecraft` | 13 + rows | Game server health: players, status, response time, TPS/MSPT, heap and GC, container CPU/memory, storage backing `/data`, restarts |
 
 On 2026-12-10 the watched screens were brought back to the skill's panel budget: Health reads as
 three labelled rows (needs attention, workloads, capacity and logs) with three panels each, Showcase is
@@ -190,7 +191,7 @@ One data problem the second pass found is not a dashboard defect: the bouncer's 
 *local bans* beside a blank *blocklist*. The panel renders the gap truthfully; `ScrapeTargetDown` is
 firing for it.
 
-All thirteen refresh on a one-minute cadence or faster — Traefik every 30 s, the rest every 1 m — and
+All fourteen refresh on a one-minute cadence or faster — Traefik every 30 s, the rest every 1 m — and
 hold a 6 h–24 h default range, except Homelab · Backups: it refreshes
 every 30 minutes over 7 days, because a backup ages in hours and the panels read the verifier's
 nightly log lines rather than a scrape.
@@ -487,6 +488,62 @@ the final names, because one organize applies index and rename in an order that 
 *Tokens* off the phone-width view. Column widths fit a 390 px screen; a long exception class or
 wallet model name truncates rather than widening the table. The board was rendered at 1600 px and
 390 px on 2026-12-16.
+
+## Homelab · Minecraft
+
+**Homelab · Minecraft** was added on 2026-12-17 (card #420) with the beta server's
+first metrics, because the `mc-monitor` sidecar and the TickScope plugin were
+publishing series that no panel or rule read. It is a triage board: thirteen
+panels in four rows (`Now`, `Tick health`, `Server resources`, `Containers`),
+a 24 h default range and a 1 min refresh. The top row answers "is the server up
+and ticking?"; the rows below explain a slowdown or a restart. Its one link
+points at [`alerts.md`](alerts.md).
+
+- **Now** — six stat tiles: players online
+  `mc_players_online{job="minecraft-tickscope"}`; server status
+  `minecraft_status_healthy{job="kubernetes-pods",namespace="minecraft"}` mapped
+  `1` Up / `0` Down; status response time
+  `1000 * minecraft_status_response_time_seconds{job="kubernetes-pods",namespace="minecraft"}`;
+  TPS (ticks per second; 20 is normal)
+  `mc_tps{job="minecraft-tickscope", window="1m"}`; MSPT (milliseconds per tick;
+  p95 is the slow-tick line 95 of 100 ticks stay under)
+  `1000 * histogram_quantile(0.95, sum by (le, server) (rate(mc_tick_time_seconds_bucket{job="minecraft-tickscope"}[5m])))`;
+  and container restarts
+  `sum(kube_pod_container_status_restarts_total{namespace="minecraft"})`.
+- **Tick health** — TPS by window
+  `mc_tps{job="minecraft-tickscope"}` by `window`, with threshold lines at 18
+  and 19; and MSPT p95/p99 from the same
+  `mc_tick_time_seconds_bucket` histogram at the `0.95` and `0.99` quantiles,
+  with 50 ms and 100 ms lines. The histogram smooths a single slow tick over
+  five minutes; the exact-percentile gauge `mc_tick_duration_seconds` stays
+  documented in the chart README and is not charted. Both TPS and MSPT series
+  stop while nobody is online because Paper pauses ticking, so a gap is idle,
+  not a fault.
+- **Server resources** — heap used and ceiling
+  `mc_jvm_memory_used_bytes{job="minecraft-tickscope", area="heap"}` beside
+  `mc_jvm_memory_max_bytes{job="minecraft-tickscope", area="heap"}`; GC pause
+  share `100 * sum by (gc) (rate(mc_jvm_gc_seconds_total{job="minecraft-tickscope"}[5m]))`;
+  and storage backing `/data`
+  `100 * (1 - node_filesystem_avail_bytes{node="streaming",mountpoint="/mnt/ssd0"} / node_filesystem_size_bytes{node="streaming",mountpoint="/mnt/ssd0"})`.
+  `local-path` claims publish no `kubelet_volume_stats_*` bytes (see
+  [`metrics.md`](metrics.md#what-prometheus-throws-away-before-storing)), so the
+  storage panel reads streaming's `/mnt/ssd0` filesystem where
+  `minecraft-server-data` lives; the 20 GiB claim has no per-claim metric, and
+  the rule alerts at 80 %.
+- **Containers** — CPU
+  `100 * sum by (container) (rate(container_cpu_usage_seconds_total{namespace="minecraft", container=~"minecraft-server|minecraft-server-monitor", job="kubernetes-nodes-cadvisor"}[5m]))`;
+  and working-set memory
+  `sum by (container) (container_memory_working_set_bytes{namespace="minecraft", container=~"minecraft-server|minecraft-server-monitor", job="kubernetes-nodes-cadvisor"})`
+  beside the server container's 8 GiB limit
+  `container_spec_memory_limit_bytes{namespace="minecraft", container="minecraft-server"}`.
+  Restricting the container label keeps the one-shot `config-copy` and
+  `plugin-bootstrap` containers out of the memory legend.
+
+The board was rendered on 2026-12-17 at 1600 px and 390 px: all thirteen
+panels painted from the live beta data and stack cleanly on a phone-width
+screen (players 1, status Up, TPS 20.00, MSPT p95 4.8 ms before the
+deliberate-stop test). The heap and GC panels are blank before the plugin's
+first scrape and a new pod's series start empty.
 
 ## Changing things
 
