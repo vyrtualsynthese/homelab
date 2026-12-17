@@ -104,6 +104,7 @@ checked against Paper 26.3 on 2026-12-17:
 | LibertyBans | 1.1.4 | ban, mute, warn, kick, history and undo with French messages | [Modrinth](https://cdn.modrinth.com/data/PgXAUxLZ/versions/7WLjonzv/LibertyBans_Release-1.1.4.jar) | `57303df011ff49747856af4ed818546f19b5dd84b8c627a6666431d0df962634` |
 | GrimAC | 2.3.75-a5e8a5d | simulation anticheat for reach, freecam, movement and combat | [Modrinth](https://cdn.modrinth.com/data/LJNGWSvH/versions/8UNOqvp2/grimac-bukkit-2.3.75-a5e8a5d.jar) | `2b9353dc305b323c72be82288e35f3aed783578f17c560cab42a3a58efa4398e` |
 | TickScope | 2.1.1 | TPS/MSPT, players and JVM Prometheus metrics (card #1698) | [GitHub](https://github.com/gzimbric/TickScope/releases/download/v2.1.1/TickScope-2.1.1.jar) | `df388478d1d2e014416735bedc26c11178da94bfb5972883b21bdfb05ee5ce5f` |
+| Chunky | 1.5.120 | pre-generates every playable world inside its border (card #417) | [Modrinth](https://cdn.modrinth.com/data/fALzjamp/versions/IGu4woND/Chunky-Paper-1.5.120.jar) | `9a389d6f33b6eb26c69dee6054e45877acca5a49aa26850c67ebdf43113d1b4a` |
 
 **Checksum enforcement at boot (card #1704).** The SHA-256 column is not
 documentation only. The same URL and hash pair live in the `plugins` list in
@@ -122,7 +123,7 @@ tampered artifact would only be caught if someone ran the suite locally; the
 cost of boot-time verification is one network download on a cold claim or after
 a plugin version bump, and none on an ordinary restart. Changing a URL or hash
 changes the pod's `checksum/plugins` annotation and rolls the Deployment.
-All 22 jars in the table are enforced at boot this way; none is CI-only.
+All 23 jars in the table are enforced at boot this way; none is CI-only.
 
 **Party and text chat (merged from the playful-wolf session).** Donut Teams 2.0.2
 is stripped to the party basics: `levels.enabled`, `bank.enabled`,
@@ -228,6 +229,125 @@ that port.
 `mc_jvm_memory_pool_*`, thread, buffer-pool, event (`mc_events_total{event=...}`),
 server-setting and collection-health families; the per-world and entity-type
 families are off by configuration.
+
+## Performance baseline and world pre-generation (card #417)
+
+Measured on 2026-12-17 on a scratch replica of this chart in namespace
+`minecraft-perf` (same server image `2026.12.0-java25-alpine` running Paper
+26.3-277, all 23 pinned plugins, same `1000m` CPU request / `4Gi` memory request
+and `8Gi` limit, pinned to `streaming`). Online mode and the whitelist were
+turned off only on the scratch replica so ten offline protocol-26.3 bot clients
+(`perfbot01`..`perfbot10`) could join; the live beta keeps `ONLINE_MODE=TRUE`
+and the whitelist. A bot joins with a bare protocol client, stays in
+`community` at a ground position placed by `/spreadplayers 0 0 150 1700 false
+@a`, is given resistance/saturation, answers keepalive and GrimAC ping
+transactions, and the group is re-spread every 60 s to move chunk loading
+around the pre-generated border. The 30-minute soak ran with 10 bots online the
+whole time.
+
+### Pre-generation (Chunky 1.5.120)
+
+Every playable world was generated inside its map border with the same
+commands, run over RCON on the scratch replica:
+
+```text
+chunky world <world>
+chunky worldborder
+chunky start
+```
+
+The border is set by the generated bootstrap (`bootstrap/worlds.txt`): 4000
+blocks across (radius 2000) for each overworld and End, 500 blocks across
+(radius 250) for each Nether. Total: 508,364 chunks (8 x 63,001 overworld/End
+and 4 x 1,089 Nether), 45 min 24 s of cumulative Chunky task time, and
+`du -sh /data` = 3.9 GiB after generation (world tree 3.5 GiB, plugins and
+libraries the rest; the claim is 20 GiB). The Chunky task log recorded the run
+date and each world's wall time and chunk count:
+
+| World | Chunks | Wall time | Size on claim | Seed |
+|---|---|---|---|---|
+| `friends` | 63,001 | 9:22 | 519 MiB | `-1345000886671408678` |
+| `friends_nether` | 1,089 | 0:05 | 14 MiB | `24370248533022238` |
+| `friends_the_end` | 63,001 | 3:42 | 293 MiB | `-7785000765193127437` |
+| `community` | 63,001 | 9:51 | 556 MiB | `-3348613943545750545` |
+| `community_nether` | 1,089 | 0:05 | 15 MiB | `715707727720842981` |
+| `community_the_end` | 63,001 | 3:41 | 293 MiB | `-8716550953501395761` |
+| `vip` | 63,001 | 9:47 | 567 MiB | `4742307926361887529` |
+| `vip_nether` | 1,089 | 0:05 | 14 MiB | `637255164592906049` |
+| `vip_the_end` | 63,001 | 3:38 | 293 MiB | `5449667262490094351` |
+| `farm_s1` | 63,001 | 4:14 | 619 MiB | `-98811929115250808` |
+| `farm_s1_nether` | 1,089 | 0:03 | 15 MiB | `-3269152044002271335` |
+| `farm_s1_the_end` | 63,001 | 0:33 | 293 MiB | `-8433437560460343518` |
+
+The non-playable primary `world` (13 MiB) and its `the_nether`/`the_end`
+(2.4 / 2.2 MiB) are not pre-generated: they are a datapack host and the
+bootstrap denies entry. The first boot on the live beta has to run the same
+three commands once per playable world (or the operator can copy the generated
+world folders from the scratch claim) before players are whitelisted.
+
+### View, simulation and world settings
+
+`VIEW_DISTANCE: "10"` and the now explicit `SIMULATION_DISTANCE: "10"` stay at
+10: the 10-bot baseline held 20.0 TPS with MSPT p95 averaging 4.98 ms (max
+8.11 ms) over three minutes, so the card's fallback to 8/8 was not needed.
+Each candidate world-default change was measured on its own against the
+baseline with the same 10-bot load; each was reverted because it did not reduce
+MSPT:
+
+| Setting tested | Value | TPS | MSPT p95 avg / max | MSPT avg | Decision |
+|---|---|---|---|---|---|
+| Baseline | `max-entity-collisions: 8`, `spawn-limits: -1` (vanilla), item despawn off | 20.00 | 5.04 / 8.11 ms | 3.97 ms | kept |
+| `collisions.max-entity-collisions` | 2 | 19.99 | 5.80 / 16.88 ms | 4.45 ms | reverted to 8 |
+| `entities.spawning.spawn-limits` | ambient 10, axolotls 3, creature 8, monster 50, underground water 3, water ambient 10, water creature 2 | 20.00 | 7.56 / 37.56 ms | 4.95 ms | reverted to `-1` |
+| `entities.spawning.alt-item-despawn-rate` | enabled, cobblestone 300 s | 20.00 | 8.62 / 26.33 ms | 5.84 ms | reverted to disabled |
+
+The short runs started right after a pod roll, so their first samples include
+chunk warm-up; none of the three produced a gain over the baseline, and none is
+needed at this load. Paper 26.3 build 277's generated `paper-world-defaults.yml`
+has no entity-activation-range key; the nearest switch is
+`entities.behavior.inactive-mob-goal-selector-throttle-rate` (default
+`disabled`), left alone. The pre-generation removed chunk-generation spikes:
+walking the 10 bots across the pre-generated border did not move p95 above the
+baseline.
+
+### Watchdog and working set
+
+**Watchdog.** `MAX_TICK_TIME` moved from `-1` (disabled) to `60000` ms. The
+`-Xlog:gc*` log captured during the load runs recorded 278 G1 pauses: longest
+51.6 ms, p99 47.1 ms, average 11.0 ms, no Full GC. 60 s is still well above
+any GC pause and any world save, while a hung tick loop now ends instead of
+staying unresponsive forever. The flag stays `MAX_TICK_TIME: "60000"` in
+`values.yaml`.
+
+**Working set.** During the 10-bot runs the JVM heap used at most 2.2 GiB
+against its 6 GiB heap (`MAX_MEMORY: 6G`), non-heap at most about 0.5 GiB,
+the container RSS about 3.3 GiB, and the cgroup memory peak 3.45 GiB against
+the 8 GiB limit. The 6 GiB heap leaves 2 GiB under the 8 GiB limit for
+metaspace, code cache and direct buffers, which measured under 1.1 GiB; the
+`4Gi` memory request already covers the measured peak. The heap, limit,
+request and Meowice flags are therefore kept as they were, now with measured
+evidence rather than "unmeasured" debt. The world claim (`minecraft-server-data`,
+20 GiB) is `local-path` on the `streaming` SSD and sat at 3.9 GiB used after
+pre-generation; disk I/O was not a bottleneck (`streaming` `/dev/sda1` 3% used,
+no disk wait in the server logs).
+
+### 30-minute soak (final values)
+
+| Measurement | 30-minute soak (2026-12-17) |
+|---|---|
+| Bots / samples | 10 bots online, 360/360 samples |
+| TPS 1m min / avg | 20.000 / 20.000 |
+| MSPT p95 avg / max | 5.67 ms / 33.90 ms |
+| MSPT avg mean / max | 4.13 ms / 16.26 ms |
+| Tick-duration p50 / p95 (histogram delta) | 2.96 ms / 8.65 ms |
+| Heap used max / non-heap max | 2,000 MiB / 483 MiB |
+| Container RSS at end / cgroup memory peak | 3,105 MiB / 3.11 GiB |
+| G1 GC during run | 1.08 s young, 0.28 s concurrent, 0 old |
+| CPU (pod, kubectl top at end) | 154 m |
+
+Ten concurrent players held 20 TPS for the full 30 minutes with MSPT p95
+averaging 5.67 ms (worst single 5 s window 33.90 ms), below the 50 ms target.
+The numbers above are the run this page records.
 
 ## Anti-cheat, Paper hardening and metadata
 
@@ -946,9 +1066,11 @@ grant `OPS` as a shortcut for player access.
   would otherwise fill surface air; the pitfall is per connection, so a ping
   flood from many fresh connections waits on a proxy or a `rate-limit`/firewall
   layer.
-- The heap (`MAX_MEMORY: 6G`), the memory reservation and the Meowice JVM flags are
-  **unmeasured**. The server has not run since the Longhorn failure.
-- The twenty-two plugin URLs are pinned by hand for Paper 26.3; Renovate does not follow them. GrimAC's generated config is not managed in the ConfigMap (defaults are used); if a later change needs a GrimAC setting, add a managed `plugins/GrimAC/config.yml` and a chart test rather than editing `/data` by hand.
+- The heap (`MAX_MEMORY: 6G`), the memory reservation and the Meowice JVM
+  flags are measured for a 10-player load on the scratch replica (see
+  [Performance baseline and world pre-generation](#performance-baseline-and-world-pre-generation-card-417));
+  a wider player count still needs its own run.
+- The twenty-three plugin URLs are pinned by hand for Paper 26.3; Renovate does not follow them. GrimAC's generated config is not managed in the ConfigMap (defaults are used); if a later change needs a GrimAC setting, add a managed `plugins/GrimAC/config.yml` and a chart test rather than editing `/data` by hand.
 - The managed config files under `config/` are complete, but SpawnProtection
   1.5 hardcodes some English player strings and GravesX has no keep-equipment
   on respawn; both gaps are recorded above and for the Task 7 beta check.

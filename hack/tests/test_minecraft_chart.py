@@ -124,6 +124,10 @@ PINNED_PLUGINS = {
         "2.1.1",
         "https://github.com/gzimbric/TickScope/releases/download/v2.1.1/TickScope-2.1.1.jar",
     ),
+    "Chunky": (
+        "1.5.120",
+        "https://cdn.modrinth.com/data/fALzjamp/versions/IGu4woND/Chunky-Paper-1.5.120.jar",
+    ),
 }
 
 # SHA-256 of each pinned jar recorded in the chart README's plugin table, so a
@@ -151,6 +155,7 @@ PLUGIN_SHA256 = {
     "LibertyBans": "57303df011ff49747856af4ed818546f19b5dd84b8c627a6666431d0df962634",
     "GrimAC": "2b9353dc305b323c72be82288e35f3aed783578f17c560cab42a3a58efa4398e",
     "TickScope": "df388478d1d2e014416735bedc26c11178da94bfb5972883b21bdfb05ee5ce5f",
+    "Chunky": "9a389d6f33b6eb26c69dee6054e45877acca5a49aa26850c67ebdf43113d1b4a",
 }
 
 # Managed paths under the chart's config/ tree that this task must deliver. A
@@ -3006,6 +3011,24 @@ class MinecraftHardeningTests(unittest.TestCase):
         self.assertEqual(env["ENFORCE_SECURE_PROFILE"], "FALSE")
         self.assertEqual(env["ONLINE_MODE"], "TRUE")
         self.assertEqual(env["OPS"], "vsynthese")
+
+    def test_performance_baseline_values_and_watchdog(self):
+        values = load_yaml_file(CHART / "values.yaml")
+        env = values["env"]
+        self.assertEqual(env["VIEW_DISTANCE"], "10")
+        self.assertEqual(env["SIMULATION_DISTANCE"], "10")
+        self.assertEqual(env["MAX_TICK_TIME"], "60000")
+
+        config = load_yaml_file(CHART / "config/config/paper-world-defaults.yml")
+        self.assertEqual(config["collisions"]["max-entity-collisions"], 8)
+        spawning = config["entities"]["spawning"]
+        self.assertFalse(spawning["alt-item-despawn-rate"]["enabled"])
+        self.assertEqual(spawning["spawn-limits"]["monster"], -1)
+
+        readme = CHART_README.read_text(encoding="utf-8")
+        self.assertIn("Performance baseline", readme)
+        self.assertIn("chunky world", readme)
+        self.assertIn("MAX_TICK_TIME: \"60000\"", readme.replace("`", ""))
 
     def test_paper_world_defaults_enable_anti_xray_and_safe_unsupported_settings(self):
         config = load_yaml_file(CHART / "config/config/paper-world-defaults.yml")
