@@ -135,7 +135,7 @@ securityContext:
 env:
   EULA: "TRUE"
   TYPE: "PAPER"
-  VERSION: "26.2"
+  VERSION: "26.3"
   MODE: "survival"
   SERVER_NAME: "ashulab"
   # -- Player-facing server list text in French. Verified in the itzg image's
@@ -190,7 +190,7 @@ env:
   # documented `ENABLE_QUERY` mapping keeps it false even if a future image
   # default changes (card #423).
   ENABLE_QUERY: "FALSE"
-# -- Every plugin release verified for Paper 26.2 and pinned to an exact URL
+# -- Every plugin release verified for Paper 26.3 and pinned to an exact URL
 # plus the SHA-256 of its jar. The plugin-bootstrap init container downloads
 # each jar into /data/plugins, verifies it against this hash and refuses to
 # start the pod on a mismatch; the itzg image never gets a PLUGINS URL list,
@@ -198,8 +198,13 @@ env:
   # -- WorldEdit and WorldGuard are pinned for the farm-world blocked-cmds
   # filter that prevents physical mailbox registration in farm worlds
   # (MailboxGUI 6.1.0 has no world-aware registration permission/config).
-  # Ore-Control 2026.08.23 disables every vanilla ore feature in the nine
-  # lobby worlds only; farm worlds keep default ores.
+  # HiddenOre 1.6.3 replaces vanilla ores (coal, copper, iron, gold, diamond,
+  # redstone, lapis, emerald, their deepslate forms, nether gold/quartz and
+  # ancient debris) with stone, deepslate or netherrack in newly generated
+  # lobby chunks only; farm worlds keep default ores. Its reward/vein pipeline
+  # is disabled in the managed config. The eleven non-ore `minecraft:ore_*`
+  # features (andesite, diorite, granite, tuff, dirt, gravel, clay, magma,
+  # soul sand, infested stone, blackstone) still generate in lobby worlds.
   # Donut Teams 2.0.2 supplies party (team) invitations, team chat and
   # friendly-fire control; Strings 1.8.0 and StringsModeration 1.8.0 supply
   # proximity-default French chat, world channels, whisper, broadcast and
@@ -259,9 +264,9 @@ plugins:
   - name: WorldGuard
     url: https://cdn.modrinth.com/data/DKY9btbd/versions/TtfwTyi6/worldguard-bukkit-7.0.19.jar
     sha256: 396df065f1cf38bab9878a0f53a776d5a085ebbf3c41813938b73f95d4eaca03
-  - name: Ore-Control
-    url: https://github.com/DerFrZocker/Ore-Control/releases/download/v2026.08.23/ore-control-2026.08.23.jar
-    sha256: 106fe03f37f7d6d3eefe70aa6e79576dd4bc5617b0c291ea0f3c67762c2a8254
+  - name: HiddenOre
+    url: https://hangarcdn.papermc.io/plugins/VolmitSoftware/hiddenore/versions/1.6.3-26.1.2-26.3/PAPER/HiddenOre%20v1.6.3%20%5BCraftBukkit%5D%2026.1.2-26.3.jar
+    sha256: 9dfa2002ee395953b529a12acc3713f188c1867f965a6d6d5efebc9e227e1ed6
   - name: DonutTeams
     url: https://cdn.modrinth.com/data/W75KfqfW/versions/noH5GMA9/DonutTeams-2.0.2.jar
     sha256: 14b455f82cd0e73852de3a33fafb00d6a9dc4e6ad751ecf7d73e0ead86da13be

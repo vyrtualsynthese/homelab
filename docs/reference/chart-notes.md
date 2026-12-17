@@ -556,6 +556,11 @@ Card #1704 later replaced that with the chart's own `plugins` manifest and check
 previous world ever had Multiverse and LuckPerms is
 unverifiable: the server has not started since 2026-08-28.
 
+The server moved to Paper 26.3 (build 277) on 2026-12-17; its managed `paper-global.yml` and
+`paper-world-defaults.yml` were re-diffed against the 26.3 generated defaults, the datapack format
+moved to 121, and Ore-Control (broken on 26.3) was replaced by HiddenOre 1.6.3 for per-world ore
+removal, which leaves the eleven non-ore `minecraft:ore_*` blobs generating in lobby worlds.
+
 The image has no `USER` instruction: the entrypoint starts as root, rewrites its `minecraft` account,
 chowns `/data` and `gosu`s to uid 1000, so the server process itself is not root. The chart keeps
 `CHOWN`/`SETUID`/`SETGID` for that path and sets `allowPrivilegeEscalation: false` plus the runtime

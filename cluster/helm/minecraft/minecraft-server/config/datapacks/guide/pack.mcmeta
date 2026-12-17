@@ -2,9 +2,9 @@
   "pack": {
     "description": "Ashulab : aide en jeu (/trigger aide) et accueil des joueurs",
     "min_format": [
-      107,
-      1
+      121,
+      0
     ],
-    "max_format": 107
+    "max_format": 121
   }
 }

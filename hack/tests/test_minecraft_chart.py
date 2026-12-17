@@ -19,6 +19,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
+import tomllib
 import unittest
 import xml.etree.ElementTree as ET
 
@@ -89,9 +90,9 @@ PINNED_PLUGINS = {
         "7.0.19",
         "https://cdn.modrinth.com/data/DKY9btbd/versions/TtfwTyi6/worldguard-bukkit-7.0.19.jar",
     ),
-    "Ore-Control": (
-        "2026.08.23",
-        "https://github.com/DerFrZocker/Ore-Control/releases/download/v2026.08.23/ore-control-2026.08.23.jar",
+    "HiddenOre": (
+        "1.6.3",
+        "https://hangarcdn.papermc.io/plugins/VolmitSoftware/hiddenore/versions/1.6.3-26.1.2-26.3/PAPER/HiddenOre%20v1.6.3%20%5BCraftBukkit%5D%2026.1.2-26.3.jar",
     ),
     "DonutTeams": (
         "2.0.2",
@@ -136,7 +137,7 @@ PLUGIN_SHA256 = {
     "NoCure": "584054efe0a286d32134da8a3dc87a7838d87dc219f6afa23ebb125b8a1802b5",
     "WorldEdit": "e0ce67d870ad1fef8a40dd9d7926360caf3bb44722438545d6b20b55f82a0c91",
     "WorldGuard": "396df065f1cf38bab9878a0f53a776d5a085ebbf3c41813938b73f95d4eaca03",
-    "Ore-Control": "106fe03f37f7d6d3eefe70aa6e79576dd4bc5617b0c291ea0f3c67762c2a8254",
+    "HiddenOre": "9dfa2002ee395953b529a12acc3713f188c1867f965a6d6d5efebc9e227e1ed6",
     "DonutTeams": "14b455f82cd0e73852de3a33fafb00d6a9dc4e6ad751ecf7d73e0ead86da13be",
     "Strings": "253f2895032b3ffdc567944527edb60f8add0e65214662c39b06fe5d727a7c79",
     "StringsModeration": "3f730b012dff7706ef06a596697deba7a231e15a8ab326ca5fa64f180615c499",
@@ -168,10 +169,7 @@ MANAGED_PATHS = (
     "plugins/GravesX/config/config.yml",
     "plugins/GravesX/config/language/fr-FR.yml",
     "plugins/NoCure/config.yml",
-    "plugins/Ore-Control/data/configs/friends/config-info.yml",
-    "plugins/Ore-Control/data/configs/friends/world/minecraft/ore_diamond.json",
-    "plugins/Ore-Control/data/configs/community_nether/config-info.yml",
-    "plugins/Ore-Control/data/configs/vip_the_end/world/minecraft/ore_ancient_debris_large.json",
+    "plugins/HiddenOre/hiddenore.toml",
     "datapacks/lobby-strip/pack.mcmeta",
     "datapacks/lobby-strip/README.md",
     "datapacks/lobby-strip/data/minecraft/worldgen/configured_feature/monster_room.json",
@@ -1642,64 +1640,7 @@ class MinecraftWorldTests(unittest.TestCase):
 
 DATAPACK = CHART / "config/datapacks/lobby-strip"
 NOCURE_CONFIG = CHART / "config/plugins/NoCure/config.yml"
-ORE_CONTROL_DATA = CHART / "config/plugins/Ore-Control/data"
-
-# All 40 vanilla 26.2 placed features whose configured feature is
-# minecraft:ore or minecraft:scattered_ore (verified from the 26.2 client jar).
-VANILLA_ORE_PLACED_FEATURES = {
-    "ore_ancient_debris_large",
-    "ore_andesite_lower",
-    "ore_andesite_upper",
-    "ore_blackstone",
-    "ore_clay",
-    "ore_coal_lower",
-    "ore_coal_upper",
-    "ore_copper",
-    "ore_copper_large",
-    "ore_debris_small",
-    "ore_diamond",
-    "ore_diamond_buried",
-    "ore_diamond_large",
-    "ore_diamond_medium",
-    "ore_diorite_lower",
-    "ore_diorite_upper",
-    "ore_dirt",
-    "ore_emerald",
-    "ore_gold",
-    "ore_gold_deltas",
-    "ore_gold_extra",
-    "ore_gold_lower",
-    "ore_gold_nether",
-    "ore_granite_lower",
-    "ore_granite_upper",
-    "ore_gravel",
-    "ore_gravel_nether",
-    "ore_infested",
-    "ore_iron_middle",
-    "ore_iron_small",
-    "ore_iron_upper",
-    "ore_lapis",
-    "ore_lapis_buried",
-    "ore_magma",
-    "ore_quartz_deltas",
-    "ore_quartz_nether",
-    "ore_redstone",
-    "ore_redstone_lower",
-    "ore_soul_sand",
-    "ore_tuff",
-}
-
-ORE_CONTROL_DISABLE = {
-    "placement_modifier_configurations": [
-        {
-            "placement_modifier_type": "feature:activation",
-            "activate": {
-                "activate_type": "feature:fixed_boolean",
-                "value": False,
-            },
-        }
-    ]
-}
+HIDDENORE_CONFIG = CHART / "config/plugins/HiddenOre/hiddenore.toml"
 
 
 def parse_world_creates():
@@ -1772,75 +1713,60 @@ class MinecraftLobbyStrippingTests(unittest.TestCase):
         # Verified in pinned Multiverse-Core 5.8.3 CreateCommand: flag name
         # --no-structures (alias -a) sets CreateWorldOptions.generateStructures(false).
 
-    def test_ore_control_disables_lobby_ores_only(self):
+    def test_hiddenore_removes_lobby_ores_only(self):
         urls = plugin_urls()
-        version, expected_url = PINNED_PLUGINS["Ore-Control"]
-        self.assertEqual(version, "2026.08.23")
+        version, expected_url = PINNED_PLUGINS["HiddenOre"]
+        self.assertEqual(version, "1.6.3")
         self.assertIn(expected_url, urls)
         self.assertNotIn("latest", expected_url.lower())
         self.assertFalse(
-            any(
-                word in url.lower()
-                for url in urls
-                for word in ("vault", "economy")
-            ),
-            "Ore Control ore stripping must not pull an economy plugin",
+            any("ore-control" in url.lower() for url in urls),
+            "Ore-Control must be gone after the HiddenOre replacement",
+        )
+        self.assertIn(
+            key_for("plugins/HiddenOre/hiddenore.toml"),
+            configmap()["data"],
         )
 
-        # No global config: only the nine lobby world folders exist, so farm
-        # worlds (no config dir) keep default ore generation.
-        self.assertFalse((ORE_CONTROL_DATA / "global").exists())
-        configs = ORE_CONTROL_DATA / "configs"
-        world_dirs = sorted(
-            path.name for path in configs.iterdir() if path.is_dir()
+        config = tomllib.loads(HIDDENORE_CONFIG.read_text(encoding="utf-8"))
+        self.assertIs(config["ore-removal"]["enabled"], True)
+        self.assertIs(config["ore-removal"]["global"]["default"], False)
+        exceptions = config["ore-removal"]["exceptions"]
+        self.assertEqual(
+            set(exceptions),
+            {f"minecraft:{world}" for world in LOBBY_WORLDS},
+            "only the nine lobby worlds may override the global ore policy",
         )
-        self.assertEqual(set(world_dirs), set(LOBBY_WORLDS))
         for world in LOBBY_WORLDS:
-            world_dir = configs / world
-            info = load_yaml_file(world_dir / "config-info.yml")
-            self.assertEqual(info["world-name"], world)
-            self.assertEqual(info["config-type"], "WORLD")
-            feature_dir = world_dir / "world/minecraft"
-            feature_files = {
-                path.stem for path in feature_dir.glob("*.json")
-            }
             self.assertEqual(
-                feature_files,
-                VANILLA_ORE_PLACED_FEATURES,
-                f"{world} must override exactly every vanilla ore placed feature",
+                exceptions[f"minecraft:{world}"],
+                {"default": True},
+                world,
             )
-            for feature in sorted(VANILLA_ORE_PLACED_FEATURES):
-                data = json.loads(
-                    (feature_dir / f"{feature}.json").read_text(encoding="utf-8")
-                )
-                self.assertEqual(
-                    data,
-                    ORE_CONTROL_DISABLE,
-                    f"{world}/{feature} does not disable the ore feature",
-                )
-
-        # Farm worlds have no config folder and are therefore untouched.
-        for world in FARM_WORLDS:
-            self.assertFalse((configs / world).exists(), world)
-
-        # Server-side config only: JSON/YAML, no resource pack or client asset.
-        for path in (CHART / "config/plugins/Ore-Control").rglob("*"):
-            if path.is_file():
-                self.assertIn(
-                    path.suffix,
-                    {".yml", ".yaml", ".json"},
-                    f"unexpected non-config file {path}",
-                )
+        for farm in FARM_WORLDS:
+            self.assertNotIn(f"minecraft:{farm}", exceptions)
+        # Reward/vein pipeline inert: only unbreakable bedrock is managed and
+        # the single drop rule can never fire.
+        self.assertEqual(config["blocks"], {"bedrock": {"drop": "bedrock"}})
+        self.assertIs(config["veins"]["allow_placed_blocks"], False)
+        self.assertIs(config["blast_mining"]["enabled"], False)
+        self.assertEqual(len(config["drops"]), 1)
+        self.assertEqual(config["drops"][0]["type"], "command")
+        self.assertEqual(config["drops"][0]["chance"], 0.0)
+        self.assertIs(config["metrics"], False)
+        self.assertIs(config["update_notifications"], False)
+        self.assertIs(config["auto_pickup_drops"], False)
+        self.assertEqual(config["language"], "en_US")
 
     def test_global_dungeon_datapack_is_minimal_and_copied_each_start(self):
         pack_meta = json.loads(
             (DATAPACK / "pack.mcmeta").read_text(encoding="utf-8")
         )
         pack = pack_meta["pack"]
-        # 26.2 data-pack format, as the built-in packs in the 26.2 client jar
-        # declare it (version.json data_major 107, data_minor 1).
-        self.assertEqual(pack.get("min_format"), [107, 1])
-        self.assertEqual(pack.get("max_format"), 107)
+        # 26.3 data-pack format, as the built-in packs in the 26.3 client jar
+        # declare it (version.json data_major 121, data_minor 0).
+        self.assertEqual(pack.get("min_format"), [121, 0])
+        self.assertEqual(pack.get("max_format"), 121)
         self.assertNotIn("placeholder", pack.get("description", "").lower())
 
         json_files = sorted(
@@ -1929,7 +1855,7 @@ class MinecraftLobbyStrippingTests(unittest.TestCase):
             self.assertTrue(
                 (
                     dst_root
-                    / "plugins/Ore-Control/data/configs/friends/config-info.yml"
+                    / "plugins/HiddenOre/hiddenore.toml"
                 ).is_file()
             )
 
@@ -1973,18 +1899,18 @@ class MinecraftLobbyStrippingTests(unittest.TestCase):
 
         # Documented limitations: NoCure is global (curing also blocked in
         # farm worlds); the dungeon datapack is global (farm loses dungeon
-        # spawners/chests); lobby ores are disabled per world by Ore Control.
+        # spawners/chests); lobby ores are replaced per world by HiddenOre.
         datapack_readme = (DATAPACK / "README.md").read_text(encoding="utf-8")
         for token in (
             "NoCure",
             "farm_s1",
             "--no-structures",
-            "Ore-Control",
+            "HiddenOre",
             "monster_room",
         ):
             self.assertIn(token, datapack_readme, f"datapack README omits {token}")
         chart_readme = (CHART / "README.md").read_text(encoding="utf-8")
-        for token in ("NoCure", "Ore-Control", "farm_s1"):
+        for token in ("NoCure", "HiddenOre", "farm_s1"):
             self.assertIn(token, chart_readme, f"chart README omits {token}")
         self.assertIn("curing", chart_readme.lower())
 
@@ -2741,7 +2667,7 @@ class MinecraftDocsTests(unittest.TestCase):
         lower = readme.lower()
         self.assertIn("/datapack list", readme)
         self.assertIn("lobby-strip", readme)
-        self.assertIn("world/minecraft", readme)
+        self.assertIn("HiddenOre", readme)
         self.assertRegex(lower, r"nether.{0,120}end|end.{0,120}nether")
 
     def test_chart_readme_records_configmap_measurement(self):
@@ -2803,7 +2729,7 @@ class MinecraftDocsTests(unittest.TestCase):
         self.assertIn("how-it-works/minecraft-onboarding.md", nav)
         text = onboarding.read_text(encoding="utf-8")
         for fact in (
-            "Minecraft Java 26.2",
+            "Minecraft Java 26.3",
             "minecraft.ashuvidz.com",
             "25565",
             "Discord Ashulab",
@@ -2817,7 +2743,7 @@ class MinecraftDocsTests(unittest.TestCase):
         lines = "\n".join(page["lines"])
         self.assertIn("minecraft.ashuvidz.com", lines)
         self.assertIn("25565", lines)
-        self.assertIn("26.2", lines)
+        self.assertIn("26.3", lines)
         self.assertIn("whitelist", lines)
         self.assertIn("Aucun mod client n'est requis", lines)
         self.assertIn("Discord Ashulab", lines)
@@ -2862,7 +2788,7 @@ class MinecraftDocsTests(unittest.TestCase):
             "30575",
             "25575",
             "minecraft.ashuvidz.com",
-            "26.2",
+            "26.3",
             "flood",
             "pending",
         ):

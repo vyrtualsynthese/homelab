@@ -10,10 +10,6 @@ helm/overviewer/minecraft-server
 helm/overviewer/render
 render
 world
-# Ore-Control's managed config tree contains a directory named `world`;
-# keep real Minecraft world saves ignored while tracking this chart config.
-!cluster/helm/minecraft/minecraft-server/config/plugins/Ore-Control/data/configs/*/world/
-!cluster/helm/minecraft/minecraft-server/config/plugins/Ore-Control/data/configs/*/world/**
 etc-dnsmasq.d
 etc-pihole
 build

@@ -57,10 +57,15 @@ overworld — no portal crosses from one base to another.
 
 The nine lobby worlds (three bases times overworld, Nether and End) are created with Multiverse's
 `--no-structures` flag, so villages, trial chambers, mineshafts, strongholds, fortresses, bastions and
-end cities do not generate there. Ore-Control disables every vanilla ore placed feature in those nine
-lobby worlds through per-world config files; `farm_s1*` has no such folder and keeps its ores. Its
-inner `world/minecraft` config path is unverified for the Nether and End dimensions, so the beta
-probes fresh chunks in a lobby Nether and End for absent ores and structures. A small data pack,
+end cities do not generate there. HiddenOre 1.6.3 replaces the nineteen vanilla ore blocks (coal,
+copper, iron, gold, diamond, redstone, lapis, emerald and their deepslate forms, nether gold/quartz
+and ancient debris) with stone, deepslate or netherrack in newly generated chunks of those nine
+lobby worlds only; `farm_s1*` and later seasons keep default ores because the global policy is off
+and only the lobby world keys are listed as exceptions. HiddenOre replaced Ore-Control, which fails
+to start on Paper 26.3 (upstream issue #59 open). The eleven non-ore `minecraft:ore_*` blobs
+(andesite, diorite, granite, tuff, dirt, gravel, clay, magma, soul sand, infested stone, blackstone)
+still generate in lobby worlds; the beta probes fresh chunks in a lobby Overworld, Nether and End
+for absent ores and structures, and in `farm_s1*` for present ores. A small data pack,
 `lobby-strip` (a folder of world-generation rules the server loads), turns off `monster_room` dungeon
 generation globally because Paper loads worldgen data packs from the primary save for every
 Multiverse world; `config-copy` copies it to `/data/world/datapacks/lobby-strip` on every pod start
@@ -148,7 +153,7 @@ its source and SHA-256 sit in the chart README's plugin table with every other
 pinned plugin.
 
 Paper's own protections live in the managed `config/config/paper-global.yml`
-and `config/config/paper-world-defaults.yml` (Paper 26.2 build 135 defaults
+and `config/config/paper-world-defaults.yml` (Paper 26.3 build 277 defaults
 with the security fields changed):
 
 - **Anti-xray, engine mode 2.** Paper's recommended configuration: fake ores
@@ -380,7 +385,7 @@ member decides and records the outcome in the same thread; `/history` holds the 
 record. Prism 4.5 logs block and container changes across all twelve playable worlds and keeps its
 SQLite database at `/data/plugins/prism/prism.db`; retention is 30 days in both Loki and Prism
 (the daily `before:30d` purge in `config/plugins/prism/prism.conf`). A rollback rehearsal on a
-disposable Paper 26.2 copy is recorded in the chart README and on card #419. The full procedure,
+disposable Paper 26.2 copy (before the 26.3 upgrade) is recorded in the chart README and on card #419. The full procedure,
 the Discord handoff text and the beta probes are in
 [the moderation runbook](../runbooks/minecraft-moderation.md).
 
@@ -430,7 +435,7 @@ is still pending with card #422.
 
 ## What the chart delivers, and what the operator runs once
 
-The chart pins the plugin jars to exact releases for Paper 26.2 (no `latest` URLs) with their
+The chart pins the plugin jars to exact releases for Paper 26.3 (no `latest` URLs) with their
 SHA-256 in `cluster/helm/minecraft/minecraft-server/values.yaml`'s `plugins` list. A
 `plugin-bootstrap` init container downloads each jar into `/data/plugins`, verifies it against that
 hash and fails the pod before the server starts on a mismatch; the server container no longer
@@ -441,7 +446,7 @@ Paper's global and world-defaults configs, Multiverse-Core (the primary-world ac
 first-spawn config), Towny, Multiverse-Inventories, Multiverse-NetherPortals, MailboxGUI,
 SpawnProtection, GravesX (including its French locale), NoCure, Donut Teams, Strings,
 StringsModeration, TownyChat, LibertyBans (French messages and the managed `commands.yml` alias
-routing), and the nine per-world Ore-Control lobby configs plus the `lobby-strip` and `guide` data
+routing), the managed HiddenOre ore-removal config, plus the `lobby-strip` and `guide` data
 packs. GrimAC, LuckPerms, WorldEdit and WorldGuard have no files under
 `config/`; GrimAC runs its generated defaults and the others live in the generated `bootstrap/`
 command lists. One `config-copy` init
@@ -481,10 +486,14 @@ route for it. From an admin session, `kubectl -n minecraft port-forward svc/mine
 
 ## Known limits
 
-- The server has not booted since the Longhorn failure; plugin behaviour on Paper 26.2, the
-  Ore-Control newer-than-built warning and its `world/minecraft` Nether/End path semantics, the
-  `/datapack list` check for `lobby-strip`, the heap and JVM flags, and every rule above are beta
-  verification items, not measured facts.
+- The server has not booted since the Longhorn failure; plugin behaviour on Paper 26.3 (all 21
+  pins enabled on a disposable 26.3 start; HiddenOre's per-world ore removal is checked on a local
+  chunk generation), the `/datapack list` check for `lobby-strip`, the heap and JVM flags, and
+  every rule above are beta verification items, not measured facts.
+- Replacing Ore-Control with HiddenOre restored the eleven non-ore `minecraft:ore_*` features
+  (andesite, diorite, granite, tuff, dirt, gravel, clay, magma, soul sand, infested stone,
+  blackstone) in lobby worlds; only the nineteen ore blocks are removed. HiddenOre 1.6.3 is a young
+  but active GPL-3.0 plugin (VolmitSoftware/HiddenOre).
 - The primary world `world` is only the datapack host under `/data/world`; it is non-playable, and
   its access denial and first-spawn-to-`community` behaviour must be proven by the beta probes.
 - The `lobby-strip` data pack turns off dungeon monster rooms globally, so `farm_s1*` loses dungeon
@@ -506,7 +515,7 @@ route for it. From an admin session, `kubectl -n minecraft port-forward svc/mine
   punishment database lives on `minecraft-server-data`, whose backup row is still pending first
   boot.
 - GrimAC runs its generated defaults and the Paper anti-xray / packet-limiter configs were loaded
-  offline by Paper 26.2 build 135, but no cheat client, X-ray client or ping-flood probe has
+  offline by Paper 26.3 build 277, but no cheat client, X-ray client or ping-flood probe has
   exercised them on the beta yet; those probes are in the chart README's beta checklist. Anti-xray
   engine mode 2 with `air` can show fake Nether ores in overworld stone and cost client FPS.
 - The server-list ping still exposes version, protocol, MOTD and player counts, and a modified

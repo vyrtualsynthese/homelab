@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  Managed copy of the itzg image's generated log4j2.xml for Paper 26.2.
+  Managed copy of the itzg image's generated log4j2.xml for Paper 26.3.
   The image writes this layout to /data/log4j2.xml when ENABLE_ROLLING_LOGS is
   true; REGENERATE_LOG4J2=false in values.yaml keeps this file in place.
 
