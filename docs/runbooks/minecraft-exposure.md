@@ -59,8 +59,8 @@ the server's CPU.
   `ingressroutetcp/minecraft-server-public` in namespace `minecraft`, and the four
   `network-policy-minecraft` policies present.
 - `hack/check-exposure.sh --only minecraft` passes with the TCP route on `mc`; the chart's
-  regression tests pass with `ENABLE_QUERY: "FALSE"`, no Velocity plugin in `PLUGINS`, and no
-  RCON port in any Traefik route.
+  regression tests pass with `ENABLE_QUERY: "FALSE"`, no Velocity plugin in the `plugins` manifest,
+  and no RCON port in any Traefik route.
 - Live outside checks — status ping, unlisted join refusal, whitelisted join, ping flood and
   external RCON refusal — have **not** run: the server is at `replicaCount: 0` until the beta
   gate is accepted.
@@ -104,7 +104,8 @@ the server's CPU.
    ```
 
    `ONLINE_MODE`, `ENABLE_WHITELIST` and `ENFORCE_WHITELIST` are `TRUE`; `ENABLE_QUERY` is
-   `FALSE`. Confirm no plugin URL contains `velocity`.
+   `FALSE`. Confirm no plugin URL in `cluster/helm/minecraft/minecraft-server/values.yaml`'s
+   `plugins` list contains `velocity`.
 
 ## Step 2 — Confirm Paper's query and packet limits on the running server
 

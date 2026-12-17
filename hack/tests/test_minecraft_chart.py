@@ -7,13 +7,18 @@ These tests render the chart with `helm template`, so a broken template fails
 here rather than at ArgoCD sync time.
 """
 
+import functools
+import hashlib
+import http.server
 import json
 import math
+import os
 import pathlib
 import re
 import shutil
 import subprocess
 import tempfile
+import threading
 import unittest
 import xml.etree.ElementTree as ET
 
@@ -210,6 +215,29 @@ def configmap():
     )
 
 
+def plugin_manifest():
+    return next(
+        d
+        for d in render()
+        if d["kind"] == "ConfigMap"
+        and d["metadata"]["name"] == f"{RELEASE}-plugins"
+    )
+
+
+def plugin_entries():
+    entries = []
+    for line in plugin_manifest()["data"]["manifest"].splitlines():
+        if not line.strip():
+            continue
+        sha, url = line.split()
+        entries.append((url, sha))
+    return entries
+
+
+def plugin_urls():
+    return [url for url, _ in plugin_entries()]
+
+
 def key_for(path):
     return path.replace("/", "-")
 
@@ -219,8 +247,7 @@ class MinecraftChartTests(unittest.TestCase):
         self.assertEqual(deployment()["spec"]["replicas"], 0)
 
     def test_plugins_are_pinned_and_named(self):
-        plugins = env_map()["PLUGINS"]
-        urls = [url.strip() for url in plugins.split(",") if url.strip()]
+        urls = plugin_urls()
         self.assertGreater(len(urls), 0)
         self.assertEqual(len(urls), len(set(urls)), "duplicate plugin URL")
 
@@ -230,6 +257,10 @@ class MinecraftChartTests(unittest.TestCase):
             self.assertTrue(url.endswith(".jar"), url)
 
         basenames = {url.rsplit("/", 1)[-1]: url for url in urls}
+        self.assertEqual(
+            len(basenames), len(urls), "two plugin URLs share a jar file name"
+        )
+        self.assertEqual(set(urls), {url for _, url in PINNED_PLUGINS.values()})
         for expected_name, (version, expected_url) in PINNED_PLUGINS.items():
             self.assertIn(expected_url, urls, f"{expected_name} {version} is not pinned")
             basename = expected_url.rsplit("/", 1)[-1]
@@ -253,6 +284,189 @@ class MinecraftChartTests(unittest.TestCase):
             self.assertIn(version, row, f"README row for {name} omits {version}")
             self.assertIn(f"]({url})", row, f"README row for {name} does not link its pinned URL")
             self.assertIn(PLUGIN_SHA256[name], row, f"README row for {name} omits its SHA-256")
+
+    def test_plugin_manifest_records_checksum_for_every_pinned_jar(self):
+        entries = plugin_entries()
+        self.assertEqual(len(entries), len(PINNED_PLUGINS))
+        by_url = dict(entries)
+        self.assertEqual(set(by_url), {url for _, url in PINNED_PLUGINS.values()})
+        values_plugins = yaml.safe_load(
+            (CHART / "values.yaml").read_text(encoding="utf-8")
+        )["plugins"]
+        self.assertEqual([p["name"] for p in values_plugins], list(PINNED_PLUGINS))
+        for entry in values_plugins:
+            self.assertEqual(by_url[entry["url"]], entry["sha256"])
+        for name, (_version, url) in PINNED_PLUGINS.items():
+            sha = by_url[url]
+            self.assertRegex(
+                sha, r"^[0-9a-f]{64}$", f"plugin manifest hash for {name} is malformed"
+            )
+            self.assertEqual(
+                sha, PLUGIN_SHA256[name], f"plugin manifest hash for {name} drifted"
+            )
+
+    def test_plugin_bootstrap_init_container_owns_downloads(self):
+        pod = pod_spec()
+        # The game container must not receive the raw URL list: the itzg image
+        # would download the jars itself and bypass the checksum gate.
+        self.assertNotIn("PLUGINS", env_map())
+
+        init = next(
+            c for c in pod["initContainers"] if c["name"] == "plugin-bootstrap"
+        )
+        volumes = {v["name"]: v for v in pod["volumes"]}
+        manifest_volume = next(
+            name
+            for name, v in volumes.items()
+            if v.get("configMap", {}).get("name") == f"{RELEASE}-plugins"
+        )
+        mounts = {m["mountPath"]: m for m in init["volumeMounts"]}
+        self.assertIn("/plugin-manifest", mounts)
+        self.assertEqual(mounts["/plugin-manifest"]["name"], manifest_volume)
+        self.assertTrue(mounts["/plugin-manifest"].get("readOnly"))
+        self.assertIn("/data", mounts)
+        self.assertFalse(mounts["/data"].get("readOnly", False))
+
+        script = "\n".join([*init.get("command", []), *init.get("args", [])])
+        for needle in ("sha256sum", "wget", "refusing to start", "1000:1000"):
+            self.assertIn(needle, script)
+
+        security = init["securityContext"]
+        self.assertFalse(security["allowPrivilegeEscalation"])
+        self.assertTrue(security.get("readOnlyRootFilesystem"))
+        self.assertEqual(security["capabilities"]["drop"], ["ALL"])
+        self.assertTrue(
+            set(security["capabilities"].get("add", []))
+            <= {"CHOWN", "FOWNER", "DAC_OVERRIDE"}
+        )
+        self.assertEqual(
+            security.get("seccompProfile"),
+            {"type": "RuntimeDefault"},
+        )
+        image = init["image"]
+        self.assertIn("busybox:", image)
+        self.assertNotIn("latest", image)
+        self.assertEqual(image.rsplit(":", 1)[-1], "1.38.0")
+
+    def test_checksum_plugins_rolls_when_a_plugin_hash_changes(self):
+        annotations = deployment()["spec"]["template"]["metadata"]["annotations"]
+        self.assertRegex(annotations["checksum/plugins"], r"^[0-9a-f]{64}$")
+        out = subprocess.run(
+            [
+                "helm",
+                "template",
+                RELEASE,
+                str(CHART),
+                "--namespace",
+                "minecraft",
+                "--set",
+                "plugins[0].sha256=" + "0" * 64,
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
+        changed = next(
+            doc for doc in yaml.safe_load_all(out) if doc and doc["kind"] == "Deployment"
+        )
+        changed_checksum = changed["spec"]["template"]["metadata"]["annotations"][
+            "checksum/plugins"
+        ]
+        self.assertRegex(changed_checksum, r"^[0-9a-f]{64}$")
+        self.assertNotEqual(changed_checksum, annotations["checksum/plugins"])
+
+    def test_plugin_bootstrap_verifies_and_fails_closed(self):
+        script = (CHART / "files/plugin-bootstrap.sh").read_text(encoding="utf-8")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            cdn = root / "cdn"
+            cdn.mkdir()
+            good_bytes = b"good-plugin-jar"
+            bad_bytes = b"tampered-plugin-jar"
+            (cdn / "good.jar").write_bytes(good_bytes)
+            (cdn / "bad.jar").write_bytes(bad_bytes)
+            good_sha = hashlib.sha256(good_bytes).hexdigest()
+
+            class QuietHandler(http.server.SimpleHTTPRequestHandler):
+                def log_message(self, *_args):
+                    pass
+
+            handler = functools.partial(QuietHandler, directory=str(cdn))
+            server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                port = server.server_address[1]
+                base = f"http://127.0.0.1:{port}"
+                manifest = root / "manifest"
+                dst = root / "data"
+                rewritten = (
+                    script.replace(
+                        "manifest=/plugin-manifest/manifest", f"manifest={manifest}"
+                    )
+                    .replace("dst_root=/data", f"dst_root={dst}")
+                    .replace("chown 1000:1000", ":")
+                )
+                script_path = root / "plugin-bootstrap.sh"
+                script_path.write_text(rewritten, encoding="utf-8")
+                env = {
+                    k: v for k, v in os.environ.items() if "proxy" not in k.lower()
+                }
+
+                # A mismatching hash refuses the plugin and stops the init.
+                manifest.write_text(
+                    f"{'0' * 64} {base}/bad.jar\n", encoding="utf-8"
+                )
+                failed = subprocess.run(
+                    ["sh", str(script_path)],
+                    capture_output=True,
+                    text=True,
+                    env=env,
+                )
+                self.assertNotEqual(failed.returncode, 0)
+                self.assertIn("mismatch", failed.stderr.lower())
+                self.assertIn("refusing to start", failed.stderr.lower())
+                self.assertFalse((dst / "plugins/bad.jar").exists())
+
+                # The matching jar is downloaded, verified and installed; a
+                # stale managed jar is removed and a second run reuses the
+                # local file without the network.
+                manifest.write_text(
+                    f"{good_sha} {base}/good.jar\n", encoding="utf-8"
+                )
+                subprocess.run(
+                    ["sh", str(script_path)], check=True, capture_output=True, env=env
+                )
+                installed = dst / "plugins/good.jar"
+                self.assertEqual(installed.read_bytes(), good_bytes)
+                stale = dst / "plugins/stale.jar"
+                stale.write_bytes(b"old")
+                subprocess.run(
+                    ["sh", str(script_path)], check=True, capture_output=True, env=env
+                )
+                self.assertEqual(installed.read_bytes(), good_bytes)
+                self.assertFalse(stale.exists())
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=5)
+
+            # With the server gone, a matching local jar still verifies offline.
+            subprocess.run(
+                ["sh", str(script_path)], check=True, capture_output=True, env=env
+            )
+            self.assertEqual((dst / "plugins/good.jar").read_bytes(), good_bytes)
+
+            # A tampered local jar with the server gone fails closed.
+            (dst / "plugins/good.jar").write_bytes(b"tampered")
+            failed = subprocess.run(
+                ["sh", str(script_path)],
+                capture_output=True,
+                text=True,
+                env=env,
+            )
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertIn("refusing to start", failed.stderr.lower())
 
     def test_configmap_contains_managed_files(self):
         data = configmap().get("data", {})
@@ -641,7 +855,7 @@ class MinecraftChartTests(unittest.TestCase):
         env = env_map()
         # The itzg image maps ENABLE_QUERY to server.properties enable-query.
         self.assertEqual(env.get("ENABLE_QUERY"), "FALSE")
-        self.assertNotIn("velocity", env["PLUGINS"].lower())
+        self.assertNotIn("velocity", " ".join(plugin_urls()).lower())
         rendered = render()
         proxies = [
             d["metadata"]["name"]
@@ -1212,7 +1426,7 @@ class MinecraftWorldTests(unittest.TestCase):
         # the farm worlds is the enforcement. CommandFilter normalizes
         # whitespace and strips command namespaces.
         env = env_map()
-        plugins = [url.strip() for url in env["PLUGINS"].split(",") if url.strip()]
+        plugins = plugin_urls()
         for expected in (
             "https://cdn.modrinth.com/data/1u6JkXh5/versions/YFnqiUlL/worldedit-bukkit-7.4.6.jar",
             "https://cdn.modrinth.com/data/DKY9btbd/versions/TtfwTyi6/worldguard-bukkit-7.0.19.jar",
@@ -1559,11 +1773,7 @@ class MinecraftLobbyStrippingTests(unittest.TestCase):
         # --no-structures (alias -a) sets CreateWorldOptions.generateStructures(false).
 
     def test_ore_control_disables_lobby_ores_only(self):
-        urls = [
-            url.strip()
-            for url in env_map()["PLUGINS"].split(",")
-            if url.strip()
-        ]
+        urls = plugin_urls()
         version, expected_url = PINNED_PLUGINS["Ore-Control"]
         self.assertEqual(version, "2026.08.23")
         self.assertIn(expected_url, urls)
@@ -1727,11 +1937,7 @@ class MinecraftLobbyStrippingTests(unittest.TestCase):
         # NoCure 1.2.1 is pinned and its config only uses the keys its jar
         # declares (notifications.*); it cancels zombie-villager curing
         # globally, with no world filter or spawn toggle.
-        urls = [
-            url.strip()
-            for url in env_map()["PLUGINS"].split(",")
-            if url.strip()
-        ]
+        urls = plugin_urls()
         self.assertIn(PINNED_PLUGINS["NoCure"][1], urls)
         config = load_yaml_file(NOCURE_CONFIG)
         self.assertEqual(set(config), {"notifications"})
@@ -1908,7 +2114,7 @@ class MinecraftDeathAndClaimSafetyTests(unittest.TestCase):
                 f"SpawnProtection message {key} is not French: {value!r}",
             )
 
-        plugins = env_map()["PLUGINS"]
+        plugins = " ".join(plugin_urls())
         self.assertNotIn("PvPManager", plugins)
         self.assertNotIn("pvpmanager", plugins.lower())
         # SpawnProtection 1.5 has no world filter, so lobby worlds cannot be
@@ -2325,7 +2531,7 @@ class MinecraftChatAndPartyTests(unittest.TestCase):
         )
         for path in paths:
             self.assertIn(key_for(path), data, f"ConfigMap lacks {path}")
-        plugins = env_map()["PLUGINS"].lower()
+        plugins = " ".join(plugin_urls()).lower()
         self.assertNotIn("voicechat", plugins)
         self.assertNotIn("simplevoice", plugins)
         channels = self._yaml("Strings/channels.yml")
@@ -2766,7 +2972,7 @@ class MinecraftHardeningTests(unittest.TestCase):
         self.assertTrue(unsupported["ticking"]["block-entities"])
 
     def test_grimac_is_pinned_with_its_release_and_default_catches_are_documented(self):
-        urls = [url.strip() for url in env_map()["PLUGINS"].split(",") if url.strip()]
+        urls = plugin_urls()
         self.assertIn(PINNED_PLUGINS["GrimAC"][1], urls)
         readme = CHART_README.read_text(encoding="utf-8")
         self.assertIn("GrimAC", readme)
@@ -2987,7 +3193,8 @@ class MinecraftPrismTests(unittest.TestCase):
 
     def test_nbt_api_dependency_is_pinned_for_prism(self):
         self.assertIn("NBTAPI", PINNED_PLUGINS)
-        self.assertIn(PINNED_PLUGINS["NBTAPI"][1], env_map()["PLUGINS"])
+        self.assertIn(PINNED_PLUGINS["NBTAPI"][1], plugin_urls())
+
 
 
 if __name__ == "__main__":
