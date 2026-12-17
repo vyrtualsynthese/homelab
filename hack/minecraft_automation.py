@@ -330,6 +330,22 @@ def _render_luckperms(map_doc: dict[str, Any], rows: list[dict[str, Any]]) -> st
             lines.append(
                 f"lp group {role} permission set multiverse.access.{row['id']} {value}"
             )
+    farm_base = next(row["base"] for row in rows if row["kind"] == "farm")
+    travel_targets = ["community", farm_base]
+    lines.extend(
+        [
+            "",
+            "# Multiverse travel: /mvtp between the community lobby and the current",
+            "# farm season for every playable role. The primary world `world` stays",
+            "# denied above and is never given a teleport node or wildcard.",
+        ]
+    )
+    for role in roles:
+        lines.append(f"lp group {role} permission set multiverse.teleport.self.w true")
+        for world in travel_targets:
+            lines.append(
+                f"lp group {role} permission set multiverse.teleport.self.w.{world} true"
+            )
     lines.extend(
         [
             "",

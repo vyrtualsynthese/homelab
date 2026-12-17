@@ -375,6 +375,29 @@ class MinecraftAutomationRenderTests(unittest.TestCase):
         first_spawn = commands.index("/mv config first-spawn-location community")
         self.assertGreater(first_spawn, community_create)
 
+    def test_bootstrap_playable_roles_can_travel_between_lobby_and_farm(self):
+        commands = list(ops.bootstrap_commands(CHART))
+        for group in ("viewer", "vip", "friend", "moderator", "admin"):
+            for node in (
+                "multiverse.teleport.self.w",
+                "multiverse.teleport.self.w.community",
+                "multiverse.teleport.self.w.farm_s1",
+            ):
+                self.assertIn(
+                    f"lp group {group} permission set {node} true",
+                    commands,
+                    group,
+                )
+            self.assertIn(
+                f"lp group {group} permission set multiverse.access.world false",
+                commands,
+                group,
+            )
+        for command in commands:
+            self.assertNotIn("multiverse.access.world true", command)
+            self.assertNotIn("multiverse.teleport.self.w.world true", command)
+            self.assertNotRegex(command, r"multiverse\.[^\s]*\*")
+
     def test_bootstrap_dry_run_needs_no_credentials(self):
         env = {k: v for k, v in os.environ.items() if k != "MINECRAFT_RCON_PASSWORD"}
         result = subprocess.run(

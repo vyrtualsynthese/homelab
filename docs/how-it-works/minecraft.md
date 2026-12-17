@@ -77,10 +77,14 @@ not a lobby: it has no Towny rules, claims, border, keep-inventory or grave prot
 never be a spawn or destination. The managed Multiverse-Core config
 (`config/plugins/Multiverse-Core/config.yml`) sets `world.enforce-access: true`,
 `spawn.first-spawn-override: true` and `spawn.first-spawn-location: community`; LuckPerms explicitly
-denies `multiverse.access.world` for `viewer`, `vip`, `friend`, `moderator`, `admin` and `default`; and
-`bootstrap/worlds.txt` adds defense-in-depth settings on `world` (PvP and hunger off, respawn in
-`community`, keep-inventory on). The operator must never grant access to `world` or teleport players
-there — admin work inside it is console-only. Run `bootstrap/worlds.txt` before adding anyone to the
+denies `multiverse.access.world` for `viewer`, `vip`, `friend`, `moderator`, `admin` and `default`;
+every playable role instead holds the base node `multiverse.teleport.self.w` plus the finer nodes
+`multiverse.teleport.self.w.community` and `multiverse.teleport.self.w.farm_s1` (the farm node
+follows the season), so `/mvtp farm_s1` and `/mvtp community` work while `/mvtp world` stays
+refused and no teleport node or wildcard is granted for `world`. `bootstrap/worlds.txt` adds
+defense-in-depth settings on `world` (PvP and hunger off, respawn in `community`, keep-inventory
+on). The operator must never grant access to `world` or teleport players there — admin work inside
+it is console-only. Run `bootstrap/worlds.txt` before adding anyone to the
 whitelist or letting any player join: `community` exists only after that script runs, and until then
 a first join cannot be sent there and would land in `world`.
 

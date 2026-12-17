@@ -266,6 +266,25 @@ lp group admin permission set multiverse.access.farm_s1 true
 lp group admin permission set multiverse.access.farm_s1_nether true
 lp group admin permission set multiverse.access.farm_s1_the_end true
 
+# Multiverse travel: /mvtp between the community lobby and the current
+# farm season for every playable role. The primary world `world` stays
+# denied above and is never given a teleport node or wildcard.
+lp group viewer permission set multiverse.teleport.self.w true
+lp group viewer permission set multiverse.teleport.self.w.community true
+lp group viewer permission set multiverse.teleport.self.w.farm_s1 true
+lp group vip permission set multiverse.teleport.self.w true
+lp group vip permission set multiverse.teleport.self.w.community true
+lp group vip permission set multiverse.teleport.self.w.farm_s1 true
+lp group friend permission set multiverse.teleport.self.w true
+lp group friend permission set multiverse.teleport.self.w.community true
+lp group friend permission set multiverse.teleport.self.w.farm_s1 true
+lp group moderator permission set multiverse.teleport.self.w true
+lp group moderator permission set multiverse.teleport.self.w.community true
+lp group moderator permission set multiverse.teleport.self.w.farm_s1 true
+lp group admin permission set multiverse.teleport.self.w true
+lp group admin permission set multiverse.teleport.self.w.community true
+lp group admin permission set multiverse.teleport.self.w.farm_s1 true
+
 # No public mailbox access points or Post Office NPCs in any world.
 lp group viewer permission set mailboxgui.player.postoffice.npc false
 lp group viewer permission set mailboxgui.player.postoffice.pobox false
