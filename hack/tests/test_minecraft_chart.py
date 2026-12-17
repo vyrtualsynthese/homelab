@@ -1023,6 +1023,12 @@ def load_yaml_file(path):
     return document
 
 
+def _guide_page_text(page):
+    return "\n".join(
+        line if isinstance(line, str) else line["text"] for line in page["lines"]
+    )
+
+
 def luckperms_permissions():
     """Parse `lp group <group> permission set <node> <bool> [world=<w>]`."""
     grants = {}
@@ -2711,10 +2717,7 @@ class MinecraftChatAndPartyTests(unittest.TestCase):
 
         guide = load_yaml_file(CHART / "automation/guide.yml")
         commands_page = next(page for page in guide["pages"] if page["id"] == "commandes")
-        lines = "\n".join(
-            line if isinstance(line, str) else line["text"]
-            for line in commands_page["lines"]
-        )
+        lines = _guide_page_text(commands_page)
         self.assertIn("/vchat <message>", lines)
         self.assertIn("/nchat <message>", lines)
         self.assertIn("/c list", lines)
@@ -2851,10 +2854,7 @@ class MinecraftDocsTests(unittest.TestCase):
 
         guide = yaml.safe_load((CHART / "automation/guide.yml").read_text(encoding="utf-8"))
         page = next(page for page in guide["pages"] if page["id"] == "connexion")
-        lines = "\n".join(
-            line if isinstance(line, str) else line["text"]
-            for line in page["lines"]
-        )
+        lines = _guide_page_text(page)
         self.assertIn("minecraft.ashuvidz.com", lines)
         self.assertIn("25565", lines)
         self.assertIn("26.3", lines)
