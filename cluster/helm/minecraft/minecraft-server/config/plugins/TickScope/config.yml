@@ -1,0 +1,45 @@
+# TickScope — Prometheus exporter for Paper and Folia. No runtime dependencies.
+#
+# Managed by the chart: the plugin is pinned in values.yaml and this file is
+# copied to /data/plugins/TickScope/config.yml by the config-copy init container.
+# The endpoint has no Service or Ingress; Prometheus scrapes the pod IP on 9101
+# through the allow-minecraft-server NetworkPolicy, which admits only the
+# Prometheus server pod on that port.
+
+# Value of the `server` label on every metric. Matches the Loki service_name
+# label for this workload (minecraft-server) so metrics and logs line up.
+server-id: "minecraft-server"
+
+# The pod IP scrape needs 0.0.0.0; the NetworkPolicy is the exposure limit.
+# Loopback 127.0.0.1 would make the port unreachable from Prometheus.
+bind-address: "0.0.0.0"
+port: 9101
+path: "/metrics"
+
+# Empty because the listener is reachable only from the Prometheus server pod
+# inside the cluster through the NetworkPolicy, not from the LAN or the
+# internet. That peer is selected by labels, not authenticated: anyone able to
+# run a pod in monitoring with those labels, exec into Prometheus, or reach the
+# pod past the policy (node access, port-forward) can read this endpoint.
+# No TLS: plain HTTP in-cluster.
+auth-token: ""
+auth-tokens: []
+
+max-connections-per-address: 2
+
+# Sample every 5 s (100 ticks), the plugin default: mc_tps and the exact tick
+# percentiles describe the raw tick window, while Prometheus scrapes every 1 m.
+collection-interval-ticks: 100
+
+# Card #1698 scopes this exporter to tick health (mc_tps, mc_tick_duration_seconds,
+# mc_tick_time_seconds_bucket), players, JVM heap/GC and process CPU. The per-world
+# and entity-type scans are off so no unread series are collected or scraped.
+per-world: false
+
+entity-types:
+  enabled: false
+  interval-ticks: 600
+  chunks-per-tick: 32
+  allowlist: []
+
+exclude-worlds: []

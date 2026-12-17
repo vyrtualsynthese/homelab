@@ -88,6 +88,54 @@ class ArgocdDropTests(unittest.TestCase):
                 for family in ("go_.*", "process_.*", "grpc_server_.*", "workqueue_.*"):
                     self.assertIn(family, regex)
 
+    def test_minecraft_tickscope_job_scrapes_the_plugin_port_on_the_pod_ip(self):
+        job = self.configs.get("minecraft-tickscope")
+        self.assertIsNotNone(job, "no second pod job for TickScope")
+        service_discovery = job["kubernetes_sd_configs"]
+        self.assertEqual(
+            service_discovery,
+            [{"role": "pod", "namespaces": {"names": ["minecraft"]}}],
+        )
+        relabels = job["relabel_configs"]
+
+        def rule(source, action, target=None):
+            matches = [
+                r
+                for r in relabels
+                if r.get("source_labels") == source and r.get("action") == action
+                and (target is None or r.get("target_label") == target)
+            ]
+            self.assertEqual(len(matches), 1, f"{source} {action} {target}")
+            return matches[0]
+
+        self.assertEqual(
+            rule(["__meta_kubernetes_pod_label_app_kubernetes_io_name"], "keep")[
+                "regex"
+            ],
+            "minecraft-server",
+        )
+        self.assertEqual(
+            rule(["__meta_kubernetes_pod_phase"], "drop")["regex"],
+            "Pending|Succeeded|Failed|Completed|Unknown",
+        )
+        # The `server` label does not collide with a target label, so the job
+        # must not let exporter labels override the Kubernetes identity.
+        self.assertNotEqual(job.get("honor_labels"), True)
+
+        tickscope_config = yaml.safe_load(
+            (
+                ROOT
+                / "cluster/helm/minecraft/minecraft-server/config/plugins/TickScope/config.yml"
+            ).read_text()
+        )
+        port = tickscope_config["port"]
+        address = rule(["__meta_kubernetes_pod_ip"], "replace", "__address__")
+        self.assertEqual(address["replacement"], f"$1:{port}")
+        rule(["__meta_kubernetes_namespace"], "replace", "namespace")
+        rule(["__meta_kubernetes_pod_name"], "replace", "pod")
+        rule(["__meta_kubernetes_pod_node_name"], "replace", "node")
+        self.assertIs(job.get("enabled"), True)
+
 
 if __name__ == "__main__":
     unittest.main()

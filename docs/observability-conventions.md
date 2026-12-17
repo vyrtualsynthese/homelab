@@ -286,9 +286,20 @@ what lets the MCP service account read them.
 
 ## How metrics get in
 
-- Scraping is **annotation-based only** (`prometheus.io/scrape`). There is no
-  Prometheus Operator, no `ServiceMonitor`, and the CRDs are not installed. A new
-  exporter needs the annotation, not a chart change.
+- Scraping is **annotation-based only** (`prometheus.io/scrape`), except the
+  documented `minecraft-tickscope` job below. There is no Prometheus Operator, no
+  `ServiceMonitor`, and the CRDs are not installed. A new exporter needs the
+  annotation, not a chart change.
+- **Minecraft has a second pod exporter on its own job since 2026-12-17.** The pod's
+  `prometheus.io/*` annotations can name only mc-monitor on `8080`, so the Paper TickScope
+  plugin on `9101` (`mc_tps`, `mc_tick_duration_seconds`, `mc_tick_time_seconds_bucket` and
+  JVM metrics; card #1698) is scraped by the dedicated `minecraft-tickscope` job. It selects
+  namespace `minecraft` and label `app.kubernetes.io/name=minecraft-server`, rewrites the pod
+  IP to `:9101`, and maps pod labels, `namespace`, `pod` and `node` like `kubernetes-pods`.
+  The endpoint has no Service or Ingress; `allow-minecraft-server` admits only the Prometheus
+  server pod on `9101`. Per-world and entity-type scans are disabled in
+  `cluster/helm/minecraft/minecraft-server/config/plugins/TickScope/config.yml`; the metric
+  names and labels are in that chart's README.
 - Global scrape interval is **1 minute** (a few jobs use 5 m). Since 2026-11-18 the media
   stack's exporters are on the 5-minute jobs: they carry `prometheus.io/scrape_slow` in
   addition to `prometheus.io/scrape`, which is how the two `-slow` jobs are found and how

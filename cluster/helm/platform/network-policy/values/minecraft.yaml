@@ -6,7 +6,8 @@
 # session servers. Players connect inbound through Traefik's 25565 entry point.
 # Ingress floor: players reach the server through Traefik's mc entry point on
 # 25565, and Prometheus scrapes the mc-monitor sidecar on 8080 (the pod
-# template's prometheus.io annotation). RCON on 25575 is cluster-only: no LAN
+# template's prometheus.io annotation) and the TickScope plugin listener on
+# 9101 (the minecraft-tickscope job). RCON on 25575 is cluster-only: no LAN
 # ipBlock peer is admitted, because RCON is plaintext console authority and
 # administrators reach it through kubectl port-forward from an admin session.
 # It is never behind Traefik and never forwarded by the router.
@@ -24,7 +25,7 @@ accept:
         podSelector:
           app.kubernetes.io/name: prometheus
           app.kubernetes.io/component: server
-        ports: [8080]
+        ports: [8080, 9101]
       # The backup job's RCON snapshot guard stops and resumes automatic saving around the
       # nightly snapshot. It reaches the pod directly on 25575, never through the router.
       - namespace: backup

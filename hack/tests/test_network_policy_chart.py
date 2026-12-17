@@ -118,6 +118,32 @@ class SecurityValuesTests(unittest.TestCase):
             }},
         }])
 
+    def test_prometheus_scrapes_minecraft_monitor_and_tickscope_ports(self):
+        minecraft = render(CHART / "values/minecraft.yaml", "minecraft")
+        accept = policy(minecraft, "allow-minecraft-server")["spec"]["ingress"]
+        prometheus_rules = [
+            rule
+            for rule in accept
+            for peer in rule["from"]
+            if (peer.get("namespaceSelector") or {}).get("matchLabels", {}).get(
+                "kubernetes.io/metadata.name"
+            )
+            == "monitoring"
+        ]
+        self.assertEqual(len(prometheus_rules), 1)
+        peer = prometheus_rules[0]["from"][0]
+        self.assertEqual(
+            peer["podSelector"]["matchLabels"],
+            {
+                "app.kubernetes.io/name": "prometheus",
+                "app.kubernetes.io/component": "server",
+            },
+        )
+        self.assertEqual(
+            sorted(p["port"] for p in prometheus_rules[0]["ports"]),
+            [8080, 9101],
+        )
+
     def test_minecraft_rcon_admits_no_lan_peer(self):
         minecraft = render(CHART / "values/minecraft.yaml", "minecraft")
         accept = policy(minecraft, "allow-minecraft-server")["spec"]["ingress"]

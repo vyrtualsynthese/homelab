@@ -120,6 +120,10 @@ PINNED_PLUGINS = {
         "2.3.75-a5e8a5d",
         "https://cdn.modrinth.com/data/LJNGWSvH/versions/8UNOqvp2/grimac-bukkit-2.3.75-a5e8a5d.jar",
     ),
+    "TickScope": (
+        "2.1.1",
+        "https://github.com/gzimbric/TickScope/releases/download/v2.1.1/TickScope-2.1.1.jar",
+    ),
 }
 
 # SHA-256 of each pinned jar recorded in the chart README's plugin table, so a
@@ -146,6 +150,7 @@ PLUGIN_SHA256 = {
     "TownyChat": "725669475433d685febb12a5b5c7aa753c79d4f356f6e6d70105d26226836b8e",
     "LibertyBans": "57303df011ff49747856af4ed818546f19b5dd84b8c627a6666431d0df962634",
     "GrimAC": "2b9353dc305b323c72be82288e35f3aed783578f17c560cab42a3a58efa4398e",
+    "TickScope": "df388478d1d2e014416735bedc26c11178da94bfb5972883b21bdfb05ee5ce5f",
 }
 
 # Managed paths under the chart's config/ tree that this task must deliver. A
@@ -172,6 +177,7 @@ MANAGED_PATHS = (
     "plugins/GravesX/config/language/fr-FR.yml",
     "plugins/NoCure/config.yml",
     "plugins/HiddenOre/hiddenore.toml",
+    "plugins/TickScope/config.yml",
     "datapacks/lobby-strip/pack.mcmeta",
     "datapacks/lobby-strip/README.md",
     "datapacks/lobby-strip/data/minecraft/worldgen/configured_feature/monster_room.json",
@@ -3266,6 +3272,74 @@ class MinecraftPrismTests(unittest.TestCase):
     def test_nbt_api_dependency_is_pinned_for_prism(self):
         self.assertIn("NBTAPI", PINNED_PLUGINS)
         self.assertIn(PINNED_PLUGINS["NBTAPI"][1], plugin_urls())
+
+
+class MinecraftTickScopeTests(unittest.TestCase):
+    def test_tickscope_config_binds_the_pod_network_on_the_scrape_port(self):
+        config = load_yaml_file(CHART / "config/plugins/TickScope/config.yml")
+        self.assertEqual(config["server-id"], "minecraft-server")
+        self.assertEqual(config["bind-address"], "0.0.0.0")
+        self.assertEqual(config["port"], 9101)
+        self.assertEqual(config["path"], "/metrics")
+        # auth-token is empty only while the endpoint has no Service/route and
+        # the NetworkPolicy admits the Prometheus server pod alone on 9101.
+        self.assertEqual(config["auth-token"], "")
+        self.assertFalse(config["per-world"], "no panel reads the per-world series")
+        self.assertFalse(
+            config["entity-types"]["enabled"],
+            "the entity-type breakdown is cardinality no panel reads",
+        )
+
+        server = next(
+            c for c in pod_spec()["containers"] if c["name"] == "minecraft-server"
+        )
+        port = next(p for p in server["ports"] if p["name"] == "tickscope")
+        self.assertEqual(port["containerPort"], 9101)
+        self.assertEqual(port["protocol"], "TCP")
+
+        # The endpoint is pod-only: no Service and no Traefik route carries it.
+        for document in render():
+            if document["kind"] == "Service":
+                ports = [
+                    value
+                    for p in document["spec"]["ports"]
+                    for value in (p.get("port"), p.get("targetPort"))
+                ]
+                self.assertNotIn(
+                    9101,
+                    ports,
+                    "TickScope is scraped on the pod IP, never through a Service",
+                )
+            if document["kind"] == "IngressRouteTCP":
+                self.assertNotIn("9101", json.dumps(document))
+
+    def test_tickscope_decision_and_metrics_are_documented(self):
+        readme = CHART_README.read_text(encoding="utf-8")
+        for needle in (
+            "TickScope",
+            "2.1.1",
+            "GPL-3.0-or-later",
+            "minecraft-tickscope",
+            "mc_tps",
+            "mc_tick_duration_seconds",
+            "mc_tick_time_seconds_bucket",
+            "mc_jvm_memory_used_bytes",
+            "9101",
+        ):
+            self.assertIn(needle, readme, f"README omits {needle}")
+
+        spec = (
+            ROOT
+            / "docs/superpowers/specs/2026-12-16-minecraft-server-baseline-design.md"
+        ).read_text(encoding="utf-8")
+        self.assertIn("TickScope", spec)
+        self.assertIn("mc_tps", spec)
+
+        conventions = (
+            ROOT / "docs/observability-conventions.md"
+        ).read_text(encoding="utf-8")
+        self.assertIn("minecraft-tickscope", conventions)
+        self.assertIn("9101", conventions)
 
 
 

@@ -407,8 +407,19 @@ Server-side only, no client mods:
   chart/config.
 
 Backups: add `minecraft` to the backup coverage matrix (`cluster/helm/backup/values.yaml`)
-with measured size; existing mc-monitor only reports ping — pair with Paper-bundled spark
-for TPS/MSPT diagnosis; add an exporter plugin only later if alerting needs TPS.
+with measured size; existing mc-monitor only reports ping.
+
+TPS/MSPT metric source (card #1698, decided 2026-12-17): use the server-side
+**TickScope 2.1.1** plugin (GPL-3.0-or-later, <https://github.com/gzimbric/TickScope>),
+pinned in the chart's plugin manifest with its SHA-256 and managed config. It exposes
+`mc_tps{window=...}`, `mc_tick_duration_seconds{statistic=...}` and the cumulative
+`mc_tick_time_seconds_bucket` histogram on a pod-only HTTP listener at `0.0.0.0:9101/metrics`
+(no Service or Ingress; the NetworkPolicy admits only the Prometheus server pod). `mc-monitor`
+stays on `8080` for the server-list health and response metrics. Paper-bundled spark remains
+the manual `/spark` profiler but has no Prometheus endpoint, so spark-only cannot feed the
+TPS/MSPT views and alerts of card #420; a JMX exporter sidecar covers JVM metrics but not the
+tick loop; `sladkoff/minecraft-prometheus-exporter`'s last release (v3.1.2, 2025-02-13)
+predates Paper 26.3; no custom Java plugin is written.
 
 ## What is left to the builder
 

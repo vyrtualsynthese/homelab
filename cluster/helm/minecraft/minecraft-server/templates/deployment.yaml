@@ -100,6 +100,9 @@ spec:
             - name: mc
               containerPort: {{ .Values.service.port }}
               protocol: TCP
+            - name: tickscope
+              containerPort: 9101
+              protocol: TCP
             {{- if .Values.rcon.enabled }}
             - name: rcon
               containerPort: {{ .Values.rcon.port }}

@@ -69,7 +69,10 @@ behind Traefik. There is no proxy or tunnel (no Velocity). See
 | PersistentVolumeClaim | `<fullname>-data`, `local-path`, `20Gi` |
 | IngressRouteTCP | `<fullname>-public`, entryPoint `mc` |
 
-Nothing here is exposed over HTTP.
+Nothing here is exposed over HTTP through a Service or Ingress. The TickScope
+plugin opens a pod-only HTTP metrics listener on `9101`, reachable only by the
+Prometheus server pod through the Minecraft NetworkPolicy (see
+[Metrics: TPS and MSPT](#metrics-tps-and-mspt-card-1698)).
 
 ## Plugin stack, verified for Paper 26.3
 
@@ -100,6 +103,7 @@ checked against Paper 26.3 on 2026-12-17:
 | TownyChat | 0.122 | town/nation chat (`/vchat`, `/nchat`) with remapped commands | [GitHub](https://github.com/TownyAdvanced/TownyChat/releases/download/0.122/TownyChat-0.122.jar) | `725669475433d685febb12a5b5c7aa753c79d4f356f6e6d70105d26226836b8e` |
 | LibertyBans | 1.1.4 | ban, mute, warn, kick, history and undo with French messages | [Modrinth](https://cdn.modrinth.com/data/PgXAUxLZ/versions/7WLjonzv/LibertyBans_Release-1.1.4.jar) | `57303df011ff49747856af4ed818546f19b5dd84b8c627a6666431d0df962634` |
 | GrimAC | 2.3.75-a5e8a5d | simulation anticheat for reach, freecam, movement and combat | [Modrinth](https://cdn.modrinth.com/data/LJNGWSvH/versions/8UNOqvp2/grimac-bukkit-2.3.75-a5e8a5d.jar) | `2b9353dc305b323c72be82288e35f3aed783578f17c560cab42a3a58efa4398e` |
+| TickScope | 2.1.1 | TPS/MSPT, players and JVM Prometheus metrics (card #1698) | [GitHub](https://github.com/gzimbric/TickScope/releases/download/v2.1.1/TickScope-2.1.1.jar) | `df388478d1d2e014416735bedc26c11178da94bfb5972883b21bdfb05ee5ce5f` |
 
 **Checksum enforcement at boot (card #1704).** The SHA-256 column is not
 documentation only. The same URL and hash pair live in the `plugins` list in
@@ -118,7 +122,7 @@ tampered artifact would only be caught if someone ran the suite locally; the
 cost of boot-time verification is one network download on a cold claim or after
 a plugin version bump, and none on an ordinary restart. Changing a URL or hash
 changes the pod's `checksum/plugins` annotation and rolls the Deployment.
-All 21 jars in the table are enforced at boot this way; none is CI-only.
+All 22 jars in the table are enforced at boot this way; none is CI-only.
 
 **Party and text chat (merged from the playful-wolf session).** Donut Teams 2.0.2
 is stripped to the party basics: `levels.enabled`, `bank.enabled`,
@@ -176,6 +180,54 @@ operator waiver and its own change.
 client-side mods for ease of use and accessibility are accepted. A required
 client mod/modpack (including Simple Voice Chat) needs an explicit recorded
 operator waiver before adoption.
+
+## Metrics: TPS and MSPT (card #1698)
+
+**Source decision (2026-12-17):** TPS and MSPT come from the server-side
+**TickScope 2.1.1** plugin, pinned above (GPL-3.0-or-later,
+<https://github.com/gzimbric/TickScope>, released 2026-12-11, Paper 26.3
+supported). It is the only candidate that publishes the tick loop itself:
+`mc_tps` per window and exact tick-duration percentiles plus a cumulative
+histogram, with no runtime dependency and no custom Java code. The alternatives
+were rejected for the card's scope: Paper's bundled spark has no Prometheus
+endpoint (it stays the manual `/spark` profiler, so spark-only would leave card
+`/tasks/420` unable to alert on TPS/MSPT); a JMX exporter sidecar covers JVM
+memory and GC but not Paper's tick loop; and
+`sladkoff/minecraft-prometheus-exporter`'s last release (v3.1.2, 2025-02-13)
+predates Paper 26.3. `mc-monitor` stays on `8080` for the server-list health and
+response metrics.
+
+The pinned hash is the GitHub release asset fetched on 2026-12-17; like every
+server plugin it runs inside the game JVM with the server's privileges (world
+claim, `server.properties`), so the boot-time SHA-256 gate is the supply-chain
+control. The managed `config/plugins/TickScope/config.yml` sets
+`server-id: minecraft-server` (matching the Loki `service_name` label), binds
+`0.0.0.0:9101` at `/metrics`, leaves auth empty because no Service or Ingress
+exists and the NetworkPolicy admits only the Prometheus server pod, and turns
+off the per-world and entity-type scans so the unread per-world and entity-type
+families are neither collected nor stored. The
+`minecraft-tickscope` job in `cluster/helm/monitoring/prometheus/values.yaml`
+scrapes the pod IP on `9101` in namespace `minecraft`; the
+`allow-minecraft-server` NetworkPolicy admits only the Prometheus server pod on
+that port.
+
+| Metric | Labels | Meaning |
+|---|---|---|
+| `mc_tps` | `server`, `window` (`1m`, `5m`, `15m`) | Ticks per second as Paper reports them; uncapped, so a catch-up can read slightly above 20. Absent until the first collection; Paper pauses ticking with nobody online. |
+| `mc_tick_duration_seconds` | `server`, `statistic` (`avg`, `min`, `max`, `p50`, `p95`, `p99`) | Exact tick duration in seconds over the current window (one 5 s window per sample). |
+| `mc_tick_time_seconds_bucket` | `server`, `le` | Cumulative tick histogram (5–2500 ms buckets), for `histogram_quantile` across a Prometheus range and across servers. `_sum`/`_count` accompany it. |
+| `mc_tick_samples` | `server` | Populated tick samples in the current window. |
+| `mc_players_online`, `mc_players_max` | `server` | Connected players and configured slots. |
+| `mc_player_ping_seconds` | `server`, `statistic` (`avg`, `max`) | Mean or worst connected-player ping in seconds. |
+| `mc_jvm_memory_used_bytes`, `mc_jvm_memory_max_bytes` | `server`, `area` (`heap`, `nonheap`) | JVM memory in use and ceiling (`max` is `-1` when unbounded). |
+| `mc_jvm_gc_collections_total`, `mc_jvm_gc_seconds_total` | `server`, `gc` | GC cycles and seconds by collector. |
+| `mc_process_cpu_load_ratio`, `mc_process_cpu_seconds_total` | `server` | Server-process CPU ratio (0–1) and CPU seconds. |
+| `mc_collection_last_success_timestamp_seconds` | `server`, `stage` | Collection freshness, with `mc_collection_failures_total` for the freshness alerts. |
+
+`server="minecraft-server"` on every series. The plugin also publishes
+`mc_jvm_memory_pool_*`, thread, buffer-pool, event (`mc_events_total{event=...}`),
+server-setting and collection-health families; the per-world and entity-type
+families are off by configuration.
 
 ## Anti-cheat, Paper hardening and metadata
 
@@ -896,7 +948,7 @@ grant `OPS` as a shortcut for player access.
   layer.
 - The heap (`MAX_MEMORY: 6G`), the memory reservation and the Meowice JVM flags are
   **unmeasured**. The server has not run since the Longhorn failure.
-- The twenty-one plugin URLs are pinned by hand for Paper 26.3; Renovate does not follow them. GrimAC's generated config is not managed in the ConfigMap (defaults are used); if a later change needs a GrimAC setting, add a managed `plugins/GrimAC/config.yml` and a chart test rather than editing `/data` by hand.
+- The twenty-two plugin URLs are pinned by hand for Paper 26.3; Renovate does not follow them. GrimAC's generated config is not managed in the ConfigMap (defaults are used); if a later change needs a GrimAC setting, add a managed `plugins/GrimAC/config.yml` and a chart test rather than editing `/data` by hand.
 - The managed config files under `config/` are complete, but SpawnProtection
   1.5 hardcodes some English player strings and GravesX has no keep-equipment
   on respawn; both gaps are recorded above and for the Task 7 beta check.
