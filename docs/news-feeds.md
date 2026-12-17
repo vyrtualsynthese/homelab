@@ -145,7 +145,6 @@ general AI blog.
 | opencode | native | `https://opencode.ai/changelog.xml` |
 | Command Code | XPath | `https://commandcode.ai/changelog` |
 | Ubuntu blog | native | `https://ubuntu.com/blog/feed` |
-| GitHub blog | native | `https://blog.github.com/feed/` |
 | Git | native | `https://github.com/git/git/releases.atom` |
 | Neovim | native | `https://neovim.io/news.xml` |
 | Zsh announce | XPath | `https://www.zsh.org/mla/announce/` |
