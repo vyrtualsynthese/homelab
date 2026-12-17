@@ -8,6 +8,7 @@ here rather than at ArgoCD sync time.
 """
 
 import functools
+import gzip
 import hashlib
 import http.server
 import json
@@ -22,6 +23,7 @@ import threading
 import tomllib
 import unittest
 import xml.etree.ElementTree as ET
+import zipfile
 
 import yaml
 
@@ -2747,6 +2749,55 @@ class MinecraftDocsTests(unittest.TestCase):
         self.assertIn("whitelist", lines)
         self.assertIn("Aucun mod client n'est requis", lines)
         self.assertIn("Discord Ashulab", lines)
+
+    def test_prism_modpack_pack_and_onboarding_buttons(self):
+        pack = ROOT / "docs/assets/minecraft/ashulab-26.3-fabric-1.0.0.mrpack"
+        self.assertTrue(pack.is_file(), "Prism modpack archive is missing")
+        with zipfile.ZipFile(pack) as archive:
+            index = json.loads(archive.read("modrinth.index.json"))
+            self.assertEqual(index["formatVersion"], 1)
+            self.assertEqual(index["game"], "minecraft")
+            self.assertEqual(
+                index["dependencies"],
+                {"minecraft": "26.3", "fabric-loader": "0.20.1"},
+            )
+            self.assertEqual(len(index["files"]), 29)
+            for entry in index["files"]:
+                self.assertTrue(entry["path"].startswith("mods/"))
+                self.assertTrue(entry["path"].endswith(".jar"))
+                self.assertTrue(entry["downloads"][0].startswith("https://cdn.modrinth.com/"))
+                self.assertRegex(entry["hashes"]["sha1"], r"^[0-9a-f]{40}$")
+                self.assertRegex(entry["hashes"]["sha512"], r"^[0-9a-f]{128}$")
+            names = set(archive.namelist())
+            self.assertIn("overrides/servers.dat", names)
+            self.assertIn("overrides/config/iris.properties", names)
+            self.assertIn(
+                "overrides/shaderpacks/ComplementaryReimagined_r5.10.1.zip", names
+            )
+            options = archive.read("overrides/options.txt").decode("utf-8")
+            for setting in (
+                "lang:fr_fr",
+                "fullscreen:true",
+                "overrideWidth:2560",
+                "overrideHeight:1440",
+            ):
+                self.assertIn(setting, options)
+            servers = gzip.decompress(archive.read("overrides/servers.dat"))
+            self.assertIn(b"minecraft.ashuvidz.com", servers)
+
+        text = (
+            ROOT / "docs/how-it-works/minecraft-onboarding.md"
+        ).read_text(encoding="utf-8")
+        self.assertIn(
+            "prismlauncher://import?url=https%3A%2F%2Fdocs.kub.internal%2Fhomelab%2Fdevelop"
+            "%2Fassets%2Fminecraft%2Fashulab-26.3-fabric-1.0.0.mrpack",
+            text,
+        )
+        self.assertIn(
+            "[Télécharger le modpack (.mrpack)]"
+            "(../assets/minecraft/ashulab-26.3-fabric-1.0.0.mrpack)",
+            text,
+        )
 
     def test_chart_readme_states_beta_gate_no_latest_and_backup_row_order(self):
         readme = CHART_README.read_text(encoding="utf-8")
