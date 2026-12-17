@@ -945,7 +945,9 @@ book pages are rendered from the same guide pages as `/trigger aide`;
 `bootstrap/docs-signs.txt` places both with `execute in minecraft:community`.
 `hack/minecraft_ops.py spawn` force-loads the area, applies `spawn.txt` then
 `docs-signs.txt`, saves, and removes the force-load. The checked-in lists are the
-source for any rebuild after a world reset.
+source for any rebuild after a world reset. If RCON reports a retried book-page
+`data modify ... append`, the retry could duplicate a page; re-run `spawn` to
+reset the book with its `setblock` and rebuild it cleanly.
 
 The `config-copy` init container copies every directory under `datapacks/`
 (`lobby-strip`, `guide`) into `/data/world/datapacks/<name>` on every pod start

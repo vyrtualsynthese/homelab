@@ -61,7 +61,7 @@ def roles_from_map(chart: pathlib.Path = CHART) -> list[str]:
 
 
 def bootstrap_commands(chart: pathlib.Path = CHART) -> Iterator[str]:
-    """The RCON-safe bootstrap in order; player-run lists are excluded."""
+    """The RCON-safe bootstrap in order; the player-run list is excluded."""
     yield from command_lines(chart / "bootstrap/worlds.txt")
     yield from command_lines(chart / "bootstrap/towny-worlds.txt")
     for role in roles_from_map(chart):

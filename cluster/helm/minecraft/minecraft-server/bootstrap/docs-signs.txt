@@ -2,14 +2,7 @@
 # Signs and lecterns in the spawn hub. Every block command is wrapped in
 # `execute in minecraft:<world>` so `hack/minecraft_ops.py spawn` can apply
 # it over RCON after force-loading the chunks; coordinates are explicit.
-# Sign world: community.
-# Sign world: community.
-# Sign world: community.
-# Sign world: community.
-# Sign world: community.
-# Sign world: community.
-# Lectern world: community.
-# Lectern world: community.
+# Signs and lecterns world: community.
 /execute in minecraft:community run setblock -6 72 6 oak_sign[rotation=8]{front_text:{messages:['{"text":"§6Ashulab"}','{"text":"§fBienvenue bêta !"}','{"text":"§e/trigger aide"}','{"text":"§bsite: ashuvidz.com"}']}}
 /execute in minecraft:community run setblock -4 72 6 oak_sign[rotation=8]{front_text:{messages:['{"text":"§6Premiers pas"}','{"text":"§e/town new <nom>"}','{"text":"§e/plot claim"}','{"text":"§e/mvtp farm_s1"}']}}
 /execute in minecraft:community run setblock 4 72 6 oak_sign[rotation=8]{front_text:{messages:['{"text":"§6Règles"}','{"text":"§fLobby sans PvP"}','{"text":"§fParcelle protégée"}','{"text":"§e/rules"}']}}
