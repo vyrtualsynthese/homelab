@@ -695,6 +695,29 @@ class MinecraftChartTests(unittest.TestCase):
                 "expuls",
             ):
                 self.assertIn(token, pattern, f"{name} allowlist drops {token!r}")
+            self.assertIsNone(
+                re.search(
+                    pattern,
+                    "[03:10:53] [Server thread/INFO]: Database: jdbc:hsqldb:file:"
+                    "/data/plugins/LibertyBans/internal/hypersql/punishments-database;"
+                    "sql.enforce_names=true",
+                ),
+                f"{name} allowlist lets startup chatter through",
+            )
+            for sample in (
+                "vsynthese joined the game",
+                "vsynthese left the game",
+                "vsynthese issued server command: /help",
+                "vsynthese a été banni",
+                "Le joueur a été expulsé",
+                "Le joueur a été muté",
+                "Le joueur a été averti",
+                "vsynthese a été puni",
+                "Une sanction a été appliquée",
+            ):
+                self.assertIsNotNone(
+                    re.search(pattern, sample), f"{name} allowlist drops {sample!r}"
+                )
 
         root_logger = document.find("Loggers/Root")
         self.assertEqual(root_logger.attrib["level"], "info")
