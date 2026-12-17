@@ -1023,8 +1023,8 @@ def _guide_line_component(line: Any, farm_base: str) -> dict[str, Any]:
         url = line.get("url")
         if url is not None:
             url = str(url)
-            if not url.startswith(("https://", "http://")):
-                raise ValueError(f"guide line url must be http(s): {url!r}")
+            if not url.startswith("https://"):
+                raise ValueError(f"guide line url must be https: {url!r}")
             component["click_event"] = {"action": "open_url", "url": url}
             component["hover_event"] = {
                 "action": "show_text",

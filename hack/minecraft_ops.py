@@ -190,7 +190,16 @@ def main(argv: list[str] | None = None, env: Mapping[str, str] | None = None) ->
             return 0
         try:
             host, port, password = connection_settings(env)
-            sent = run_bootstrap(commands, host, port, password)
+            try:
+                sent = run_bootstrap(commands, host, port, password)
+            except RconError:
+                # A mid-run failure must not leave the spawn chunks force-loaded.
+                for cleanup in commands[-2:]:
+                    try:
+                        run_bootstrap([cleanup], host, port, password, output=lambda *_: None)
+                    except RconError:
+                        pass
+                raise
         except RconError as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 1
