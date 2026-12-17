@@ -275,13 +275,13 @@ endpoint answer `500`. The boards are rendered with Playwright against the real 
 ```bash
 source ~/.config/secrets/homelab.env
 npx --yes playwright@1.65.2 install chromium   # once, if the browser is missing
-node hack/render-dashboards.mjs                # all thirteen, into out/wip/dashboard-renders
+node hack/render-dashboards.mjs                # all fourteen, into out/wip/dashboard-renders
 node hack/render-dashboards.mjs homelab-health # one board
 ```
 
 [`hack/render-dashboards.mjs`](../hack/render-dashboards.mjs) sends `GRAFANA_TOKEN` as an
 `Authorization` header, so no browser sign-in is needed. `PW_CHROME` names a specific Chromium
-binary; `OUT_DIR` moves the output. The thirteen dashboards all live in the `Homelab` folder, which is
+binary; `OUT_DIR` moves the output. The fourteen dashboards all live in the `Homelab` folder, which is
 what lets the MCP service account read them.
 
 ## How metrics get in

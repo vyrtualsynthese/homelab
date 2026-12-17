@@ -20,8 +20,8 @@ The overview — what runs where, its sizing, and how to query the stack:
 ## Alerting
 
 Grafana unified alerting, folder `Homelab`, **two rule groups split by cadence
-on 2026-11-18**: `homelab-core-fast` at **60 s** (39 rules) and `homelab-core` at
-**300 s** (50 rules). **89 rules**, **two contact points**, and four child routes: two by severity and
+on 2026-11-18**: `homelab-core-fast` at **60 s** (41 rules) and `homelab-core` at
+**300 s** (53 rules). **94 rules**, **two contact points**, and four child routes: two by severity and
 two on `board=card` — one to each contact point.
 
 The split rule is the `for` duration: a rule sits in the fast group when its `for`
@@ -39,9 +39,10 @@ checked every five minutes: `CertificateExpiring`, `CloudTlsCertificateExpiring`
 `RestoreDrillOverdue` and `ArgoAppAutoSyncOff` (all `for: 1h`), the three disk-fill predictions (`for: 30m`), the temperature and
 SLO-ish checks (`for: 10m` and above). The slowest ratio is the `for: 15m` LiteLLM rules in
 `homelab-core`: a third of their own `for` between checks, so an alert is delayed by up to five
-minutes and never by more than that. At 89 rules (read back 2026-12-16 in the live database,
-`DeploymentDown`, `SecurityCapiLanBan` and the five LiteLLM rules included) the load is **49.0 evaluations a
-minute** — 39 rules every 60 s plus 50 every 300 s — just above 35.0 when the split was made, with
+minutes and never by more than that. At 94 rules (read back 2026-12-17 in the live database,
+`DeploymentDown`, `SecurityCapiLanBan`, the five LiteLLM rules and the five Minecraft rules included)
+the load is **51.6 evaluations a minute** — 41 rules every 60 s plus 53 every 300 s — just above
+35.0 when the split was made, with
 all 35 rules of that day on the fast cadence.
 
 **Delivery**: contact point `discord-homelab` (type `discord`).
@@ -146,7 +147,7 @@ it was written with, confirmed by the first read-back):**
 | `CoreStatefulSetDown` | ready < desired in those namespaces | 10m | critical | inactive |
 | `CoreDaemonSetDown` | available < desired in those namespaces | 10m | critical | inactive |
 | `MediaDeploymentDown` | a `media-stack` Deployment at 0 available | 10m | warning | inactive |
-| `DeploymentDown` | any other namespace's Deployment at 0 available, `minecraft` excluded on purpose (its chart sets `replicaCount: 0`) | 10m | warning | inactive |
+| `DeploymentDown` | any other namespace's Deployment at 0 available, `minecraft` included since its chart runs `replicaCount: 1` (2026-12-17) | 10m | warning | inactive |
 | `KubeStateMetricsDown` | `absent(up{service=...} == 1)` | 5m | critical | inactive |
 | `NodeFilesystemReadOnly` | filesystem mounted read-only | 5m | critical | inactive |
 | `MergerfsBranchMissing` | one of `nas`'s six `/mnt/hddN` branches has no filesystem, or the union is smaller than the sum of the branches — the media on it is invisible through `/mnt/storage` | 10m | critical | inactive |
@@ -191,6 +192,11 @@ it was written with, confirmed by the first read-back):**
 | `LiteLLMFallbackStorm` | successful fallbacks above 80 % of deployment attempts over 20 min, with at least 10 attempts | 15m | warning | inactive |
 | `LiteLLMDeploymentUnavailable` | a lane with at least 2 failed deployment attempts and no successful response in 20 min | 15m | warning | inactive |
 | `LiteLLMKeyBudgetLow` | a virtual key's remaining spend budget under 10 USD (dormant while the gauge reads `+Inf`) | 15m | warning | inactive |
+| `MinecraftTargetDown` | either Minecraft scrape target has `up == 0`, or both series are absent because the pod is gone | 2m | warning | inactive |
+| `MinecraftRestarting` | the `minecraft-server` container restarted 3+ times in an hour while the pod still exists | 5m | warning | inactive |
+| `MinecraftTpsLow` | `min_over_time(mc_tps{window="1m"}[5m]) < 18` while a player is online | 10m | warning | inactive |
+| `MinecraftMsptHigh` | tick-duration histogram p95 above 50 ms over 5 minutes while a player is online | 10m | warning | inactive |
+| `MinecraftDataFilling` | streaming's `/mnt/ssd0` filesystem, backing the local-path `/data` claim, above 80 % used | 30m | warning | inactive |
 | `PodCrashLooping` | CrashLoopBackOff | 15m | warning | **firing, silenced** ×3 |
 | `PodPending` | Pending, created <2 h ago | 15m | warning | **firing** on `databases/pgadmin-67c5f5c85` (missing Secret, 2026-11-14) |
 | `PodNotStarting` | Scheduled, container still not started, older than 2 h | 5m | warning | inactive |
@@ -1197,6 +1203,49 @@ ok`).
   built: the wallet pacing CronJob was removed in `d11f2346`, provider accounts cap themselves, and
   LiteLLM holds no monthly spend limit to alert against.
 
+**The five Minecraft rules joined on 2026-12-17** (card #420) and all carry
+`severity: warning`, `noDataState: OK` and `execErrState: OK`. Two sit in
+`homelab-core-fast` — `MinecraftTargetDown` and `MinecraftRestarting` — and three
+in `homelab-core` — `MinecraftTpsLow`, `MinecraftMsptHigh` and
+`MinecraftDataFilling`.
+
+- **`MinecraftTargetDown`** reads both scrape targets in namespace `minecraft`
+  (`up{namespace="minecraft", app_kubernetes_io_name="minecraft-server"} == 0 or
+  absent(up{namespace="minecraft", app_kubernetes_io_name="minecraft-server"})`).
+  The `up == 0` branch catches a scrape that fails while the pod exists; the
+  `absent()` branch catches a pod that was scaled to zero or deleted, whose
+  targets simply stop answering. It was proved on the running beta on
+  2026-12-17: the Deployment was scaled to 0 at 05:45:19, the graceful stop
+  removed the targets by 05:47:51, the rule went `pending` at 05:48:51 and
+  `firing` at 05:50:53; the Deployment was scaled back to 1 at 05:50:54, the pod
+  was 2/2 and the rule back to `inactive` by 05:51:56. `DeploymentDown` dropped
+  its `minecraft` exclusion the same day because the chart now sets
+  `replicaCount: 1`; no separate Minecraft deployment rule is needed.
+- **`MinecraftRestarting`** fires when the `minecraft-server` container has
+  restarted at least three times in an hour while the pod still exists
+  (`increase(kube_pod_container_status_restarts_total{...}[1h]) >= 3 and
+  on(namespace, pod) (kube_pod_status_phase{...} == 1)`, `for: 5m`).
+  `RestartStorm` already watches five restarts in an hour for every pod and
+  `PodCrashLooping` watches `CrashLoopBackOff`; this one is the earlier warning
+  for the game server.
+- **`MinecraftTpsLow` and `MinecraftMsptHigh`** both require
+  `and on(server) (mc_players_online > 0)`: Paper pauses ticking with nobody
+  online, so the TPS and tick-duration series stop and zero players never fires
+  either rule. `MinecraftTpsLow` reads
+  `min_over_time(mc_tps{window="1m"}[5m]) < 18` rather than one scrape; the MSPT
+  rule reads
+  `histogram_quantile(0.95, sum by (le, server) (rate(mc_tick_time_seconds_bucket[5m]))) > 0.05`
+  so one slow tick does not page. Both hold for 10 minutes. On the running beta
+  on 2026-12-17 they read TPS 20.00 and MSPT p95 4.76 ms.
+- **`MinecraftDataFilling`** watches streaming's `/mnt/ssd0` filesystem at 80 %
+  used for 30 minutes, not a per-claim value: `local-path` claims publish no
+  `kubelet_volume_stats_*` bytes (see
+  [`metrics.md`](metrics.md#what-prometheus-throws-away-before-storing)), and
+  `/mnt/ssd0` is the filesystem that really bounds the 20 GiB
+  `minecraft-server-data` claim. It read 6.71 % on 2026-12-17. The generic
+  `DiskFillingUp` also watches this filesystem at 85 %; this rule is the earlier
+  warning for the Minecraft data path.
+
 ## Known gaps
 
 - **LiteLLM has no wallet calendar-line or provider-quota alert, and its gateway rules are silent
@@ -1279,8 +1328,9 @@ ok`).
 - **Every Deployment is covered; StatefulSets and DaemonSets outside the core
   namespaces are not.** `CoreDeploymentDown` covers kube-system, monitoring and
   argocd; `MediaDeploymentDown` covers `media-stack` with no exclusions; and
-  `DeploymentDown` covers every other namespace except `minecraft`, whose chart
-  sets `replicaCount: 0` on purpose (since 2026-12-15). `CoreStatefulSetDown`
+  `DeploymentDown` covers every other namespace, `minecraft` included since its
+  exclusion was removed on 2026-12-17 when the chart's `replicaCount` became 1
+  (card #420). `CoreStatefulSetDown`
   and `CoreDaemonSetDown` still read only the core namespaces, so a StatefulSet
   or DaemonSet that goes down elsewhere shows up only through
   `PodCrashLooping`, `PodPending`, `PodNotStarting` or `RestartStorm`. `JobFailed`
