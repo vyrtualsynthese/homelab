@@ -6,12 +6,14 @@
 > role that reaches worlds they were not approved for.
 >
 > **Use it when** someone joins or leaves the Minecraft beta, changes role, or you check who may
-> hold a staff account or Minecraft server operator · **Verified** pending — written 2026-12-17
-> from the chart, `automation/map.yml` and the generated `bootstrap/luckperms.txt` on
-> `origin/develop`; the chart is at `replicaCount: 0`, so no live add or removal has run yet ·
+> hold a staff account or Minecraft server operator · **Verified** 2026-12-17 for the add path —
+> `whitelist add vsynthese` and `lp user vsynthese parent set admin` ran live on the beta and read
+> back from `/data/whitelist.json` and LuckPerms (`admin` the only group); the remove path and the
+> in-game join checks have not run yet ·
 > **Kind:** how-to
 >
-> **Status:** pending — the first live add and removal is still to run once the beta gate passes.
+> **Status:** pending — the add path ran live on 2026-12-17 (vsynthese, role `admin`); the remove
+> path and the two-account in-game join checks are still to run.
 >
 > **Sources** `cluster/helm/minecraft/minecraft-server/automation/map.yml`,
 > `cluster/helm/minecraft/minecraft-server/bootstrap/luckperms.txt`,
@@ -105,15 +107,22 @@ python3 hack/minecraft_ops.py rcon "lp user $ACCOUNT parent set $ROLE"
 a restart. `lp user ... parent set` makes `$ROLE` the account's only parent group, which is also how
 a role change is done: rerun the second command with the new role, and do not touch the whitelist.
 
-Verify both before you finish:
+Verify the whitelist over RCON. A LuckPerms command runs over RCON but returns no chat reply on the
+live beta (Paper 26.3, LuckPerms 5.5.96; measured 2026-12-17), so read the role from a copy of
+LuckPerms' H2 database:
 
 ```bash
 python3 hack/minecraft_ops.py rcon "whitelist list"
-python3 hack/minecraft_ops.py rcon "lp user $ACCOUNT info"
+kubectl -n minecraft exec deploy/minecraft-server -- sh -c '
+  cp /data/plugins/LuckPerms/luckperms-h2-v2.mv.db /tmp/lp.mv.db
+  java -cp /data/plugins/LuckPerms/libs/h2-driver-2.1.214.jar \
+    org.h2.tools.Shell -url jdbc:h2:/tmp/lp \
+    -sql "SELECT USERNAME, PRIMARY_GROUP FROM LUCKPERMS_PLAYERS; SELECT PERMISSION FROM LUCKPERMS_USER_PERMISSIONS;"'
 ```
 
-The whitelist answer names the account, and `lp user ... info` shows `$ROLE` as the parent group and
-no other role group or `default`.
+The whitelist answer names the account; `LUCKPERMS_PLAYERS` shows `$ACCOUNT` with `$ROLE` as
+`PRIMARY_GROUP`, and `LUCKPERMS_USER_PERMISSIONS` holds only `group.$ROLE` (no other role group or
+`default`).
 
 ## Remove a player
 
@@ -131,11 +140,12 @@ python3 hack/minecraft_ops.py rcon "lp user $ACCOUNT parent remove $ROLE"
 
 With `enforce-whitelist=true`, `whitelist reload` disconnects a player who is still online and not on
 the list, so an online account is removed immediately rather than at its next join. Verify with
-`whitelist list` (the account is absent) and `lp user $ACCOUNT info` (the role group is gone).
+`whitelist list` (the account is absent) and the LuckPerms database copy above (the role group is
+gone).
 
 ## Verify in game
 
-The first live run does this once the server is running for the beta, coordinated with `/tasks/423`:
+The live in-game join checks still need a real Microsoft account client, coordinated with `/tasks/423`:
 
 - Have an unlisted account that is **not** in `OPS` try to join. It must be refused with a
   not-whitelisted message. Do not use a server operator as the unlisted probe: Java operators always
