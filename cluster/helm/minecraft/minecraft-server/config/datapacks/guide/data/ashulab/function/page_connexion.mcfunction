@@ -8,4 +8,4 @@ tellraw @s [{"text":"Aucun mod client n'est requis ; le client vanilla suffit.",
 tellraw @s [{"text":"Mods optionnels côté client acceptés (performance, accessibilité).","color":"white"}]
 tellraw @s [{"text":"Un mod ou modpack imposé demande l'accord écrit de l'opérateur.","color":"white"}]
 tellraw @s [{"text":"Aide : /trigger aide ou le Discord Ashulab.","color":"white"}]
-tellraw @s [{"text":"[Retour au menu]","color":"aqua","clickEvent":{"action":"run_command","value":"/trigger aide set 1"},"hoverEvent":{"action":"show_text","contents":"Revenir au menu principal"}}]
+tellraw @s [{"text":"[Retour au menu]","color":"aqua","click_event":{"action":"run_command","command":"/trigger aide set 1"},"hover_event":{"action":"show_text","value":"Revenir au menu principal"}}]

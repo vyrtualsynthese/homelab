@@ -5,4 +5,4 @@ tellraw @s [{"text":"Dans un lobby : /mb open ouvre votre boîte aux lettres.","
 tellraw @s [{"text":"Le lobby ne peut pas envoyer de colis ; la ferme ne peut pas ouvrir.","color":"white"}]
 tellraw @s [{"text":"Les boîtes aux lettres physiques sont réservées aux mondes lobby.","color":"white"}]
 tellraw @s [{"text":"Les minerais et les structures utiles sont dans la ferme.","color":"white"}]
-tellraw @s [{"text":"[Retour au menu]","color":"aqua","clickEvent":{"action":"run_command","value":"/trigger aide set 1"},"hoverEvent":{"action":"show_text","contents":"Revenir au menu principal"}}]
+tellraw @s [{"text":"[Retour au menu]","color":"aqua","click_event":{"action":"run_command","command":"/trigger aide set 1"},"hover_event":{"action":"show_text","value":"Revenir au menu principal"}}]
