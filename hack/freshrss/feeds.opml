@@ -70,7 +70,6 @@
                frss:xPathItemTitle="concat(@id, ' — ', normalize-space(.//span[contains(@class,'leading-relaxed')][contains(.,'GOAT')]))"
                frss:xPathItemUri="concat('https://commandcode.ai/changelog#', @id)"/>
       <outline type="rss" text="Ubuntu blog" title="Ubuntu blog" xmlUrl="https://ubuntu.com/blog/feed"/>
-      <outline type="rss" text="GitHub blog" title="GitHub blog" xmlUrl="https://blog.github.com/feed/"/>
       <outline type="rss" text="Git" title="Git" xmlUrl="https://github.com/git/git/releases.atom"/>
       <outline type="rss" text="Neovim" title="Neovim" xmlUrl="https://neovim.io/news.xml"/>
       <outline type="HTML+XPath" text="Zsh announce" title="Zsh announce"
