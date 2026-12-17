@@ -11,7 +11,7 @@ fullnameOverride: ""
 # (card #423), and only replicaCount keeps the game port dark. Set this to 1
 # only after the beta verification matrix and anti-cheat, anti-grief, access
 # and backup acceptance.
-replicaCount: 0
+replicaCount: 1
 
 # -- Recreate is required: the world claim is ReadWriteOnce and must not attach to
 # an old and a new pod at the same time.

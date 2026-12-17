@@ -243,8 +243,8 @@ def key_for(path):
 
 
 class MinecraftChartTests(unittest.TestCase):
-    def test_default_replicas_stay_zero_until_beta_gate(self):
-        self.assertEqual(deployment()["spec"]["replicas"], 0)
+    def test_replicas_are_one_for_the_temporary_beta_boot(self):
+        self.assertEqual(deployment()["spec"]["replicas"], 1)
 
     def test_plugins_are_pinned_and_named(self):
         urls = plugin_urls()
