@@ -9,12 +9,12 @@
       <outline type="HTML+XPath" text="Star Citizen comm-link" title="Star Citizen comm-link"
                xmlUrl="https://robertsspaceindustries.com/comm-link" htmlUrl="https://robertsspaceindustries.com/comm-link"
                frss:xPathItem="//a[contains(@href,'/comm-link/transmission/')]"
-               frss:xPathItemTitle="normalize-space(.)"
+               frss:xPathItemTitle=".//div[contains(@class,'title-holder')]"
                frss:xPathItemUri="@href"/>
       <outline type="HTML+XPath" text="Final Fantasy XIV" title="Final Fantasy XIV"
                xmlUrl="https://na.finalfantasyxiv.com/lodestone/news/" htmlUrl="https://na.finalfantasyxiv.com/lodestone/news/"
                frss:xPathItem="//a[contains(@href,'/lodestone/news/detail/')]"
-               frss:xPathItemTitle="normalize-space(.)"
+               frss:xPathItemTitle=".//p[contains(@class,'news__list--title')]"
                frss:xPathItemUri="@href"
                frss:cssFullContent="article"/>
       <outline type="HTML+XPath" text="Elite Dangerous" title="Elite Dangerous"
@@ -23,12 +23,59 @@
                frss:xPathItemTitle="normalize-space(.)"
                frss:xPathItemUri="@href"
                frss:cssFullContent="main"/>
+      <outline type="rss" text="Vampire Survivors" title="Vampire Survivors" xmlUrl="https://store.steampowered.com/feeds/news/app/1794680/?cc=US&amp;l=english"/>
+      <outline type="rss" text="Vampire Crawlers" title="Vampire Crawlers" xmlUrl="https://store.steampowered.com/feeds/news/app/3265700/?cc=US&amp;l=english"/>
+      <outline type="HTML+XPath" text="Remedy Games" title="Remedy Games"
+               xmlUrl="https://remedygames.com/news" htmlUrl="https://remedygames.com/news"
+               frss:xPathItem="//a[contains(@class,'news-card')]"
+               frss:xPathItemTitle=".//p[contains(@class,'news-card_title')]"
+               frss:xPathItemUri="@href"
+               frss:cssFullContent=".w-richtext"/>
+      <outline type="rss" text="Alan Wake / Alan Wake 2" title="Alan Wake / Alan Wake 2" xmlUrl="https://www.alanwake.com/story/feed/"/>
+      <outline type="rss" text="Control" title="Control" xmlUrl="https://store.steampowered.com/feeds/news/app/870780/?cc=US&amp;l=english"/>
+      <outline type="rss" text="Control Resonant" title="Control Resonant" xmlUrl="https://store.steampowered.com/feeds/news/app/3669870/?cc=US&amp;l=english"/>
+      <outline type="rss" text="Enshrouded" title="Enshrouded" xmlUrl="https://store.steampowered.com/feeds/news/app/1203620/?cc=US&amp;l=english"/>
+      <outline type="rss" text="GUNDAM ROGUE ORBIT" title="GUNDAM ROGUE ORBIT" xmlUrl="https://store.steampowered.com/feeds/news/app/1963680/?cc=US&amp;l=english"/>
+      <outline type="rss" text="Umamusume: Pretty Derby" title="Umamusume: Pretty Derby" xmlUrl="https://store.steampowered.com/feeds/news/app/3224770/?cc=US&amp;l=english"/>
+      <outline type="rss" text="Cell to Singularity" title="Cell to Singularity" xmlUrl="https://store.steampowered.com/feeds/news/app/977400/?cc=US&amp;l=english"/>
+      <outline type="rss" text="Playnite" title="Playnite" xmlUrl="https://github.com/JosefNemec/Playnite/releases.atom"/>
+      <outline type="HTML+XPath" text="NVIDIA drivers" title="NVIDIA drivers"
+               xmlUrl="https://www.nvidia.com/en-us/geforce/news/" htmlUrl="https://www.nvidia.com/en-us/geforce/news/"
+               frss:xPathItem="//div[contains(@class,'article-comp-title')]/a[contains(translate(., 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), 'driver')]"
+               frss:xPathItemTitle="."
+               frss:xPathItemUri="@href"
+               frss:cssFullContent=".general-container-text"/>
+      <outline type="rss" text="Aitum Stream Suite" title="Aitum Stream Suite" xmlUrl="https://github.com/Aitum/obs-aitum-stream-suite/releases.atom"/>
+      <outline type="rss" text="OBS Studio" title="OBS Studio" xmlUrl="https://obsproject.com/blog/rss"/>
+      <outline type="HTML+XPath" text="Streamer.bot" title="Streamer.bot"
+               xmlUrl="https://streamer.bot/changelogs" htmlUrl="https://streamer.bot/changelogs"
+               frss:xPathItem="//a[starts-with(@href,'/changelogs/v')]"
+               frss:xPathItemTitle="preceding::h2[starts-with(normalize-space(.),'Streamer.bot v')][1]"
+               frss:xPathItemUri="@href"
+               frss:cssFullContent="main"/>
+      <outline type="rss" text="Resident Evil Requiem" title="Resident Evil Requiem" xmlUrl="https://store.steampowered.com/feeds/news/app/3764200/?cc=US&amp;l=english"/>
+      <outline type="rss" text="Black Mesa" title="Black Mesa" xmlUrl="https://store.steampowered.com/feeds/news/app/362890/?cc=US&amp;l=english"/>
+      <outline type="rss" text="Sandfall Interactive" title="Sandfall Interactive" xmlUrl="https://www.sandfall.co/blog-feed.xml"/>
+      <outline type="rss" text="Clair Obscur: Expedition 33" title="Clair Obscur: Expedition 33" xmlUrl="https://www.expedition33.com/blog-feed.xml"/>
     </outline>
     <outline text="Dev" title="Dev">
       <outline type="rss" text="Docker blog" title="Docker blog" xmlUrl="https://www.docker.com/feed/" frss:cssFullContent=".entry-content"/>
       <outline type="rss" text="Kubernetes blog" title="Kubernetes blog" xmlUrl="https://kubernetes.io/feed.xml" frss:cssFullContent="main"/>
       <outline type="rss" text="WSL2" title="WSL2" xmlUrl="https://devblogs.microsoft.com/commandline/feed/" frss:cssFullContent=".entry-content"/>
       <outline type="rss" text="Logseq blog" title="Logseq blog" xmlUrl="https://blog.logseq.com/rss/" frss:cssFullContent="article"/>
+      <outline type="rss" text="opencode" title="opencode" xmlUrl="https://opencode.ai/changelog.xml"/>
+      <outline type="rss" text="Command Code" title="Command Code" xmlUrl="https://commandcode.ai/rss.xml"/>
+      <outline type="rss" text="Ubuntu blog" title="Ubuntu blog" xmlUrl="https://ubuntu.com/blog/feed"/>
+      <outline type="rss" text="GitHub blog" title="GitHub blog" xmlUrl="https://blog.github.com/feed/"/>
+      <outline type="rss" text="Git" title="Git" xmlUrl="https://github.com/git/git/releases.atom"/>
+      <outline type="rss" text="Neovim" title="Neovim" xmlUrl="https://neovim.io/news.xml"/>
+      <outline type="HTML+XPath" text="Zsh announce" title="Zsh announce"
+               xmlUrl="https://www.zsh.org/mla/announce/" htmlUrl="https://www.zsh.org/mla/announce/"
+               frss:xPathItem="//a[starts-with(@href,'msg')]"
+               frss:xPathItemTitle="."
+               frss:xPathItemUri="concat('https://www.zsh.org/mla/announce/', @href)"/>
+      <outline type="rss" text="Oh My Zsh" title="Oh My Zsh" xmlUrl="https://github.com/ohmyzsh/ohmyzsh/commits/master.atom"/>
+      <outline type="rss" text="LiteLLM blog" title="LiteLLM blog" xmlUrl="https://docs.litellm.ai/blog/rss.xml"/>
     </outline>
     <outline text="IA" title="IA">
       <outline type="rss" text="Mistral" title="Mistral" xmlUrl="https://mistral.ai/news/rss#force_feed"/>
@@ -38,12 +85,71 @@
                frss:xPathItemTitle="normalize-space(.)"
                frss:xPathItemUri="@href"
                frss:cssFullContent="article"/>
+      <outline type="HTML+XPath" text="DeepSeek" title="DeepSeek"
+               xmlUrl="https://www.deepseek.com/en/news" htmlUrl="https://www.deepseek.com/en/news"
+               frss:xPathItem="//a[contains(@class,'ds-news-hero-card') or contains(@class,'ds-news-list-item')]"
+               frss:xPathItemTitle=".//h2 | .//h3"
+               frss:xPathItemUri="@href"
+               frss:cssFullContent="article"/>
+      <outline type="rss" text="Qwen Research" title="Qwen Research" xmlUrl="https://qwen.ai/research/rss"/>
+      <outline type="HTML+XPath" text="Z.ai / GLM" title="Z.ai / GLM"
+               xmlUrl="https://docs.z.ai/release-notes/new-released" htmlUrl="https://docs.z.ai/release-notes/new-released"
+               frss:xPathItem="//div[contains(@class,'update-container')]"
+               frss:xPathItemTitle="concat(string(./div[1]/button), ' — ', normalize-space(.//*[@data-component-part='update-description']))"
+               frss:xPathItemUri="concat('https://docs.z.ai/release-notes/new-released#', @id)"
+               frss:xPathItemContent=".//*[@data-component-part='update-content']"
+               frss:xPathItemUid="@id"/>
+      <outline type="rss" text="OpenAI / ChatGPT" title="OpenAI / ChatGPT" xmlUrl="https://openai.com/news/rss.xml"/>
+      <outline type="rss" text="Google AI" title="Google AI" xmlUrl="https://blog.google/innovation-and-ai/technology/ai/rss/"/>
     </outline>
     <outline text="Boutiques" title="Boutiques">
-      <outline type="rss" text="Rise of Gunpla — new kits" title="Rise of Gunpla — new kits" xmlUrl="https://riseofgunpla.com/feed?post_type=product" frss:cssFullContent=".entry-content"/>
+      <outline type="rss" text="Rise of Gunpla — new kits" title="Rise of Gunpla — new kits" xmlUrl="https://riseofgunpla.com/feed?post_type=product" frss:cssFullContent=".woocommerce-product-gallery, .elementor-widget-woocommerce-product-title, .elementor-widget-woocommerce-product-price, .elementor-widget-woocommerce-product-stock"/>
     </outline>
     <outline text="Veille" title="Veille">
       <outline type="rss" text="selfh.st" title="selfh.st" xmlUrl="https://selfh.st/rss/" frss:cssFullContent="article"/>
+    </outline>
+    <outline text="Homelab" title="Homelab">
+      <outline type="rss" text="Argo CD" title="Argo CD" xmlUrl="https://blog.argoproj.io/feed"/>
+      <outline type="rss" text="Authentik" title="Authentik" xmlUrl="https://goauthentik.io/blog/rss.xml"/>
+      <outline type="rss" text="Dashy" title="Dashy" xmlUrl="https://github.com/lissy93/dashy/releases.atom"/>
+      <outline type="rss" text="pgAdmin" title="pgAdmin" xmlUrl="https://github.com/pgadmin-org/pgadmin4/releases.atom"/>
+      <outline type="rss" text="PostgreSQL" title="PostgreSQL" xmlUrl="https://www.postgresql.org/news.rss"/>
+      <outline type="rss" text="FileBrowser Quantum" title="FileBrowser Quantum" xmlUrl="https://github.com/gtsteffaniak/filebrowser/releases.atom"/>
+      <outline type="rss" text="Koillection" title="Koillection" xmlUrl="https://github.com/benjaminjonard/koillection/releases.atom"/>
+      <outline type="rss" text="Autobrr" title="Autobrr" xmlUrl="https://autobrr.com/release-notes/rss.xml"/>
+      <outline type="rss" text="Bazarr" title="Bazarr" xmlUrl="https://github.com/morpheus65535/bazarr/releases.atom"/>
+      <outline type="rss" text="Calibre-Web Automated" title="Calibre-Web Automated" xmlUrl="https://github.com/crocodilestick/Calibre-Web-Automated/releases.atom"/>
+      <outline type="rss" text="Cross-seed" title="Cross-seed" xmlUrl="https://github.com/cross-seed/cross-seed/releases.atom"/>
+      <outline type="rss" text="FlareSolverr" title="FlareSolverr" xmlUrl="https://github.com/FlareSolverr/FlareSolverr/releases.atom"/>
+      <outline type="rss" text="Kavita" title="Kavita" xmlUrl="https://github.com/Kareadita/Kavita/releases.atom"/>
+      <outline type="rss" text="Lidarr" title="Lidarr" xmlUrl="https://github.com/Lidarr/Lidarr/releases.atom"/>
+      <outline type="rss" text="Maintainerr" title="Maintainerr" xmlUrl="https://github.com/maintainerr/maintainerr/releases.atom"/>
+      <outline type="rss" text="Plex" title="Plex" xmlUrl="https://www.plex.tv/feed/"/>
+      <outline type="rss" text="Prowlarr" title="Prowlarr" xmlUrl="https://github.com/Prowlarr/Prowlarr/releases.atom"/>
+      <outline type="rss" text="qBittorrent" title="qBittorrent" xmlUrl="https://www.qbittorrent.org/news_feed.atom"/>
+      <outline type="rss" text="Radarr" title="Radarr" xmlUrl="https://github.com/Radarr/Radarr/releases.atom"/>
+      <outline type="rss" text="Recyclarr" title="Recyclarr" xmlUrl="https://github.com/recyclarr/recyclarr/releases.atom"/>
+      <outline type="rss" text="Seerr" title="Seerr" xmlUrl="https://github.com/seerr-team/seerr/releases.atom"/>
+      <outline type="rss" text="Sonarr" title="Sonarr" xmlUrl="https://github.com/Sonarr/Sonarr/releases.atom"/>
+      <outline type="rss" text="Tautulli" title="Tautulli" xmlUrl="https://github.com/Tautulli/Tautulli/releases.atom"/>
+      <outline type="rss" text="Unpackerr" title="Unpackerr" xmlUrl="https://github.com/Unpackerr/unpackerr/releases.atom"/>
+      <outline type="rss" text="Renovate" title="Renovate" xmlUrl="https://github.com/renovatebot/renovate/releases.atom"/>
+      <outline type="rss" text="Vikunja" title="Vikunja" xmlUrl="https://github.com/go-vikunja/vikunja/releases.atom"/>
+      <outline type="rss" text="Syncthing" title="Syncthing" xmlUrl="https://github.com/syncthing/syncthing/releases.atom"/>
+      <outline type="rss" text="The Lounge" title="The Lounge" xmlUrl="https://github.com/thelounge/thelounge/releases.atom"/>
+      <outline type="rss" text="PaperMC" title="PaperMC" xmlUrl="https://papermc.io/news/rss.xml"/>
+      <outline type="rss" text="CrowdSec" title="CrowdSec" xmlUrl="https://www.crowdsec.net/blog/rss"/>
+      <outline type="rss" text="Prometheus" title="Prometheus" xmlUrl="https://prometheus.io/blog/feed.xml"/>
+      <outline type="rss" text="Grafana" title="Grafana" xmlUrl="https://grafana.com/blog/index.xml"/>
+      <outline type="rss" text="Loki" title="Loki" xmlUrl="https://github.com/grafana/loki/releases.atom"/>
+      <outline type="rss" text="Fluent Bit" title="Fluent Bit" xmlUrl="https://fluentbit.io/blog/index.xml"/>
+      <outline type="rss" text="K3s" title="K3s" xmlUrl="https://docs.k3s.io/blog/rss.xml"/>
+      <outline type="rss" text="Helm" title="Helm" xmlUrl="https://helm.sh/blog/rss.xml"/>
+      <outline type="rss" text="Ansible" title="Ansible" xmlUrl="https://www.redhat.com/en/rss/blog/channel/red-hat-ansible-automation"/>
+      <outline type="rss" text="Pi-hole" title="Pi-hole" xmlUrl="https://pi-hole.net/feed/"/>
+      <outline type="rss" text="n8n" title="n8n" xmlUrl="https://blog.n8n.io/rss/"/>
+      <outline type="rss" text="Traefik" title="Traefik" xmlUrl="https://traefik.io/rss.xml"/>
+      <outline type="rss" text="NVIDIA GPU Operator" title="NVIDIA GPU Operator" xmlUrl="https://github.com/NVIDIA/gpu-operator/releases.atom"/>
     </outline>
   </body>
 </opml>

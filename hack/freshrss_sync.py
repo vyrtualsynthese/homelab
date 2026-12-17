@@ -333,6 +333,23 @@ class FreshRSS:
                    remove_label_id="user/-/label/" + stale,
                    add_label_id="user/-/label/" + category)
 
+    def _item_contents(self, auth, item_ids: list[str]) -> list[dict]:
+        """The item payloads as FreshRSS answers them.
+
+        google_reader's typed wrapper rejects an enclosure that carries `href`, the key FreshRSS
+        sends for some feeds (Steam news among them), so read the JSON without that wrapper.
+        """
+        response = self._client._session.post(
+            f"{self._client._base_url}/reader/api/0/stream/items/contents",
+            headers={"Authorization": f"{auth.TokenType} auth={auth.AccessToken}"},
+            params={"output": "json"},
+            data={"i": item_ids, "T": self._token()})
+        if response.status_code == 401:
+            raise AuthError("item contents: authentication failed")
+        if response.status_code != 200:
+            raise RuntimeError("item contents: the instance did not answer 200")
+        return response.json().get("items", [])
+
     def newest(self, url: str) -> tuple[str, str] | None:
         """When the instance last stored an item of this feed, and that item's title."""
         auth = self._auth_token()
@@ -342,15 +359,14 @@ class FreshRSS:
                 auth, "feed/" + url, limit=25)).item_refs
         if not refs:
             return None
-        contents = self._call(
+        items = self._call(
             "stream/items/contents",
-            lambda: self._client.get_stream_items_contents(
-                auth, self._token(), [ref.id for ref in refs]))
+            lambda: self._item_contents(auth, [ref.id for ref in refs]))
         stamps = []
-        for item in contents.items:
-            millis = int(item.crawl_time_msec or 0)
+        for item in items:
+            millis = int(item.get("crawlTimeMsec") or 0)
             if millis:
-                stamps.append((millis, item.title or ""))
+                stamps.append((millis, item.get("title") or ""))
         if not stamps:
             return None
         millis, title = max(stamps)

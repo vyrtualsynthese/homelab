@@ -21,7 +21,12 @@ RSS = ('<?xml version="1.0"?><rss><channel><title>t</title>'
        '<item><title>a</title><link>https://a.test/post</link></item></channel></rss>')
 ARTICLE = ('<html><body><main><article><div id="content">'
            '<p class="entry-content">the body of the article</p>'
-           '</div></article></main></body></html>')
+           '</div></article></main>'
+           '<div class="woocommerce-product-gallery">photo</div>'
+           '<h1 class="elementor-widget-woocommerce-product-title">kit</h1>'
+           '<p class="elementor-widget-woocommerce-product-stock">stock</p>'
+           '<p class="elementor-widget-woocommerce-product-price">price</p>'
+           '</body></html>')
 DEAD = '<html><body><div class="unrelated">nothing selected here</div></body></html>'
 
 
@@ -48,10 +53,11 @@ def serve(page=ARTICLE, fail=()):
 
 
 class ParseTests(unittest.TestCase):
-    def test_the_shipped_opml_yields_14_feeds_in_five_categories(self):
+    def test_the_shipped_opml_yields_88_feeds_in_six_categories(self):
         feeds = mod.parse_opml(OPML_PATH.read_text())
-        self.assertEqual(len(feeds), 14)
-        self.assertEqual({f.category for f in feeds}, {"Jeux", "Dev", "IA", "Boutiques", "Veille"})
+        self.assertEqual(len(feeds), 88)
+        self.assertEqual({f.category for f in feeds},
+                         {"Jeux", "Dev", "IA", "Boutiques", "Veille", "Homelab"})
 
     def test_a_query_string_survives_parsing(self):
         feeds = mod.parse_opml(OPML_PATH.read_text())
@@ -75,12 +81,32 @@ class ParseTests(unittest.TestCase):
 
     def test_the_xpath_feeds_carry_their_selectors_for_import(self):
         text = OPML_PATH.read_text()
-        self.assertEqual(text.count("frss:xPathItem="), 4)
+        self.assertEqual(text.count("frss:xPathItem="), 10)
         self.assertIn('xmlns:frss="https://freshrss.org/opml"', text)
 
-    def test_eleven_feeds_carry_a_full_content_selector(self):
+    def test_fifteen_feeds_carry_a_full_content_selector(self):
         text = OPML_PATH.read_text()
-        self.assertEqual(text.count("frss:cssFullContent="), 11)
+        self.assertEqual(text.count("frss:cssFullContent="), 15)
+
+    def test_the_scraped_titles_read_the_title_element_not_the_whole_card(self):
+        """Star Citizen and FFXIV embedded a type label and script text in their titles."""
+        feeds = mod.parse_opml(OPML_PATH.read_text())
+        sc = next(f for f in feeds if f.title == "Star Citizen comm-link")
+        ff = next(f for f in feeds if f.title == "Final Fantasy XIV")
+        self.assertEqual(dict(sc.settings)["xPathItemTitle"],
+                         ".//div[contains(@class,'title-holder')]")
+        self.assertEqual(dict(ff.settings)["xPathItemTitle"],
+                         ".//p[contains(@class,'news__list--title')]")
+
+    def test_rise_of_gunpla_takes_the_photo_title_stock_and_price(self):
+        feeds = mod.parse_opml(OPML_PATH.read_text())
+        rog = next(f for f in feeds if f.title.startswith("Rise of Gunpla"))
+        selector = dict(rog.settings)["path_entries"]
+        for part in (".woocommerce-product-gallery",
+                     ".elementor-widget-woocommerce-product-title",
+                     ".elementor-widget-woocommerce-product-price",
+                     ".elementor-widget-woocommerce-product-stock"):
+            self.assertIn(part, selector)
 
     def test_a_full_content_selector_reaches_the_feed_as_path_entries(self):
         feeds = mod.parse_opml(OPML_PATH.read_text())
@@ -416,6 +442,16 @@ class StateTests(unittest.TestCase):
         self.assertEqual(rows, [("2026-11-20T00:53Z",
                                  mod.Feed(category="Boutiques", title="ROG", url=self.ROG),
                                  "MG 1/100 Gundam Astray")])
+
+    def test_a_stored_item_with_an_enclosure_still_reports_its_title(self):
+        t = FakeSession(subs=[(self.ROG, "ROG", "Boutiques")],
+                        stored={self.ROG: [{"crawlTimeMsec": "1795136004000",
+                                            "title": "MG 1/100 Gundam Astray",
+                                            "enclosure": [{"href": "https://a.test/x.jpg",
+                                                           "type": "image/jpeg"}]}]})
+        c = mod.FreshRSS("https://x.test", "u", "p", session=t)
+        rows = mod.state([mod.Feed(category="Boutiques", title="ROG", url=self.ROG)], c)
+        self.assertEqual(rows[0][2], "MG 1/100 Gundam Astray")
 
     def test_a_feed_with_no_stored_item_has_never_completed_a_fetch(self):
         t = FakeSession(subs=[(self.KBD, "KBDfans", "Boutiques")])
