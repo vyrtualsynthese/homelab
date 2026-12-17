@@ -2,7 +2,9 @@
 #
 # `python3 hack/minecraft_automation.py render` builds:
 #   config/datapacks/guide/  - /trigger aide menu and first-join welcome
-#   bootstrap/docs-signs.txt - one /setblock per configured sign
+#   bootstrap/docs-signs.txt - /execute in ... setblock commands for the signs
+#                              and lecterns declared below (signs + books)
+#   bootstrap/spawn.txt      - the community spawn platform, portals and spawn
 #
 # The first page must be `menu`; its buttons open the other pages. Lines are
 # plain text (or {"text", "command"} to fill the chat with a command) and must
@@ -22,6 +24,7 @@ pages:
       - "   Touche T pour ouvrir le chat, puis /trigger aide pour rouvrir ce guide :"
       - {"text": "   /trigger aide", "command": "/trigger aide"}
       - "2. Vous arrivez dans le lobby Communauté : zones protégées, pas de PvP, inventaire conservé."
+      - "   Au spawn : panneaux d'aide, livres sur les pupitres, portails Nether et End."
       - "3. Fonder votre ville puis réclamer votre parcelle :"
       - {"text": "   /town new <nom>", "command": "/town new"}
       - {"text": "   /town add <joueur>", "command": "/town add"}
@@ -41,6 +44,9 @@ pages:
       - "Version : Minecraft Java 26.3 (serveur Paper 26.3)."
       - "Adresse : minecraft.ashuvidz.com — port 25565 (port par défaut)."
       - "Accès : whitelist obligatoire ; demande sur le Discord Ashulab."
+      - "Bêta : le monde peut être remis à zéro à tout moment avant la sortie."
+      - {"text": "Site : https://ashuvidz.com/minecraft/", "url": "https://ashuvidz.com/minecraft/"}
+      - {"text": "Discord Ashulab : https://discord.gg/rzW36hah5x", "url": "https://discord.gg/rzW36hah5x"}
       - "Compte Microsoft officiel requis (mode en ligne)."
       - "Aucun mod client n'est requis ; le client vanilla suffit."
       - "Mods optionnels côté client acceptés (performance, accessibilité)."
@@ -127,21 +133,83 @@ pages:
       - {"text": "/mb send package : envoyer un colis depuis la ferme.", "command": "/mb send package"}
       - {"text": "/mb open : ouvrir votre boîte aux lettres dans un lobby.", "command": "/mb open"}
 
-# Signs are placed by `bootstrap/docs-signs.txt` over RCON. Coordinates are
-# explicit because the safe spot at spawn depends on the generated map: set
-# them once after choosing the spawn, then render and run bootstrap. Each sign
-# accepts 1 to 4 lines; `rotation` is 0-15 (0 = south, 4 = west, 8 = north,
-# 12 = east). Example:
-#
-# signs:
-#   - world: community
-#     x: 0
-#     y: 80
-#     z: 0
-#     rotation: 0
-#     lines:
-#       - "§6Ashulab"
-#       - "§fAide en jeu"
-#       - "§e/trigger aide"
-#       - ""
-signs: []
+# Signs and lecterns are placed by `bootstrap/docs-signs.txt`, generated as
+# `/execute in minecraft:<world> run setblock ...` so `hack/minecraft_ops.py
+# spawn` can apply them over RCON after force-loading the spawn chunks. The
+# coordinates are explicit because they must sit on the spawn platform from
+# `automation/map.yml`. Each sign accepts 1 to 4 lines; `rotation` is 0-15
+# (0 = south, 4 = west, 8 = north, 12 = east). The lecterns receive a written
+# book rendered from the pages above, so the book and /trigger aide agree.
+signs:
+  - world: community
+    x: -6
+    y: 72
+    z: 6
+    rotation: 8
+    lines:
+      - "§6Ashulab"
+      - "§fBienvenue bêta !"
+      - "§e/trigger aide"
+      - "§bsite: ashuvidz.com"
+  - world: community
+    x: -4
+    y: 72
+    z: 6
+    rotation: 8
+    lines:
+      - "§6Premiers pas"
+      - "§e/town new <nom>"
+      - "§e/plot claim"
+      - "§e/mvtp {farm}"
+  - world: community
+    x: 4
+    y: 72
+    z: 6
+    rotation: 8
+    lines:
+      - "§6Règles"
+      - "§fLobby sans PvP"
+      - "§fParcelle protégée"
+      - "§e/rules"
+  - world: community
+    x: 6
+    y: 72
+    z: 6
+    rotation: 8
+    lines:
+      - "§6Accès"
+      - "§fListe blanche"
+      - "§fDiscord Ashulab"
+      - "§e/helpop"
+  - world: community
+    x: -11
+    y: 72
+    z: 4
+    rotation: 8
+    lines:
+      - "§5Portail de l'End"
+      - "§fEnd Communauté"
+      - "§fSautez dedans"
+      - "§7Retour par portail"
+  - world: community
+    x: 11
+    y: 72
+    z: 4
+    rotation: 8
+    lines:
+      - "§cPortail du Nether"
+      - "§fNether Communauté"
+      - "§fTraversez le portail"
+      - "§7Retour par portail"
+
+lecterns:
+  - world: community
+    x: -2
+    y: 72
+    z: 4
+    facing: north
+  - world: community
+    x: 2
+    y: 72
+    z: 4
+    facing: north

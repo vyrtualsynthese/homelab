@@ -9,9 +9,10 @@ client et n'ajoute aucun plugin Java.
   `/trigger aide set <page>` pour afficher les pages en français, et les
   commandes de jeu sont cliquables pour remplir le chat (`suggest_command`).
 - Les pages sont : `menu`, `premiers_pas`, `connexion`, `regles`, `mondes`, `claims`, `mort`, `ressources`, `commandes`.
-- `bootstrap/docs-signs.txt` place les panneaux déclarés dans
-  `automation/guide.yml` avec `/setblock` ; les coordonnées sont explicites car
-  le point de spawn sûr dépend de la carte générée.
+- `bootstrap/docs-signs.txt` place les panneaux et les pupitres (livre écrit
+  généré depuis les pages ci-dessus) déclarés dans `automation/guide.yml` avec
+  `execute in minecraft:<monde> run setblock` ; les coordonnées sont explicites
+  car ils reposent sur le spawn bâti par `bootstrap/spawn.txt`.
 
 Le pack est copié avec tous les autres datapacks dans
 `/data/world/datapacks/guide` à chaque démarrage du pod (idempotent).

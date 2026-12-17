@@ -40,3 +40,39 @@ borders:
   # Radius in blocks for the overworld and End; Nether uses ceil(radius / 8).
   base_radius: 2000
   max_radius: 6000
+
+# Spawn hub in the community overworld, built from `bootstrap/spawn.txt` by
+# `python3 hack/minecraft_ops.py spawn`. `y` is the top floor block layer;
+# players stand on y+1. Coordinates are explicit because the generated map's
+# terrain is flat-graded beneath the platform.
+spawn:
+  world: community
+  x: 0
+  y: 71
+  z: 0
+  radius: 16
+  foundation: 60
+  ceiling: 105
+  foundation_material: minecraft:stone
+  surface_material: minecraft:grass_block
+  plaza_radius: 7
+  plaza_material: minecraft:stone_bricks
+  path_material: minecraft:stone_bricks
+  nether_portal:
+    # Frame spans x1..x2 and y1..y2 on a single z plane; the frame bottom is
+    # the floor block layer so the 2-wide, 3-high portal opens at player height.
+    x1: 9
+    y1: 71
+    z1: 0
+    x2: 12
+    y2: 75
+    z2: 0
+    frame: minecraft:obsidian
+    portal: minecraft:nether_portal
+  end_portal:
+    # 5x5 ring (corners omitted) of End portal frame around a 3x3 floor portal.
+    center_x: -11
+    center_y: 71
+    center_z: 0
+    frame: minecraft:end_portal_frame
+    portal: minecraft:end_portal

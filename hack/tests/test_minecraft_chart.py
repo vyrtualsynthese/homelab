@@ -935,6 +935,9 @@ class MinecraftChartTests(unittest.TestCase):
             any(token in cleaned.lower() for token in french_tokens),
             f"MOTD does not look French: {motd!r}",
         )
+        # The public page URL is shown as text; vanilla MOTD has no click event.
+        self.assertIn("https://ashuvidz.com/minecraft/", motd)
+        self.assertIn("\\n", motd, "MOTD should keep the itzg literal \\n line break")
         # SERVER_NAME is the itzg mapping for server-name and stays a neutral proper noun.
         self.assertEqual(env.get("SERVER_NAME"), "ashulab")
 
@@ -3037,7 +3040,7 @@ class MinecraftHardeningTests(unittest.TestCase):
         self.assertEqual(env["ENABLE_QUERY"], "FALSE")
         self.assertEqual(env["ENABLE_STATUS"], "TRUE")
         self.assertEqual(env["HIDE_ONLINE_PLAYERS"], "TRUE")
-        self.assertEqual(env["ENFORCE_SECURE_PROFILE"], "FALSE")
+        self.assertEqual(env["ENFORCE_SECURE_PROFILE"], "TRUE")
         self.assertEqual(env["ONLINE_MODE"], "TRUE")
         self.assertEqual(env["OPS"], "vsynthese")
 

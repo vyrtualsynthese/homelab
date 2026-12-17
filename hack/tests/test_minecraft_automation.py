@@ -397,10 +397,11 @@ class MinecraftAutomationRenderTests(unittest.TestCase):
         ]
         files = automation.expected_files(map_doc=map_doc, guide_doc=guide_doc)
         signs = files["bootstrap/docs-signs.txt"]
-        command = next(line for line in signs.splitlines() if line.startswith("/setblock "))
+        command = next(line for line in signs.splitlines() if " oak_sign[" in line)
         self.assertTrue(
             command.startswith(
-                "/setblock 12 64 -3 oak_sign[rotation=4]{front_text:{messages:["
+                "/execute in minecraft:community run setblock 12 64 -3 "
+                "oak_sign[rotation=4]{front_text:{messages:["
             ),
             command,
         )
@@ -409,11 +410,48 @@ class MinecraftAutomationRenderTests(unittest.TestCase):
         for line in command.split("},{")[:1]:
             self.assertIn('"text"', line)
 
-        # Before spawn coordinates are chosen, the checked-in file stays empty.
+        # The checked-in guide ships RCON-safe signs and lectern books.
         checked_in = automation.expected_files()["bootstrap/docs-signs.txt"]
+        self.assertTrue(
+            any("run setblock" in line and "oak_sign[" in line for line in checked_in.splitlines())
+        )
+        self.assertTrue(
+            any("run setblock" in line and "minecraft:lectern[" in line for line in checked_in.splitlines())
+        )
         self.assertFalse(
             any(line.startswith("/setblock ") for line in checked_in.splitlines())
         )
+        self.assertIn(
+            'data modify block -2 72 4 Book.components."minecraft:written_book_content".pages append value',
+            checked_in,
+        )
+
+    def test_spawn_hub_and_portals_are_generated_and_rcon_safe(self):
+        map_doc = yaml.safe_load((CHART / "automation/map.yml").read_text(encoding="utf-8"))
+        spawn = map_doc["spawn"]
+        self.assertEqual(spawn["world"], "community")
+        files = automation.expected_files()
+        blueprint = files["bootstrap/spawn.txt"]
+        self.assertIn(
+            "/execute in minecraft:community run fill -16 60 -16 16 70 16 minecraft:stone",
+            blueprint,
+        )
+        self.assertIn(
+            "/execute in minecraft:community run fill 10 72 0 11 74 0 minecraft:nether_portal",
+            blueprint,
+        )
+        self.assertIn(
+            "/execute in minecraft:community run fill -12 71 -1 -10 71 1 minecraft:end_portal",
+            blueprint,
+        )
+        self.assertIn("/mv setspawn community:0.5,72,0.5,0,0", blueprint)
+        self.assertFalse(
+            any(line.startswith("/setblock ") for line in blueprint.splitlines())
+        )
+        commands = list(ops.spawn_commands(CHART))
+        self.assertTrue(commands[0].startswith("execute in minecraft:community run forceload add "))
+        self.assertIn("save-all flush", commands)
+        self.assertTrue(commands[-1].startswith("execute in minecraft:community run forceload remove "))
 
     def test_bootstrap_plan_creates_groups_before_permissions_and_skips_player_town(self):
         commands = list(ops.bootstrap_commands(CHART))
