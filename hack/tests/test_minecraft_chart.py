@@ -555,6 +555,8 @@ class MinecraftChartTests(unittest.TestCase):
         self.assertNotIn("cp -r", script)
         self.assertIn("chown 1000:1000", script)
         self.assertNotIn("chown -R", script)
+        self.assertIn('chmod 0777 "$dst_root"', script)
+        self.assertIn('mkdir -p "$dst_root"', script)
         chown_lines = [
             line for line in script.splitlines() if re.search(r"\bchown\b", line)
         ]
@@ -593,6 +595,17 @@ class MinecraftChartTests(unittest.TestCase):
         self.assertNotIn(
             config_volume_name, {m["name"] for m in server.get("volumeMounts", [])}
         )
+
+    def test_server_runs_as_uid_1000_without_gosu(self):
+        server = next(c for c in pod_spec()["containers"] if c["name"] == "minecraft-server")
+        security = server["securityContext"]
+        self.assertEqual(security["runAsUser"], 1000)
+        self.assertEqual(security["runAsGroup"], 1000)
+        self.assertFalse(security["allowPrivilegeEscalation"])
+        self.assertEqual(security["capabilities"]["drop"], ["ALL"])
+        self.assertEqual(security["capabilities"].get("add", []), [])
+        env = {e["name"]: e.get("value") for e in server.get("env", [])}
+        self.assertEqual(env.get("HOME"), "/data")
 
     def test_checksum_rolls_the_pod(self):
         annotations = deployment()["spec"]["template"]["metadata"]["annotations"]
