@@ -758,21 +758,30 @@ class MinecraftChartTests(unittest.TestCase):
             src = root / "config-template"
             dst = root / "data"
             # kubelet projects a ConfigMap into an atomic timestamped directory,
-            # symlinks ..data to it, and makes each item path a symlink through
-            # ..data. A find that refuses symlinks copies nothing.
+            # symlinks ..data to it, and makes each top-level item path a
+            # symlink through ..data: whole directories link to ..data/<dir>,
+            # root files link to ..data/<file>. A find that refuses symlinks
+            # copies nothing, and one that keeps symlinked directories out of
+            # the directory list tries to cp a directory.
             data_dir = src / "..2026_12_17_01_50_00.000000000"
+            (data_dir / "config").mkdir(parents=True)
             (data_dir / "plugins/foo").mkdir(parents=True)
+            (data_dir / "datapacks/test").mkdir(parents=True)
             (data_dir / "log4j2.xml").write_text("<Configuration/>", encoding="utf-8")
+            (data_dir / "config/paper-global.yml").write_text(
+                "managed: true", encoding="utf-8"
+            )
             (data_dir / "plugins/foo/config.yml").write_text(
                 "managed: true", encoding="utf-8"
             )
-            (src / "plugins/foo").mkdir(parents=True)
-            (src / "datapacks").mkdir(parents=True)
-            os.symlink(data_dir.name, src / "..data")
-            os.symlink(data_dir / "log4j2.xml", src / "log4j2.xml")
-            os.symlink(
-                data_dir / "plugins/foo/config.yml", src / "plugins/foo/config.yml"
+            (data_dir / "datapacks/test/pack.mcmeta").write_text(
+                "{}", encoding="utf-8"
             )
+            src.mkdir(parents=True, exist_ok=True)
+            os.symlink(data_dir.name, src / "..data")
+            for name in ("config", "plugins", "datapacks"):
+                os.symlink(f"..data/{name}", src / name)
+            os.symlink("..data/log4j2.xml", src / "log4j2.xml")
             dst.mkdir(parents=True)
             rewritten = script.replace(
                 "src_root=/config-template", f"src_root={src}"
@@ -786,9 +795,18 @@ class MinecraftChartTests(unittest.TestCase):
                 (dst / "log4j2.xml").read_text(encoding="utf-8"), "<Configuration/>"
             )
             self.assertEqual(
+                (dst / "config/paper-global.yml").read_text(encoding="utf-8"),
+                "managed: true",
+            )
+            self.assertEqual(
                 (dst / "plugins/foo/config.yml").read_text(encoding="utf-8"),
                 "managed: true",
             )
+            self.assertEqual(
+                (dst / "world/datapacks/test/pack.mcmeta").read_text(encoding="utf-8"),
+                "{}",
+            )
+            self.assertFalse((dst / "datapacks").exists())
             self.assertFalse((dst / "..data").exists())
             self.assertFalse((dst / "..2026_12_17_01_50_00.000000000").exists())
 
