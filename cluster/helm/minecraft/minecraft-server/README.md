@@ -703,9 +703,14 @@ protection, and must never be a player spawn or destination. The managed
 `spawn.first-spawn-location: community` (the 5.8.3 defaults are `false`,
 `false` and empty; `community` is the default `w` destination world name).
 `bootstrap/luckperms.txt` explicitly denies `multiverse.access.world` for
-`viewer`, `vip`, `friend`, `admin` and `default`; no role gets
+`viewer`, `vip`, `friend`, `moderator`, `admin` and `default`; no role gets
 `multiverse.access.*`, and every whitelisted player must be assigned exactly
-one role group, never left in the default group. `bootstrap/worlds.txt`
+one role group, never left in the default group. For normal travel, every
+playable role holds the base node `multiverse.teleport.self.w` plus the finer
+nodes `multiverse.teleport.self.w.community` and
+`multiverse.teleport.self.w.farm_s1` (the farm node follows the season), so
+`/mvtp farm_s1` and `/mvtp community` work while `/mvtp world` stays refused;
+no teleport node or wildcard is granted for `world`. `bootstrap/worlds.txt`
 re-asserts those config values and adds defense-in-depth to `world` (French
 alias "Monde technique (hors jeu)", PvP off, hunger off, respawn-world
 `community`, `keep_inventory true`), so an accidental entry cannot become a
