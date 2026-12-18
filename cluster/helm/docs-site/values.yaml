@@ -22,7 +22,7 @@ builder:
   # Docker Hub. The project publishes no other registry, so this is the §8.7
   # exception recorded in the design document. Pinned by tag, never `latest`.
   # Zensical is the Material for MkDocs team's MIT successor.
-  image: zensical/zensical:0.1.6@sha256:5cbe3581f57808251c178b4ec5176f73a4c4189d485b2579d25126a31ea91f9d
+  image: zensical/zensical:0.1.7@sha256:15a49523da2c9c2b306f7aa757ce97dbfab7b7aede0fc157e322a2013c01f75c
   # The uid and gid every process of the build runs as. Nothing in the pod is
   # root except the one-shot init container that hands the claim over with
   # `chown`: the builder parses every repository's `mkdocs.yml`, so the process
