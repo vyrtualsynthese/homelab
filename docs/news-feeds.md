@@ -9,7 +9,7 @@
 > **Sources** `hack/freshrss/feeds.opml`, `hack/freshrss_sync.py`, and the live FreshRSS instance at
 > `https://freshrss.kub.home.ashudev.com`
 
-FreshRSS at `https://freshrss.kub.home.ashudev.com` is the main news intake. It holds 88 feeds in six
+FreshRSS at `https://freshrss.kub.home.ashudev.com` is the main news intake. It holds 95 feeds in six
 categories, and the OPML is the source of truth.
 
 Two rules decide what is in the set:
@@ -109,7 +109,6 @@ picks items out of the HTML, with selectors that travel in the OPML (see "XPath 
 | Squadron 42 | XPath | `https://robertsspaceindustries.com/en/comm-link` |
 | The Witcher | XPath | `https://www.thewitcher.com/en/news` |
 | Cyberpunk | XPath | `https://www.cyberpunk.net/en/news/` |
-| Final Fantasy XIV | XPath | `https://na.finalfantasyxiv.com/lodestone/news/` |
 | Elite Dangerous | XPath | `https://www.elitedangerous.com/news` |
 | Vampire Survivors | native | `https://store.steampowered.com/feeds/news/app/1794680/?cc=US&l=english` |
 | Vampire Crawlers | native | `https://store.steampowered.com/feeds/news/app/3265700/?cc=US&l=english` |
@@ -308,7 +307,7 @@ through an aggregator.
 
 ## XPath selectors
 
-Fourteen feeds read their items out of an HTML page; their selectors travel in the OPML itself, as
+Fifteen feeds read their items out of an HTML page; their selectors travel in the OPML itself, as
 `frss:xPathItem*` attributes — the format FreshRSS writes on export and reads on import.
 
 Importing the file is how the feeds are *created*: *Subscription management* → *Import / export* →
@@ -325,7 +324,6 @@ selectors because the GReader API does not carry them.
 | Squadron 42 | `//a[contains(@href,'/comm-link/transmission/') and contains(.,'Squadron 42')]` | `.//div[contains(@class,'title-holder')]` | `@href` |
 | The Witcher | `//a[contains(@href,'/news/') and contains(@href,'-')]` | `normalize-space(.//div[contains(@class,'title')])` | `@href` |
 | Cyberpunk | `//a[contains(@class,'c-news') and contains(@href,'/en/news/')]` | `normalize-space(.//h2)` | `@href` |
-| Final Fantasy XIV | `//a[contains(@href,'/lodestone/news/detail/')]` | `.//p[contains(@class,'news__list--title')]` | `@href` |
 | Elite Dangerous | `//*[contains(@class,'__article-info')]//a[starts-with(@href,'/news/') and not(contains(@href,'/news/updates/'))]` | `normalize-space(.)` | `@href` |
 | Anthropic / Claude | `//li[@data-listing-row][.//a[contains(@class,'_title-link')][contains(.,'Opus') or contains(.,'Sonnet') or contains(.,'Haiku') or contains(.,'Fable') or contains(.,'Mythos')]]//a[contains(@class,'_title-link')]` | `normalize-space(.)` | `@href` |
 | Remedy Games | `//a[contains(@class,'news-card')]` | `.//p[contains(@class,'news-card_title')]` | `@href` |
@@ -337,7 +335,7 @@ selectors because the GReader API does not carry them.
 | Command Code | `//div[starts-with(@id,'v') and .//span[contains(@class,'leading-relaxed')][contains(.,'GOAT')]]` | `concat(@id, ' — ', normalize-space(.//span[contains(@class,'leading-relaxed')][contains(.,'GOAT')]))` | `concat('https://commandcode.ai/changelog#', @id)` |
 
 Counts observed on 2026-12-18, from the live pages: Star Citizen 9, Squadron 42 1, The Witcher 12,
-Cyberpunk 17, Final Fantasy XIV 9, Elite Dangerous 12, Anthropic 1, Remedy Games 6, NVIDIA drivers
+Cyberpunk 17, Elite Dangerous 12, Anthropic 1, Remedy Games 6, NVIDIA drivers
 1, Streamer.bot 36, Zsh archive 137, DeepSeek 5, Z.ai / GLM 8, Command Code 2.
 
 Both news pages print the same story several times, so neither can be read with "every link that
@@ -354,9 +352,9 @@ looks like an article":
   `/claude-sonnet-5-5` — so a rule over `/news/` links dropped them without saying so. Each story is
   one `<li data-listing-row>`, and its title link is the only `_title-link` inside it: 24 stories,
   all of them, once each.
-- **Star Citizen** and **Final Fantasy XIV** took the whole anchor's text, so the title carried the
-  card's type label, comment count and posted age on Star Citizen and the date script's JavaScript
-  source on FFXIV. Their title expressions now read the card's title element alone.
+- **Star Citizen** took the whole anchor's text, so the title carried the
+  card's type label, comment count and posted age. Its title expression now reads the card's title
+  element alone.
 
 `verify` reads every one of those expressions with `lxml`, including Elite Dangerous' container and
 exclusion and Anthropic's attribute predicate on the `<li>`. A line that still ends `sel … unchecked`
@@ -383,7 +381,7 @@ with the part of that page a CSS selector picks (a CSS selector is the rule a st
 target one element — `.entry-content` means "the element carrying the `entry-content` class"). The
 selector travels in the OPML as `frss:cssFullContent`, so a rebuilt instance gets it from the file.
 
-Fifteen feeds carry a selector. The column is what `verify` printed on 2026-12-17, read from the
+Fourteen feeds carry a selector. The column is what `verify` printed on 2026-12-17, read from the
 newest article of each feed.
 
 | Feed | Selector | Text taken from one article (characters) |
@@ -396,7 +394,6 @@ newest article of each feed.
 | Logseq blog | `article` | 9655 |
 | Rise of Gunpla — new kits | `.woocommerce-product-gallery, .elementor-widget-woocommerce-product-title, .elementor-widget-woocommerce-product-price, .elementor-widget-woocommerce-product-stock` | 4 (plus the photos, title and price) |
 | selfh.st | `article` | 14774 |
-| Final Fantasy XIV | `article` | 1442 |
 | Elite Dangerous | `main` | 2277 |
 | Anthropic / Claude | `article` | 21272 |
 | Remedy Games | `.w-richtext` | 475 |
@@ -425,7 +422,7 @@ article body. Steam's store announcements are already the whole text, and Star C
 built by JavaScript, so the HTML the fetcher receives is empty. Mistral is served as `text/plain`, so
 the URL needs the force-feed marker; the publisher's summary is the whole article.
 
-On the instance the fifteen feeds carry these selectors. `apply` used to write them — it put the
+On the instance the fourteen feeds carry these selectors. `apply` used to write them — it put the
 file's `frss:cssFullContent` into the feed's *Retrieve full content* field — but it cannot since the
 app moved behind OIDC: that form sits behind a login the instance no longer serves, and an OPML
 import skips a feed it already holds. A selector edited in the file reaches the instance through a

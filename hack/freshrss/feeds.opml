@@ -26,12 +26,6 @@
                frss:xPathItem="//a[contains(@class,'c-news') and contains(@href,'/en/news/')]"
                frss:xPathItemTitle="normalize-space(.//h2)"
                frss:xPathItemUri="@href"/>
-      <outline type="HTML+XPath" text="Final Fantasy XIV" title="Final Fantasy XIV"
-               xmlUrl="https://na.finalfantasyxiv.com/lodestone/news/" htmlUrl="https://na.finalfantasyxiv.com/lodestone/news/"
-               frss:xPathItem="//a[contains(@href,'/lodestone/news/detail/')]"
-               frss:xPathItemTitle=".//p[contains(@class,'news__list--title')]"
-               frss:xPathItemUri="@href"
-               frss:cssFullContent="article"/>
       <outline type="HTML+XPath" text="Elite Dangerous" title="Elite Dangerous"
                xmlUrl="https://www.elitedangerous.com/news" htmlUrl="https://www.elitedangerous.com/news"
                frss:xPathItem="//*[contains(@class,'__article-info')]//a[starts-with(@href,'/news/') and not(contains(@href,'/news/updates/'))]"
