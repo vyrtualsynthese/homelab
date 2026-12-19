@@ -106,11 +106,14 @@ respawn.
 `community` spawn is `0.5, 72, 0.5`, facing south, on an organic coastal headland at y=71 built
 by `bootstrap/spawn.txt` from the `spawn` block of `automation/map.yml`. It is no longer a flat
 square slab: a solid foundation reaches down to y=58, the flat stone-brick plaza (radius 7) and
-paths sit inside a sculpted headland, grass banks and trees rise on the land side, and stepped
-grass, gravel and sand terraces descend to the water on the sea side. The east path holds the
+paths sit inside a sculpted headland, grass banks and trees sit inside, and grass, gravel and sand
+slopes descend toward the water on the sea side. The perimeter target follows the
+`shore_edge_heights` angle table in `automation/map.yml`, approximating the nearby terrain and
+sea level, and the generator enforces the one-block step limit across the sculpted columns so no
+two adjacent columns differ by more than one block; every terrace and bank is climbable. The east path holds the
 Nether portal frame linked to `community_nether`; the west side holds the horizontal End portal
 linked to `community_the_end`, both through the existing Multiverse-NetherPortals links. A north
-stone-brick court, backed by a wall, holds three 5x5 Multiverse-Portals frames: **Amis** to
+stone-brick court holds three 5x5 Multiverse-Portals frames with no wall behind them: **Amis** to
 `friends`, **VIP** to `vip` and **Ferme** to the current farm (`farm_s1` today). Entering one
 teleports to that world's spawn; each portal has its own `multiverse.portal.access.<portal>`
 node, granted only to roles allowed in both the source and destination worlds, with everyone else
@@ -120,7 +123,7 @@ Every other playable overworld has its own organized spawn hub from `bootstrap/w
 configured under `world_spawns` in `automation/map.yml`: `friends` at `-144, 64, -96`, `vip` at
 `6, 63, -22` and the current farm at `12, 120, 28` (`farm_s2` next season). Each hub has a
 stone-brick plaza with lantern posts, four cardinal paths, and at its south edge a return
-Multiverse-Portals frame to `community` backed by a wall with a French sign. The grass-world hubs
+Multiverse-Portals frame to `community` with no back wall and a French sign. The grass-world hubs
 have trees, boulders and flowers; the mesa farm hub uses red sand, terracotta and stone bricks. The
 world spawn is set at the plaza centre facing south, so a player arriving through the outgoing
 portal sees the return portal ahead and can travel back to `community`. The Nether and End worlds
