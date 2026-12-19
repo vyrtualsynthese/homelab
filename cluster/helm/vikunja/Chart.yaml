@@ -7,5 +7,5 @@ appVersion: "2.8.0"
 
 dependencies:
   - name: vikunja
-    version: 2.6.0
+    version: 2.7.0
     repository: oci://ghcr.io/go-vikunja/helm-chart
