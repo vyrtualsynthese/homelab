@@ -53,9 +53,9 @@ def serve(page=ARTICLE, fail=()):
 
 
 class ParseTests(unittest.TestCase):
-    def test_the_shipped_opml_yields_96_feeds_in_six_categories(self):
+    def test_the_shipped_opml_yields_95_feeds_in_six_categories(self):
         feeds = mod.parse_opml(OPML_PATH.read_text())
-        self.assertEqual(len(feeds), 96)
+        self.assertEqual(len(feeds), 95)
         self.assertEqual({f.category for f in feeds},
                          {"Jeux", "Dev", "IA", "Boutiques", "Veille", "Homelab"})
 
@@ -81,12 +81,12 @@ class ParseTests(unittest.TestCase):
 
     def test_the_xpath_feeds_carry_their_selectors_for_import(self):
         text = OPML_PATH.read_text()
-        self.assertEqual(text.count("frss:xPathItem="), 14)
+        self.assertEqual(text.count("frss:xPathItem="), 13)
         self.assertIn('xmlns:frss="https://freshrss.org/opml"', text)
 
-    def test_fifteen_feeds_carry_a_full_content_selector(self):
+    def test_fourteen_feeds_carry_a_full_content_selector(self):
         text = OPML_PATH.read_text()
-        self.assertEqual(text.count("frss:cssFullContent="), 15)
+        self.assertEqual(text.count("frss:cssFullContent="), 14)
 
     def test_command_code_filters_to_the_goat_plan_and_litellm_tracks_project_releases(self):
         feeds = mod.parse_opml(OPML_PATH.read_text())
@@ -105,14 +105,11 @@ class ParseTests(unittest.TestCase):
             self.assertIn("!intitle:/", dict(by_title[title].settings)["filtersActionRead"])
 
     def test_the_scraped_titles_read_the_title_element_not_the_whole_card(self):
-        """Star Citizen and FFXIV embedded a type label and script text in their titles."""
+        """Star Citizen embedded a type label and script text in its title."""
         feeds = mod.parse_opml(OPML_PATH.read_text())
         sc = next(f for f in feeds if f.title == "Star Citizen comm-link")
-        ff = next(f for f in feeds if f.title == "Final Fantasy XIV")
         self.assertEqual(dict(sc.settings)["xPathItemTitle"],
                          ".//div[contains(@class,'title-holder')]")
-        self.assertEqual(dict(ff.settings)["xPathItemTitle"],
-                         ".//p[contains(@class,'news__list--title')]")
 
     def test_rise_of_gunpla_takes_the_photo_title_stock_and_price(self):
         feeds = mod.parse_opml(OPML_PATH.read_text())
