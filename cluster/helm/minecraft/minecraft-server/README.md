@@ -961,17 +961,23 @@ the test suite.
 
 `bootstrap/spawn.txt` sculpts the `community` origin as an organic coastal
 headland instead of a square slab: a solid foundation down to y=58, a flat
-stone-brick plaza (radius 7) and portal court at y=71, grass banks and trees on
-the land side, and stepped grass/gravel/sand terraces down to the water on the
-sea side. It keeps the east Nether portal frame (linked to `community_nether`)
-and the horizontal west End portal (linked to `community_the_end`), adds a
-north stone-brick court with three 5x5 Multiverse-Portals frames (Amis, VIP,
-Ferme, backed by a wall and signs), lantern posts, trees, boulders and grass
+stone-brick plaza (radius 7) and portal court at y=71, grass banks and trees
+inside, and grass/gravel/sand slopes down to the water on the sea side. The
+perimeter follows the `shore_edge_heights` angle table in `automation/map.yml`,
+approximating the nearby terrain and sea level (63 on the water side, 71-72
+toward the inland banks), and the generator raises lower columns so no two
+adjacent sculpted terrain columns differ by more than one block, keeping every
+terrace and bank climbable.
+It keeps the east Nether portal frame (linked to `community_nether`) and the
+horizontal west End portal (linked to `community_the_end`), adds a north
+stone-brick court with three 5x5 Multiverse-Portals frames (Amis, VIP, Ferme,
+with no wall behind them) and signs, lantern posts, trees, boulders and grass
 flowers, and sets the world spawn to `0.5, 72, 0.5` facing south.
 `bootstrap/world-spawns.txt` builds the same organized hub on a smaller scale
 at the configured spawn of each other playable overworld (`friends` at
 `-144, 64, -96`, `vip` at `6, 63, -22`, `farm_s1` at `12, 120, 28`): a plaza,
-lanterns, the world's own return portal to `community` and the world spawn.
+lanterns, the world's own return portal to `community` (also with no back
+wall) and the world spawn.
 `config/plugins/Multiverse-Portals/portals.yml` holds the matching portal
 regions and destinations (including the farm season destination), and
 `config/plugins/WorldGuard/worlds/<world>/regions.yml` protects each of the

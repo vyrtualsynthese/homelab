@@ -995,6 +995,45 @@ def _emit_rect_fills(
         _volume_fill(commands, prefix, x1, y1, z1, x2, y2, z2, material)
 
 
+def _enforce_step_limit(
+    cols: dict[tuple[int, int], dict[str, Any]], limit: int = 1
+) -> None:
+    """Raise lower columns so no 8-neighbour drops or rises more than `limit`."""
+    offsets = ((1, 0), (0, 1), (1, 1), (1, -1))
+    changed = True
+    while changed:
+        changed = False
+        for key in sorted(cols):
+            top = int(cols[key]["top"])
+            wx, wz = key
+            for dx, dz in offsets:
+                neighbour = cols.get((wx + dx, wz + dz))
+                if neighbour is None:
+                    continue
+                other = int(neighbour["top"])
+                if top - other > limit:
+                    neighbour["top"] = top - limit
+                    changed = True
+                elif other - top > limit:
+                    top = other - limit
+                    cols[key]["top"] = top
+                    changed = True
+
+
+def _shore_edge_height(heights: dict[int, int], degrees: float) -> float:
+    """Interpolate the perimeter target height table around the compass."""
+    degrees %= 360.0
+    keys = sorted(heights)
+    for index, start in enumerate(keys):
+        end_key = keys[(index + 1) % len(keys)]
+        end = end_key if end_key > start else end_key + 360
+        value = degrees if degrees >= start else degrees + 360
+        if start <= value <= end:
+            ratio = (value - start) / (end - start) if end > start else 0.0
+            return heights[start] + (heights[end_key] - heights[start]) * ratio
+    return float(heights[keys[0]])
+
+
 def _render_spawn(map_doc: dict[str, Any], rows: list[dict[str, Any]]) -> str:
     spawn = map_doc.get("spawn")
     if not isinstance(spawn, dict):
@@ -1040,14 +1079,22 @@ def _render_spawn(map_doc: dict[str, Any], rows: list[dict[str, Any]]) -> str:
     court_half = int(court.get("x_half", 15))
     court_z_start = int(court.get("z_start", -15))
     court_z_end = int(court.get("z_end", -8))
-    wall_z = int(court.get("wall_z", court_z_start - 1))
-    wall_top = int(court.get("wall_top", y + 5))
-    if not (
-        court_half >= 4
-        and wall_z < court_z_start <= court_z_end < 0
-        and wall_top > y
-    ):
+    if not (court_half >= 4 and court_z_start <= court_z_end < 0):
         raise ValueError("spawn portal_court is out of range")
+    raw_edges = spawn.get("shore_edge_heights")
+    if not isinstance(raw_edges, dict) or len(raw_edges) < 4:
+        raise ValueError("spawn shore_edge_heights needs at least four angle entries")
+    shore_edges: dict[int, int] = {}
+    for raw_angle, raw_height in raw_edges.items():
+        angle = int(raw_angle)
+        height = int(raw_height)
+        if not 0 <= angle < 360 or angle in shore_edges:
+            raise ValueError(f"spawn shore_edge_heights angle {raw_angle!r} is invalid")
+        if not y - shore_drop <= height <= y + land_rise:
+            raise ValueError(
+                f"spawn shore_edge_heights value {height} at {angle} is out of range"
+            )
+        shore_edges[angle] = height
     portals = _spawn_portals(map_doc, rows)
     for portal in portals:
         if portal["world"] != world:
@@ -1065,10 +1112,6 @@ def _render_spawn(map_doc: dict[str, Any], rows: list[dict[str, Any]]) -> str:
 
     def clamp01(value: float) -> float:
         return max(0.0, min(1.0, value))
-
-    def smoothstep(edge0: float, edge1: float, value: float) -> float:
-        t = clamp01((value - edge0) / (edge1 - edge0))
-        return t * t * (3.0 - 2.0 * t)
 
     def is_court(wx: int, wz: int) -> bool:
         dx, dz = wx - x, wz - z
@@ -1097,57 +1140,53 @@ def _render_spawn(map_doc: dict[str, Any], rows: list[dict[str, Any]]) -> str:
                 continue
             in_court = is_court(wx, wz)
             in_plaza = is_plaza(wx, wz)
-            on_path = is_path(wx, wz)
             # The court, plaza and inner plateau are flat at the floor layer;
-            # the sea-facing arc steps down to a sand shore, while the land
-            # side rises into gentle grass banks.
-            sea = smoothstep(
-                -0.55,
-                0.90,
-                math.cos(theta) + 1.15 * math.sin(theta),
+            # the outside slopes toward the perimeter target for its angle.
+            edge_target = _shore_edge_height(
+                shore_edges, math.degrees(theta) % 360.0
             )
             top = y
             if not (in_court or in_plaza or r <= plateau_radius):
-                t = clamp01((r - plateau_radius) / max(0.001, outer - plateau_radius))
-                if sea > 0.0:
-                    top = y - int(round(sea * shore_drop * t))
-                elif land_rise:
-                    bump = land_rise * (0.55 + 0.45 * math.sin(2.0 * theta + 0.8)) * t
-                    top = y + max(0, int(round(bump)))
+                t = clamp01(
+                    (r - plateau_radius) / max(0.001, outer - plateau_radius - 1.0)
+                )
+                top = y + int(round((edge_target - y) * t))
             top = max(y - shore_drop, min(y + land_rise, top))
-            if in_court or in_plaza:
-                surface = plaza_material
-            elif on_path:
-                surface = path_material
-            elif top <= y - shore_drop + 1:
-                surface = "minecraft:sand"
-            elif top == y - shore_drop + 2 and sea > 0.25:
-                surface = "minecraft:gravel"
-            else:
-                surface = surface_material
-            if surface in (plaza_material, path_material):
-                sub = "minecraft:stone"
-            elif surface == "minecraft:sand":
-                sub = "minecraft:sand"
-            elif surface == "minecraft:gravel":
-                sub = "minecraft:stone"
-            else:
-                sub = "minecraft:dirt"
-            cols[(wx, wz)] = {
-                "top": top,
-                "surface": surface,
-                "sub": sub,
-                "sea": sea,
-            }
+            sea = clamp01((y - edge_target) / max(1, shore_drop))
+            cols[(wx, wz)] = {"top": top, "sea": sea}
+
+    _enforce_step_limit(cols, 1)
+    for (wx, wz), cell in cols.items():
+        top = int(cell["top"])
+        if is_court(wx, wz) or is_plaza(wx, wz):
+            surface = plaza_material
+        elif is_path(wx, wz):
+            surface = path_material
+        elif top <= y - shore_drop + 1:
+            surface = "minecraft:sand"
+        elif top == y - shore_drop + 2 and cell["sea"] > 0.25:
+            surface = "minecraft:gravel"
+        else:
+            surface = surface_material
+        if surface in (plaza_material, path_material):
+            sub = "minecraft:stone"
+        elif surface == "minecraft:sand":
+            sub = "minecraft:sand"
+        elif surface == "minecraft:gravel":
+            sub = "minecraft:stone"
+        else:
+            sub = "minecraft:dirt"
+        cell["surface"] = surface
+        cell["sub"] = sub
 
     commands: list[str] = []
     all_cells = set(cols)
     min_top = min(cell["top"] for cell in cols.values())
     max_top = max(cell["top"] for cell in cols.values())
 
-    # Remove old trees/terrain and the previous square platform above the
-    # sculpted shape, then lay the solid foundation and the surface layers.
-    _emit_rect_fills(commands, prefix, all_cells, y + 1, ceiling, "minecraft:air")
+    # Remove old trees/terrain above the new sculpted surface and the previous
+    # square platform, then lay the solid foundation and the surface layers.
+    _emit_rect_fills(commands, prefix, all_cells, min_top + 1, ceiling, "minecraft:air")
     if foundation <= min_top:
         _emit_rect_fills(
             commands, prefix, all_cells, foundation, min_top, foundation_material
@@ -1186,20 +1225,6 @@ def _render_spawn(map_doc: dict[str, Any], rows: list[dict[str, Any]]) -> str:
         commands.append(
             f"{prefix}setblock {lx} {y + 2} {lz} minecraft:lantern[hanging=false]"
         )
-
-    # Portal court: stone-brick floor is already part of the terrain mask;
-    # add the back wall behind the three Multiverse portals.
-    _volume_fill(
-        commands,
-        prefix,
-        x - court_half,
-        y,
-        wall_z,
-        x + court_half,
-        wall_top,
-        wall_z,
-        plaza_material,
-    )
 
     # Nether portal: a 4x5 frame standing on the floor plane, 2x3 portal inside.
     nether = spawn.get("nether_portal") or {}
@@ -1334,7 +1359,7 @@ def _render_spawn(map_doc: dict[str, Any], rows: list[dict[str, Any]]) -> str:
             return True
         if abs(dx) <= 2 or abs(dz) <= 2:
             return True
-        if abs(dx) <= court_half + 3 and wall_z - 2 <= dz <= court_z_end + 2:
+        if abs(dx) <= court_half + 3 and court_z_start - 2 <= dz <= court_z_end + 2:
             return True
         return False
 
@@ -1772,7 +1797,7 @@ def _render_world_spawns(
         "# GENERATED by `python3 hack/minecraft_automation.py render` from automation/map.yml.",
         "# Organized spawn hubs for the other playable overworlds: a stone-brick",
         "# plaza, lantern posts, a return Multiverse-Portals frame to community,",
-        "# a back wall and the world spawn. `hack/minecraft_ops.py spawn`",
+        "# the world spawn. `hack/minecraft_ops.py spawn`",
         "# force-loads every hub, runs spawn.txt, this list and docs-signs.txt,",
         "# saves, then removes every force-load.",
     ]
@@ -1801,8 +1826,6 @@ def _render_world_spawns(
         court_half = max(5, plaza_radius + 1)
         court_start = 4
         court_end = 8
-        wall_z = 9
-        wall_top = y + 5
         portal = hub["portal"]
 
         def is_plaza(wx: int, wz: int) -> bool:
@@ -1861,11 +1884,12 @@ def _render_world_spawns(
                     "sub": sub,
                 }
 
+        _enforce_step_limit(cols, 1)
         commands: list[str] = []
         all_cells = set(cols)
         min_top = min(cell["top"] for cell in cols.values())
         max_top = max(cell["top"] for cell in cols.values())
-        _emit_rect_fills(commands, prefix, all_cells, y + 1, ceiling, "minecraft:air")
+        _emit_rect_fills(commands, prefix, all_cells, min_top + 1, ceiling, "minecraft:air")
         if foundation <= min_top:
             _emit_rect_fills(
                 commands, prefix, all_cells, foundation, min_top, foundation_material
@@ -1905,18 +1929,8 @@ def _render_world_spawns(
                 f"{prefix}setblock {lx} {y + 2} {lz} minecraft:lantern[hanging=false]"
             )
 
-        # Back wall, return portal frame and portal blocks at the south edge.
-        _volume_fill(
-            commands,
-            prefix,
-            x - court_half,
-            y,
-            z + wall_z,
-            x + court_half,
-            wall_top,
-            z + wall_z,
-            plaza_material,
-        )
+        # Return portal frame and portal blocks at the south edge, with no
+        # wall behind them.
         _volume_fill(
             commands,
             prefix,
@@ -1946,7 +1960,7 @@ def _render_world_spawns(
                 return True
             if abs(dx) <= 2 or abs(dz) <= 2:
                 return True
-            if abs(dx) <= court_half + 3 and court_start - 1 <= dz <= wall_z + 2:
+            if abs(dx) <= court_half + 3 and court_start - 1 <= dz <= court_end + 3:
                 return True
             return False
 

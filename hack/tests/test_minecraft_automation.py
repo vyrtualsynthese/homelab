@@ -8,6 +8,7 @@ use a local fake RCON socket and never touch the cluster.
 import json
 import os
 import pathlib
+import re
 import socket
 import struct
 import subprocess
@@ -496,6 +497,70 @@ class MinecraftAutomationRenderTests(unittest.TestCase):
             self.assertTrue(
                 any(c.startswith(f"execute in minecraft:{world} run forceload remove ") for c in commands),
                 world,
+            )
+
+    def test_spawn_terrain_has_no_step_over_one_block_and_no_portal_walls(self):
+        map_doc = yaml.safe_load((CHART / "automation/map.yml").read_text(encoding="utf-8"))
+        spawn = map_doc["spawn"]
+        self.assertIn("shore_edge_heights", spawn)
+        self.assertNotIn("wall_z", spawn["portal_court"])
+        self.assertNotIn("wall_top", spawn["portal_court"])
+        files = automation.expected_files()
+        terrain_blocks = {
+            "minecraft:stone",
+            "minecraft:dirt",
+            "minecraft:grass_block",
+            "minecraft:sand",
+            "minecraft:gravel",
+            "minecraft:stone_bricks",
+            "minecraft:red_sand",
+            "minecraft:terracotta",
+        }
+        pattern = re.compile(
+            r"^/execute in minecraft:([a-z0-9_]+) run fill "
+            r"(-?\d+) (-?\d+) (-?\d+) (-?\d+) (-?\d+) (-?\d+) "
+            r"(minecraft:[a-z0-9_]+)(?:\[[^\]]*\])?$"
+        )
+        heights = {}
+        for name in ("bootstrap/spawn.txt", "bootstrap/world-spawns.txt"):
+            for line in files[name].splitlines():
+                match = pattern.match(line.strip())
+                if not match:
+                    continue
+                world, x1, y1, z1, x2, y2, z2, block = match.groups()
+                if block not in terrain_blocks:
+                    continue
+                x1, x2 = sorted((int(x1), int(x2)))
+                y1, y2 = sorted((int(y1), int(y2)))
+                z1, z2 = sorted((int(z1), int(z2)))
+                columns = heights.setdefault(world, {})
+                for wx in range(x1, x2 + 1):
+                    for wz in range(z1, z2 + 1):
+                        columns[(wx, wz)] = max(columns.get((wx, wz), -999), y2)
+        self.assertEqual(
+            set(heights), {"community", "friends", "vip", "farm_s1"}
+        )
+        for world, columns in heights.items():
+            for (wx, wz), top in columns.items():
+                for dx, dz in ((1, 0), (0, 1), (1, 1), (1, -1)):
+                    neighbour = columns.get((wx + dx, wz + dz))
+                    if neighbour is not None:
+                        self.assertLessEqual(
+                            abs(top - neighbour),
+                            1,
+                            f"{world} ({wx},{wz}) {top} -> ({wx + dx},{wz + dz}) {neighbour}",
+                        )
+        # No back wall behind the three community portals or the hub return portals.
+        blueprint = files["bootstrap/spawn.txt"]
+        self.assertNotIn("fill -15 71 -16 15 76 -16", blueprint)
+        hubs_blueprint = files["bootstrap/world-spawns.txt"]
+        for key, hub in map_doc["world_spawns"].items():
+            world = "farm_s1" if key == "farm" else key
+            x, y, z = int(hub["x"]), int(hub["y"]), int(hub["z"])
+            self.assertNotIn(
+                f"/execute in minecraft:{world} run fill {x - 5} {y} {z + 9} "
+                f"{x + 5} {y + 5} {z + 9} minecraft:stone_bricks",
+                hubs_blueprint,
             )
 
     def _expected_portals(self, map_doc):

@@ -59,10 +59,86 @@ spawn:
   foundation: 58
   ceiling: 100
   plateau_radius: 14
-  shore_min_radius: 24
-  shore_variation: 3
+  shore_min_radius: 25
+  shore_variation: 2
   shore_drop: 8
-  land_rise: 2
+  land_rise: 1
+  # Target surface height around the perimeter by compass angle (0 = east +X,
+  # 90 = south +Z, 180 = west -X, 270 = north -Z). The values follow the nearby
+  # terrain and sea level so the coast meets it with climbable 1-block steps.
+  shore_edge_heights:
+    0: 63
+    5: 63
+    10: 63
+    15: 63
+    20: 63
+    25: 63
+    30: 63
+    35: 64
+    40: 64
+    45: 65
+    50: 66
+    55: 66
+    60: 63
+    65: 63
+    70: 63
+    75: 63
+    80: 63
+    85: 63
+    90: 63
+    95: 63
+    100: 63
+    105: 63
+    110: 63
+    115: 63
+    120: 63
+    125: 63
+    130: 63
+    135: 63
+    140: 63
+    145: 63
+    150: 63
+    155: 63
+    160: 63
+    165: 63
+    170: 63
+    175: 69
+    180: 71
+    185: 71
+    190: 71
+    195: 71
+    200: 71
+    205: 71
+    210: 71
+    215: 72
+    220: 72
+    225: 72
+    230: 72
+    235: 71
+    240: 71
+    245: 71
+    250: 71
+    255: 71
+    260: 71
+    265: 71
+    270: 71
+    275: 71
+    280: 67
+    285: 67
+    290: 70
+    295: 70
+    300: 70
+    305: 69
+    310: 68
+    315: 68
+    320: 64
+    325: 63
+    330: 63
+    335: 63
+    340: 63
+    345: 63
+    350: 63
+    355: 63
   plaza_radius: 7
   foundation_material: minecraft:stone
   surface_material: minecraft:grass_block
@@ -71,12 +147,10 @@ spawn:
   path_half_width: 1
   portal_court:
     # Stone-brick court in front of the three world portals; the portals sit
-    # on the north plane (z_start), backed by a wall at wall_z.
+    # on the north plane (z_start), with no wall behind them.
     x_half: 15
     z_start: -15
     z_end: -8
-    wall_z: -16
-    wall_top: 76
   nether_portal:
     # Frame spans x1..x2 and y1..y2 on a single z plane; the frame bottom is
     # the floor block layer so the 2-wide, 3-high portal opens at player height.
@@ -133,8 +207,8 @@ spawn:
 # Organized spawn hubs in every other playable overworld, each with a return
 # Multiverse-Portals portal to community, lanterns, trees where the biome fits
 # and a WorldGuard protection region. `farm` follows the current farm season.
-# Portal geometry is fixed: a 5x5 frame at z+8 with a 3x3 interior, a back wall
-# at z+9 and the world spawn at the plaza centre facing south.
+# Portal geometry is fixed: a 5x5 frame at z+8 with a 3x3 interior and the
+# world spawn at the plaza centre facing south. No wall stands behind it.
 world_spawns:
   friends:
     x: -144
