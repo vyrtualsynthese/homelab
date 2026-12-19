@@ -96,7 +96,7 @@ checked against Paper 26.3 on 2026-12-17:
 | GravesX | 2026.4.9.3 | owner-only farm graves | [Modrinth](https://cdn.modrinth.com/data/vCFaodCy/versions/4n77mgrV/GravesX-2026.4.9.3.jar) | `c88c52ea8ce83e57c26db6d65244b6f16e26e76b0f86c533440c638dab5e6c2c` |
 | NoCure | 1.2.1 | blocks zombie-villager curing in the lobby | [Modrinth](https://cdn.modrinth.com/data/t8uQzGuv/versions/XXQYfh32/NoCure-1.2.1.jar) | `584054efe0a286d32134da8a3dc87a7838d87dc219f6afa23ebb125b8a1802b5` |
 | WorldEdit | 7.4.6 | WorldGuard dependency | [Modrinth](https://cdn.modrinth.com/data/1u6JkXh5/versions/YFnqiUlL/worldedit-bukkit-7.4.6.jar) | `e0ce67d870ad1fef8a40dd9d7926360caf3bb44722438545d6b20b55f82a0c91` |
-| WorldGuard | 7.0.19 | farm-world `blocked-cmds` filter for `/mb register` | [Modrinth](https://cdn.modrinth.com/data/DKY9btbd/versions/TtfwTyi6/worldguard-bukkit-7.0.19.jar) | `396df065f1cf38bab9878a0f53a776d5a085ebbf3c41813938b73f95d4eaca03` |
+| WorldGuard | 7.0.19 | spawn protection regions and farm `blocked-cmds` filter | [Modrinth](https://cdn.modrinth.com/data/DKY9btbd/versions/TtfwTyi6/worldguard-bukkit-7.0.19.jar) | `396df065f1cf38bab9878a0f53a776d5a085ebbf3c41813938b73f95d4eaca03` |
 | HiddenOre | 1.6.3 | removes vanilla ores in newly generated lobby chunks only; reward/vein pipeline disabled | [Hangar](https://hangarcdn.papermc.io/plugins/VolmitSoftware/hiddenore/versions/1.6.3-26.1.2-26.3/PAPER/HiddenOre%20v1.6.3%20%5BCraftBukkit%5D%2026.1.2-26.3.jar) | `9dfa2002ee395953b529a12acc3713f188c1867f965a6d6d5efebc9e227e1ed6` |
 | Donut Teams | 2.0.2 | party invitations, team chat (`/tc`), friendly-fire toggle | [Modrinth](https://cdn.modrinth.com/data/W75KfqfW/versions/noH5GMA9/DonutTeams-2.0.2.jar) | `14b455f82cd0e73852de3a33fafb00d6a9dc4e6ad751ecf7d73e0ead86da13be` |
 | Strings | 1.8.0 | proximity-default French chat, world channels, whisper, broadcast, ignore | [Modrinth](https://cdn.modrinth.com/data/I0GlpBxu/versions/LnUuAFYe/strings-bukkit-1.8.0.jar) | `253f2895032b3ffdc567944527edb60f8add0e65214662c39b06fe5d727a7c79` |
@@ -640,12 +640,14 @@ the same sequence with a fresh RCON connection per command (Paper closes the
 connection after some commands, notably `/mv create`), retrying a failed command
 once and printing which command was retried, and creating the role groups before
 their permissions. `spawn` builds the community spawn hub from
-`bootstrap/spawn.txt` and then applies `bootstrap/docs-signs.txt`: it force-loads
-the spawn chunks, runs the platform/portals/signs/lecterns (every block command
-is wrapped in `execute in minecraft:community`), saves with `save-all flush`, and
-removes the force-load; `spawn --dry-run` prints that sequence. Only
-`bootstrap/farm-spawn.txt` remains player-run because Towny's NPC-mayor town
-needs a player sender.
+`bootstrap/spawn.txt`, the other worlds' return-spawn hubs from
+`bootstrap/world-spawns.txt`, and then applies `bootstrap/docs-signs.txt`: it
+force-loads the community, Friends, VIP and farm spawn areas, runs the
+terrain/portals/return portals/signs/lecterns (every block command is wrapped in
+`execute in minecraft:<world>`), saves with `save-all flush`, and removes every
+force-load (also when a command fails); `spawn --dry-run` prints that sequence.
+Only `bootstrap/farm-spawn.txt` remains player-run because Towny's NPC-mayor
+town needs a player sender.
 
 ### Backup snapshot guard (card #1700)
 
@@ -837,6 +839,23 @@ installed. SpawnProtection has **no world filter**, so its PvP-only protection
 applies in every world; lobby PvP is off through Towny world settings, so it is
 harmless there. Configurable `messages.*` are French.
 
+**WorldGuard spawn protection (all four overworld hubs).** The chart delivers
+`config/plugins/WorldGuard/worlds/<world>/regions.yml` for `community`,
+`friends`, `vip` and the current farm base (`farm_s1`, following `season`).
+Each world has one cuboid region `spawn` centred on its hub and sized from
+`spawn.protection_radius` / `world_spawns.<world>.protection_radius` (29 for
+community, 17 for the other hubs), covering the full world height (`-64..320`).
+The flags deny `build`, `block-break`, `block-place`, `chest-access`, `pvp`,
+`mob-spawning`, `tnt`, `creeper-explosion`, `other-explosion`, `fire-spread`,
+`lava-fire`, `pistons`, `enderman-grief`, `wither-damage`, and allow `use` so
+players can read lecterns and the guide signs; `invincible: allow` keeps the
+hub safe from damage. Owners and members are empty; only WorldGuard bypass
+(operators) remains exempt. The farm overworld file also carries its
+`__global__` region with the `blocked-cmds` mailbox filter, so overwriting it
+from the ConfigMap on pod start keeps both the spawn region and the farm
+mailbox restriction. `config-copy` overwrites the region files on every pod
+start, so a manual edit inside the pod is ephemeral.
+
 **Farm spawn admin claim.** `bootstrap/farm-spawn.txt` is an operator-run,
 never auto-executed list: an in-game admin at `farm_s1` spawn creates the
 NPC-owned town `spawn_ferme` with `/townyadmin town new spawn_ferme npc`
@@ -899,12 +918,13 @@ Its `checksum/plugins` pod annotation rolls the Deployment when a URL or hash
 changes.
 
 The files under `config/` carry the managed Multiverse-Core primary-world
-config, the managed plugin configs (Towny, Multiverse links/groups, MailboxGUI,
-SpawnProtection, GravesX, NoCure, Donut Teams, Strings, StringsModeration,
-TownyChat and LibertyBans), the root `config/commands.yml` alias routing, the
-managed HiddenOre ore-removal config, the root `config/log4j2.xml` server log
-configuration (see [Server logging](#server-logging-log4j2)), and the two managed
-datapacks:
+config, the managed plugin configs (Towny, Multiverse links/groups, the
+Multiverse-Portals portal definitions, the WorldGuard spawn-protection regions,
+MailboxGUI, SpawnProtection, GravesX, NoCure, Donut Teams, Strings,
+StringsModeration, TownyChat and LibertyBans), the root `config/commands.yml`
+alias routing, the managed HiddenOre ore-removal config, the root
+`config/log4j2.xml` server log configuration (see
+[Server logging](#server-logging-log4j2)), and the two managed datapacks:
 `lobby-strip` (no dungeon feature) and `guide` (French `/trigger aide` chat
 pages, with `Premiers pas` first in the menu and click-to-fill command lines).
 No placeholder config remains. The complete baseline rules are on
@@ -912,8 +932,10 @@ No placeholder config remains. The complete baseline rules are on
 
 **Generated map and guide source.** `automation/map.yml` is the single source
 of truth for the world set, season (`farm_s<season>`), aliases, role access,
-borders and the community spawn hub; `automation/guide.yml` owns the French chat
-pages, signs and lecterns. One renderer rewrites every dependent file:
+borders, the community spawn hub with its portal court, the other playable
+worlds' return-spawn hubs and the spawn protection bounds; `automation/guide.yml`
+owns the French chat pages, signs and lecterns. One renderer rewrites every
+dependent file:
 
 ```bash
 python3 hack/minecraft_automation.py render
@@ -922,30 +944,47 @@ uv run --with-requirements hack/tests/requirements.txt python -m pytest -q hack/
 ```
 
 Generated outputs are `bootstrap/worlds.txt`, `towny-worlds.txt`,
-`luckperms.txt`, `farm-spawn.txt`, `spawn.txt`, `docs-signs.txt`,
-`config/plugins/Multiverse-Inventories/groups.yml`,
-`Multiverse-NetherPortals/links.yml`, `MailboxGUI/config.yml`,
-`GravesX/config/grave.yml`, `Strings/channels.yml`,
-`config/plugins/HiddenOre/hiddenore.toml` (the nine lobby exceptions), and
-`config/datapacks/guide/`. A new season is a
-one-line `season` bump plus `render`: worlds, links, permissions, inventory
-groups, MailboxGUI whitelist, GravesX world filter, Strings world channels and
-the farm spawn town text follow. A season bump moves the finer travel node to
-`farm_s<season>`; the previous season's node stays in LuckPerms because
-bootstrap only sets permissions, and is inert unless its old save is restored.
-`check` is part of the test suite.
+`luckperms.txt`, `farm-spawn.txt`, `spawn.txt`, `world-spawns.txt`,
+`docs-signs.txt`, `config/plugins/Multiverse-Inventories/groups.yml`,
+`Multiverse-NetherPortals/links.yml`,
+`Multiverse-Portals/portals.yml`, `WorldGuard/worlds/<world>/regions.yml` for
+the four spawn worlds, `MailboxGUI/config.yml`, `GravesX/config/grave.yml`,
+`Strings/channels.yml`, `config/plugins/HiddenOre/hiddenore.toml` (the nine
+lobby exceptions), and `config/datapacks/guide/`. A new season is a one-line
+`season` bump plus `render`: worlds, links, permissions, inventory groups, the
+farm portal destination, MailboxGUI whitelist, GravesX world filter, Strings
+world channels and the farm spawn town text follow. A season bump moves the
+finer travel node and the farm return-spawn world to `farm_s<season>`; the
+previous season's node stays in LuckPerms because bootstrap only sets
+permissions, and is inert unless its old save is restored. `check` is part of
+the test suite.
 
-`bootstrap/spawn.txt` clears the trees around the `community` origin, builds a
-solid foundation and a stone-brick plaza at y=71 with four cardinal paths and
-lantern posts, builds the Nether portal frame (linked to `community_nether`) on
-the east path and the horizontal End portal (linked to `community_the_end`) on
-the west path, and sets the world spawn to `0.5, 72, 0.5` facing south.
+`bootstrap/spawn.txt` sculpts the `community` origin as an organic coastal
+headland instead of a square slab: a solid foundation down to y=58, a flat
+stone-brick plaza (radius 7) and portal court at y=71, grass banks and trees on
+the land side, and stepped grass/gravel/sand terraces down to the water on the
+sea side. It keeps the east Nether portal frame (linked to `community_nether`)
+and the horizontal west End portal (linked to `community_the_end`), adds a
+north stone-brick court with three 5x5 Multiverse-Portals frames (Amis, VIP,
+Ferme, backed by a wall and signs), lantern posts, trees, boulders and grass
+flowers, and sets the world spawn to `0.5, 72, 0.5` facing south.
+`bootstrap/world-spawns.txt` builds the same organized hub on a smaller scale
+at the configured spawn of each other playable overworld (`friends` at
+`-144, 64, -96`, `vip` at `6, 63, -22`, `farm_s1` at `12, 120, 28`): a plaza,
+lanterns, the world's own return portal to `community` and the world spawn.
+`config/plugins/Multiverse-Portals/portals.yml` holds the matching portal
+regions and destinations (including the farm season destination), and
+`config/plugins/WorldGuard/worlds/<world>/regions.yml` protects each of the
+four hub columns with `build`, block break/place, chest, PvP, damage, mob
+griefing and mob spawning denied while `use` stays allowed for lecterns.
 `automation/guide.yml` declares the French signs and two lecterns whose written
 book pages are rendered from the same guide pages as `/trigger aide`;
-`bootstrap/docs-signs.txt` places both with `execute in minecraft:community`.
-`hack/minecraft_ops.py spawn` force-loads the area, applies `spawn.txt` then
-`docs-signs.txt`, saves, and removes the force-load. The checked-in lists are the
-source for any rebuild after a world reset. If RCON reports a retried book-page
+`bootstrap/docs-signs.txt` places all signs and lecterns with `execute in
+minecraft:<world>`, using 26.x NBT text components (`{text:'...'}`) rather than
+JSON strings. `hack/minecraft_ops.py spawn` force-loads the four hub areas,
+applies `spawn.txt`, `world-spawns.txt` then `docs-signs.txt`, saves, and
+removes every force-load (also on failure). The checked-in lists are the source
+for any rebuild after a world reset. If RCON reports a retried book-page
 `data modify ... append`, the retry could duplicate a page; re-run `spawn` to
 reset the book with its `setblock` and rebuild it cleanly.
 
@@ -1054,8 +1093,9 @@ jobs. Re-render after editing `automation/map.yml` or `automation/guide.yml`.
   per world; and applies all role permissions (access, `towny.wild.*`, one-way
   mailbox, plot PvP toggle, Donut Team home denial, TownyChat town/nation
   permissions and placeholder default denial, `multiverse.access.world`
-  deny for every role and `default`, and LibertyBans/Prism nodes for
-  `moderator` and `admin` with explicit denials for regular roles). Assign each
+  deny for every role and `default`, explicit `multiverse.portal.access.*`
+  per-portal grants/denials for all six portals, and LibertyBans/Prism nodes
+  for `moderator` and `admin` with explicit denials for regular roles). Assign each
   whitelisted player exactly one role group (`viewer`, `vip`, `friend`,
   `moderator` or `admin`), never leave them in `default`, and never grant
   `multiverse.access.world` or `multiverse.access.*` to a player.
@@ -1063,14 +1103,16 @@ jobs. Re-render after editing `automation/map.yml` or `automation/guide.yml`.
   `farm_s1` spawn and runs it (Towny's NPC-mayor town needs a player sender),
   creating the `spawn_ferme` claim and locking its plot flags. Verify with
   `/plot perm` and `/town spawn_ferme`.
-- `bootstrap/spawn.txt` and `bootstrap/docs-signs.txt` are **agent-run over
-  RCON**: after editing the `spawn` block in `automation/map.yml` or the signs
-  and lecterns in `automation/guide.yml`, run `render`, then
+- `bootstrap/spawn.txt`, `bootstrap/world-spawns.txt` and
+  `bootstrap/docs-signs.txt` are **agent-run over RCON**: after editing the
+  `spawn` or `world_spawns` blocks in `automation/map.yml` or the signs and
+  lecterns in `automation/guide.yml`, run `render`, then
   `python3 hack/minecraft_ops.py spawn` (or `spawn --dry-run` to inspect). Each
-  block command is wrapped in `execute in minecraft:community`, so the helper
-  force-loads the spawn chunks, applies the platform, portals, signs and
-  lecterns (with a written book on each lectern built page by page), saves and
-  releases the force-load. The chat guide itself (`/trigger aide` and first-join
+  block command is wrapped in `execute in minecraft:<world>`, so the helper
+  force-loads the community spawn and the Friends, VIP and farm spawn hubs,
+  applies the terrain, portals, return portals, signs and lecterns (with a
+  written book on each lectern built page by page), saves and releases every
+  force-load. The chat guide itself (`/trigger aide` and first-join
   welcome naming `Premiers pas`) is delivered automatically by the `guide`
   datapack in the ConfigMap. The menu opens with
   the `premiers_pas` page (seven first-ten-minutes steps), then `connexion`,
@@ -1150,17 +1192,17 @@ grant `OPS` as a shortcut for player access.
   into `backup-node-streaming` and tested offline, but the beta evidence that
   flush succeeds, saves are back on and the database files are consistent is
   still pending on the running server (card #422).
-- **Known fact — ConfigMap size (measured 2026-12-17):** the rendered
-  `minecraft-server-config` ConfigMap holds 51 keys and 235,289 bytes of
+- **Known fact — ConfigMap size (measured 2026-12-19):** the rendered
+  `minecraft-server-config` ConfigMap holds 58 keys and 257,232 bytes of
   key+value data (max key length 83); the `<fullname>-plugins` ConfigMap holds
-  one `manifest` key and 3,264 bytes. Both are well under Kubernetes' 1 MiB
+  one `manifest` key and 3,559 bytes. Both are well under Kubernetes' 1 MiB
   ConfigMap limit, and
   `hack/tests/test_minecraft_chart.py` enforces a 700,000-byte ceiling; split
   the tree before it crosses that ceiling. The Application syncs server-side
   (`ServerSideApply=true`, like Traefik): client-side apply writes the whole
   manifest into the `kubectl.kubernetes.io/last-applied-configuration`
-  annotation, which is capped at 262,144 bytes, so the 249 KB rendered
-  ConfigMap failed its first sync with `metadata.annotations: Too long`.
+  annotation, which is capped at 262,144 bytes, so a ConfigMap above that size
+  fails its first sync with `metadata.annotations: Too long`.
 - **Paper config dumps freeze the reviewed defaults.** `paper-global.yml` and
   `paper-world-defaults.yml` are complete Paper 26.3 build 277 files
   (`_version: 31`); a Paper image bump must be re-diffed against the new
@@ -1377,8 +1419,8 @@ temporary beta boot in step 1 of the checklist uses the same sequence.
    bootstrap` for worlds/links, Towny worlds and LuckPerms (including the
    explicit `multiverse.access.world` deny and role groups), then
    `farm-spawn.txt` as an in-game admin at `farm_s1` spawn, and
-   `python3 hack/minecraft_ops.py spawn` for the community spawn hub, signs,
-   lecterns and portals.
+   `python3 hack/minecraft_ops.py spawn` for the community spawn, the Friends /
+   VIP / farm return-spawn hubs, signs, lecterns and portals.
 6. Confirm uid 1000 owns what it writes:
    `kubectl -n minecraft exec deploy/minecraft-server -c minecraft-server -- ls -ln /data`
 7. Join from the LAN through the `mc` entryPoint. `OPS` names `vsynthese`; set

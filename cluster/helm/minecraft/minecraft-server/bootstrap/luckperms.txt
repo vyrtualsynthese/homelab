@@ -266,6 +266,46 @@ lp group admin permission set multiverse.access.farm_s1 true
 lp group admin permission set multiverse.access.farm_s1_nether true
 lp group admin permission set multiverse.access.farm_s1_the_end true
 
+# Multiverse-Portals: physical spawn and return portals. Explicit
+# per-portal nodes only; no wildcard. A role allowed in both the
+# source and destination worlds may use the portal; others are denied.
+lp group viewer permission set multiverse.portal.access.portail_amis false
+lp group vip permission set multiverse.portal.access.portail_amis false
+lp group friend permission set multiverse.portal.access.portail_amis true
+lp group moderator permission set multiverse.portal.access.portail_amis true
+lp group admin permission set multiverse.portal.access.portail_amis true
+lp group default permission set multiverse.portal.access.portail_amis false
+lp group viewer permission set multiverse.portal.access.portail_vip false
+lp group vip permission set multiverse.portal.access.portail_vip true
+lp group friend permission set multiverse.portal.access.portail_vip true
+lp group moderator permission set multiverse.portal.access.portail_vip true
+lp group admin permission set multiverse.portal.access.portail_vip true
+lp group default permission set multiverse.portal.access.portail_vip false
+lp group viewer permission set multiverse.portal.access.portail_ferme true
+lp group vip permission set multiverse.portal.access.portail_ferme true
+lp group friend permission set multiverse.portal.access.portail_ferme true
+lp group moderator permission set multiverse.portal.access.portail_ferme true
+lp group admin permission set multiverse.portal.access.portail_ferme true
+lp group default permission set multiverse.portal.access.portail_ferme false
+lp group viewer permission set multiverse.portal.access.portail_retour_amis false
+lp group vip permission set multiverse.portal.access.portail_retour_amis false
+lp group friend permission set multiverse.portal.access.portail_retour_amis true
+lp group moderator permission set multiverse.portal.access.portail_retour_amis true
+lp group admin permission set multiverse.portal.access.portail_retour_amis true
+lp group default permission set multiverse.portal.access.portail_retour_amis false
+lp group viewer permission set multiverse.portal.access.portail_retour_vip false
+lp group vip permission set multiverse.portal.access.portail_retour_vip true
+lp group friend permission set multiverse.portal.access.portail_retour_vip true
+lp group moderator permission set multiverse.portal.access.portail_retour_vip true
+lp group admin permission set multiverse.portal.access.portail_retour_vip true
+lp group default permission set multiverse.portal.access.portail_retour_vip false
+lp group viewer permission set multiverse.portal.access.portail_retour_ferme true
+lp group vip permission set multiverse.portal.access.portail_retour_ferme true
+lp group friend permission set multiverse.portal.access.portail_retour_ferme true
+lp group moderator permission set multiverse.portal.access.portail_retour_ferme true
+lp group admin permission set multiverse.portal.access.portail_retour_ferme true
+lp group default permission set multiverse.portal.access.portail_retour_ferme false
+
 # Multiverse travel: /mvtp between the community lobby and the current
 # farm season for every playable role. The primary world `world` stays
 # denied above and is never given a teleport node or wildcard.

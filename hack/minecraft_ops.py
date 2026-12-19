@@ -69,21 +69,48 @@ def bootstrap_commands(chart: pathlib.Path = CHART) -> Iterator[str]:
     yield from command_lines(chart / "bootstrap/luckperms.txt")
 
 
-def spawn_commands(chart: pathlib.Path = CHART) -> Iterator[str]:
-    """Build the spawn hub, signs/lecterns, save, then stop force-loading."""
+def spawn_areas(chart: pathlib.Path = CHART) -> list[tuple[str, int, int, int]]:
+    """Every force-loaded spawn area: community plus each return-spawn hub."""
     data = yaml.safe_load((chart / "automation/map.yml").read_text(encoding="utf-8"))
     spawn = data["spawn"]
-    world = str(spawn["world"])
-    x = int(spawn["x"])
-    z = int(spawn["z"])
-    radius = int(spawn["radius"])
-    prefix = f"execute in minecraft:{world} run "
-    x1, x2, z1, z2 = x - radius, x + radius, z - radius, z + radius
-    yield f"{prefix}forceload add {x1} {z1} {x2} {z2}"
+    season = int(data.get("season", 1))
+    farm_base = f"farm_s{season}"
+    areas = [
+        (
+            str(spawn["world"]),
+            int(spawn["x"]),
+            int(spawn["z"]),
+            int(spawn["radius"]),
+        )
+    ]
+    for key, hub in (data.get("world_spawns") or {}).items():
+        world = farm_base if str(key) == "farm" else str(key)
+        areas.append(
+            (
+                world,
+                int(hub["x"]),
+                int(hub["z"]),
+                int(hub["radius"]),
+            )
+        )
+    return areas
+
+
+def spawn_commands(chart: pathlib.Path = CHART) -> Iterator[str]:
+    """Build every spawn hub, signs/lecterns, save, then stop force-loading."""
+    areas = spawn_areas(chart)
+    for world, x, z, radius in areas:
+        prefix = f"execute in minecraft:{world} run "
+        x1, x2, z1, z2 = x - radius, x + radius, z - radius, z + radius
+        yield f"{prefix}forceload add {x1} {z1} {x2} {z2}"
     yield from command_lines(chart / "bootstrap/spawn.txt")
+    yield from command_lines(chart / "bootstrap/world-spawns.txt")
     yield from command_lines(chart / "bootstrap/docs-signs.txt")
     yield "save-all flush"
-    yield f"{prefix}forceload remove {x1} {z1} {x2} {z2}"
+    for world, x, z, radius in areas:
+        prefix = f"execute in minecraft:{world} run "
+        x1, x2, z1, z2 = x - radius, x + radius, z - radius, z + radius
+        yield f"{prefix}forceload remove {x1} {z1} {x2} {z2}"
 
 
 def connection_settings(env: Mapping[str, str]) -> tuple[str, int, str]:
@@ -193,10 +220,21 @@ def main(argv: list[str] | None = None, env: Mapping[str, str] | None = None) ->
             try:
                 sent = run_bootstrap(commands, host, port, password)
             except RconError:
-                # A mid-run failure must not leave the spawn chunks force-loaded.
-                for cleanup in commands[-2:]:
+                # A mid-run failure must not leave any spawn area force-loaded.
+                cleanup = [
+                    command
+                    for command in commands
+                    if command == "save-all flush" or "forceload remove" in command
+                ]
+                for cleanup_command in cleanup:
                     try:
-                        run_bootstrap([cleanup], host, port, password, output=lambda *_: None)
+                        run_bootstrap(
+                            [cleanup_command],
+                            host,
+                            port,
+                            password,
+                            output=lambda *_: None,
+                        )
                     except RconError:
                         pass
                 raise
