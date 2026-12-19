@@ -157,6 +157,7 @@ nav:
       - dashboarding trial (2026-12-19): audit/dashboarding-trial-2026-12-19.md
       - prometheus-label-strategy trial (2026-12-19): audit/prometheus-label-strategy-trial-2026-12-19.md
       - promql trial (2026-12-19): audit/promql-trial-2026-12-19.md
+      - alerting-irm trial (2026-12-19): audit/alerting-irm-trial-2026-12-19.md
   - Agent work:
       - Plans and specs: agent-work.md
       - Reaching the apps: agent-access.md
