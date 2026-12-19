@@ -172,7 +172,7 @@ metrics:
   image:
     repository: ghcr.io/cplieger/plex-exporter
     # -- Pin the tag. Never `latest`. Renovate manages this.
-    tag: "v5.1.3@sha256:b573157f6786ae58a748c6642d223f5c036ea6c321af5a3c57b0257dcab26d82"
+    tag: "v5.1.5@sha256:f670b35e27f3f838a470203eb56ef5b227e1600e68caf4efad0a455330e20dc8"
     pullPolicy: IfNotPresent
   port: 9594
   path: /metrics
