@@ -307,7 +307,7 @@ through an aggregator.
 
 ## XPath selectors
 
-Fifteen feeds read their items out of an HTML page; their selectors travel in the OPML itself, as
+Thirteen feeds read their items out of an HTML page; their selectors travel in the OPML itself, as
 `frss:xPathItem*` attributes — the format FreshRSS writes on export and reads on import.
 
 Importing the file is how the feeds are *created*: *Subscription management* → *Import / export* →
