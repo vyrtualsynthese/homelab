@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "app.fullname" . }}-cron
+  labels:
+    {{- include "app.labels" . | nindent 4 }}
+data:
+  # The image's own template sends cron's stderr to /proc/1/fd/2 to reach the
+  # container log. Reaching another process's file descriptors needs
+  # CAP_SYS_PTRACE, which the container's securityContext drops with ALL; the
+  # shell fails on that redirection and never starts PHP, so no refresh runs and
+  # /tmp/FreshRSS.log is never created. This copy keeps both streams in the pod
+  # log instead. The entrypoint rewrites the first field to `CRON_MIN` on every
+  # start, so the minutes below are only the image's default.
+  crontab.freshrss.default: |
+    7,37 * * * * . /var/www/FreshRSS/Docker/env.txt; su www-data -s /bin/sh -c 'php /var/www/FreshRSS/app/actualize_script.php' > /tmp/FreshRSS.log 2>&1
