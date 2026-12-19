@@ -37,6 +37,7 @@ decision — the audit reads the same in all three cases.
 | [dashboarding trial (2026-12-19)](dashboarding-trial-2026-12-19.md) | The Grafana dashboard-authoring skill against the local observability skill on a new Pi-hole blocking row for `Homelab · Network` — adopted: beat the baseline on correctness, context cost and human effort; adoption parked for the `config` project's pin and skill trim |
 | [prometheus-label-strategy trial (2026-12-19)](prometheus-label-strategy-trial-2026-12-19.md) | The Grafana skill against the local observability skill on the live Traefik dashboard's labels and series — rejected for higher context cost and no correctness gain |
 | [promql trial (2026-12-19)](promql-trial-2026-12-19.md) | The Grafana PromQL skill against the local observability skill on the real LiteLLMGatewayErrorRate rule — rejected: tied correctness and effort, and did not beat context cost end to end |
+| [alerting-irm trial (2026-12-19)](alerting-irm-trial-2026-12-19.md) | The Grafana alerting and incident-routing skill against the local observability skill on the live `DriveWorn` rule and its routing — rejected on correctness and context cost |
 
 ## How to read one
 
