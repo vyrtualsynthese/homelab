@@ -3,7 +3,7 @@ name: authentik
 description: Ashuvidz
 type: application
 version: 0.11.2
-appVersion: "2026.11.0"
+appVersion: "2026.11.1"
 dependencies:
   - name: authentik
     version: 2026.11.1
