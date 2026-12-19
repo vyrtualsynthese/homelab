@@ -14,7 +14,10 @@
 > `cluster/helm/minecraft/minecraft-server/bootstrap/luckperms.txt`,
 > `cluster/helm/minecraft/minecraft-server/bootstrap/farm-spawn.txt`,
 > `cluster/helm/minecraft/minecraft-server/bootstrap/spawn.txt`,
+> `cluster/helm/minecraft/minecraft-server/bootstrap/world-spawns.txt`,
 > `cluster/helm/minecraft/minecraft-server/bootstrap/docs-signs.txt`,
+> `cluster/helm/minecraft/minecraft-server/config/plugins/Multiverse-Portals/portals.yml`,
+> `cluster/helm/minecraft/minecraft-server/config/plugins/WorldGuard/worlds/community/regions.yml`,
 > `cluster/helm/minecraft/minecraft-server/config/config/paper-global.yml`,
 > `cluster/helm/minecraft/minecraft-server/config/config/paper-world-defaults.yml`,
 > `cluster/helm/minecraft/minecraft-server/config/plugins/Towny/settings/config.yml`,
@@ -98,24 +101,51 @@ The Nether and End respawn for each base's overworld, so dying in `friends_nethe
 groups even among whitelisted players; `viewer` and `vip` cannot enter it by command, portal or
 respawn.
 
-## The spawn hub
+## Spawn hubs, portals and protection
 
-`community` spawn is `0.5, 72, 0.5`, facing south, on a flat platform at y=71
-built by `bootstrap/spawn.txt` from the `spawn` block of `automation/map.yml`:
-the forest around the origin is cleared to y=105, the ground is filled solid,
-and the surface has a stone-brick plaza (radius 7), four cardinal paths and
-four lantern posts. The east path holds the Nether portal frame linked to
-`community_nether`; the west path holds the horizontal End portal linked to
-`community_the_end` (both through the existing Multiverse-NetherPortals links).
-Six French signs round the plaza explain `/trigger aide`, `/town new <nom>`,
-`/plot claim`, `/mvtp farm_s1`, `/rules`, `/helpop`, whitelist access through
-the Discord Ashulab, and each portal. Two lecterns hold a written book built
-from the same guide pages as `/trigger aide` (connexion with the public site and
-Discord links, rules, worlds, claims, death, mailbox and commands). Sign lines
-and lectern positions live in `automation/guide.yml`; `render` regenerates the
-lists and `python3 hack/minecraft_ops.py spawn` applies them over RCON
-(force-load, `save-all flush`, release). A reset rebuilds the same hub from the
-chart.
+`community` spawn is `0.5, 72, 0.5`, facing south, on an organic coastal headland at y=71 built
+by `bootstrap/spawn.txt` from the `spawn` block of `automation/map.yml`. It is no longer a flat
+square slab: a solid foundation reaches down to y=58, the flat stone-brick plaza (radius 7) and
+paths sit inside a sculpted headland, grass banks and trees rise on the land side, and stepped
+grass, gravel and sand terraces descend to the water on the sea side. The east path holds the
+Nether portal frame linked to `community_nether`; the west side holds the horizontal End portal
+linked to `community_the_end`, both through the existing Multiverse-NetherPortals links. A north
+stone-brick court, backed by a wall, holds three 5x5 Multiverse-Portals frames: **Amis** to
+`friends`, **VIP** to `vip` and **Ferme** to the current farm (`farm_s1` today). Entering one
+teleports to that world's spawn; each portal has its own `multiverse.portal.access.<portal>`
+node, granted only to roles allowed in both the source and destination worlds, with everyone else
+denied explicitly and no wildcard. The primary world `world` has no portal.
+
+Every other playable overworld has its own organized spawn hub from `bootstrap/world-spawns.txt`,
+configured under `world_spawns` in `automation/map.yml`: `friends` at `-144, 64, -96`, `vip` at
+`6, 63, -22` and the current farm at `12, 120, 28` (`farm_s2` next season). Each hub has a
+stone-brick plaza with lantern posts, four cardinal paths, and at its south edge a return
+Multiverse-Portals frame to `community` backed by a wall with a French sign. The grass-world hubs
+have trees, boulders and flowers; the mesa farm hub uses red sand, terracotta and stone bricks. The
+world spawn is set at the plaza centre facing south, so a player arriving through the outgoing
+portal sees the return portal ahead and can travel back to `community`. The Nether and End worlds
+stay tied to their own base through Multiverse-NetherPortals and respawn to that base overworld;
+they have no separate overworld-style hub or return portal.
+
+All four overworld hubs are protected by a WorldGuard cuboid region `spawn` generated into
+`config/plugins/WorldGuard/worlds/<world>/regions.yml` for `community`, `friends`, `vip` and the
+current farm base. Each region covers the hub from bedrock to build limit (`-64..320`) and denies
+`build`, `block-break`, `block-place`, `chest-access`, `pvp`, `mob-spawning`, `tnt`,
+`creeper-explosion`, `other-explosion`, `fire-spread`, `lava-fire`, `pistons`, `enderman-grief` and
+`wither-damage`; `use` stays allowed so players can read the guide lecterns, and `invincible:
+allow` keeps players safe from damage. Owners and members are empty, and only operators with the
+WorldGuard bypass remain exempt. This is separate from SpawnProtection 1.5's fixed 180-second
+PvP shield described below.
+
+Twelve French signs explain `/trigger aide`, `/town new <nom>`, `/plot claim`, `/mvtp farm_s1`,
+`/rules`, `/helpop`, whitelist access through the Discord Ashulab, the Nether and End portals, the
+three world portals and the return portals; two lecterns in `community` hold a written book built
+from the same guide pages as `/trigger aide`. Sign lines and lectern positions live in
+`automation/guide.yml`; signs are written as 26.x NBT text components (`{text:'...'}`), not JSON
+strings. `render` regenerates the lists and `python3 hack/minecraft_ops.py spawn` applies them over
+RCON: it force-loads `community`, `friends`, `vip` and the current farm hub, runs `spawn.txt`,
+`world-spawns.txt` and `docs-signs.txt`, saves with `save-all flush`, then removes every
+force-load (including on a failure). A reset rebuilds the same hubs from the chart.
 
 ## Beta status, whitelist and reset
 
@@ -302,14 +332,18 @@ them into unclaimed wilderness. The grave cap is 18 (`max: 18`) with `replace-ol
 19th death cannot create a grave, and `failure-keep-inventory: true` keeps the inventory instead of
 dropping loot. This adjustment and its cost are recorded for the beta review.
 
-**Spawn protection** is SpawnProtection 1.5: PvP-only, a fixed 180 seconds after respawn
-(`protection.default-seconds: 180`, inside the 120–180 s window), restarting on every death,
-ending when the protected player attacks, with the plugin's mob shield off so PvE, TNT and lava
-still kill. It has no escalation or kill-count option; the daily claim is off because it would add
-1800 seconds. The plugin has no world filter, so its PvP-only protection applies in every world;
-lobby PvP is off through Towny, so it is harmless there. The farm spawn is an admin-owned Towny
-claim (`spawn_ferme`, an NPC mayor) created once from `bootstrap/farm-spawn.txt`; it locks PvP, fire
-and explosion off, allows mobs, and denies outsiders build, destroy, item use and switch.
+**Spawn protection** is two layers. WorldGuard's `spawn` region in each of the four overworld
+hubs denies building, breaking, chest access, PvP, damage, mob griefing and mob spawning
+inside the hub while leaving `use` allowed for lecterns (see [Spawn hubs, portals and
+protection](#spawn-hubs-portals-and-protection)). On top, SpawnProtection 1.5 gives a PvP-only
+fixed 180 seconds after respawn (`protection.default-seconds: 180`, inside the 120–180 s
+window), restarting on every death, ending when the protected player attacks, with the plugin's
+mob shield off so PvE, TNT and lava still kill outside the hub. It has no escalation or kill-count
+option; the daily claim is off because it would add 1800 seconds. The plugin has no world filter,
+so its PvP-only protection applies in every world; lobby PvP is off through Towny, so it is
+harmless there. The farm spawn is also an admin-owned Towny claim (`spawn_ferme`, an NPC mayor)
+created once from `bootstrap/farm-spawn.txt`; it locks PvP, fire and explosion off, allows mobs,
+and denies outsiders build, destroy, item use and switch.
 
 ## One-way resource flow
 
@@ -350,7 +384,10 @@ The radius applies per dimension: the Nether gets `ceil(B/8)` and the End gets `
 move borders; an operator applies the new diameter with Multiverse when a threshold is crossed, and
 never lowers an existing border. The bootstrap sets the initial diameters at `2 * 2000 = 4000` for
 overworld and End and `2 * ceil(2000/8) = 500` for the Nether. A new season world is a new map and
-starts at the base again.
+starts at the base again. Verified against the running server on 2026-12-19: all twelve playable
+worlds (`friends`, `community`, `vip`, `farm_s1` and their `_nether`/`_the_end` pairs) report
+`4000.0` wide for each overworld and End and `500.0` wide for each Nether from `/mv worldborder
+get <world>`; the non-playable primary world `world` is not part of the map set.
 
 ## Chat, équipes et automatisation
 
@@ -391,9 +428,12 @@ françaises cliquables, dont `premiers_pas` en première position après le menu
 `/mb send package`, `/mb open`, `/helpop`) et le joueur appuie ensuite sur Entrée. La page
 `connexion` contient aussi des liens cliquables vers `https://ashuvidz.com/minecraft/` et le
 Discord Ashulab, et rappelle que la bêta peut être remise à zéro. Le spawn de `community` est bâti
-par `bootstrap/spawn.txt` (plateforme, portails Nether et End) ; `automation/guide.yml` déclare les
-panneaux français et deux pupitres dont les livres sont générés depuis les mêmes pages ;
-`python3 hack/minecraft_ops.py spawn` applique les deux listes par RCON. La carte et les fichiers
+par `bootstrap/spawn.txt` (presqu'île paysagée, place, portails Nether et End, tribunal des portails
+Amis/VIP/Ferme) et les spawns de `friends`, `vip` et `farm_s1` par `bootstrap/world-spawns.txt`
+(places, portails de retour Communauté) ; `automation/guide.yml` déclare les panneaux français et
+deux pupitres dont les livres sont générés depuis les mêmes pages ; chaque spawn est protégé par
+une région WorldGuard `spawn` ; `python3 hack/minecraft_ops.py spawn` applique les listes par
+RCON. La carte et les fichiers
 qui en dépendent sont générés depuis `automation/map.yml`
 (`python3 hack/minecraft_automation.py render`) : changer `season` passe la ferme à `farm_s2` et
 met à jour mondes, liens, permissions, inventaires, boîte aux lettres, tombes, canaux de monde et
@@ -490,9 +530,9 @@ first-spawn config), Towny, Multiverse-Inventories, Multiverse-NetherPortals, Ma
 SpawnProtection, GravesX (including its French locale), NoCure, Donut Teams, Strings,
 StringsModeration, TownyChat, LibertyBans (French messages and the managed `commands.yml` alias
 routing), the managed HiddenOre ore-removal config, plus the `lobby-strip` and `guide` data
-packs. GrimAC, LuckPerms, WorldEdit and WorldGuard have no files under
-`config/`; GrimAC runs its generated defaults and the others live in the generated `bootstrap/`
-command lists. One `config-copy` init
+packs. GrimAC, LuckPerms and WorldEdit have no files under `config/`; GrimAC runs its generated
+defaults, while Multiverse-Portals' `portals.yml` and WorldGuard's per-world `regions.yml` are
+managed under `config/plugins/`. One `config-copy` init
 container copies those files into `/data` on every pod start (idempotently), including both packs
 under `/data/world/datapacks/`, chowns each copied path to `1000:1000` and never replaces world
 data, plugin databases or unmanaged files. Checksum annotations on the pod roll it when a managed
@@ -517,10 +557,12 @@ Towny and LuckPerms lists are applied from an admin session over the RCON port-f
    default group.
 4. `farm-spawn.txt` runs as an in-game admin standing at `farm_s1` spawn (not from the console): it
    creates the NPC-owned `spawn_ferme` town, claims the spawn buffer and locks its flags.
-5. `spawn.txt` and `docs-signs.txt` are applied together by
-   `python3 hack/minecraft_ops.py spawn`: the helper force-loads the spawn chunks, builds the
-   community platform, Nether and End portals, sets the world spawn to `0.5, 72, 0.5`, places the
-   French signs and fills the lectern books, saves, and releases the force-load.
+5. `spawn.txt`, `world-spawns.txt` and `docs-signs.txt` are applied together by
+   `python3 hack/minecraft_ops.py spawn`: the helper force-loads the community spawn and the
+   Friends, VIP and farm spawn hubs, builds the coastal headland, community Nether/End portals,
+   portal court, the three return-spawn hubs, sets each world spawn, places the French signs and
+   fills the lectern books, saves, and releases every force-load. The WorldGuard spawn regions
+   and Multiverse-Portals definitions arrive as managed `config/` files on pod start.
 
 Before the first boot, create the Secret `minecraft-rcon` with key `password`; the chart maps it to
 Paper's `RCON_PASSWORD` and never renders a literal. The RCON Service is cluster-only (ClusterIP,

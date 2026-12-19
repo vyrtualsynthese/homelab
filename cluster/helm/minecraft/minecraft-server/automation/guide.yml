@@ -25,7 +25,7 @@ pages:
       - "   Touche T pour ouvrir le chat, puis /trigger aide pour rouvrir ce guide :"
       - {"text": "   /trigger aide", "command": "/trigger aide"}
       - "2. Vous arrivez dans le lobby Communauté : zones protégées, pas de PvP, inventaire conservé."
-      - "   Au spawn : panneaux d'aide, livres sur les pupitres, portails Nether et End."
+      - "   Au spawn : panneaux d'aide, livres sur les pupitres, portails Nether, End, Amis, VIP et Ferme."
       - "3. Fonder votre ville puis réclamer votre parcelle :"
       - {"text": "   /town new <nom>", "command": "/town new"}
       - {"text": "   /town add <joueur>", "command": "/town add"}
@@ -73,6 +73,7 @@ pages:
       - "VIP : monde lobby réservé aux abonnés et VIP."
       - "Ferme : monde saisonnier pour les ressources, remis à zéro."
       - "Chaque monde a son propre Nether et son propre End."
+      - "Portails au spawn : Amis, VIP et Ferme (Multiverse-Portals)."
       - "Le monde technique world n'est pas jouable."
       - {"text": "Rejoindre le lobby Communauté : /mvtp community", "command": "/mvtp community"}
       - {"text": "Aller dans la ferme : /mvtp {farm}", "command": "/mvtp {farm}"}
@@ -202,6 +203,66 @@ signs:
       - "§fNether Communauté"
       - "§fTraversez le portail"
       - "§7Retour par portail"
+  - world: community
+    x: -12
+    y: 76
+    z: -15
+    rotation: 0
+    lines:
+      - "§aPortail Amis"
+      - "§fMonde Amis"
+      - "§fRéservé aux amis"
+      - "§7Traversez le portail"
+  - world: community
+    x: 0
+    y: 76
+    z: -15
+    rotation: 0
+    lines:
+      - "§6Portail VIP"
+      - "§fMonde VIP"
+      - "§fRéservé aux VIP"
+      - "§7Traversez le portail"
+  - world: community
+    x: 12
+    y: 76
+    z: -15
+    rotation: 0
+    lines:
+      - "§aPortail Ferme"
+      - "§fMonde Ferme"
+      - "§fMiner et construire"
+      - "§7Traversez le portail"
+  - world: friends
+    x: -144
+    y: 69
+    z: -88
+    rotation: 8
+    lines:
+      - "§aRetour Communauté"
+      - "§fLobby Communauté"
+      - "§fTraversez le portail"
+      - "§7Portail Multiverse"
+  - world: vip
+    x: 6
+    y: 68
+    z: -14
+    rotation: 8
+    lines:
+      - "§6Retour Communauté"
+      - "§fLobby Communauté"
+      - "§fTraversez le portail"
+      - "§7Portail Multiverse"
+  - world: farm
+    x: 12
+    y: 125
+    z: 36
+    rotation: 8
+    lines:
+      - "§aRetour Communauté"
+      - "§fLobby Communauté"
+      - "§fTraversez le portail"
+      - "§7Portail Multiverse"
 
 lecterns:
   - world: community

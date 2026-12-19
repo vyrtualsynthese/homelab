@@ -271,9 +271,11 @@ class MinecraftAutomationRenderTests(unittest.TestCase):
             "bootstrap/towny-worlds.txt",
             "bootstrap/luckperms.txt",
             "bootstrap/farm-spawn.txt",
+            "bootstrap/world-spawns.txt",
             "config/plugins/Multiverse-Inventories/groups.yml",
             "config/plugins/Multiverse-NetherPortals/links.yml",
             "config/plugins/MailboxGUI/config.yml",
+            "config/plugins/Multiverse-Portals/portals.yml",
             "config/plugins/GravesX/config/grave.yml",
         ):
             self.assertIn(path, files)
@@ -406,9 +408,12 @@ class MinecraftAutomationRenderTests(unittest.TestCase):
             command,
         )
         for expected in ("Ashulab", "Aide en jeu", "/trigger aide"):
-            self.assertIn(json.dumps(expected, ensure_ascii=False), command)
-        for line in command.split("},{")[:1]:
-            self.assertIn('"text"', line)
+            self.assertIn("{text:" + repr(expected).replace('"', "'") + "}", command, command)
+        self.assertIn(
+            "messages:[{text:'Ashulab'},{text:'Aide en jeu'},{text:'/trigger aide'},{text:''}]",
+            command,
+        )
+        self.assertNotIn('"text"', command)
 
         # The checked-in guide ships RCON-safe signs and lectern books.
         checked_in = automation.expected_files()["bootstrap/docs-signs.txt"]
@@ -432,26 +437,250 @@ class MinecraftAutomationRenderTests(unittest.TestCase):
         self.assertEqual(spawn["world"], "community")
         files = automation.expected_files()
         blueprint = files["bootstrap/spawn.txt"]
-        self.assertIn(
+        self.assertGreaterEqual(spawn["radius"], 24)
+        # The hub is an organically shaped headland: solid ground below, grass
+        # terraces and a sand shore above the water, with no square slab left.
+        self.assertNotIn(
             "/execute in minecraft:community run fill -16 60 -16 16 70 16 minecraft:stone",
             blueprint,
         )
-        self.assertIn(
-            "/execute in minecraft:community run fill 10 72 0 11 74 0 minecraft:nether_portal",
-            blueprint,
-        )
-        self.assertIn(
-            "/execute in minecraft:community run fill -12 71 -1 -10 71 1 minecraft:end_portal",
-            blueprint,
-        )
+        for material in (
+            "minecraft:stone",
+            "minecraft:dirt",
+            "minecraft:grass_block",
+            "minecraft:sand",
+        ):
+            self.assertIn(material, blueprint)
+        # The community Nether and End portals remain, and the three
+        # Multiverse-Portals destinations have physical frames in the court.
+        self.assertIn("minecraft:nether_portal", blueprint)
+        self.assertIn("minecraft:end_portal", blueprint)
+        for portal in spawn["portals"]:
+            x1, y1, z1, x2, y2, z2 = (
+                int(portal[key]) for key in ("x1", "y1", "z1", "x2", "y2", "z2")
+            )
+            self.assertEqual(z1, z2, portal)
+            outer = (
+                f"/execute in minecraft:community run fill "
+                f"{x1 - 1} {y1 - 1} {z1} {x2 + 1} {y2 + 1} {z2} "
+                f"{portal.get('frame', 'minecraft:obsidian')}"
+            )
+            inner = (
+                f"/execute in minecraft:community run fill "
+                f"{x1} {y1} {z1} {x2} {y2} {z2} "
+                f"{portal.get('portal', 'minecraft:nether_portal')}[axis=x]"
+            )
+            self.assertIn(outer, blueprint)
+            self.assertIn(inner, blueprint)
         self.assertIn("/mv setspawn community:0.5,72,0.5,0,0", blueprint)
-        self.assertFalse(
-            any(line.startswith("/setblock ") for line in blueprint.splitlines())
-        )
+        for line in blueprint.splitlines():
+            if not line or line.startswith("#") or line.startswith("/mv setspawn "):
+                continue
+            self.assertTrue(
+                line.startswith("/execute in minecraft:community run "), line
+            )
         commands = list(ops.spawn_commands(CHART))
         self.assertTrue(commands[0].startswith("execute in minecraft:community run forceload add "))
         self.assertIn("save-all flush", commands)
-        self.assertTrue(commands[-1].startswith("execute in minecraft:community run forceload remove "))
+        self.assertTrue(
+            any(
+                c.startswith("execute in minecraft:community run forceload remove ")
+                for c in commands
+            )
+        )
+        for world in ("friends", "vip", "farm_s1"):
+            self.assertTrue(
+                any(c.startswith(f"execute in minecraft:{world} run forceload add ") for c in commands),
+                world,
+            )
+            self.assertTrue(
+                any(c.startswith(f"execute in minecraft:{world} run forceload remove ") for c in commands),
+                world,
+            )
+
+    def _expected_portals(self, map_doc):
+        spawn = map_doc["spawn"]
+        portals = []
+        for portal in spawn["portals"]:
+            portals.append(
+                {
+                    **portal,
+                    "world": spawn["world"],
+                    "destination": "farm_s1"
+                    if portal["target"] == "farm"
+                    else portal["target"],
+                }
+            )
+        for key, hub in map_doc["world_spawns"].items():
+            world = "farm_s1" if key == "farm" else key
+            x, y, z = int(hub["x"]), int(hub["y"]), int(hub["z"])
+            target = hub["return_portal"]["target"]
+            portals.append(
+                {
+                    "id": hub["return_portal"]["id"],
+                    "target": target,
+                    "destination": "farm_s1" if target == "farm" else target,
+                    "world": world,
+                    "x1": x - 1,
+                    "y1": y + 1,
+                    "z1": z + 8,
+                    "x2": x + 1,
+                    "y2": y + 3,
+                    "z2": z + 8,
+                }
+            )
+        return portals
+
+    def test_world_spawns_are_generated_for_every_playable_overworld(self):
+        map_doc = yaml.safe_load((CHART / "automation/map.yml").read_text(encoding="utf-8"))
+        hubs = map_doc["world_spawns"]
+        self.assertEqual(set(hubs), {"friends", "vip", "farm"})
+        files = automation.expected_files()
+        blueprint = files["bootstrap/world-spawns.txt"]
+        expected_worlds = set()
+        for key, hub in hubs.items():
+            world = "farm_s1" if key == "farm" else key
+            expected_worlds.add(world)
+            x, y, z = int(hub["x"]), int(hub["y"]), int(hub["z"])
+            self.assertIn(
+                f"/mv setspawn {world}:{x + 0.5:g},{y + 1},{z + 0.5:g},0,0",
+                blueprint,
+            )
+            portal = {
+                "x1": x - 1,
+                "y1": y + 1,
+                "z1": z + 8,
+                "x2": x + 1,
+                "y2": y + 3,
+                "z2": z + 8,
+                "frame": "minecraft:obsidian",
+                "portal": "minecraft:nether_portal",
+            }
+            for line in (
+                f"/execute in minecraft:{world} run fill {x - 2} {y} {z + 8} "
+                f"{x + 2} {y + 4} {z + 8} minecraft:obsidian",
+                f"/execute in minecraft:{world} run fill {x - 1} {y + 1} {z + 8} "
+                f"{x + 1} {y + 3} {z + 8} minecraft:nether_portal[axis=x]",
+            ):
+                self.assertIn(line, blueprint)
+        for line in blueprint.splitlines():
+            if not line or line.startswith("#") or line.startswith("/mv setspawn "):
+                continue
+            self.assertRegex(line, r"^/execute in minecraft:(friends|vip|farm_s1) run ")
+        worlds_in_commands = {
+            line.split(" minecraft:", 1)[1].split(" ", 1)[0]
+            for line in blueprint.splitlines()
+            if line.startswith("/execute in minecraft:")
+        }
+        self.assertEqual(worlds_in_commands, expected_worlds)
+
+    def test_multiverse_portals_are_generated_from_every_spawn_hub(self):
+        map_doc = yaml.safe_load((CHART / "automation/map.yml").read_text(encoding="utf-8"))
+        spawn = map_doc["spawn"]
+        files = automation.expected_files()
+        portal_path = "config/plugins/Multiverse-Portals/portals.yml"
+        self.assertIn(portal_path, files)
+        config = yaml.safe_load(files[portal_path])
+        portals = config["portals"]
+        expected_portals = self._expected_portals(map_doc)
+        self.assertEqual(list(portals), [portal["id"] for portal in expected_portals])
+        roles = list(map_doc["roles"])
+        lobby_access = {
+            lobby["id"]: set(lobby["access"]) for lobby in map_doc["lobbies"]
+        }
+        commands = set(ops.bootstrap_commands(CHART))
+
+        def access_for(world):
+            base = world.removesuffix("_nether").removesuffix("_the_end")
+            if base.startswith("farm_"):
+                return set(roles)
+            return set(lobby_access.get(base, set()))
+
+        for portal in expected_portals:
+            entry = portals[portal["id"]]
+            x1, y1, z1, x2, y2, z2 = (
+                int(portal[key]) for key in ("x1", "y1", "z1", "x2", "y2", "z2")
+            )
+            self.assertEqual(entry["action"]["type"], "multiverse-destination")
+            self.assertEqual(entry["action"]["value"], f"w:{portal['destination']}")
+            self.assertEqual(
+                entry["location"],
+                f"{portal['world']}:{x1}.0,{y1}.0,{z1}.0:{x2}.0,{y2}.0,{z2}.0",
+            )
+            self.assertTrue(entry["check-destination-safety"])
+            self.assertEqual(entry["entry-fee"]["price"], 0.0)
+            node = f"multiverse.portal.access.{portal['id']}"
+            allowed = access_for(portal["world"]) & access_for(portal["destination"])
+            for role in roles:
+                expected = "true" if role in allowed else "false"
+                self.assertIn(
+                    f"lp group {role} permission set {node} {expected}", commands
+                )
+            self.assertIn(f"lp group default permission set {node} false", commands)
+        self.assertFalse(any("multiverse.portal.access.*" in c for c in commands))
+
+    def test_spawn_region_is_protected_for_every_spawn_world(self):
+        map_doc = yaml.safe_load((CHART / "automation/map.yml").read_text(encoding="utf-8"))
+        spawn = map_doc["spawn"]
+        files = automation.expected_files()
+        hubs = map_doc["world_spawns"]
+        expected = [
+            (
+                spawn["world"],
+                int(spawn["x"]),
+                int(spawn["z"]),
+                int(spawn["protection_radius"]),
+            )
+        ]
+        for key, hub in hubs.items():
+            world = "farm_s1" if key == "farm" else key
+            expected.append(
+                (
+                    world,
+                    int(hub["x"]),
+                    int(hub["z"]),
+                    int(hub["protection_radius"]),
+                )
+            )
+        for world, cx, cz, radius in expected:
+            path = f"config/plugins/WorldGuard/worlds/{world}/regions.yml"
+            self.assertIn(path, files, path)
+            data = yaml.safe_load(files[path])
+            region = data["regions"]["spawn"]
+            self.assertGreaterEqual(radius, int(spawn["radius"]) if world == spawn["world"] else 16)
+            self.assertEqual(region["type"], "cuboid")
+            self.assertEqual(
+                region["min"], {"x": cx - radius, "y": -64, "z": cz - radius}
+            )
+            self.assertEqual(
+                region["max"], {"x": cx + radius, "y": 320, "z": cz + radius}
+            )
+            flags = region["flags"]
+            for key, value in {
+                "build": "deny",
+                "block-break": "deny",
+                "block-place": "deny",
+                "use": "allow",
+                "chest-access": "deny",
+                "pvp": "deny",
+                "invincible": "allow",
+                "mob-spawning": "deny",
+                "tnt": "deny",
+                "creeper-explosion": "deny",
+                "other-explosion": "deny",
+                "fire-spread": "deny",
+                "lava-fire": "deny",
+                "pistons": "deny",
+            }.items():
+                self.assertEqual(flags.get(key), value, f"{world}:{key}")
+            self.assertFalse(region.get("owners"))
+            self.assertFalse(region.get("members"))
+            if world == "farm_s1":
+                self.assertIn("__global__", data["regions"], "farm mailbox filter")
+                self.assertEqual(
+                    set(data["regions"]["__global__"]["flags"]["blocked-cmds"]),
+                    set(automation.BLOCKED_MAILBOX_COMMANDS.split(",")),
+                )
 
     def test_guide_links_must_use_https(self):
         map_doc = yaml.safe_load((CHART / "automation/map.yml").read_text(encoding="utf-8"))

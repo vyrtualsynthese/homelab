@@ -42,22 +42,41 @@ borders:
   max_radius: 6000
 
 # Spawn hub in the community overworld, built from `bootstrap/spawn.txt` by
-# `python3 hack/minecraft_ops.py spawn`. `y` is the top floor block layer;
-# players stand on y+1. Coordinates are explicit because the generated map's
-# terrain is flat-graded beneath the platform.
+# `python3 hack/minecraft_ops.py spawn`. `y` is the plaza floor block layer;
+# players stand on y+1. The hub is an organic coastal headland rather than a
+# square slab: a flat plaza and north portal court, grass banks and trees on
+# the land side, and terraced grass/gravel/sand slopes down to the water on
+# the sea side. Coordinates are explicit because the generated map's terrain
+# is sculpted inside the force-loaded area.
 spawn:
   world: community
   x: 0
   y: 71
   z: 0
-  radius: 16
-  foundation: 60
-  ceiling: 105
+  # Half-extent of the force-loaded area and its protected WorldGuard region.
+  radius: 28
+  protection_radius: 29
+  foundation: 58
+  ceiling: 100
+  plateau_radius: 14
+  shore_min_radius: 24
+  shore_variation: 3
+  shore_drop: 8
+  land_rise: 2
+  plaza_radius: 7
   foundation_material: minecraft:stone
   surface_material: minecraft:grass_block
-  plaza_radius: 7
   plaza_material: minecraft:stone_bricks
   path_material: minecraft:stone_bricks
+  path_half_width: 1
+  portal_court:
+    # Stone-brick court in front of the three world portals; the portals sit
+    # on the north plane (z_start), backed by a wall at wall_z.
+    x_half: 15
+    z_start: -15
+    z_end: -8
+    wall_z: -16
+    wall_top: 76
   nether_portal:
     # Frame spans x1..x2 and y1..y2 on a single z plane; the frame bottom is
     # the floor block layer so the 2-wide, 3-high portal opens at player height.
@@ -76,3 +95,119 @@ spawn:
     center_z: 0
     frame: minecraft:end_portal_frame
     portal: minecraft:end_portal
+  # Multiverse-Portals destinations at the north court. Each entry's x1..x2,
+  # y1..y2 on the z1 plane is the portal interior; the generator builds the
+  # surrounding frame and writes the matching portals.yml region.
+  portals:
+    - id: portail_amis
+      target: friends
+      x1: -13
+      y1: 72
+      z1: -15
+      x2: -11
+      y2: 74
+      z2: -15
+      frame: minecraft:obsidian
+      portal: minecraft:nether_portal
+    - id: portail_vip
+      target: vip
+      x1: -1
+      y1: 72
+      z1: -15
+      x2: 1
+      y2: 74
+      z2: -15
+      frame: minecraft:obsidian
+      portal: minecraft:nether_portal
+    - id: portail_ferme
+      target: farm
+      x1: 11
+      y1: 72
+      z1: -15
+      x2: 13
+      y2: 74
+      z2: -15
+      frame: minecraft:obsidian
+      portal: minecraft:nether_portal
+
+# Organized spawn hubs in every other playable overworld, each with a return
+# Multiverse-Portals portal to community, lanterns, trees where the biome fits
+# and a WorldGuard protection region. `farm` follows the current farm season.
+# Portal geometry is fixed: a 5x5 frame at z+8 with a 3x3 interior, a back wall
+# at z+9 and the world spawn at the plaza centre facing south.
+world_spawns:
+  friends:
+    x: -144
+    y: 64
+    z: -96
+    radius: 16
+    protection_radius: 17
+    foundation: 50
+    ceiling: 82
+    plateau_radius: 9
+    shore_min_radius: 13
+    shore_variation: 2
+    land_rise: 2
+    plaza_radius: 4
+    plaza_material: minecraft:stone_bricks
+    path_material: minecraft:stone_bricks
+    path_half_width: 1
+    surface_material: minecraft:grass_block
+    sub_material: minecraft:dirt
+    foundation_material: minecraft:stone
+    trees: true
+    flowers: true
+    boulders: true
+    return_portal:
+      id: portail_retour_amis
+      target: community
+  vip:
+    x: 6
+    y: 63
+    z: -22
+    radius: 16
+    protection_radius: 17
+    foundation: 50
+    ceiling: 82
+    plateau_radius: 9
+    shore_min_radius: 13
+    shore_variation: 2
+    land_rise: 2
+    plaza_radius: 4
+    plaza_material: minecraft:stone_bricks
+    path_material: minecraft:stone_bricks
+    path_half_width: 1
+    surface_material: minecraft:grass_block
+    sub_material: minecraft:dirt
+    foundation_material: minecraft:stone
+    trees: true
+    flowers: true
+    boulders: true
+    return_portal:
+      id: portail_retour_vip
+      target: community
+  farm:
+    x: 12
+    y: 120
+    z: 28
+    radius: 16
+    protection_radius: 17
+    foundation: 105
+    ceiling: 148
+    plateau_radius: 9
+    shore_min_radius: 13
+    shore_variation: 2
+    land_rise: 2
+    plaza_radius: 4
+    plaza_material: minecraft:stone_bricks
+    path_material: minecraft:stone_bricks
+    path_half_width: 1
+    surface_material: minecraft:red_sand
+    sub_material: minecraft:terracotta
+    foundation_material: minecraft:terracotta
+    trees: false
+    flowers: false
+    boulders: false
+    return_portal:
+      id: portail_retour_ferme
+      target: community

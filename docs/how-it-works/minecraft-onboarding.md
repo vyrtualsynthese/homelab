@@ -12,6 +12,7 @@
 > `cluster/helm/minecraft/minecraft-server/automation/map.yml`,
 > `cluster/helm/minecraft/minecraft-server/automation/guide.yml`,
 > `cluster/helm/minecraft/minecraft-server/bootstrap/spawn.txt`,
+> `cluster/helm/minecraft/minecraft-server/bootstrap/world-spawns.txt`,
 > `cluster/helm/minecraft/minecraft-server/bootstrap/docs-signs.txt`,
 > `docs/how-it-works/minecraft.md`,
 > `docs/assets/minecraft/ashulab-26.3-fabric-1.0.0.mrpack`
@@ -50,13 +51,17 @@ partagez pas votre compte : chaque joueur se connecte avec le sien.
 ## À l'arrivée au spawn
 
 Vous apparaissez dans le lobby **Communauté**, sur la place du spawn (`0.5, 72, 0.5`, face au
-sud). Quatre panneaux français rappellent le guide (`/trigger aide`), la création de ville
-(`/town new <nom>`), la réclamation de parcelle (`/plot claim`), le voyage vers la ferme
-(`/mvtp farm_s1`), les règles (`/rules`) et l'aide (`/helpop`), et deux panneaux signalent les
-portails. Deux pupitres portent un livre écrit avec le guide complet (connexion, site, Discord,
-règles, mondes, parcelles, tombe, boîte aux lettres et commandes). Les portails du Nether et de
-l'End sont sur les allées est et ouest de la place ; chacun relie le monde Communauté à son propre
-Nether ou End, et ne mène jamais dans un autre groupe de mondes.
+sud), au cœur d'une presqu'île paysagée : la place et les allées en pierre taillée dominent des
+talus d'herbe, des arbres et des terrasses de sable qui descendent vers l'eau. Des panneaux
+français rappellent le guide (`/trigger aide`), la création de ville (`/town new <nom>`), la
+réclamation de parcelle (`/plot claim`), le voyage vers la ferme (`/mvtp farm_s1`), les règles
+(`/rules`) et l'aide (`/helpop`). Deux pupitres portent un livre écrit avec le guide complet
+(connexion, site, Discord, règles, mondes, parcelles, tombe, boîte aux lettres et commandes). Les
+portails du Nether et de l'End sont sur les allées est et ouest ; chacun relie Communauté à son
+propre Nether ou End. Au nord, le tribunal des portails mène vers les mondes **Amis**, **VIP** et
+**Ferme** : chaque destination a son propre spawn organisé et un portail de retour vers
+Communauté. Chaque spawn est une zone protégée (pas de construction, de casse, de coffre, de PvP
+ni de dégâts).
 
 La bêta peut être remise à zéro à tout moment avant la sortie : rien de ce que vous construisez
 pendant la bêta n'est garanti permanent. Le site public est
@@ -71,8 +76,9 @@ pendant la bêta n'est garanti permanent. Le site public est
   protègent les constructions et les coffres.
 - **Villes** : chaque joueur peut fonder sa propre ville ; rejoindre une ville est volontaire.
   Quitter une ville remet ses parcelles à la ville.
-- **Mondes** : chaque monde garde son propre Nether et son propre End ; les portails ne traversent
-  pas d'un monde à l'autre.
+- **Mondes** : chaque monde garde son propre Nether et son propre End ; les portails du Nether et
+  de l'End ne traversent pas d'un monde à l'autre. Les portails du tribunal du spawn relient
+  Communauté à Amis, VIP et Ferme ; le portail de chaque spawn ramène à Communauté.
 - **Mort en ferme** : tout l'inventaire reste dans une tombe privée qui n'expire pas ; la moitié
   de l'expérience est perdue et l'autre moitié est rendue par la tombe.
 - **Boîte aux lettres** : dans la ferme, `/mb send package` envoie un colis à vous-même ; dans un

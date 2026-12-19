@@ -4,7 +4,7 @@ tellraw @s [{"text":"1. Se connecter : minecraft.ashuvidz.com, port 25565, compt
 tellraw @s [{"text":"   Touche T pour ouvrir le chat, puis /trigger aide pour rouvrir ce guide :","color":"white"}]
 tellraw @s [{"text":"   /trigger aide","color":"white","click_event":{"action":"suggest_command","command":"/trigger aide"},"hover_event":{"action":"show_text","value":"Remplir la commande"}}]
 tellraw @s [{"text":"2. Vous arrivez dans le lobby Communauté : zones protégées, pas de PvP, inventaire conservé.","color":"white"}]
-tellraw @s [{"text":"   Au spawn : panneaux d'aide, livres sur les pupitres, portails Nether et End.","color":"white"}]
+tellraw @s [{"text":"   Au spawn : panneaux d'aide, livres sur les pupitres, portails Nether, End, Amis, VIP et Ferme.","color":"white"}]
 tellraw @s [{"text":"3. Fonder votre ville puis réclamer votre parcelle :","color":"white"}]
 tellraw @s [{"text":"   /town new <nom>","color":"white","click_event":{"action":"suggest_command","command":"/town new"},"hover_event":{"action":"show_text","value":"Remplir la commande"}}]
 tellraw @s [{"text":"   /town add <joueur>","color":"white","click_event":{"action":"suggest_command","command":"/town add"},"hover_event":{"action":"show_text","value":"Remplir la commande"}}]
