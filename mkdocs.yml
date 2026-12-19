@@ -154,6 +154,7 @@ nav:
       - Traefik (2026-11-21): audit/traefik-2026-11-21.md
       - The Livebox (2026-11-26): audit/livebox-2026-11-26.md
       - Internal zone pre-flight (2026-11-27): audit/internal-zone-preflight-2026-11-27.md
+      - dashboarding trial (2026-12-19): audit/dashboarding-trial-2026-12-19.md
       - prometheus-label-strategy trial (2026-12-19): audit/prometheus-label-strategy-trial-2026-12-19.md
       - promql trial (2026-12-19): audit/promql-trial-2026-12-19.md
   - Agent work:
