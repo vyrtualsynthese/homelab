@@ -6,5 +6,5 @@ version: 0.1.0
 appVersion: "5.2.2"
 dependencies:
   - name: fluent-bit
-    version: 0.59.0
+    version: 0.59.1
     repository: https://fluent.github.io/helm-charts
