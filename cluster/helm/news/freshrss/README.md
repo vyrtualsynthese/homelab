@@ -196,9 +196,11 @@ The alternative, when there is nothing to carry over. Order matters:
 
 - **No log level.** See above. Revisit if the app gains a knob, or if the refresh output matters
   more than the noise.
-- **Refresh log is not shipped.** It lives in `/tmp/FreshRSS.log` in the pod, not on stdout. Fixing
-  it needs a ConfigMap over the image's crontab, which is a change to how the image runs, not a
-  chart rebuild.
+- **Refresh log is not shipped.** It lives in `/tmp/FreshRSS.log` in the pod, not on stdout. The
+  chart's ConfigMap overrides `/etc/crontab.freshrss.default` so the cron line no longer redirects
+  stderr to `/proc/1/fd/2` — the securityContext drops ALL capabilities, so that redirection failed
+  and the cron refresh never started. The log stays in `/tmp` for now; shipping it needs a scrape or
+  an emptyDir share.
 - **`news-freshrss-security` is not referenced.** The header middleware renders and the cluster has
   it, but no route lists it. Attaching it changes what browsers get on a live route; that belongs
   with the routing work (W5/W7), not here.
