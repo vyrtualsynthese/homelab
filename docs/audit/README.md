@@ -35,6 +35,7 @@ decision — the audit reads the same in all three cases.
 | [The Livebox (2026-11-26)](livebox-2026-11-26.md) | The house router's own port-forward table, WAN address, DHCP pools and device list, read from the box: twelve forwards, four of them stale and removed the same day, the two Pi-holes its lease hands every client, and the answers to the exposure questions the network page and the security baseline had to leave open |
 | [Internal zone pre-flight (2026-11-27)](internal-zone-preflight-2026-11-27.md) | Which resolvers answer `*.kub.local` — both Pi-holes answer, the Livebox does not — what `kub.internal` returns before the rename, the phone rows the operator still has to fill, and why the four nodes' `/etc/resolv.conf` lines are unmeasured |
 | [prometheus-label-strategy trial (2026-12-19)](prometheus-label-strategy-trial-2026-12-19.md) | The Grafana skill against the local observability skill on the live Traefik dashboard's labels and series — rejected for higher context cost and no correctness gain |
+| [promql trial (2026-12-19)](promql-trial-2026-12-19.md) | The Grafana PromQL skill against the local observability skill on the real LiteLLMGatewayErrorRate rule — rejected: tied correctness and effort, and did not beat context cost end to end |
 
 ## How to read one
 
