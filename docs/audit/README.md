@@ -39,6 +39,7 @@ decision — the audit reads the same in all three cases.
 | [promql trial (2026-12-19)](promql-trial-2026-12-19.md) | The Grafana PromQL skill against the local observability skill on the real LiteLLMGatewayErrorRate rule — rejected: tied correctness and effort, and did not beat context cost end to end |
 | [alerting-irm trial (2026-12-19)](alerting-irm-trial-2026-12-19.md) | The Grafana alerting and incident-routing skill against the local observability skill on the live `DriveWorn` rule and its routing — rejected on correctness and context cost |
 | [helm-validator trial (2026-12-19)](helm-validator-trial-2026-12-19.md) | The `cc-devops-skills` Helm validation skill against the local `chart-rebuild` skill on the real `mktxp` chart — rejected: did not beat correctness and cost more context |
+| [helm-chart-scaffolding trial (2026-12-19)](helm-chart-scaffolding-trial-2026-12-19.md) | The `wshobson/agents` Helm scaffolding skill against `chart-rebuild` on the `mktxp` chart audit — rejected: marginally more correct, but higher context cost and human effort, so it did not beat the baseline on all three axes |
 
 ## How to read one
 
