@@ -2,8 +2,8 @@
 
 Vikunja is the lab's task board: the one place tasks are written down and their state lives. The
 agents read and write it, and so does a browser. This chart is a wrapper over the upstream `vikunja`
-chart 2.6.0 published as an OCI artifact (`oci://ghcr.io/go-vikunja/helm-chart`), pinned to app
-version `2.8.0`.
+chart 2.7.0 published as an OCI artifact (`oci://ghcr.io/go-vikunja/helm-chart`), pinned to app
+version `2.9.1`.
 
 ## How this chart is deployed here
 

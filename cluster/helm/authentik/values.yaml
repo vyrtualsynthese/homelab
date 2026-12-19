@@ -23,7 +23,7 @@ authentik:
   global:
     image:
       repository: ghcr.io/goauthentik/server
-      # Pinned with the chart version: chart 2026.11.0 ships image 2026.11.0.
+      # Pinned with the chart version: chart 2026.11.1 ships image 2026.11.1.
       tag: "2026.11.1@sha256:14657b22a2a406c7f33bf4884c6bef5ae69ac328fd9e8df183adccd9b28f1c9d"
       pullPolicy: IfNotPresent
     envFrom:

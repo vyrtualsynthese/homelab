@@ -1,4 +1,4 @@
-# Wrapper values for the upstream vikunja chart (2.6.0), which renders through the
+# Wrapper values for the upstream vikunja chart (2.7.0), which renders through the
 # bjw-s `common` library chart it ships (1.5.1).
 #
 # Why the double `vikunja: vikunja:` nesting: the outer key is the parent→subchart
