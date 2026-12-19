@@ -40,6 +40,7 @@ decision — the audit reads the same in all three cases.
 | [alerting-irm trial (2026-12-19)](alerting-irm-trial-2026-12-19.md) | The Grafana alerting and incident-routing skill against the local observability skill on the live `DriveWorn` rule and its routing — rejected on correctness and context cost |
 | [helm-validator trial (2026-12-19)](helm-validator-trial-2026-12-19.md) | The `cc-devops-skills` Helm validation skill against the local `chart-rebuild` skill on the real `mktxp` chart — rejected: did not beat correctness and cost more context |
 | [helm-chart-scaffolding trial (2026-12-19)](helm-chart-scaffolding-trial-2026-12-19.md) | The `wshobson/agents` Helm scaffolding skill against `chart-rebuild` on the `mktxp` chart audit — rejected: marginally more correct, but higher context cost and human effort, so it did not beat the baseline on all three axes |
+| [prometheus-cardinality-troubleshooter trial (2026-12-19)](prometheus-cardinality-troubleshooter-trial-2026-12-19.md) | The Grafana cardinality-triage skill against the local observability skill on a Prometheus head-series and drop-rule pass — adopted: beat the baseline on correctness, context cost and human effort; adoption parked for the `config` project's pin and skill trim |
 
 ## How to read one
 

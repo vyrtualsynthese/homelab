@@ -160,6 +160,7 @@ nav:
       - alerting-irm trial (2026-12-19): audit/alerting-irm-trial-2026-12-19.md
       - helm-validator trial (2026-12-19): audit/helm-validator-trial-2026-12-19.md
       - helm-chart-scaffolding trial (2026-12-19): audit/helm-chart-scaffolding-trial-2026-12-19.md
+      - prometheus-cardinality-troubleshooter trial (2026-12-19): audit/prometheus-cardinality-troubleshooter-trial-2026-12-19.md
   - Agent work:
       - Plans and specs: agent-work.md
       - Reaching the apps: agent-access.md
