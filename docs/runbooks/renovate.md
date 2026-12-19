@@ -27,7 +27,7 @@ different place where a version is written:
 | custom regex, templates | a literal `image: repo:tag` under `cluster/helm/**/templates/**` | the mktxp busybox probe and Authentik's kubectl hook |
 | `helmv3` | `dependencies:` in every `Chart.yaml` | 11 chart versions |
 | `argocd` | `targetRevision:` on a `chart:` in the Applications | the NFS provisioner chart, in two Applications |
-| `docker-compose` | the edge Pis' `docker-compose.yml` under `ansible/` | 9 images |
+| `docker-compose` | the edge Pis' shared template, `ansible/playbooks/templates/runners/docker-compose.yml` | 7 images |
 | `kubernetes` | `image:` in the hand-applied manifests under `kubectl/` and `cluster/infrastructure/` | no image, nothing to update; the Traefik snapshot is excluded |
 
 **Every image also carries its digest.** `pinDigests` is on, so the helm-values manager keeps the
