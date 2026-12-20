@@ -3,7 +3,7 @@
 > **In one line.** The FreshRSS feed set, the sources that have no feed, how much of each article you
 > get, and how to replay the list onto a rebuilt instance.
 >
-> **Use it when** you add or audit a feed, or rebuild FreshRSS · **Verified** 2026-12-17 ·
+> **Use it when** you add or audit a feed, or rebuild FreshRSS · **Verified** 2026-12-20 ·
 > **Kind:** reference
 >
 > **Sources** `hack/freshrss/feeds.opml`, `hack/freshrss_sync.py`, and the live FreshRSS instance at
@@ -92,6 +92,39 @@ provider's claim (`vyrtualsynthese`), not the local account name it replaced. A 
 FreshRSS rewrites a feed's stored URL to the address it ends at after redirects. The OPML lists those
 final addresses where a publisher redirects (`blog.github.com`, `www.sandfall.co`, the Koillection
 owner, and so on), so a replay stays clean after the first refresh.
+
+## The agents' account
+
+FreshRSS has two accounts: `vyrtualsynthese`, the operator's default administrator matched to the
+OIDC identity, and `agent`, a non-administrator created on 2026-12-20 for the agents. The split keeps
+the agents' unread and starred state out of the operator's account. The agent account is API-only
+(`/api/greader.php`); OIDC signs in only `vyrtualsynthese`.
+
+Its credentials are `FRESHRSS_AGENT_USER` and `FRESHRSS_AGENT_API_PASSWORD` in
+`~/.config/secrets/homelab.env`, separate from the operator's `FRESHRSS_USER` and
+`FRESHRSS_API_PASSWORD`; never commit either pair. `hack/freshrss_sync.py` reads only
+`FRESHRSS_USER`/`FRESHRSS_API_PASSWORD`, so running it against `agent` means exporting the agent pair
+under those two names.
+
+Create the user and set its API password on the running pod as `www-data` (a root-run CLI leaves the
+SQLite file root-owned):
+
+```bash
+kubectl -n news exec -i deploy/news-freshrss -- su www-data -s /bin/sh -c \
+  'IFS= read -r pw; php /var/www/FreshRSS/cli/create-user.php --user agent \
+   --password="$(openssl rand -hex 16)" --api-password="$pw"'
+```
+
+`--password` is a random unused web password: under `http_auth` only the API password is used, and
+an empty web password hash is what to avoid. The API password comes from stdin so it stays out of
+the host's shell history.
+
+Feeds and settings are per user. Import `hack/freshrss/feeds.opml` into `agent` the way
+[Re-applying a setting after the OIDC switch](#re-applying-a-setting-after-the-oidc-switch) does for
+`vyrtualsynthese`, passing `--user agent` to `import-for-user.php` and `actualize-user.php` and
+giving the copied file its own `/tmp/feeds-agent.opml` name. The import starts the account with an
+empty read state; removing a feed from the OPML does not unsubscribe it from an account, so run
+`hack/freshrss_sync.py drop` with that account's credentials.
 
 ## The feeds
 
