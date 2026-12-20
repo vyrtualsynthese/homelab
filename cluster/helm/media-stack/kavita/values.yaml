@@ -24,7 +24,7 @@ image:
   # (see the chart README).
   repository: ghcr.io/linuxserver/kavita
   # -- Pin the full release tag. `0.9.1` is the series tag and moves; this one does not.
-  tag: "v0.9.1.4-ls136@sha256:f30b05e51a96416742f4e731fdd073796f26a6331969b7bc19fc58ed793aecb0"
+  tag: "v0.9.2-ls137@sha256:c2850420c2a3ae627ba50f69cc44ba83838bce687f65c882497aba54f460bbc6"
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []
