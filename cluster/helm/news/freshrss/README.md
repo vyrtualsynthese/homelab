@@ -96,6 +96,14 @@ own login, so the phone app and `hack/freshrss_sync.py` work with an API passwor
 session. The route still carries `kube-system-lan-only@kubernetescrd`: OIDC is not a substitute for
 the LAN boundary.
 
+## Accounts
+
+Users are directories under `/config/data/users`: `vyrtualsynthese`, the default administrator
+matching the OIDC claim, and `agent`, a non-administrator API-only account for the agents. Provision
+them on the running pod as `www-data` — a root-run CLI leaves the SQLite file root-owned — and give
+each its own feed import. The commands, credentials and per-user import are in
+[`docs/news-feeds.md`](../../../../docs/news-feeds.md#the-agents-account).
+
 ## Probes
 
 FreshRSS ships no health endpoint, so the chart asks two different questions:
