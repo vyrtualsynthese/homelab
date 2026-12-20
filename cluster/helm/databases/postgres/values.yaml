@@ -3,7 +3,7 @@ image:
   # A floating minor tag: Docker Hub republishes 18.7 with each 18.7.x patch. The
   # reference is the tag alone; digest pinning was decided against on 2026-11-19,
   # so a re-pushed 18.7 changes what runs without being detected here.
-  tag: "18.7@sha256:ee424c089b6914364967a22e5a14775073126c4ac9e6b4b2e377d48dfea46f4f"
+  tag: "18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579"
 
 nodeSelector:
   kubernetes.io/hostname: nas
