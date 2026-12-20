@@ -6,7 +6,7 @@ app:
     repository: ghcr.io/linuxserver/syncthing
     pullPolicy: IfNotPresent
     # Overrides the image tag whose default is the chart appVersion.
-    tag: v2.2.0-ls240@sha256:5909827c8830dea5fd0b6c7fbed9139861bc9618516e12d7c8270a2c597fdb86
+    tag: v2.2.0-ls241@sha256:f48292008d25ac2322d009866166d26ef0fcd3ae9a469ddb6c3b19f9bedd51dc
 
   imagePullSecrets: []
   nameOverride: "syncthing"
