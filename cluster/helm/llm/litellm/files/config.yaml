@@ -5,10 +5,15 @@
 # quota refusals, and `enable_pre_call_checks` skips a deployment whose
 # `max_input_tokens` is too small for the prompt before dispatching.
 #
-# Writers go free twin -> Go -> CommandCode -> metered DeepSeek. The reader
-# lanes are paid-only (no free model reads an audit) and start on CommandCode,
-# then Go, then metered. Opus is served by the OpenCode Console endpoint only:
-# neither OpenCode Go nor CommandCode includes it on this account.
+# Writers go free twin -> Go -> CommandCode -> metered DeepSeek, then the two
+# unlimited free fallbacks: free-go (iceman-contributor-free, Go) and free-cc
+# (glyph-cluster:free, CommandCode). Every lane ends on both free hops after
+# its metered key: readers start on CommandCode, then Go, metered Pro, then
+# both free; opus starts on Console then both free. search and title keep the
+# free Go hop right after their twin and append free-cc last. This replaces
+# the earlier paid-only reader rule (operator decision 2026-12-21); free models
+# can retain prompts, and a fallback fires only on an error after every paid
+# and metered hop refused.
 #
 # No quota job runs here: the wallets are capped by their own providers, whose
 # 429 or quota refusal moves the request to the next order. Every deployment
@@ -20,7 +25,7 @@
 # `os.environ/`; no secret is written here.
 
 model_list:
-  # ---- build: free twin -> Go -> CommandCode -> metered -----------------
+  # ---- build: free twin -> Go -> CommandCode -> metered -> free ---------
   - model_name: build
     litellm_params:
       model: openai/deepseek-v4.1-flash-free
@@ -78,7 +83,29 @@ model_list:
       max_output_tokens: 393216
       cooldown_time: 60
 
-  # ---- general: free twin -> Go -> CommandCode -> metered ---------------
+  - model_name: build
+    litellm_params:
+      model: openai/iceman-contributor-free
+      api_base: https://opencode.ai/inference/go/openai/v1
+      api_key: os.environ/OPENCODE_GO_KEY
+      order: 5
+    model_info:
+      max_input_tokens: 262144
+      max_output_tokens: 131072
+      cooldown_time: 60
+
+  - model_name: build
+    litellm_params:
+      model: openai/stealth/glyph-cluster:free
+      api_base: https://api.commandcode.ai/provider/v1
+      api_key: os.environ/COMMANDCODE_KEY
+      order: 6
+    model_info:
+      max_input_tokens: 256000
+      max_output_tokens: 65536
+      cooldown_time: 60
+
+  # ---- general: free twin -> Go -> CommandCode -> metered -> free -------
   - model_name: general
     litellm_params:
       model: openai/mimo-v2.6-flash-free
@@ -127,6 +154,28 @@ model_list:
     model_info:
       max_input_tokens: 1048576
       max_output_tokens: 393216
+      cooldown_time: 60
+
+  - model_name: general
+    litellm_params:
+      model: openai/iceman-contributor-free
+      api_base: https://opencode.ai/inference/go/openai/v1
+      api_key: os.environ/OPENCODE_GO_KEY
+      order: 5
+    model_info:
+      max_input_tokens: 262144
+      max_output_tokens: 131072
+      cooldown_time: 60
+
+  - model_name: general
+    litellm_params:
+      model: openai/stealth/glyph-cluster:free
+      api_base: https://api.commandcode.ai/provider/v1
+      api_key: os.environ/COMMANDCODE_KEY
+      order: 6
+    model_info:
+      max_input_tokens: 256000
+      max_output_tokens: 65536
       cooldown_time: 60
 
   # ---- summary: same chain as general --------------------------------
@@ -180,7 +229,29 @@ model_list:
       max_output_tokens: 393216
       cooldown_time: 60
 
-  # ---- search: free twin -> free-go -> Go -> metered -------------------
+  - model_name: summary
+    litellm_params:
+      model: openai/iceman-contributor-free
+      api_base: https://opencode.ai/inference/go/openai/v1
+      api_key: os.environ/OPENCODE_GO_KEY
+      order: 5
+    model_info:
+      max_input_tokens: 262144
+      max_output_tokens: 131072
+      cooldown_time: 60
+
+  - model_name: summary
+    litellm_params:
+      model: openai/stealth/glyph-cluster:free
+      api_base: https://api.commandcode.ai/provider/v1
+      api_key: os.environ/COMMANDCODE_KEY
+      order: 6
+    model_info:
+      max_input_tokens: 256000
+      max_output_tokens: 65536
+      cooldown_time: 60
+
+  # ---- search: free twin -> free-go -> Go -> metered -> free-cc ---------
   - model_name: search
     litellm_params:
       model: openai/deepseek-v4.1-flash-free
@@ -226,6 +297,17 @@ model_list:
     model_info:
       max_input_tokens: 1048576
       max_output_tokens: 393216
+      cooldown_time: 60
+
+  - model_name: search
+    litellm_params:
+      model: openai/stealth/glyph-cluster:free
+      api_base: https://api.commandcode.ai/provider/v1
+      api_key: os.environ/COMMANDCODE_KEY
+      order: 5
+    model_info:
+      max_input_tokens: 256000
+      max_output_tokens: 65536
       cooldown_time: 60
 
   # ---- title: same chain as search ------------------------------------
@@ -276,7 +358,18 @@ model_list:
       max_output_tokens: 393216
       cooldown_time: 60
 
-  # ---- readers: CommandCode -> Go -> metered, paid only ----------------
+  - model_name: title
+    litellm_params:
+      model: openai/stealth/glyph-cluster:free
+      api_base: https://api.commandcode.ai/provider/v1
+      api_key: os.environ/COMMANDCODE_KEY
+      order: 5
+    model_info:
+      max_input_tokens: 256000
+      max_output_tokens: 65536
+      cooldown_time: 60
+
+  # ---- readers: CommandCode -> Go -> metered -> both free fallbacks -----
   - model_name: review
     litellm_params:
       model: openai/xiaomi/mimo-v2.6-pro
@@ -314,6 +407,28 @@ model_list:
     model_info:
       max_input_tokens: 1048576
       max_output_tokens: 131072
+      cooldown_time: 60
+
+  - model_name: review
+    litellm_params:
+      model: openai/iceman-contributor-free
+      api_base: https://opencode.ai/inference/go/openai/v1
+      api_key: os.environ/OPENCODE_GO_KEY
+      order: 4
+    model_info:
+      max_input_tokens: 262144
+      max_output_tokens: 131072
+      cooldown_time: 60
+
+  - model_name: review
+    litellm_params:
+      model: openai/stealth/glyph-cluster:free
+      api_base: https://api.commandcode.ai/provider/v1
+      api_key: os.environ/COMMANDCODE_KEY
+      order: 5
+    model_info:
+      max_input_tokens: 256000
+      max_output_tokens: 65536
       cooldown_time: 60
 
   - model_name: deep
@@ -355,6 +470,28 @@ model_list:
       max_output_tokens: 131072
       cooldown_time: 60
 
+  - model_name: deep
+    litellm_params:
+      model: openai/iceman-contributor-free
+      api_base: https://opencode.ai/inference/go/openai/v1
+      api_key: os.environ/OPENCODE_GO_KEY
+      order: 4
+    model_info:
+      max_input_tokens: 262144
+      max_output_tokens: 131072
+      cooldown_time: 60
+
+  - model_name: deep
+    litellm_params:
+      model: openai/stealth/glyph-cluster:free
+      api_base: https://api.commandcode.ai/provider/v1
+      api_key: os.environ/COMMANDCODE_KEY
+      order: 5
+    model_info:
+      max_input_tokens: 256000
+      max_output_tokens: 65536
+      cooldown_time: 60
+
   - model_name: audit
     litellm_params:
       model: openai/xiaomi/mimo-v2.6-pro
@@ -392,13 +529,36 @@ model_list:
     model_info:
       max_input_tokens: 1048576
       max_output_tokens: 131072
+      cooldown_time: 60
+
+  - model_name: audit
+    litellm_params:
+      model: openai/iceman-contributor-free
+      api_base: https://opencode.ai/inference/go/openai/v1
+      api_key: os.environ/OPENCODE_GO_KEY
+      order: 4
+    model_info:
+      max_input_tokens: 262144
+      max_output_tokens: 131072
+      cooldown_time: 60
+
+  - model_name: audit
+    litellm_params:
+      model: openai/stealth/glyph-cluster:free
+      api_base: https://api.commandcode.ai/provider/v1
+      api_key: os.environ/COMMANDCODE_KEY
+      order: 5
+    model_info:
+      max_input_tokens: 256000
+      max_output_tokens: 65536
       cooldown_time: 60
 
   # ---- Opus: critic and fix-loop escalation ----------------------------
   # Only the OpenCode Console endpoint serves Opus 5.5 on this account: the
   # Go subscription answers 400 "Model claude-opus-5-5 isn't included in
   # OpenCode Go" and CommandCode answers 403 MODEL_NOT_IN_PLAN. It is billed
-  # to the Console balance, so no other wallet carries a copy of it.
+  # to the Console balance, so no other wallet carries a copy of it. The lane
+  # still ends on the two unlimited free fallbacks after Console.
   - model_name: opus
     litellm_params:
       model: openai/claude-opus-5-5
@@ -414,6 +574,28 @@ model_list:
       input_cost_per_token: 4e-06
       output_cost_per_token: 2e-05
       cache_read_input_token_cost: 2e-07
+      cooldown_time: 60
+
+  - model_name: opus
+    litellm_params:
+      model: openai/iceman-contributor-free
+      api_base: https://opencode.ai/inference/go/openai/v1
+      api_key: os.environ/OPENCODE_GO_KEY
+      order: 2
+    model_info:
+      max_input_tokens: 262144
+      max_output_tokens: 131072
+      cooldown_time: 60
+
+  - model_name: opus
+    litellm_params:
+      model: openai/stealth/glyph-cluster:free
+      api_base: https://api.commandcode.ai/provider/v1
+      api_key: os.environ/COMMANDCODE_KEY
+      order: 3
+    model_info:
+      max_input_tokens: 256000
+      max_output_tokens: 65536
       cooldown_time: 60
 
 router_settings:

@@ -16,48 +16,64 @@ EXPECTED_LANES = {
         "openai/deepseek-v4.1-flash",
         "openai/deepseek/deepseek-v4.1-flash",
         "deepseek/deepseek-flash",
+        "openai/iceman-contributor-free",
+        "openai/stealth/glyph-cluster:free",
     ],
     "general": [
         "openai/mimo-v2.6-flash-free",
         "openai/mimo-v2.6-flash",
         "openai/xiaomi/mimo-v2.6-flash",
         "deepseek/deepseek-flash",
+        "openai/iceman-contributor-free",
+        "openai/stealth/glyph-cluster:free",
     ],
     "summary": [
         "openai/mimo-v2.6-flash-free",
         "openai/mimo-v2.6-flash",
         "openai/xiaomi/mimo-v2.6-flash",
         "deepseek/deepseek-flash",
+        "openai/iceman-contributor-free",
+        "openai/stealth/glyph-cluster:free",
     ],
     "search": [
         "openai/deepseek-v4.1-flash-free",
         "openai/iceman-contributor-free",
         "openai/mimo-v2.6-flash",
         "deepseek/deepseek-flash",
+        "openai/stealth/glyph-cluster:free",
     ],
     "title": [
         "openai/deepseek-v4.1-flash-free",
         "openai/iceman-contributor-free",
         "openai/mimo-v2.6-flash",
         "deepseek/deepseek-flash",
+        "openai/stealth/glyph-cluster:free",
     ],
     "review": [
         "openai/xiaomi/mimo-v2.6-pro",
         "openai/mimo-v2.6-pro",
         "deepseek/deepseek-v4-pro",
+        "openai/iceman-contributor-free",
+        "openai/stealth/glyph-cluster:free",
     ],
     "deep": [
         "openai/xiaomi/mimo-v2.6-pro",
         "openai/mimo-v2.6-pro",
         "deepseek/deepseek-v4-pro",
+        "openai/iceman-contributor-free",
+        "openai/stealth/glyph-cluster:free",
     ],
     "audit": [
         "openai/xiaomi/mimo-v2.6-pro",
         "openai/mimo-v2.6-pro",
         "deepseek/deepseek-v4-pro",
+        "openai/iceman-contributor-free",
+        "openai/stealth/glyph-cluster:free",
     ],
     "opus": [
         "openai/claude-opus-5-5",
+        "openai/iceman-contributor-free",
+        "openai/stealth/glyph-cluster:free",
     ],
 }
 
@@ -105,15 +121,24 @@ class GatewayConfigTests(unittest.TestCase):
                     expected,
                 )
 
-    def test_opus_is_served_only_by_the_opencode_console_endpoint(self):
-        (deployment,) = self.deployments_by_lane()["opus"]
+    def test_opus_starts_on_the_opencode_console_endpoint_and_ends_on_free(self):
+        deployments = sorted(
+            self.deployments_by_lane()["opus"],
+            key=lambda d: d["litellm_params"]["order"],
+        )
+        console = deployments[0]
+        self.assertEqual(console["litellm_params"]["order"], 1)
         self.assertEqual(
-            deployment["litellm_params"]["api_base"],
+            console["litellm_params"]["api_base"],
             "https://opencode.ai/inference/openai/v1",
         )
         self.assertEqual(
-            deployment["litellm_params"]["api_key"],
+            console["litellm_params"]["api_key"],
             "os.environ/OPENCODE_GO_KEY",
+        )
+        self.assertEqual(
+            [d["litellm_params"]["model"] for d in deployments[1:]],
+            ["openai/iceman-contributor-free", "openai/stealth/glyph-cluster:free"],
         )
 
     def test_every_deployment_caps_its_cooldown(self):
@@ -124,18 +149,30 @@ class GatewayConfigTests(unittest.TestCase):
                 self.assertEqual(entry["model_info"].get("cooldown_time"), 60)
 
     def test_opus_declares_costs_the_openai_prefix_hides_from_the_cost_map(self):
-        (deployment,) = self.deployments_by_lane()["opus"]
-        info = deployment["model_info"]
+        deployments = sorted(
+            self.deployments_by_lane()["opus"],
+            key=lambda d: d["litellm_params"]["order"],
+        )
+        console = deployments[0]
+        self.assertEqual(console["litellm_params"]["order"], 1)
+        info = console["model_info"]
         self.assertEqual(float(info.get("input_cost_per_token")), 4e-06)
         self.assertEqual(float(info.get("output_cost_per_token")), 2e-05)
         self.assertEqual(float(info.get("cache_read_input_token_cost")), 2e-07)
 
     def test_metered_hops_use_the_deepseek_adapter(self):
-        for lane in ("build", "general", "summary", "search", "title"):
+        for lane in ("build", "general", "summary", "search", "title", "review", "deep", "audit"):
             with self.subTest(lane=lane):
                 deployments = self.deployments_by_lane()[lane]
-                deployments.sort(key=lambda d: d["litellm_params"]["order"])
-                self.assertTrue(deployments[-1]["litellm_params"]["model"].startswith("deepseek/"))
+                metered = [
+                    d for d in deployments
+                    if d["litellm_params"]["model"].startswith("deepseek/")
+                ]
+                self.assertEqual(len(metered), 1, lane)
+                self.assertEqual(
+                    metered[0]["litellm_params"]["api_base"],
+                    "https://api.deepseek.com",
+                )
 
     def test_prometheus_excludes_unread_labels_and_metrics(self):
         labels = set(self.config["litellm_settings"]["prometheus_exclude_labels"])

@@ -632,7 +632,10 @@ database password and feeds the discrete `DATABASE_*` variables the image assemb
 `DATABASE_URL`. Each OpenCode lane is one model group whose deployments carry `order`; there are
 no `fallbacks` or `context_window_fallbacks` lists and no pacing CronJob. The provider accounts cap
 themselves, and LiteLLM moves to the next order on a refusal and cools a failed deployment for one
-minute. The old `litellm-pace` Secret is no longer read by a workload.
+minute. Every lane ends on the two unlimited free fallbacks, `openai/iceman-contributor-free`
+(`free-go`, Go) and `openai/stealth/glyph-cluster:free` (`free-cc`, CommandCode), after its metered
+hop; this includes the reader lanes and `opus` (operator decision on 2026-12-21). The old
+`litellm-pace` Secret is no longer read by a workload.
 
 Liveness is LiteLLM's `/health/liveliness` and readiness its `/health/readiness`; they are
 different endpoints because readiness follows PostgreSQL while liveness only proves the process
