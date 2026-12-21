@@ -35,6 +35,13 @@ EXPECTED_LANES = {
         "openai/iceman-contributor-free",
         "openai/stealth/glyph-cluster:free",
     ],
+    "summary-paid": [
+        "openai/mimo-v2.6-flash",
+        "openai/xiaomi/mimo-v2.6-flash",
+        "deepseek/deepseek-flash",
+        "openai/iceman-contributor-free",
+        "openai/stealth/glyph-cluster:free",
+    ],
     "search": [
         "openai/deepseek-v4.1-flash-free",
         "openai/iceman-contributor-free",
@@ -161,7 +168,17 @@ class GatewayConfigTests(unittest.TestCase):
         self.assertEqual(float(info.get("cache_read_input_token_cost")), 2e-07)
 
     def test_metered_hops_use_the_deepseek_adapter(self):
-        for lane in ("build", "general", "summary", "search", "title", "review", "deep", "audit"):
+        for lane in (
+            "build",
+            "general",
+            "summary",
+            "summary-paid",
+            "search",
+            "title",
+            "review",
+            "deep",
+            "audit",
+        ):
             with self.subTest(lane=lane):
                 deployments = self.deployments_by_lane()[lane]
                 metered = [
