@@ -78,7 +78,7 @@ EXPECTED_LANES = {
         "openai/stealth/glyph-cluster:free",
     ],
     "opus": [
-        "openai/claude-opus-5-5",
+        "openai/claude-opus-5-6",
         "openai/iceman-contributor-free",
         "openai/stealth/glyph-cluster:free",
     ],

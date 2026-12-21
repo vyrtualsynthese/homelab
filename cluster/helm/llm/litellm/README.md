@@ -79,7 +79,7 @@ provider's `Retry-After` header (the free pool advertises its next reset, up to 
 router's own `cooldown_time`, so a refused hop is skipped for one minute rather than for hours. The
 request timeout is 110 seconds (below OpenCode's 120-second chunk limit so a stalled hop fails over
 before the client gives up). `opus` declares Anthropic's token prices in `model_info` because the
-`openai/` prefix hides `claude-opus-5-5` from LiteLLM's cost map, so its spend rows would otherwise
+`openai/` prefix hides `claude-opus-5-6` from LiteLLM's cost map, so its spend rows would otherwise
 be zero. It contains no secret: every key is an `os.environ/` reference.
 The chart renders it as ConfigMap `litellm-config` and mounts it at `/app/config.yaml` through a
 `subPath`. A `subPath` mount does not update in place, so a config change takes effect on the next

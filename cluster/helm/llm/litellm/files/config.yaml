@@ -621,21 +621,21 @@ model_list:
       cooldown_time: 60
 
   # ---- Opus: critic and fix-loop escalation ----------------------------
-  # Only the OpenCode Console endpoint serves Opus 5.5 on this account: the
-  # Go subscription answers 400 "Model claude-opus-5-5 isn't included in
-  # OpenCode Go" and CommandCode answers 403 MODEL_NOT_IN_PLAN. It is billed
+  # Only the OpenCode Console endpoint serves Opus 5.6 on this account: the
+  # Go subscription answers 400 "Model claude-opus-5-6 isn't included in
+  # OpenCode Go" and CommandCode answers 400 unsupported_model. It is billed
   # to the Console balance, so no other wallet carries a copy of it. The lane
   # still ends on the two unlimited free fallbacks after Console.
   - model_name: opus
     litellm_params:
-      model: openai/claude-opus-5-5
+      model: openai/claude-opus-5-6
       api_base: https://opencode.ai/inference/openai/v1
       api_key: os.environ/OPENCODE_GO_KEY
       order: 1
     model_info:
       max_input_tokens: 1000000
       max_output_tokens: 128000
-      # `openai/` hides `claude-opus-5-5` from LiteLLM's cost map, so spend
+      # `openai/` hides `claude-opus-5-6` from LiteLLM's cost map, so spend
       # rows for the lane would record $0. Anthropic list pricing of the
       # matching model, from the same map.
       input_cost_per_token: 4e-06
