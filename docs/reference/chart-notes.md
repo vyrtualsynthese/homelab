@@ -634,7 +634,8 @@ no `fallbacks` or `context_window_fallbacks` lists and no pacing CronJob. The pr
 themselves, and LiteLLM moves to the next order on a refusal and cools a failed deployment for one
 minute. Every lane ends on the two unlimited free fallbacks, `openai/iceman-contributor-free`
 (`free-go`, Go) and `openai/stealth/glyph-cluster:free` (`free-cc`, CommandCode), after its metered
-hop; this includes the reader lanes and `opus` (operator decision on 2026-12-21). The old
+hop; this includes the reader lanes and `opus` (operator decision on 2026-12-21), and the
+paid-first `summary-paid` lane that the pinned `compaction`/`summary` agents call. The old
 `litellm-pace` Secret is no longer read by a workload.
 
 Liveness is LiteLLM's `/health/liveliness` and readiness its `/health/readiness`; they are

@@ -9,11 +9,13 @@
 # unlimited free fallbacks: free-go (iceman-contributor-free, Go) and free-cc
 # (glyph-cluster:free, CommandCode). Every lane ends on both free hops after
 # its metered key: readers start on CommandCode, then Go, metered Pro, then
-# both free; opus starts on Console then both free. search and title keep the
-# free Go hop right after their twin and append free-cc last. This replaces
-# the earlier paid-only reader rule (operator decision 2026-12-21); free models
-# can retain prompts, and a fallback fires only on an error after every paid
-# and metered hop refused.
+# both free; opus starts on Console then both free. `summary-paid` is the
+# paid-first compaction lane (Go, CommandCode, metered, both free) with no
+# Console free twin, whose 32k output cap would end a large compaction at
+# `length`. search and title keep the free Go hop right after their twin and
+# append free-cc last. This replaces the earlier paid-only reader rule
+# (operator decision 2026-12-21); free models can retain prompts, and a
+# fallback fires only on an error after every paid and metered hop refused.
 #
 # No quota job runs here: the wallets are capped by their own providers, whose
 # 429 or quota refusal moves the request to the next order. Every deployment
@@ -246,6 +248,71 @@ model_list:
       api_base: https://api.commandcode.ai/provider/v1
       api_key: os.environ/COMMANDCODE_KEY
       order: 6
+    model_info:
+      max_input_tokens: 256000
+      max_output_tokens: 65536
+      cooldown_time: 60
+
+  # ---- summary-paid: paid-first compaction lane, no Console free twin ----
+  # The free MiMo Flash twin caps output at 32k, which ends a large compaction
+  # summary at `length` (OpenCode reports `Compaction summary reached the
+  # output token limit`). Go and CommandCode MiMo Flash both allow 131k.
+  - model_name: summary-paid
+    litellm_params:
+      model: openai/mimo-v2.6-flash
+      api_base: https://opencode.ai/inference/go/openai/v1
+      api_key: os.environ/OPENCODE_GO_KEY
+      order: 1
+    model_info:
+      max_input_tokens: 1048576
+      max_output_tokens: 131072
+      input_cost_per_token: 2.333333e-07
+      output_cost_per_token: 4.666667e-07
+      cache_read_input_token_cost: 4.666667e-09
+      cooldown_time: 60
+
+  - model_name: summary-paid
+    litellm_params:
+      model: openai/xiaomi/mimo-v2.6-flash
+      api_base: https://api.commandcode.ai/provider/v1
+      api_key: os.environ/COMMANDCODE_KEY
+      order: 2
+    model_info:
+      max_input_tokens: 1048576
+      max_output_tokens: 131072
+      input_cost_per_token: 7e-07
+      output_cost_per_token: 1.4e-06
+      cache_read_input_token_cost: 1.4e-08
+      cooldown_time: 60
+
+  - model_name: summary-paid
+    litellm_params:
+      model: deepseek/deepseek-flash
+      api_base: https://api.deepseek.com
+      api_key: os.environ/DEEPSEEK_KEY
+      order: 3
+    model_info:
+      max_input_tokens: 1048576
+      max_output_tokens: 393216
+      cooldown_time: 60
+
+  - model_name: summary-paid
+    litellm_params:
+      model: openai/iceman-contributor-free
+      api_base: https://opencode.ai/inference/go/openai/v1
+      api_key: os.environ/OPENCODE_GO_KEY
+      order: 4
+    model_info:
+      max_input_tokens: 262144
+      max_output_tokens: 131072
+      cooldown_time: 60
+
+  - model_name: summary-paid
+    litellm_params:
+      model: openai/stealth/glyph-cluster:free
+      api_base: https://api.commandcode.ai/provider/v1
+      api_key: os.environ/COMMANDCODE_KEY
+      order: 5
     model_info:
       max_input_tokens: 256000
       max_output_tokens: 65536
