@@ -58,9 +58,15 @@ curl -sG --cacert ~/.config/secrets/kub-local/local-ca.pem \
 ## Configuration and secrets
 
 `files/config.yaml` holds one model group per OpenCode lane. Each group lists its deployments
-with `order`: writers go free twin, Generic Go, CommandCode, metered DeepSeek; the reader lanes
-`review`, `deep` and `audit` are paid-only and go CommandCode, Go, metered; `opus` is the
-OpenCode Console endpoint alone, the only wallet that serves it on this account. There are no
+with `order`: writers go free twin, Go, CommandCode, metered DeepSeek; the reader lanes `review`,
+`deep` and `audit` go CommandCode, Go, metered DeepSeek Pro; `opus` starts on the OpenCode Console
+endpoint, the only wallet that serves it on this account. Every lane then ends on the two
+unlimited free fallbacks, `openai/iceman-contributor-free` (`free-go`, Go) and
+`openai/stealth/glyph-cluster:free` (`free-cc`, CommandCode), after the metered hop. `search` and
+`title` already carry the free Go hop right after their Console twin, so they append only
+`free-cc`. This reverses the earlier paid-only reader rule by operator decision on 2026-12-21; a
+fallback fires only on an error after every paid and metered hop refused, and free models may
+retain prompts. There are no
 `router_settings.fallbacks` or
 `context_window_fallbacks` lists: `order` and `enable_pre_call_checks` replace them, so a prompt
 too large for the 200k free twin skips it before dispatch, and a provider's 429 or quota refusal
