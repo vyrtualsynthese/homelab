@@ -12,26 +12,26 @@ NETWORK_POLICY = ROOT / "cluster/helm/platform/network-policy"
 
 EXPECTED_LANES = {
     "build": [
-        "openai/deepseek-v4.1-flash-free",
         "openai/deepseek-v4.1-flash",
         "openai/deepseek/deepseek-v4.1-flash",
         "deepseek/deepseek-flash",
+        "openai/deepseek-v4.1-flash-free",
         "openai/iceman-contributor-free",
         "openai/stealth/glyph-cluster:free",
     ],
     "general": [
-        "openai/mimo-v2.6-flash-free",
         "openai/mimo-v2.6-flash",
         "openai/xiaomi/mimo-v2.6-flash",
         "deepseek/deepseek-flash",
+        "openai/mimo-v2.6-flash-free",
         "openai/iceman-contributor-free",
         "openai/stealth/glyph-cluster:free",
     ],
     "summary": [
-        "openai/mimo-v2.6-flash-free",
         "openai/mimo-v2.6-flash",
         "openai/xiaomi/mimo-v2.6-flash",
         "deepseek/deepseek-flash",
+        "openai/mimo-v2.6-flash-free",
         "openai/iceman-contributor-free",
         "openai/stealth/glyph-cluster:free",
     ],
@@ -43,17 +43,17 @@ EXPECTED_LANES = {
         "openai/stealth/glyph-cluster:free",
     ],
     "search": [
-        "openai/deepseek-v4.1-flash-free",
         "openai/iceman-contributor-free",
         "openai/mimo-v2.6-flash",
         "deepseek/deepseek-flash",
+        "openai/deepseek-v4.1-flash-free",
         "openai/stealth/glyph-cluster:free",
     ],
     "title": [
-        "openai/deepseek-v4.1-flash-free",
         "openai/iceman-contributor-free",
         "openai/mimo-v2.6-flash",
         "deepseek/deepseek-flash",
+        "openai/deepseek-v4.1-flash-free",
         "openai/stealth/glyph-cluster:free",
     ],
     "review": [
@@ -190,6 +190,13 @@ class GatewayConfigTests(unittest.TestCase):
                     metered[0]["litellm_params"]["api_base"],
                     "https://api.deepseek.com",
                 )
+
+    def test_metered_hops_enable_thinking_mode_by_default(self):
+        for entry in self.config["model_list"]:
+            if not entry["litellm_params"]["model"].startswith("deepseek/"):
+                continue
+            with self.subTest(lane=entry["model_name"]):
+                self.assertEqual(entry["litellm_params"].get("thinking"), {"type": "enabled"})
 
     def test_prometheus_excludes_unread_labels_and_metrics(self):
         labels = set(self.config["litellm_settings"]["prometheus_exclude_labels"])

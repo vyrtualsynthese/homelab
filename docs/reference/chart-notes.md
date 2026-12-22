@@ -635,8 +635,11 @@ themselves, and LiteLLM moves to the next order on a refusal and cools a failed 
 minute. Every lane ends on the two unlimited free fallbacks, `openai/iceman-contributor-free`
 (`free-go`, Go) and `openai/stealth/glyph-cluster:free` (`free-cc`, CommandCode), after its metered
 hop; this includes the reader lanes and `opus` (operator decision on 2026-12-21), and the
-paid-first `summary-paid` lane that the pinned `compaction`/`summary` agents call. The old
-`litellm-pace` Secret is no longer read by a workload.
+paid-first `summary-paid` lane that the pinned `compaction`/`summary` agents call. The Console free
+twins sit after the metered hop since 2026-12-22 (card #2030), when the exhausted shared free pool
+added a dead `429` first hop to every request; the metered DeepSeek deployments enable thinking
+mode by default (card #2028) so the adapter replays `reasoning_content` on multi-turn tool calls.
+The old `litellm-pace` Secret is no longer read by a workload.
 
 Liveness is LiteLLM's `/health/liveliness` and readiness its `/health/readiness`; they are
 different endpoints because readiness follows PostgreSQL while liveness only proves the process
