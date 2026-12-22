@@ -1,0 +1,43 @@
+# Paperless-ngx first start and migration
+
+> **In one line.** The steps a person runs once to bring `paperless.kub.internal` up, close regular login behind authentik, configure the two Gmail IMAP archives and move the Google Drive documents into the archive.
+>
+> **Use it when** the document archive is first deployed or rebuilt · **Verified** 2026-12-23 · **Kind:** how-to
+>
+> **Sources** `cluster/helm/paperless-ngx/README.md`, `docs/secrets.md`, `cluster/helm/authentik/files/app-paperless.yaml`
+
+## Before the first sync
+
+1. Create the PostgreSQL role and database with `docs/runbooks/postgres-add-database.md` (`APP=paperless`, `APP_NS=paperless`, `APP_SECRET=paperless-db`, `APP_SECRET_KEY=PAPERLESS_DBPASS`).
+2. Create the paperless namespace Secrets. Values are generated with `openssl rand -hex 24` and stored in Bitwarden.
+   - `paperless/paperless-db` key `PAPERLESS_DBPASS`: same value as `databases/paperless-db` key `password`.
+   - `paperless/paperless-admin` key `PAPERLESS_ADMIN_PASSWORD`: the `admin` account's first password.
+   - `paperless/paperless-mcp` key `PAPERLESS_TOKEN`: filled after the first API token exists; a placeholder lets the pod start, the MCP endpoint only works with a real token.
+   - `authentik/authentik-sso` key `PAPERLESS_CLIENT_SECRET`: `openssl rand -hex 32`.
+3. Build `paperless/paperless-oidc` key `SOCIALACCOUNT_PROVIDERS` from that same client secret:
+
+```json
+{"openid_connect":{"APPS":[{"provider_id":"authentik","name":"authentik","client_id":"paperless","secret":"<PAPERLESS_CLIENT_SECRET>","settings":{"server_url":"https://authentik.kub.home.ashudev.com/application/o/paperless/.well-known/openid-configuration","uid_field":"preferred_username"}}]}}
+```
+
+4. Apply the `nfs` role for `nas` so `/mnt/storage/nfs/paperless` is exported with `fsid=13`. The new export needs its directory created and owned by `1100:1100` before the class's provisioner can write.
+5. Restart authentik's worker after `authentik-sso` changes, so the blueprint re-applies and resolves `!Env PAPERLESS_CLIENT_SECRET`.
+
+## First sign-in
+
+Sync the Applications (`nfs-paperless`, then `paperless-ngx` and `network-policy-paperless`). Open `https://paperless.kub.internal`; the login page redirects to authentik, where only `vyrtualsynthese` is admitted. After signing in, create an API token for `admin` under Settings → API tokens and put it into `paperless/paperless-mcp` key `PAPERLESS_TOKEN`; restart the paperless pod (or wait for the secret's next rollout). Then create one token per MCP user and give each client its own `Authorization: Bearer <token>` to `https://paperless-mcp.kub.internal/mcp`.
+
+## Email archiving
+
+Two Gmail accounts are archived by IMAP from Paperless's Mail settings: add each account with its Gmail address, IMAP host `imap.gmail.com`, port `993`, SSL, and an app password (both accounts keep two-step verification). Gmail requires an app password; the account's normal password is refused. Processing is per-mailbox and each message link lands in the archive; mail stays in Gmail unless the account's own retention says otherwise.
+
+## Moving the Google Drive documents
+
+1. Freeze the Drive: stop adding new files there and record the folder tree and file count as the baseline.
+2. Download the Drive contents (takeout or `rclone`), keeping the folder structure.
+3. Copy PDFs, DOCX, PPT and XLS into the consume folder on the NAS export (`/mnt/storage/nfs/paperless/consume`, or through the `paperless-consume` claim). Paperless ingests, OCRs and tags them; a PDF copied in is searchable by its text afterwards.
+4. Check the count and spot-check content search; then set the Drive folder read-only and remove the old sync if one remains.
+
+## Backup and restore check
+
+The `nfs` stream carries tag `paperless` and the `postgres` dump carries the database. After the first night, replace the comment in `cluster/helm/backup/values.yaml` with the measured size of the `paperless` tag. A restore check reads one document back from `nodes-nas` or the `nfs` stream per `docs/runbooks/restore.md`.

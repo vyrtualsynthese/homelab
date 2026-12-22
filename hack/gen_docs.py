@@ -32,10 +32,11 @@ HOST_RE = re.compile(r"Host\(`([^`]+)`\)")
 REDIRECT = "redirect-to-https"
 # `IngressRoute` objects live in the cluster, read on 2026-12-15 through the read-only MCP
 # ServiceAccount: 79 while `crowdsec-web-ui` still ran, 77 once its two routers are pruned; the
-# two `litellm` routers arrive at the next sync, making 79. This side cannot be counted from the
+# two `litellm` routers arrive at the next sync, making 79; four `paperless`
+# routers arrive at the next sync, making 83. This side cannot be counted from the
 # repository, so it is typed. The rendered side is counted, not typed in, and the page carries no
 # date of its own.
-LIVE_INGRESS_ROUTES = 79
+LIVE_INGRESS_ROUTES = 83
 
 
 class GenError(Exception):

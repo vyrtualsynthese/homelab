@@ -71,9 +71,10 @@ the classes below are what remains.
 | `nfs-syncthing` | Immediate | Syncthing's folder |
 | `stash-nfs` | Immediate | assets and documents: koillection's uploads are provisioned into this export, and FileBrowser reads the same directory |
 | `traefik-nfs` | Immediate | Traefik's certificate store |
+| `nfs-paperless` | Immediate | Paperless-ngx's document archive, consume folder and export |
 
 Every NFS class there is a directory on a `nas` export, declared by its own release of the wrapper
-chart at `cluster/helm/nfs/provisioner/`: one chart, seven releases, one values file each. Two more
+chart at `cluster/helm/nfs/provisioner/`: one chart, eight releases, one values file each. Two more
 classes, `nfs-plex` and `nfs-ssd`, belonged to provisioners that existed only in the cluster — no
 chart, no Application, no claim on either. They were uninstalled on 2026-11-19 with
 `helm uninstall nfs-hdd nfs-ssd -n default`.

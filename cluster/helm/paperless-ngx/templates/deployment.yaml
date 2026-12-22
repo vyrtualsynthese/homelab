@@ -1,0 +1,135 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "app.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "app.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  strategy:
+    type: {{ .Values.strategy }}
+  selector:
+    matchLabels:
+      {{- include "app.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: app
+  template:
+    metadata:
+      annotations:
+        prometheus.io/scrape: "false"
+      labels:
+        {{- include "app.labels" . | nindent 8 }}
+        app.kubernetes.io/component: app
+    spec:
+      serviceAccountName: {{ include "app.serviceAccountName" . }}
+      securityContext:
+        {{- toYaml .Values.paperless.podSecurityContext | nindent 8 }}
+      containers:
+        - name: paperless
+          image: "{{ .Values.paperless.image.repository }}:{{ .Values.paperless.image.tag }}"
+          imagePullPolicy: {{ .Values.paperless.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.paperless.securityContext | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.paperless.port }}
+              protocol: TCP
+          {{- $env := list }}
+          {{- range $name, $value := .Values.paperless.env }}
+          {{- $env = append $env (dict "name" $name "value" ($value | toString)) }}
+          {{- end }}
+          {{- $env = concat $env (.Values.paperless.extraEnv | default list) }}
+          env:
+            {{- toYaml $env | nindent 12 }}
+          livenessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 5
+          readinessProbe:
+            httpGet:
+              path: /accounts/login/
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 5
+          resources:
+            {{- toYaml .Values.paperless.resources | nindent 12 }}
+          volumeMounts:
+            - name: media
+              mountPath: /usr/src/paperless/media
+            - name: consume
+              mountPath: /usr/src/paperless/consume
+            - name: config
+              mountPath: /usr/src/paperless/data
+            - name: tmp
+              mountPath: /tmp
+        {{- if .Values.mcp.enabled }}
+        - name: mcp
+          image: "{{ .Values.mcp.image.repository }}:{{ .Values.mcp.image.tag }}"
+          imagePullPolicy: {{ .Values.mcp.image.pullPolicy }}
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          ports:
+            - name: mcp
+              containerPort: {{ .Values.mcp.port }}
+              protocol: TCP
+          {{- $mcpEnv := list }}
+          {{- range $name, $value := .Values.mcp.env }}
+          {{- $mcpEnv = append $mcpEnv (dict "name" $name "value" ($value | toString)) }}
+          {{- end }}
+          {{- $mcpEnv = concat $mcpEnv (.Values.mcp.extraEnv | default list) }}
+          env:
+            {{- toYaml $mcpEnv | nindent 12 }}
+          livenessProbe:
+            exec:
+              command: ["nc", "-z", "127.0.0.1", "3001"]
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          readinessProbe:
+            tcpSocket:
+              port: mcp
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            {{- toYaml .Values.mcp.resources | nindent 12 }}
+          volumeMounts:
+            - name: mcp-data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+        {{- end }}
+      volumes:
+        - name: media
+          persistentVolumeClaim:
+            claimName: {{ .Values.storage.media.claimName }}
+        - name: consume
+          persistentVolumeClaim:
+            claimName: {{ .Values.storage.consume.claimName }}
+        - name: config
+          persistentVolumeClaim:
+            claimName: {{ .Values.storage.config.claimName }}
+        - name: tmp
+          emptyDir: {}
+        {{- if .Values.mcp.enabled }}
+        - name: mcp-data
+          emptyDir: {}
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

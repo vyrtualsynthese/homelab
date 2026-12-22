@@ -2,7 +2,7 @@
 
 # What is backed up, and where
 
-> **Generated page.** 37 rows over 4 streams, rendered from
+> **Generated page.** 39 rows over 4 streams, rendered from
 > `cluster/helm/backup/values.yaml` by `hack/gen_docs.py`. Do not edit it: the matrix is the
 > values file.
 
@@ -23,6 +23,7 @@ nothing, which is a defect rather than a quiet night: the verifier fails it.
 | `crowdsec-config-pvc` | `security` | nas | files |
 | `qbittorrent-vpn-config` | `media-stack` | nas | files |
 | `qbittorrent-config` | `media-stack` | nas | files |
+| `paperless-ngx-config` | `paperless` | nas | files |
 
 ## `nodes-nuc0` — 0 5 * * *
 
@@ -69,6 +70,7 @@ nothing, which is a defect rather than a quiet night: the verifier fails it.
 | `syncthing` | `-` | nfs | files |
 | `koillection` | `-` | nfs | files |
 | `traefik` | `-` | nfs | files |
+| `paperless` | `-` | nfs | files |
 
 ## Sources
 

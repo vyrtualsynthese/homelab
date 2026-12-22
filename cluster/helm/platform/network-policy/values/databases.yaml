@@ -15,6 +15,7 @@
 #                  PostgreSQL in the cluster
 #   litellm        cluster/helm/llm/litellm/values.yaml, DATABASE_HOST
 #   vikunja        cluster/helm/vikunja/values.yaml, VIKUNJA_DATABASE_HOST
+#   paperless      cluster/helm/paperless-ngx/values.yaml, PAPERLESS_DBHOST
 #   pgadmin        the operator's front end, same namespace
 #   postgres-bootstrap / postgres-dump   the chart's own Job and CronJob
 # `vikunja` was absent from the old list and would have been cut off by the
@@ -37,6 +38,8 @@ accept:
       - namespace: litellm
         ports: [5432]
       - namespace: vikunja
+        ports: [5432]
+      - namespace: paperless
         ports: [5432]
       # The chart's own bootstrap Job and nightly dump, which the floor would
       # otherwise refuse: without the first the instance never gets a client

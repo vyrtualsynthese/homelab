@@ -1,0 +1,13 @@
+apiVersion: v2
+name: paperless-ngx
+description: Paperless-ngx document archive with Redis, OCR conversion and an MCP server for agents
+type: application
+version: 0.1.0
+appVersion: "3.6.3"
+home: https://docs.paperless-ngx.com/
+sources:
+  - https://github.com/paperless-ngx/paperless-ngx
+keywords:
+  - documents
+  - archive
+  - ocr

@@ -143,6 +143,7 @@ nav:
       - Longhorn leftovers: cleanup/longhorn-disposition.md
       - The board's database: runbooks/vikunja-database.md
       - The board's first start: runbooks/vikunja-first-start.md
+      - Paperless setup: runbooks/paperless-setup.md
       - The books cutover: runbooks/books-cutover.md
       - The docs site's first run: runbooks/docs-site-first-run.md
       - Audits: audit/README.md

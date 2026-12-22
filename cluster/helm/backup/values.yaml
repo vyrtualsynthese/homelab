@@ -196,6 +196,13 @@ nfs:
     # weekly duplicate limit.
     - tag: traefik
       path: /mnt/storage/traefik
+    # The document archive: media, consume and export. New on 2026-12-23 and not yet
+    # measured; the card budgets 10 GB, and the first night's snapshot supplies the
+    # number this comment is waiting for. Restoring it without this stream loses
+    # every scanned document and archived mail that the database no longer has a
+    # file pointer for.
+    - tag: paperless
+      path: /mnt/storage/nfs/paperless
 # qBittorrent's config left this stream on 2026-11-25, when the claim moved from the
 # `nfs-qbittorrent-config` export to `local-path` (board card 758). Its row is under `nodes`,
 # `nas`, where the pod runs since 2026-11-25; the export itself was retired with its release
@@ -237,6 +244,10 @@ nodes:
       # list and the resume data, which no rebuild can recreate. Logs, the GeoIP database, the
       # VueTorrent archive and the old web UI copy are rebuilt from the image or the internet.
       - {claim: qbittorrent-config, namespace: media-stack, kind: files, exclude: ["logs", "log", "geoip", "ui.prev", ".cache", ".npm", "vuetorrent-*.zip"]}
+      # 128 MiB claim, mostly idle: Paperless's data directory on local-path holds the
+      # classification model, settings and the app's own state. The documents
+      # themselves are on the `nfs-paperless` export and its stream above.
+      - {claim: paperless-ngx-config, namespace: paperless, kind: files}
 
   nuc0:
     schedule: "0 5 * * *"

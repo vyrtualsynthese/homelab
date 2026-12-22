@@ -1,0 +1,191 @@
+# paperless-ngx — the document archive on `nas`, with its Redis broker, the
+# Gotenberg and Tika converters, and the MCP server an agent calls.
+#
+# The archive (media), the consume folder and the export folder live on the
+# `nfs-paperless` class, on the NAS mechanical disk. Configuration lives on
+# local-path. Every workload is pinned to `nas`, where PostgreSQL runs too:
+# the database is on the same node and the NFS export is mounted from it.
+nameOverride: paperless-ngx
+fullnameOverride: paperless-ngx
+replicaCount: 1
+
+strategy: Recreate
+
+imagePullSecrets: []
+
+nodeSelector:
+  kubernetes.io/hostname: nas
+
+serviceAccount:
+  create: true
+  name: ""
+  automount: false
+
+paperless:
+  image:
+    # renovate: datasource=docker depName=ghcr.io/paperless-ngx/paperless-ngx
+    repository: ghcr.io/paperless-ngx/paperless-ngx
+    tag: "3.6.3@sha256:51992fd0d2b070a52c55b389025ee13d80991f05828f3c07b360e15d6a58b517"
+    pullPolicy: IfNotPresent
+  port: 8000
+  resources:
+    requests:
+      cpu: 100m
+      memory: 512Mi
+    limits:
+      memory: 2Gi
+  # The image supports running as a non-root user; 1100 matches the NFS
+  # exports' squashed owner and every other writer on those exports.
+  podSecurityContext:
+    runAsUser: 1100
+    runAsGroup: 1100
+    fsGroup: 1100
+    seccompProfile:
+      type: RuntimeDefault
+  securityContext:
+    runAsNonRoot: true
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+        - ALL
+  env:
+    PAPERLESS_URL: https://paperless.kub.internal
+    PAPERLESS_ALLOWED_HOSTS: paperless.kub.internal,localhost,127.0.0.1
+    PAPERLESS_CSRF_TRUSTED_ORIGINS: https://paperless.kub.internal
+    PAPERLESS_DBENGINE: postgresql
+    PAPERLESS_DBHOST: postgres.databases.svc.cluster.local
+    PAPERLESS_DBPORT: "5432"
+    PAPERLESS_DBNAME: paperless
+    PAPERLESS_DBUSER: paperless
+    PAPERLESS_REDIS: redis://paperless-ngx-valkey:6379
+    PAPERLESS_TIKA_ENABLED: "1"
+    PAPERLESS_TIKA_ENDPOINT: http://paperless-ngx-tika:9998
+    PAPERLESS_TIKA_GOTENBERG_ENDPOINT: http://paperless-ngx-gotenberg:3000
+    PAPERLESS_OCR_LANGUAGE: fra+eng
+    PAPERLESS_TIME_ZONE: Europe/Paris
+    TZ: Europe/Paris
+    PAPERLESS_APPS: allauth.socialaccount.providers.openid_connect
+    PAPERLESS_SOCIAL_AUTO_SIGNUP: "true"
+    PAPERLESS_DISABLE_REGULAR_LOGIN: "true"
+    PAPERLESS_REDIRECT_LOGIN_TO_SSO: "true"
+    PAPERLESS_ADMIN_USER: admin
+  # Secret-backed values. The chart expects the Secrets to exist already:
+  #   paperless-db     PAPERLESS_DBPASS
+  #   paperless-admin  PAPERLESS_ADMIN_PASSWORD
+  #   paperless-oidc   SOCIALACCOUNT_PROVIDERS  (django-allauth JSON, includes the client secret)
+  extraEnv:
+    - name: PAPERLESS_DBPASS
+      valueFrom:
+        secretKeyRef:
+          name: paperless-db
+          key: PAPERLESS_DBPASS
+    - name: PAPERLESS_ADMIN_PASSWORD
+      valueFrom:
+        secretKeyRef:
+          name: paperless-admin
+          key: PAPERLESS_ADMIN_PASSWORD
+    - name: PAPERLESS_SOCIALACCOUNT_PROVIDERS
+      valueFrom:
+        secretKeyRef:
+          name: paperless-oidc
+          key: SOCIALACCOUNT_PROVIDERS
+
+mcp:
+  enabled: true
+  image:
+    # renovate: datasource=docker depName=ghcr.io/orellbuehler/paperless-mcp
+    repository: ghcr.io/orellbuehler/paperless-mcp
+    tag: "1.10.5@sha256:756954c833a24f0c5a5bf738af5bb42411ea7eb4dbc097861fb0c10778a8e832"
+    pullPolicy: IfNotPresent
+  port: 3001
+  resources:
+    requests:
+      cpu: 10m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+  env:
+    MCP_TRANSPORT: http
+    PORT: "3001"
+    PAPERLESS_URL: http://127.0.0.1:8000
+    PAPERLESS_API_VERSION: "10"
+    PAPERLESS_MCP_DATA: /data
+  # The server requires PAPERLESS_TOKEN even in HTTP mode (it is the shared
+  # indexer/admin token); each client still sends its own Paperless API token
+  # as `Authorization: Bearer <token>` on every request.
+  extraEnv:
+    - name: PAPERLESS_TOKEN
+      valueFrom:
+        secretKeyRef:
+          name: paperless-mcp
+          key: PAPERLESS_TOKEN
+
+valkey:
+  image:
+    # renovate: datasource=docker depName=valkey/valkey
+    repository: docker.io/valkey/valkey
+    tag: "9-alpine@sha256:63acba13b60aa26caba528dd1db935fc635607daf043cd49f76162187059784c"
+    pullPolicy: IfNotPresent
+  port: 6379
+  resources:
+    requests:
+      cpu: 10m
+      memory: 64Mi
+    limits:
+      memory: 192Mi
+
+gotenberg:
+  image:
+    # renovate: datasource=docker depName=gotenberg/gotenberg
+    repository: docker.io/gotenberg/gotenberg
+    tag: "8.38@sha256:aa552cc115db488e0f0bcb07446aac13071ad51505b642c84bb894500907b42b"
+    pullPolicy: IfNotPresent
+  port: 3000
+  args:
+    - gotenberg
+    - --chromium-disable-javascript=true
+    - --chromium-allow-list=^file:///tmp/.*
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 1Gi
+
+tika:
+  image:
+    # renovate: datasource=docker depName=apache/tika
+    repository: docker.io/apache/tika
+    tag: "3.3.1.0@sha256:90b7fa1dc018434075fce9e1d9b88b1e3d0ea6979d0cf86e116c79a8073ae973"
+    pullPolicy: IfNotPresent
+  port: 9998
+  resources:
+    requests:
+      cpu: 50m
+      memory: 256Mi
+    limits:
+      memory: 1Gi
+
+storage:
+  media:
+    claimName: paperless-media
+    size: 20Gi
+    storageClassName: nfs-paperless
+  consume:
+    claimName: paperless-consume
+    size: 1Gi
+    storageClassName: nfs-paperless
+  config:
+    claimName: paperless-ngx-config
+    size: 128Mi
+    storageClassName: local-path
+
+routes:
+  - name: paperless
+    host: paperless.kub.internal
+    service: paperless-ngx
+    port: 8000
+  - name: paperless-mcp
+    host: paperless-mcp.kub.internal
+    service: paperless-ngx-mcp
+    port: 3001

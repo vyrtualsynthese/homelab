@@ -53,6 +53,9 @@ belong to is [media.md](media.md).
 | `backup` | `backup` | nas | A | the six restic CronJobs: one stream per node and one for the NFS export, plus verify and prune |
 | `dashy` | `dashy` | nuc0 | D | the start page: links to every application |
 | `pgadmin` | `databases` | nuc0 | D | the web console for the shared PostgreSQL |
+| `network-policy-paperless` | `paperless` | nas | A | the ingress floor and egress allows for the document archive |
+| `nfs-paperless` | `paperless` | nas | D | the NFS class for the document archive's media and consume folder on the NAS mechanical disk |
+| `paperless-ngx` | `paperless` | nas | A | the document archive: paperless-ngx, Valkey, Gotenberg, Tika and the MCP server sidecar |
 | `postgres` | `databases` | nas | A | the shared PostgreSQL that holds the other apps' databases |
 | `docs-site` | `docs` | nuc0 | A | every repository's `docs/` folder, built on a schedule and served read-only |
 | `filebrowser` | `filebrowser` | nuc0 | A | web file browser over the media shares, FileBrowser Quantum, sign-in through authentik |

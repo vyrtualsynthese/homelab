@@ -1,0 +1,63 @@
+# paperless-ngx — the document archive and its MCP endpoint.
+#
+# One pod runs paperless (8000) and the MCP sidecar (3001); Valkey (6379),
+# Gotenberg (3000) and Tika (9998) are their own pods in this namespace. Traefik
+# reaches both public ports. The paperless pod talks to PostgreSQL in
+# `databases`, to authentik for OIDC, and to Gmail for IMAP archiving (443 and
+# 993); it also keeps the LAN/HTTPS pair for the OIDC issuer, as litellm and
+# vikunja do. The converter pods initiate nothing and keep DNS only.
+defaultDeny: true
+accept:
+  - name: paperless-ngx
+    podSelector:
+      app.kubernetes.io/name: paperless-ngx
+      app.kubernetes.io/component: app
+    from:
+      - namespace: kube-system
+        podSelector:
+          app.kubernetes.io/name: traefik
+        ports: [8000, 3001]
+
+egress:
+  defaultDeny: true
+  allow:
+    - name: paperless-ngx
+      podSelector:
+        app.kubernetes.io/name: paperless-ngx
+        app.kubernetes.io/component: app
+      to:
+        - podSelector:
+            app.kubernetes.io/name: paperless-ngx
+            app.kubernetes.io/component: valkey
+          ports: [6379]
+        - podSelector:
+            app.kubernetes.io/name: paperless-ngx
+            app.kubernetes.io/component: gotenberg
+          ports: [3000]
+        - podSelector:
+            app.kubernetes.io/name: paperless-ngx
+            app.kubernetes.io/component: tika
+          ports: [9998]
+        - namespace: databases
+          podSelector:
+            app: postgres
+          ports: [5432]
+        # authentik's OIDC endpoints resolve to Traefik's LAN address, as for
+        # litellm and vikunja; then the svclb pod and the Traefik pod itself.
+        - cidr: 192.168.1.46/32
+          ports: [443]
+        - namespace: kube-system
+          podSelector:
+            svccontroller.k3s.cattle.io/svcname: traefik
+          ports: [443]
+        - namespace: kube-system
+          podSelector:
+            app.kubernetes.io/name: traefik
+          ports: [8000, 8443]
+        # Gmail IMAP for the two archived accounts, and HTTPS for OAuth/API.
+        - cidr: 0.0.0.0/0
+          except:
+            - 10.42.0.0/16
+            - 10.43.0.0/16
+            - 192.168.1.0/24
+          ports: [443, 993, 587]
