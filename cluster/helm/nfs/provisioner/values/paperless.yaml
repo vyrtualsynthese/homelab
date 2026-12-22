@@ -1,0 +1,11 @@
+# Paperless-ngx's document archive: media, consume and the export folder. On the
+# NAS mechanical disk, which is where the card placed it: tens of gigabytes of
+# mostly-idle documents, written once and read rarely.
+nfs-subdir-external-provisioner:
+  nameOverride: nfs-paperless
+  fullnameOverride: nfs-paperless
+  nfs:
+    path: /mnt/storage/nfs/paperless
+    volumeName: nfs-paperless
+  storageClass:
+    name: nfs-paperless
