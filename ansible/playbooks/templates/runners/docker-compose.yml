@@ -33,7 +33,7 @@ services:
     restart: unless-stopped
   pihole:
     container_name: pihole
-    image: jacklul/pihole:2026.11.0
+    image: jacklul/pihole:2026.12.0
     network_mode: host
     # Started behind the recursor, so a first boot has something to ask. The
     # ordering is the first start only: a recursor restarted later costs the
