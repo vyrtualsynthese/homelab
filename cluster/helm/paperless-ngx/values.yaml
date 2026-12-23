@@ -33,7 +33,7 @@ paperless:
       cpu: 100m
       memory: 512Mi
     limits:
-      memory: 2Gi
+      memory: 4Gi
   # The image supports running as a non-root user; 1100 matches the NFS
   # exports' squashed owner and every other writer on those exports.
   podSecurityContext:
@@ -64,6 +64,24 @@ paperless:
     PAPERLESS_OCR_LANGUAGE: fra+eng
     PAPERLESS_TIME_ZONE: Europe/Paris
     TZ: Europe/Paris
+    # The consume folder is on NFS, where inotify does not see remote writes:
+    # poll it every 5 s instead. Recurse so subdirectories dropped from a
+    # laptop or a sync tool are picked up.
+    PAPERLESS_CONSUMER_POLLING_INTERVAL: "5"
+    PAPERLESS_CONSUMER_RECURSIVE: "true"
+    PAPERLESS_CONSUMER_DELETE_DUPLICATES: "true"
+    # Archived as {year}/{correspondent}/{date} {title}; empty fields are
+    # dropped instead of rendering the literal "none".
+    PAPERLESS_FILENAME_FORMAT: "{created_year}/{correspondent}/{created_year}-{created_month}-{created_day} {title}"
+    PAPERLESS_FILENAME_FORMAT_REMOVE_NONE: "true"
+    # Two OCR workers with 6 threads each cover the 12-core NAS during the
+    # bulk import; a single job no longer pins the whole box serially.
+    PAPERLESS_TASK_WORKERS: "2"
+    PAPERLESS_THREADS_PER_WORKER: "6"
+    # Cap decompression-bomb images (150 MP) before OCR.
+    PAPERLESS_OCR_MAX_IMAGE_PIXELS: "150000000"
+    # No outbound update check from a LAN-only archive.
+    PAPERLESS_ENABLE_UPDATE_CHECK: "false"
     PAPERLESS_APPS: allauth.socialaccount.providers.openid_connect
     PAPERLESS_SOCIAL_AUTO_SIGNUP: "true"
     PAPERLESS_DISABLE_REGULAR_LOGIN: "true"
@@ -175,7 +193,8 @@ tika:
 storage:
   media:
     claimName: paperless-media
-    size: 20Gi
+    # ~10 GB of originals, plus their OCR archive copies and thumbnails.
+    size: 30Gi
     storageClassName: nfs-paperless
   consume:
     claimName: paperless-consume
@@ -183,7 +202,8 @@ storage:
     storageClassName: nfs-paperless
   config:
     claimName: paperless-ngx-config
-    size: 128Mi
+    # Search index and task state; 128Mi is too tight for a 10 GB archive.
+    size: 1Gi
     storageClassName: local-path
 
 routes:
