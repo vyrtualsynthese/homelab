@@ -39,7 +39,7 @@ the redirect Middleware (`kavita-redirect-https`) and the TLSOption (`kavita-tls
 
 | Value | Purpose | Default |
 |---|---|---|
-| `image.repository`, `image.tag` | Image. Tag is always pinned. | `ghcr.io/linuxserver/kavita`, `v0.9.1.4-ls132` |
+| `image.repository`, `image.tag` | Image. Tag is always pinned. | `ghcr.io/linuxserver/kavita`, `v0.9.2-ls137` |
 | `strategy` | Deployment strategy. Must stay `Recreate` with a config volume. | `Recreate` |
 | `service.port` | Port the Service exposes, and what both IngressRoutes point at. | `5000` |
 | `container.port` | Only set when the app listens on a different port than the Service. | `null` (falls back to `service.port`) |
@@ -55,7 +55,7 @@ the redirect Middleware (`kavita-redirect-https`) and the TLSOption (`kavita-tls
 
 ## Image
 
-`ghcr.io/linuxserver/kavita:v0.9.1.4-ls132`.
+`ghcr.io/linuxserver/kavita:v0.9.2-ls137`.
 
 The old chart pulled `0.8.8`, a series tag that moves. This one is pinned to the full release tag,
 which does not: that is the rule for LinuxServer images across this repo. `appVersion` in `Chart.yaml`
