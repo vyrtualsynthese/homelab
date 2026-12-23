@@ -18,6 +18,36 @@ accept:
           app.kubernetes.io/name: traefik
         ports: [8000, 3001]
 
+  - name: paperless-ngx-valkey
+    podSelector:
+      app.kubernetes.io/name: paperless-ngx
+      app.kubernetes.io/component: valkey
+    from:
+      - podSelector:
+          app.kubernetes.io/name: paperless-ngx
+          app.kubernetes.io/component: app
+        ports: [6379]
+
+  - name: paperless-ngx-gotenberg
+    podSelector:
+      app.kubernetes.io/name: paperless-ngx
+      app.kubernetes.io/component: gotenberg
+    from:
+      - podSelector:
+          app.kubernetes.io/name: paperless-ngx
+          app.kubernetes.io/component: app
+        ports: [3000]
+
+  - name: paperless-ngx-tika
+    podSelector:
+      app.kubernetes.io/name: paperless-ngx
+      app.kubernetes.io/component: tika
+    from:
+      - podSelector:
+          app.kubernetes.io/name: paperless-ngx
+          app.kubernetes.io/component: app
+        ports: [9998]
+
 egress:
   defaultDeny: true
   allow:
