@@ -47,7 +47,15 @@ spec:
               import hashlib, os, shutil, sys, urllib.request
               src = "/usr/share/tesseract-ocr/5/tessdata"
               dst = "/tessdata"
-              shutil.copytree(src, dst, dirs_exist_ok=True)
+              # Copy contents only: copytree's root copystat on /tessdata fails
+              # as uid 1100 because kubelet created the emptyDir root as root.
+              os.makedirs(dst, exist_ok=True)
+              for entry in os.scandir(src):
+                  target = os.path.join(dst, entry.name)
+                  if entry.is_dir():
+                      shutil.copytree(entry.path, target, dirs_exist_ok=True)
+                  else:
+                      shutil.copyfile(entry.path, target)
               for line in os.environ["OCR_LANG_FILES"].splitlines():
                   name, url, sha = line.split()
                   path = os.path.join(dst, name)
