@@ -196,11 +196,10 @@ nfs:
     # weekly duplicate limit.
     - tag: traefik
       path: /mnt/storage/traefik
-    # The document archive: media, consume and export. New on 2026-12-23 and not yet
-    # measured; the card budgets 10 GB, and the first night's snapshot supplies the
-    # number this comment is waiting for. Restoring it without this stream loses
-    # every scanned document and archived mail that the database no longer has a
-    # file pointer for.
+    # 13.2 KiB at the first snapshot (one test PDF, 2026-12-23); the card budgets
+    # 10 GB for the real archive, to be re-measured after the Google Drive migration.
+    # Restoring it without this stream loses every scanned document and archived
+    # mail that the database no longer has a file pointer for.
     - tag: paperless
       path: /mnt/storage/nfs/paperless
 # qBittorrent's config left this stream on 2026-11-25, when the claim moved from the
