@@ -10,6 +10,7 @@
 
 1. Create the PostgreSQL role and database with `docs/runbooks/postgres-add-database.md` (`APP=paperless`, `APP_NS=paperless`, `APP_SECRET=paperless-db`, `APP_SECRET_KEY=PAPERLESS_DBPASS`).
 2. Create the paperless namespace Secrets. Values are generated with `openssl rand -hex 24` and stored in Bitwarden.
+   - `paperless/paperless-secret` key `PAPERLESS_SECRET_KEY`: Django secret key, `openssl rand -base64 50 | tr -d '\n'` (the app refuses to start without it).
    - `paperless/paperless-db` key `PAPERLESS_DBPASS`: same value as `databases/paperless-db` key `password`.
    - `paperless/paperless-admin` key `PAPERLESS_ADMIN_PASSWORD`: the `admin` account's first password.
    - `paperless/paperless-mcp` key `PAPERLESS_TOKEN`: filled after the first API token exists; a placeholder lets the pod start, the MCP endpoint only works with a real token.
@@ -25,7 +26,7 @@
 
 ## First sign-in
 
-Sync the Applications (`nfs-paperless`, then `paperless-ngx` and `network-policy-paperless`). Open `https://paperless.kub.internal`; the login page redirects to authentik, where only `vyrtualsynthese` is admitted. After signing in, create an API token for `admin` under Settings → API tokens and put it into `paperless/paperless-mcp` key `PAPERLESS_TOKEN`; restart the paperless pod (or wait for the secret's next rollout). Then create one token per MCP user and give each client its own `Authorization: Bearer <token>` to `https://paperless-mcp.kub.internal/mcp`.
+Sync the Applications (`nfs-paperless`, then `network-policy-paperless` and `paperless-ngx`). Open `https://paperless.kub.internal`; the login page redirects to authentik, where only `vyrtualsynthese` is admitted. After signing in, create an API token for `admin` under Settings → API tokens and put it into `paperless/paperless-mcp` key `PAPERLESS_TOKEN`; restart the paperless pod (or wait for the secret's next rollout). Then create one token per MCP user and give each client its own `Authorization: Bearer <token>` to `https://paperless-mcp.kub.internal/mcp`.
 
 ## Email archiving
 
