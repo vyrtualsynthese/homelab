@@ -45,6 +45,9 @@ spec:
             httpGet:
               path: /
               port: http
+              httpHeaders:
+                - name: Host
+                  value: {{ (index .Values.routes 0).host }}
             initialDelaySeconds: 30
             periodSeconds: 30
             timeoutSeconds: 5
@@ -53,6 +56,9 @@ spec:
             httpGet:
               path: /accounts/login/
               port: http
+              httpHeaders:
+                - name: Host
+                  value: {{ (index .Values.routes 0).host }}
             initialDelaySeconds: 15
             periodSeconds: 15
             timeoutSeconds: 5
