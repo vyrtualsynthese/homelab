@@ -89,9 +89,10 @@ paperless:
     PAPERLESS_CONSUMER_POLLING_INTERVAL: "5"
     PAPERLESS_CONSUMER_RECURSIVE: "true"
     PAPERLESS_CONSUMER_DELETE_DUPLICATES: "true"
-    # Archived as {year}/{correspondent}/{date} {title}; empty fields are
+    # Archived under the storage-path folder (Fiscal, Banque, ...) as
+    # {year}/{date} {type} - {correspondent} - {title}; empty fields are
     # dropped instead of rendering the literal "none".
-    PAPERLESS_FILENAME_FORMAT: "{created_year}/{correspondent}/{created_year}-{created_month}-{created_day} {title}"
+    PAPERLESS_FILENAME_FORMAT: "{created_year}/{created_year}-{created_month}-{created_day} {document_type} - {correspondent} - {title}"
     PAPERLESS_FILENAME_FORMAT_REMOVE_NONE: "true"
     # Two OCR workers with 6 threads each cover the 12-core NAS during the
     # bulk import; a single job no longer pins the whole box serially.
