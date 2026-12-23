@@ -29,7 +29,7 @@ helm template litellm cluster/helm/llm/litellm --namespace litellm
 
 | Value | Purpose | Default |
 |---|---|---|
-| `image.repository`, `image.tag` | Image, tag and multi-arch digest. | `ghcr.io/berriai/litellm`, `1.114.1@sha256:978a65…` |
+| `image.repository`, `image.tag` | Image, tag and multi-arch digest. | `ghcr.io/berriai/litellm`, `1.115.0@sha256:985c86…` |
 | `strategy` | Must stay `Recreate`: the pod mounts a config volume. | `Recreate` |
 | `service.port`, `container.port` | Gateway listener and Service port. | `4000` |
 | `ingressRoute.*` | Traefik CRD routing: host `litellm.kub.internal`, `websecure`, `lan-only`, internal TLS; `web` redirects; `denyPathPrefixes` keeps `/metrics` and `/openapi.json` off the router. | enabled |

@@ -55,7 +55,7 @@ def test_render_prints_the_pinned_images_for_each_pi():
     for host in ("rbp0", "rbp1"):
         out = run("render", host)
         assert out.returncode == 0, out.stderr
-        assert "jacklul/pihole:2026.11.0" in out.stdout
+        assert "jacklul/pihole:2026.12.0" in out.stdout
         assert "wg-easy:15.5.0" in out.stdout
         assert '"51821:51821/udp"' in out.stdout
 

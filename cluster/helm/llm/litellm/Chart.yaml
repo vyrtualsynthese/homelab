@@ -5,7 +5,7 @@ type: application
 # Chart version. Bumped when the chart's templates or values change.
 version: 0.4.2
 # Must match image.tag in values.yaml.
-appVersion: "1.114.1"
+appVersion: "1.115.0"
 home: https://docs.litellm.ai/
 sources:
   - https://github.com/BerriAI/litellm
