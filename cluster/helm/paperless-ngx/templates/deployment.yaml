@@ -24,6 +24,42 @@ spec:
       serviceAccountName: {{ include "app.serviceAccountName" . }}
       securityContext:
         {{- toYaml .Values.paperless.podSecurityContext | nindent 8 }}
+      initContainers:
+        # Copy the image's tessdata into a shared emptyDir and add the pinned
+        # language files; the main container mounts it over the image path.
+        - name: ocr-langs
+          image: "{{ .Values.paperless.image.repository }}:{{ .Values.paperless.image.tag }}"
+          imagePullPolicy: {{ .Values.paperless.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.paperless.securityContext | nindent 12 }}
+          resources:
+            {{- toYaml .Values.paperless.ocrLanguages.resources | nindent 12 }}
+          env:
+            - name: OCR_LANG_FILES
+              value: |-
+{{- range .Values.paperless.ocrLanguages.files }}
+                {{ .name }} {{ .url }} {{ .sha256 }}
+{{- end }}
+          command:
+            - python3
+            - -c
+            - |
+              import hashlib, os, shutil, sys, urllib.request
+              src = "/usr/share/tesseract-ocr/5/tessdata"
+              dst = "/tessdata"
+              shutil.copytree(src, dst, dirs_exist_ok=True)
+              for line in os.environ["OCR_LANG_FILES"].splitlines():
+                  name, url, sha = line.split()
+                  path = os.path.join(dst, name)
+                  urllib.request.urlretrieve(url, path)
+                  with open(path, "rb") as f:
+                      got = hashlib.sha256(f.read()).hexdigest()
+                  if got != sha:
+                      sys.exit(f"{name}: sha256 {got} does not match {sha}")
+                  print(f"{name} installed from {url}")
+          volumeMounts:
+            - name: tessdata
+              mountPath: /tessdata
       containers:
         - name: paperless
           image: "{{ .Values.paperless.image.repository }}:{{ .Values.paperless.image.tag }}"
@@ -74,6 +110,8 @@ spec:
               mountPath: /usr/src/paperless/data
             - name: tmp
               mountPath: /tmp
+            - name: tessdata
+              mountPath: /usr/share/tesseract-ocr/5/tessdata
         {{- if .Values.mcp.enabled }}
         - name: mcp
           image: "{{ .Values.mcp.image.repository }}:{{ .Values.mcp.image.tag }}"
@@ -130,6 +168,8 @@ spec:
           persistentVolumeClaim:
             claimName: {{ .Values.storage.config.claimName }}
         - name: tmp
+          emptyDir: {}
+        - name: tessdata
           emptyDir: {}
         {{- if .Values.mcp.enabled }}
         - name: mcp-data
