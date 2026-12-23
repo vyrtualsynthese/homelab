@@ -2,7 +2,7 @@ dashy:
   image:
     repository: ghcr.io/lissy93/dashy
     # Pinned: Renovate bumps this. Dashy rebuilds its static bundle at container start.
-    tag: "4.10.4@sha256:81813f4ed4fc18dd57e2e28658c0c7224177dfba976bfcdb276f353f497ee2e3"
+    tag: "4.10.10@sha256:15b92152b19cd2dec175d7ea09d29148b39503d47402854b18f7a3c0570655b5"
 
   podAnnotations:
     # The config Secret is mounted with subPath, so an update to `files/conf.yml`
