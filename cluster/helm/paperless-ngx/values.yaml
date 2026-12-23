@@ -34,6 +34,21 @@ paperless:
       memory: 512Mi
     limits:
       memory: 4Gi
+  # Extra tesseract languages copied into an emptyDir over the image's tessdata
+  # directory by the ocr-langs init container, checksum-verified against the
+  # pinned tessdata_fast tag. Add a file here before naming its language in
+  # PAPERLESS_OCR_LANGUAGE.
+  ocrLanguages:
+    files:
+      - name: jpn.traineddata
+        url: https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/jpn.traineddata
+        sha256: 1f5de9236d2e85f5fdf4b3c500f2d4926f8d9449f28f5394472d9e8d83b91b4d
+    resources:
+      requests:
+        cpu: 10m
+        memory: 64Mi
+      limits:
+        memory: 128Mi
   # The image supports running as a non-root user; 1100 matches the NFS
   # exports' squashed owner and every other writer on those exports.
   podSecurityContext:
@@ -61,7 +76,11 @@ paperless:
     PAPERLESS_TIKA_ENABLED: "1"
     PAPERLESS_TIKA_ENDPOINT: http://paperless-ngx-tika:9998
     PAPERLESS_TIKA_GOTENBERG_ENDPOINT: http://paperless-ngx-gotenberg:3000
-    PAPERLESS_OCR_LANGUAGE: fra+eng
+    # French, English and Japanese (horizontal). jpn.traineddata is added by
+    # the ocr-langs init container below; the image ships deu/eng/fra/ita/spa
+    # only and PAPERLESS_OCR_LANGUAGES needs apt-get as root, which the
+    # non-root pod cannot run.
+    PAPERLESS_OCR_LANGUAGE: fra+eng+jpn
     PAPERLESS_TIME_ZONE: Europe/Paris
     TZ: Europe/Paris
     # The consume folder is on NFS, where inotify does not see remote writes:

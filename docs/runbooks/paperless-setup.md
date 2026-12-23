@@ -28,6 +28,10 @@
 
 Sync the Applications (`nfs-paperless`, then `network-policy-paperless` and `paperless-ngx`). Open `https://paperless.kub.internal`; the login page redirects to authentik, where only `vyrtualsynthese` is admitted. After signing in, create an API token for `admin` under Settings → API tokens and put it into `paperless/paperless-mcp` key `PAPERLESS_TOKEN`; restart the paperless pod (or wait for the secret's next rollout). Then create one token per MCP user and give each client its own `Authorization: Bearer <token>` to `https://paperless-mcp.kub.internal/mcp`.
 
+## OCR languages
+
+The archive OCRs French, English and Japanese (`fra+eng+jpn`). The image ships the `tessdata_fast` models for German, English, French, Italian and Spanish only, and the image's own installer (`PAPERLESS_OCR_LANGUAGES`) runs `apt-get` as root — the pod runs as uid 1100, so it cannot install anything. Instead the `ocr-langs` init container copies the image's tessdata into an emptyDir and downloads `jpn.traineddata` from the pinned `tessdata_fast` 4.1.0 tag, checking its SHA-256; the paperless container mounts that directory over `/usr/share/tesseract-ocr/5/tessdata`. To add a language, add its file, URL and checksum to `paperless.ocrLanguages.files` in `cluster/helm/paperless-ngx/values.yaml`, then name it in `PAPERLESS_OCR_LANGUAGE`. Vertical Japanese (`jpn_vert.traineddata`) is not installed; add it the same way and include `jpn_vert` in the language list if needed.
+
 ## Email archiving
 
 Two Gmail accounts are archived by IMAP from Paperless's Mail settings: add each account with its Gmail address, IMAP host `imap.gmail.com`, port `993`, SSL, and an app password (both accounts keep two-step verification). Gmail requires an app password; the account's normal password is refused. Processing is per-mailbox and each message link lands in the archive; mail stays in Gmail unless the account's own retention says otherwise.
