@@ -1,6 +1,6 @@
 # Paperless-ngx first start and migration
 
-> **In one line.** The steps a person runs once to bring `paperless.kub.internal` up, close regular login behind authentik, configure the two Gmail IMAP archives and move the Google Drive documents into the archive.
+> **In one line.** The steps a person runs once to bring `paperless.kub.internal` up, close regular login behind authentik and move the Google Drive documents into the archive.
 >
 > **Use it when** the document archive is first deployed or rebuilt · **Verified** 2026-12-23 · **Kind:** how-to
 >
@@ -35,10 +35,6 @@ The archive OCRs French, English and Japanese (`fra+eng+jpn`). The image ships t
 ## Filing scheme
 
 The archive files every document under one of nine storage paths — `Fiscal`, `Banque`, `Paie`, `Santé`, `Assurance`, `Logement`, `Entreprise`, `Formation` and `Divers` — assigned by the document type. The storage paths and their nine assignment workflows live in Paperless's database (created through the REST API, not in git); the chart sets `PAPERLESS_FILENAME_FORMAT` to `{created_year}/{created_year}-{created_month}-{created_day} {document_type} - {correspondent} - {title}`, so a file lands as `Fiscal/2024/2024-03-12 Avis d'impôt - DGFiP - Avis 2024.pdf`. `PAPERLESS_FILENAME_FORMAT_REMOVE_NONE` drops empty fields. Changing the format or a storage path only affects future documents; reprocess the existing ones through Settings → Tasks or `POST /api/documents/reprocess/` with `{"all": true}` to move the files already stored.
-
-## Email archiving
-
-Two Gmail accounts are archived by IMAP from Paperless's Mail settings: add each account with its Gmail address, IMAP host `imap.gmail.com`, port `993`, SSL, and an app password (both accounts keep two-step verification). Gmail requires an app password; the account's normal password is refused. Processing is per-mailbox and each message link lands in the archive; mail stays in Gmail unless the account's own retention says otherwise.
 
 ## Moving the Google Drive documents
 
