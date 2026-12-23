@@ -14,6 +14,7 @@ operator's password manager:
 
 | Secret | Key | Read by |
 |---|---|---|
+| `paperless-secret` | `PAPERLESS_SECRET_KEY` | paperless app (Django secret key, required at start) |
 | `paperless-db` | `PAPERLESS_DBPASS` | paperless app |
 | `paperless-admin` | `PAPERLESS_ADMIN_PASSWORD` | paperless app (`PAPERLESS_ADMIN_USER=admin`) |
 | `paperless-oidc` | `SOCIALACCOUNT_PROVIDERS` | paperless app (django-allauth JSON) |

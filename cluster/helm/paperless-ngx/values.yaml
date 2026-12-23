@@ -74,6 +74,11 @@ paperless:
   #   paperless-admin  PAPERLESS_ADMIN_PASSWORD
   #   paperless-oidc   SOCIALACCOUNT_PROVIDERS  (django-allauth JSON, includes the client secret)
   extraEnv:
+    - name: PAPERLESS_SECRET_KEY
+      valueFrom:
+        secretKeyRef:
+          name: paperless-secret
+          key: PAPERLESS_SECRET_KEY
     - name: PAPERLESS_DBPASS
       valueFrom:
         secretKeyRef:
@@ -110,6 +115,7 @@ mcp:
     PAPERLESS_URL: http://127.0.0.1:8000
     PAPERLESS_API_VERSION: "10"
     PAPERLESS_MCP_DATA: /data
+    MCP_ALLOWED_HOSTS: paperless-mcp.kub.internal
   # The server requires PAPERLESS_TOKEN even in HTTP mode (it is the shared
   # indexer/admin token); each client still sends its own Paperless API token
   # as `Authorization: Bearer <token>` on every request.
