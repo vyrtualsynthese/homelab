@@ -52,6 +52,9 @@ restoreDrills:
   - stream: nodes-streaming
     drill: minecraft-world
     at: 1797465600
+  - stream: nfs
+    drill: paperless-document
+    at: 1797984000
 
 prometheus:
   fullnameOverride: prometheus
