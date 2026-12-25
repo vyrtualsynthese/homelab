@@ -19,6 +19,15 @@ image:
   # -- Pull policy. The tag is pinned, so pulling every time buys nothing.
   pullPolicy: IfNotPresent
 
+# -- Container command arguments. The image's default CMD enters qbit_manage's
+# built-in scheduler and never exits, which a CronJob cannot use; `--run` makes
+# one pass and exit. The python entrypoint is repeated because Kubernetes args
+# replace the image CMD.
+args:
+  - python3
+  - qbit_manage.py
+  - --run
+
 # -- Cron schedule. Every half hour: the first run after the limit is reached deletes.
 schedule: "0,30 * * * *"
 timeZone: "Europe/Paris"
