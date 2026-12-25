@@ -33,6 +33,10 @@ podAnnotations: {}
 podLabels: {}
 
 podSecurityContext:
+  # The emptyDir holding /config is created root:root; fsGroup makes it
+  # group-writable for UID/GID 1100 without running any container as root.
+  fsGroup: 1100
+  fsGroupChangePolicy: OnRootMismatch
   seccompProfile:
     type: RuntimeDefault
 
@@ -61,6 +65,14 @@ storage:
 # No measured figure: the job is a small Python process fetching the torrent
 # list once per run. The limit leaves headroom for a large list in memory while
 # keeping a runaway job from evicting a pod on `nas`.
+# -- The init container copies config.yml, so it needs little.
+initResources:
+  requests:
+    cpu: 10m
+    memory: 16Mi
+  limits:
+    memory: 64Mi
+
 resources:
   requests:
     cpu: 50m

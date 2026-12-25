@@ -28,11 +28,12 @@ every completed torrent and deletes the ones that reached the limit.
 ## Configuration
 
 `values.yaml` holds the chart values and the rendered `/config/config.yml` under the
-`config:` key. `templates/configmap.yaml` exposes that as a ConfigMap mounted at
-`/config/config.yml` with `subPath`. A `subPath` mount is not updated in place and the
-ConfigMap content is not part of the CronJob's pod template, so **a config change needs
-a new Job**: delete the active Job after the ArgoCD sync and the next scheduled run
-renders the new file.
+`config:` key. `templates/configmap.yaml` exposes that as a ConfigMap mounted read-only
+at `/config-src`. qbit_manage rewrites `config.yml` on startup to persist missing
+defaults, and a ConfigMap mount is read-only, so an init container copies the file into
+the writable `emptyDir` `/config/config.yml` before the main container starts. The pod's
+`fsGroup: 1100` makes that `emptyDir` writable without root. Each scheduled run is a new
+pod, so a config edit takes effect on the next run. **No Job needs deleting.**
 
 ```bash
 kubectl -n media-stack delete job -l app.kubernetes.io/name=qbit-manage
@@ -49,8 +50,8 @@ The job is pinned to `nas` and mounts the host export `/mnt/ultrafaststorage/nfs
 `/downloads`, the same directory qBittorrent serves as `/downloads`. `directory.root_dir`
 is `/downloads` because both see the same path; `remote_dir` is not set.
 
-`/config` is an `emptyDir` (qbit_manage creates `logs/` and `.backups/` there) with the
-ConfigMap file mounted over the `config.yml` path.
+`/config` is an `emptyDir` (qbit_manage creates `logs/` and `.backups/` there and rewrites
+`config.yml`). An init container seeds `config.yml` from the read-only ConfigMap mount.
 
 ## Values
 
