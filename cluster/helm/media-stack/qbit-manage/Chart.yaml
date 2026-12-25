@@ -1,0 +1,15 @@
+apiVersion: v2
+name: qbit-manage
+description: Deletes completed torrents and their files once they pass the seeding limit, leaving cross-seeded files in place.
+type: application
+# Chart version. It moves independently of the image.
+version: 1.0.0
+# Must equal image.tag in values.yaml with the leading v dropped.
+appVersion: "5.0.0"
+home: https://github.com/StuffAnThings/qbit_manage
+sources:
+  - https://github.com/StuffAnThings/qbit_manage
+keywords:
+  - torrent
+  - qbittorrent
+  - cleanup
