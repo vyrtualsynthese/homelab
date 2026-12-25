@@ -3,7 +3,9 @@
 Runs [qbit_manage](https://github.com/StuffAnThings/qbit_manage) on a schedule to delete
 completed torrents and their files once they pass a seeding limit. It prevents the
 download export on the NAS (`/mnt/ultrafaststorage/nfs`) from filling with torrents
-that qBittorrent stopped but never removed.
+that qBittorrent stopped but never removed. A second CronJob clears the
+`missingFiles` entries whose files are already gone, so they do not pile up in
+qBittorrent's error state.
 
 It is a CronJob, not a Deployment: each run reads the live torrent list from the
 qBittorrent API (`http://qbittorrent:8080`), applies the `default` share-limit group to
@@ -27,6 +29,28 @@ every completed torrent and deletes the ones that reached the limit.
 - The recycle bin is off (`recyclebin.enabled: false`). With it on, files would be
   moved to `/downloads/.RecycleBin`, still on the same disk; off, qBittorrent deletes
   them itself as root, which also covers trees the job's UID 1100 cannot write.
+
+## Missing-files entries
+
+Torrents whose content disappeared outside qBittorrent (for example a file a library
+manager or a manual clean removed) stay in qBittorrent as `missingFiles`, progress 0.
+`qbit_manage` cannot clear them: `share_limits_filter_completed: true` leaves progress
+0 out of the list, and their seeding time is frozen below the limit, so they would sit
+in the error state forever. They consume no disk space; they are only metadata.
+
+The chart's second CronJob, `<release>-missing-files`, runs at minute 15 of every hour
+with the same image and pod labels (so the network-policy allow already covers it). Its
+Python script reads `/api/v2/torrents/info`, selects `state == "missingFiles"` whose
+`content_path` no longer exists under `/downloads`, and posts their hashes to
+`/api/v2/torrents/delete` with `deleteFiles=false`: it never deletes a file. Before
+deleting anything it requires at least one healthy completed torrent's `content_path`
+to resolve under `/downloads`; when the export is not mounted, nothing resolves and
+the run skips without deleting.
+
+The script is the `cleanup.py` key of the `<release>-missing-files` ConfigMap at
+`templates/configmap-missing-files.yaml`. It is custom because qbit_manage 5.0.0 has no
+command for `missingFiles`; the other qbit_manage commands (`rem_orphaned`,
+`rem_unregistered`, `tag_nohardlinks`) do not cover this state.
 
 ## Configuration
 
@@ -67,6 +91,8 @@ is `/downloads` because both see the same path; `remote_dir` is not set.
 | `args` | `python3 qbit_manage.py --run` | One pass then exit; `--run` is required under a CronJob |
 | `schedule` | `0,30 * * * *` | Run every half hour |
 | `timeZone` | `Europe/Paris` | Schedule timezone |
+| `missingFiles.schedule` | `15 * * * *` | Missing-files cleanup CronJob schedule |
+| `missingFiles.resources` | 10m CPU, 32Mi/64Mi memory | Missing-files cleanup container resources |
 | `nodeSelector` | `kubernetes.io/hostname: nas` | Node holding the host export |
 | `storage.downloads.hostPath` | `/mnt/ultrafaststorage/nfs` | Host path mounted at `/downloads` |
 | `config` | see `values.yaml` | Rendered verbatim into `/config/config.yml` |

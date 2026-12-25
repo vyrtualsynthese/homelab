@@ -1,0 +1,72 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "app.fullname" . }}-missing-files
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "app.labels" . | nindent 4 }}
+data:
+  cleanup.py: |
+    #!/usr/bin/env python3
+    """Remove qBittorrent entries whose files are gone (missingFiles).
+
+    Metadata only: the delete call always passes deleteFiles=false. The run is
+    skipped when no healthy torrent's content resolves under /downloads, so a
+    vanished NFS mount that makes every torrent look missing cannot drop the
+    seed library.
+    """
+    import json
+    import os
+    import sys
+    import urllib.parse
+    import urllib.request
+
+    BASE = "http://qbittorrent:8080/api/v2"
+    ROOT = "/downloads"
+
+
+    def main():
+        with urllib.request.urlopen(f"{BASE}/torrents/info", timeout=30) as resp:
+            torrents = json.load(resp)
+
+        missing = [t for t in torrents if t.get("state") == "missingFiles"]
+        if not missing:
+            print("no missingFiles torrents")
+            return 0
+
+        healthy = [
+            t
+            for t in torrents
+            if t.get("state") not in ("missingFiles", "error")
+            and t.get("progress") == 1
+            and t.get("content_path", "").startswith(ROOT + "/")
+            and os.path.exists(t["content_path"])
+        ]
+        if not healthy:
+            print("skip: no healthy torrent content resolves under /downloads", file=sys.stderr)
+            return 0
+
+        gone = [
+            t
+            for t in missing
+            if t.get("content_path", "").startswith(ROOT + "/")
+            and not os.path.exists(t["content_path"])
+        ]
+        if not gone:
+            print(f"{len(missing)} missingFiles entries, none whose content is gone under {ROOT}")
+            return 0
+
+        hashes = "|".join(t["hash"] for t in gone)
+        data = urllib.parse.urlencode({"hashes": hashes, "deleteFiles": "false"}).encode()
+        req = urllib.request.Request(f"{BASE}/torrents/delete", data=data, method="POST")
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            if resp.status != 200:
+                print(f"delete failed: HTTP {resp.status}", file=sys.stderr)
+                return 1
+
+        print(f"removed {len(gone)} missingFiles torrents (deleteFiles=false)")
+        return 0
+
+
+    if __name__ == "__main__":
+        sys.exit(main())

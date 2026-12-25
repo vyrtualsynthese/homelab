@@ -1,0 +1,71 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "app.fullname" . }}-missing-files
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "app.labels" . | nindent 4 }}
+spec:
+  schedule: {{ .Values.missingFiles.schedule | quote }}
+  timeZone: {{ .Values.timeZone | quote }}
+  concurrencyPolicy: {{ .Values.missingFiles.concurrencyPolicy }}
+  startingDeadlineSeconds: {{ .Values.missingFiles.startingDeadlineSeconds }}
+  successfulJobsHistoryLimit: {{ .Values.missingFiles.successfulJobsHistoryLimit }}
+  failedJobsHistoryLimit: {{ .Values.missingFiles.failedJobsHistoryLimit }}
+  jobTemplate:
+    metadata:
+      labels:
+        {{- include "app.labels" . | nindent 8 }}
+    spec:
+      backoffLimit: {{ .Values.missingFiles.backoffLimit }}
+      activeDeadlineSeconds: {{ .Values.missingFiles.activeDeadlineSeconds }}
+      template:
+        metadata:
+          labels:
+            {{- include "app.labels" . | nindent 12 }}
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          nodeSelector:
+            {{- toYaml .Values.nodeSelector | nindent 12 }}
+          {{- with .Values.tolerations }}
+          tolerations:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.affinity }}
+          affinity:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          securityContext:
+            {{- toYaml .Values.podSecurityContext | nindent 12 }}
+          volumes:
+            - name: downloads
+              hostPath:
+                path: {{ required "storage.downloads.hostPath is required" .Values.storage.downloads.hostPath }}
+                type: Directory
+            - name: script
+              configMap:
+                name: {{ include "app.fullname" . }}-missing-files
+                defaultMode: 0444
+          containers:
+            - name: missing-files
+              image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              command:
+                - python3
+                - /scripts/cleanup.py
+              securityContext:
+                {{- toYaml .Values.securityContext | nindent 16 }}
+              env:
+                {{- range $key, $value := .Values.env }}
+                - name: {{ $key }}
+                  value: {{ $value | quote }}
+                {{- end }}
+              resources:
+                {{- toYaml .Values.missingFiles.resources | nindent 16 }}
+              volumeMounts:
+                - name: downloads
+                  mountPath: {{ .Values.storage.downloads.mountPath }}
+                - name: script
+                  mountPath: /scripts
+                  readOnly: true

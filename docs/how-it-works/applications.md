@@ -73,7 +73,7 @@ belong to is [media.md](media.md).
 | `maintainerr` | `media-stack` | streaming | A | removes library items when a rule says so |
 | `plex` | `media-stack` | streaming | A | playback; video conversion on the GPU |
 | `prowlarr` | `media-stack` | streaming | A | the one indexer list the *arr apps share |
-| `qbit-manage` | `media-stack` | nas | A | removes finished torrents and their files once they pass the seeding limit, leaving cross-seeded files |
+| `qbit-manage` | `media-stack` | nas | A | removes finished torrents and their files once they pass the seeding limit, leaving cross-seeded files, and hourly clears missing-files entries (metadata only) |
 | `qbittorrent` | `media-stack` | nas | A | the download client, with its VPN sidecar |
 | `qbittorrent-exporter` | `media-stack` | streaming | A | Prometheus metrics for qBittorrent |
 | `radarr` | `media-stack` | streaming | A | film library manager |
