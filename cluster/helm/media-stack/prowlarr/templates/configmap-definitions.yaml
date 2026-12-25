@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "app.fullname" . }}-definitions
+  labels:
+    {{- include "app.labels" . | nindent 4 }}
+data:
+  # Prowlarr reads custom definitions from /config/Definitions/Custom and keeps them
+  # across its own definition updates. The file is mounted there by the Deployment.
+  jpopsuki-raw.yml: |
+{{ .Files.Get "files/jpopsuki-raw.yml" | indent 4 }}
