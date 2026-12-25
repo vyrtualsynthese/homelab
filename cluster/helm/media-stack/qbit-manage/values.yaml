@@ -1,0 +1,139 @@
+# Default values for qbit-manage.
+#
+# qbit_manage is a periodic job: it talks to qBittorrent's API, sets every
+# completed torrent's share limit and deletes the torrents that reached it.
+# Here it runs with recyclebin off, so reaching the limit frees the disk space
+# through qBittorrent itself. Writing the config file is required on every run
+# (config wins over QBT_* env, and an empty config disables every command).
+
+# -- Override the chart name.
+nameOverride: ""
+# -- Override the generated release name.
+fullnameOverride: ""
+
+image:
+  # -- Image repository. GHCR is the only source the image is published to.
+  repository: ghcr.io/stuffanthings/qbit_manage
+  # -- Pin the tag and digest. Renovate manages this. Keep appVersion equal to the tag without the leading v.
+  tag: "v5.0.0@sha256:42eb8c7071f753192c7fbc55e398228fc803a25ca70f810d3fae0db3e8896c51"
+  # -- Pull policy. The tag is pinned, so pulling every time buys nothing.
+  pullPolicy: IfNotPresent
+
+# -- Cron schedule. Every half hour: the first run after the limit is reached deletes.
+schedule: "0,30 * * * *"
+timeZone: "Europe/Paris"
+concurrencyPolicy: Forbid
+startingDeadlineSeconds: 600
+successfulJobsHistoryLimit: 3
+failedJobsHistoryLimit: 5
+backoffLimit: 1
+activeDeadlineSeconds: 1800
+
+podAnnotations: {}
+podLabels: {}
+
+podSecurityContext:
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 1100
+  runAsGroup: 1100
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop:
+      - ALL
+
+env:
+  TZ: "Europe/Paris"
+  # -- qbit_manage logs at INFO by default; WARNING keeps the per-torrent trace
+  # lines out of Loki (chart contract requirement 18).
+  QBT_LOG_LEVEL: "WARNING"
+
+storage:
+  downloads:
+    # -- Host directory the NAS exports as NFS and qBittorrent serves as /downloads.
+    # The job runs on the same node, so it reads the export from the host.
+    hostPath: /mnt/ultrafaststorage/nfs
+    mountPath: /downloads
+
+# No measured figure: the job is a small Python process fetching the torrent
+# list once per run. The limit leaves headroom for a large list in memory while
+# keeping a runaway job from evicting a pod on `nas`.
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    memory: 512Mi
+
+# -- Node pin. The hostPath download export lives on `nas`.
+nodeSelector:
+  kubernetes.io/hostname: nas
+
+tolerations: []
+affinity: {}
+
+# Content of /config/config.yml, mounted read-only into the pod. A subPath
+# mount does not update on change, so a ConfigMap change needs a pod restart
+# (the next CronJob run picks it up; Kubernetes does not roll a CronJob).
+config:
+  commands:
+    dry_run: false
+    recheck: false
+    cat_update: false
+    tag_update: false
+    rem_unregistered: false
+    tag_tracker_error: false
+    rem_orphaned: false
+    tag_nohardlinks: false
+    share_limits: true
+    skip_qb_version_check: false
+    skip_cleanup: false
+  qbt:
+    # Unauthenticated: qBittorrent bypasses auth for the pod network.
+    host: "http://qbittorrent:8080"
+  settings:
+    share_limits_filter_completed: true
+  directory:
+    root_dir: /downloads
+  # Required non-empty section. Paths are the categories' real save paths in
+  # qBittorrent; an empty save path means the root download directory.
+  cat:
+    autobrr: /downloads
+    autobrr.cross-seed: /downloads
+    lidarr: /downloads
+    lidarr.cross-seed: /downloads/lidarr
+    radarr: /downloads/radarr
+    radarr.cross-seed: /downloads/radarr
+    radarr-anime: /downloads/radarr-anime
+    radarr-anime.cross-seed: /downloads/radarr-anime
+    readarr: /downloads/readarr
+    readarr.cross-seed: /downloads/readarr
+    tv-sonarr: /downloads/tv-sonarr
+    tv-sonarr.cross-seed: /downloads/tv-sonarr
+    tv-sonarr-anime: /downloads/tv-sonarr-anime
+    tv-sonarr-anime.cross-seed: /downloads/tv-sonarr-anime
+    manual: /downloads
+    prowlarr: /downloads
+    undefined: /downloads
+  share_limits:
+    # One catch-all group matches every torrent: the first group by priority
+    # wins and `default` is the only group. 14400 minutes is the 10-day cap
+    # qBittorrent's own session setting held before.
+    default:
+      priority: 999
+      max_ratio: -1
+      max_seeding_time: 14400
+      # qbit_manage deletes the .torrent and lets qBittorrent delete the files.
+      # It skips content shared with another torrent (cross-seed twins), so
+      # both the .torrent and the shared file stay.
+      cleanup: true
+      share_limit_action: Default
+      # False avoids tagging every torrent with the group name.
+      add_group_to_tag: false
+  recyclebin:
+    # Off on purpose: a recycle bin would move the files to
+    # /downloads/.RecycleBin, still on the disk this job exists to free.
+    enabled: false
