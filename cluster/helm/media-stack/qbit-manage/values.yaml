@@ -158,3 +158,25 @@ config:
     # Off on purpose: a recycle bin would move the files to
     # /downloads/.RecycleBin, still on the disk this job exists to free.
     enabled: false
+
+# Second CronJob: removes qBittorrent entries in the `missingFiles` state whose
+# content is already gone from /downloads. qbit_manage has no command for them:
+# `share_limits` only looks at completed torrents and a missingFiles entry's
+# seeding_time is frozen below the limit. It deletes the .torrent metadata only
+# (`deleteFiles=false`) and skips the whole run when no healthy torrent's
+# content resolves under /downloads, so a missing NFS mount never empties the
+# seed library.
+missingFiles:
+  schedule: "15 * * * *"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 300
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  backoffLimit: 1
+  activeDeadlineSeconds: 300
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      memory: 64Mi
