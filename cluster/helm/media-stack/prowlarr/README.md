@@ -160,21 +160,29 @@ exemption again; the second rule then stops rendering.
 
 ## Custom indexer definitions
 
-`files/jpopsuki-raw.yml` is a copy of Prowlarr's JPopsuki definition with
-`caps.allowrawsearch: true` added and its own id and name (`jpopsuki-raw`, `JPopsuki (Raw)`). It is
-rendered into a ConfigMap and mounted at `/config/Definitions/Custom`, where Prowlarr reads custom
-definitions and leaves them alone when it updates the bundled set.
+`files/*-raw.yml` are copies of Prowlarr's bundled Cardigann definitions for indexers that do not
+advertise raw search, each with `caps.allowrawsearch: true` added and its own id and name
+(`<id>-raw`, `<Name> (Raw)`). They are rendered into a ConfigMap and mounted at
+`/config/Definitions/Custom`, where Prowlarr reads custom definitions and leaves them alone when it
+updates the bundled set.
 
-The flag exists because Lidarr sends a cleaned search query unless Prowlarr's Torznab capabilities
-advertise `searchEngine="raw"`. Lidarr's cleaner decomposes text and strips Unicode
-`NonSpacingMark`; Japanese dakuten and handakuten decompose into those marks, so `ぱ` becomes `は`
-and the artist and album terms JPopsuki needs no longer match. With the custom definition the
-capabilities carry `searchEngine="raw"` and Lidarr sends the title untouched.
+The flag exists because Lidarr 3.1.6, Radarr 7.0.3 and Sonarr 4.0.20 send a cleaned search query
+unless Prowlarr's Torznab capabilities advertise `searchEngine="raw"`. Their cleaner decomposes text
+and strips Unicode `NonSpacingMark`; Japanese dakuten and handakuten decompose into those marks, so
+`ぱ` becomes `は`, and accented Latin letters lose their accent. With the custom definitions the
+capabilities carry `searchEngine="raw"` and the applications send the title untouched.
 
-Add the indexer in Prowlarr using the **JPopsuki (Raw)** definition with the same credentials and
-settings as the stock JPopsuki indexer, then disable the stock one. Prowlarr syncs the new indexer
-to Lidarr like any other. The file has to be updated by hand if Prowlarr changes its bundled
-definition.
+The files cover the affected Cardigann indexers: `jpopsuki`, `digitalcore-api`, `scenetime-api`,
+`hdspace`, `cathoderaytube`, `milkie`, `seedpool-api`, `bangumi-moe`, `thepiratebay`, `nekobt`,
+`shanaproject` and `tokyotosho`. TorrentLeech, Torrent9, World-torrent and Nyaa.si already advertise
+raw search upstream.
+
+For each one, switch the Prowlarr indexer to the matching **<Name> (Raw)** definition with the same
+credentials and settings as its stock indexer, then disable the stock one. Prowlarr syncs the
+changed indexer to every connected application. The files have to be updated by hand if Prowlarr
+changes a bundled definition. Prowlarr's built-in C# indexers — AvistaZ, ImmortalSeed, SpeedCD,
+AlphaRatio and SubsPlease — do not use Cardigann files and cannot advertise raw search this way;
+they stay on the cleaned query until Prowlarr changes their code.
 
 ## Files
 
@@ -184,12 +192,12 @@ definition.
 | `templates/service.yaml` | the ClusterIP Service |
 | `templates/serviceaccount.yaml` | the ServiceAccount |
 | `templates/persistentvolumeclaim.yaml` | the config claim, only when `storage.enabled` and no `existingClaim` |
-| `templates/configmap-definitions.yaml` | the custom indexer definition ConfigMap |
+| `templates/configmap-definitions.yaml` | the custom indexer definitions ConfigMap |
 | `templates/ingressroute.yaml` | the Traefik IngressRoute |
 | `templates/NOTES.txt` | the install notes |
 
 The application's own configuration stays in its SQLite database on the claim; the only ConfigMap
-holds the custom indexer definition described above.
+holds the custom indexer definitions described above.
 
 ## Uninstalling
 
