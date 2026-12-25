@@ -13,6 +13,9 @@ every completed torrent and deletes the ones that reached the limit.
 
 - `commands.share_limits: true` only. Every other command is off, so the job never
   touches categories, tags, trackers or orphaned files.
+- Container args are `python3 qbit_manage.py --run`. `--run` makes one pass and exits;
+  the image's default command starts qbit_manage's built-in scheduler and never exits,
+  which would make the Job run until `activeDeadlineSeconds`.
 - Every completed torrent matches the one `default` group (`priority: 999`, no filter):
   `max_ratio: -1`, `max_seeding_time: 14400` minutes (10 days), `cleanup: true`,
   `share_limit_action: Default`, `add_group_to_tag: false`.
@@ -40,7 +43,9 @@ kubectl -n media-stack delete job -l app.kubernetes.io/name=qbit-manage
 ```
 
 The job authenticates to qBittorrent without credentials: the pod network is in
-qBittorrent's `bypass_auth_subnet_whitelist`. No Secret is used.
+qBittorrent's `bypass_auth_subnet_whitelist`. No Secret is used. The network-policy
+chart admits the call: `qbit-manage` is in qBittorrent's `accept` list and has its own
+egress allow to `qbittorrent:8080` in `values/media-stack.yaml`.
 
 `QBT_LOG_LEVEL=WARNING` keeps per-torrent trace lines out of Loki.
 
@@ -59,6 +64,7 @@ is `/downloads` because both see the same path; `remote_dir` is not set.
 |---|---|---|
 | `image.repository` | `ghcr.io/stuffanthings/qbit_manage` | Image repository |
 | `image.tag` | `v5.0.0@sha256:…` | Pinned tag and digest; `appVersion` matches its version |
+| `args` | `python3 qbit_manage.py --run` | One pass then exit; `--run` is required under a CronJob |
 | `schedule` | `0,30 * * * *` | Run every half hour |
 | `timeZone` | `Europe/Paris` | Schedule timezone |
 | `nodeSelector` | `kubernetes.io/hostname: nas` | Node holding the host export |

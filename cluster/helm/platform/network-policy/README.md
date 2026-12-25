@@ -79,10 +79,11 @@ pod-network address (`/32`) on `8080`; a peer on the LAN address looks right and
 Without it the bouncer crash-loops, no ban set is applied, and the only alert that says so is
 `SecurityStackBlind`.
 
-`media-stack` needed a different measurement. Its twenty-one applications call each other on
+`media-stack` needed a different measurement. Its twenty-two applications call each other on
 addresses held in each application's own database rather than in its chart, so a matrix read from git
 would be a guess. `values/media-stack.yaml` names, above the rules, the API or file each pair was
-read from on 2026-11-26 — an app's settings endpoint, its mounted config, or its own log. The NFS
+read from on 2026-11-26 — an app's settings endpoint, its mounted config, or its own log. `qbit-manage`
+joined the matrix when its cleanup job was added and calls `qbittorrent:8080`. The NFS
 provisioner pods accept nothing and have no entry; Unpackerr has no listener.
 
 A values file is the matrix a reviewer reads. `accept[].from[]` takes:

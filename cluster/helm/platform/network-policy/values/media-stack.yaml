@@ -21,6 +21,7 @@
 #       actions and one qBittorrent action
 #   cross-seed /config/config.js → prowlarr:9696, the four *arrs and
 #       qbittorrent:8080
+#   qbit-manage /config/config.yml → qbittorrent:8080
 #   qBittorrent's post-download hook → cross-seed:2468 (values.yaml, the
 #       hostAlias at dns.crossSeedServiceIP)
 #   Unpackerr values.yaml → the four *arrs; qbittorrent-exporter values.yaml →
@@ -233,6 +234,9 @@ accept:
         ports: [8080]
       - podSelector:
           app.kubernetes.io/name: qbittorrent-exporter
+        ports: [8080]
+      - podSelector:
+          app.kubernetes.io/name: qbit-manage
         ports: [8080]
       - podSelector:
           app.kubernetes.io/name: radarr
@@ -749,6 +753,13 @@ egress:
     - name: qbittorrent-exporter
       podSelector:
         app.kubernetes.io/name: qbittorrent-exporter
+      to:
+        - podSelector:
+            app.kubernetes.io/name: qbittorrent
+          ports: [8080]
+    - name: qbit-manage
+      podSelector:
+        app.kubernetes.io/name: qbit-manage
       to:
         - podSelector:
             app.kubernetes.io/name: qbittorrent
