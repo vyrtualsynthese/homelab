@@ -57,6 +57,27 @@ spec:
                 name: {{ include "app.fullname" . }}-config
                 # ConfigMap files are root-owned; 0444 keeps them readable to UID 1100.
                 defaultMode: 0444
+          # qbit_manage rewrites config.yml on startup to persist missing
+          # defaults. A ConfigMap mount is read-only, so copy it into the
+          # writable emptyDir first and give UID 1100 the write bit.
+          initContainers:
+            - name: seed-config
+              image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              command:
+                - sh
+                - -c
+                - cp /config-src/config.yml /config/config.yml && chmod 0644 /config/config.yml
+              securityContext:
+                {{- toYaml .Values.securityContext | nindent 16 }}
+              resources:
+                {{- toYaml .Values.initResources | nindent 16 }}
+              volumeMounts:
+                - name: config-dir
+                  mountPath: /config
+                - name: config-file
+                  mountPath: /config-src
+                  readOnly: true
           containers:
             - name: qbit-manage
               image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
@@ -75,7 +96,3 @@ spec:
                   mountPath: {{ .Values.storage.downloads.mountPath }}
                 - name: config-dir
                   mountPath: /config
-                - name: config-file
-                  mountPath: /config/config.yml
-                  subPath: config.yml
-                  readOnly: true
