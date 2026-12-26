@@ -85,8 +85,8 @@ What it costs: 75 GB of storage and 75 GB of egress free per month; the filled m
 **9.46 GiB in 730 objects** on 2026-12-10, so today it is inside the free tier. Above it,
 €0.00803/GB-month for One Zone or €0.01606/GB-month Multi-AZ, and the bucket is Multi-AZ, which
 removes one availability zone from the failure list. What it would cost at the ceiling: the four
-repositories' budgets in `values.yaml` add up to 55 GiB, so even an estate at every ceiling stays
-under €0.90/month. The dashboard's cost panel carries that share beside the OVH bill, computed from
+repositories' budgets in `values.yaml` add up to 58 GiB, so even an estate at every ceiling stays
+under €0.94/month. The dashboard's cost panel carries that share beside the OVH bill, computed from
 the same repository bytes the verifier reports.
 
 The copy is watched as a copy, not as four streams. `BackupCopyStale` fires when `backup-copy` has not
@@ -262,9 +262,10 @@ between 15 and 25 GB, roughly €0.11–0.18 a month. The `nfs` repository is 3.
 as the photos and documents change. Egress is free, so a restore costs nothing but time.
 
 `budgetGiB` in `values.yaml` is the same number as a ceiling: the verifier fails a stream whose
-repository passes it. The four budgets sum to 55 GiB, well above the top of the expected range: the
-`nodes-streaming` ceiling was raised for a separate etcd copy per retained snapshot, which the older
-snapshots still hold, and the `nfs` one holds ten years of yearly versions of the photos and
+repository passes it. The four budgets sum to 58 GiB, well above the top of the expected range: the
+`nodes-streaming` ceiling carries the nightly Minecraft row added on 2026-12-17 (the verifier read
+9.2 GiB over 26 snapshots on 2026-12-26) and a separate etcd copy per retained snapshot that the
+older snapshots still hold, and the `nfs` one holds ten years of yearly versions of the photos and
 documents. So a stream that picks up a directory it should not have still trips the check long
 before the bill notices. Past its budget, raise the number deliberately; a stream hundreds of
 gigabytes over it is a directory that should not be in a row.
