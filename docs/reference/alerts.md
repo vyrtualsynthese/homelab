@@ -183,7 +183,7 @@ it was written with, confirmed by the first read-back):**
 | `FluentBitDroppingLogs` | output batches abandoned after retries, or records dropped from the logger queue | 10m | warning | inactive |
 | `CertificateExpiring` | newest Traefik cert per SAN <21 days | 1h | warning | inactive |
 | `TraefikRouterErrorRate` | 5xx share above 10 % per router, on a router handling at least 50 requests in 5 minutes (2026-12-05) | 10m | warning | inactive |
-| `TraefikRouterLatencyHigh` | more than half a router's requests above 1 s, on a router handling at least 50 requests in 5 minutes (2026-12-05) | 10m | warning | inactive |
+| `TraefikRouterLatencyHigh` | more than half a router's requests above 1 s, on a router handling at least 50 requests in 5 minutes; routers named `litellm-*` are excluded (2026-12-05, exclusion 2026-12-26) | 10m | warning | inactive |
 | `TraefikConfigReloadFailing` | at least one Traefik configuration-error line in Loki over 15 min | 10m | warning, `board: card` | inactive |
 | `TraefikPluginDisabled` | at least one `Plugins are disabled…` line in Loki in the last hour | 10m | warning, `board: card` | inactive |
 | `TraefikProviderNotDelivering` | reload age above 30 min, with the canary successful in the last 30 min | 10m | warning, `board: card` | inactive |
@@ -815,7 +815,12 @@ the provider canary in the router's chart.
   a quarter of an hour, while a busy router could have 5 % of its requests over 1 s and never trip a
   50 % share. The number to reach for is still "the app behind the route is queueing": Traefik itself
   adds microseconds. The p95 remains on the Traefik dashboard for the detail; the original 1 s
-  threshold and the `76 ms` measurement behind it are unchanged.
+  threshold and the `76 ms` measurement behind it are unchanged. Since 2026-12-26 routers whose name
+  starts with `litellm-` are excluded: an LLM request legitimately streams for seconds to minutes, so
+  the rule fired on the gateway's router on 37 separate bursts between 2026-12-16 and 2026-12-26
+  while the gateway was healthy (measured share above 1 s was 87.5 % with no fault). The gateway's
+  own `LiteLLMGatewayLatencyHigh` watches time to first token above 15 s, which is the number that
+  means the model is slow rather than the request simply being a generation.
 - **`TraefikConfigReloadFailing`** reads the router's own error log in Loki, not Prometheus, and this
   is the part that changed on 2026-11-28. A refused configuration is a **dynamic** object Traefik
   read and could not resolve — a `Middleware`, an `IngressRoute` or a certificate resolver — and
@@ -1173,6 +1178,11 @@ Grafana's evaluation pipeline as a muted `TEST:` copy in the fast group: all fiv
 rendering (`build` for the deployment rule, `opencode` for the budget rule), and the copies were
 deleted afterwards. The live rules evaluate to no data on the healthy gateway (`inactive`, `health:
 ok`).
+
+The generic `TraefikRouterLatencyHigh` excludes routers named `litellm-*` for the same reason a
+generation takes longer than its 1 s threshold: the gateway's latency is covered by
+`LiteLLMGatewayLatencyHigh` on time to first token, so the Traefik rule does not fire on ordinary
+long answers.
 
 - **`LiteLLMGatewayErrorRate`** reads `litellm_proxy_failed_requests_metric_total` divided by
   `litellm_proxy_total_requests_metric_total`, not failed over failed-plus-total: the total counter is
