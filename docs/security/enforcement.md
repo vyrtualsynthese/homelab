@@ -34,8 +34,9 @@ Each one prints nothing, or a short list, when the guarantee holds.
 The image-pinning row is narrower than it reads. `hack/check-app-version.sh` exempts a chart that
 states why on an `# appVersion-check: exempt — <reason>` line in its `Chart.yaml`, and one exempt
 chart really floats: `mktxp` runs `latest` with `pullPolicy: Always`, because upstream publishes no
-usable tag — staying there was decided on 2026-11-19 (`AGENTS.md` §7 item 12), and nothing here
-notices when the image changes under the cluster. Every other exempt chart still pins a fixed image;
+usable tag — staying there was decided on 2026-11-19 and is recorded as an exemption in the chart's
+`Chart.yaml`; nothing here notices when the image changes under the cluster. Every other exempt chart
+still pins a fixed image;
 [the chart requirements](../charts/README.md#how-appversion-relates-to-imagetag) carry the list.
 
 ## The claims with no command

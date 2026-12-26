@@ -15,7 +15,7 @@
   "minimumReleaseAge": "3 days",
 
   "argocd": {
-    "description": "Only the Applications. The default pattern (`\\.yaml$`) walks every YAML in the repository, including 52 charts of templates and the docs fixtures, and finds nothing there.",
+    "description": "Only the Applications. The default pattern (`\\.yaml$`) walks every YAML in the repository, including the Helm chart templates and the docs fixtures, and finds nothing there.",
     "managerFilePatterns": [
       "/^cluster\\/argocd\\/.+\\.ya?ml$/"
     ]
@@ -172,7 +172,7 @@
       "dependencyDashboardApproval": true
     },
     {
-      "description": "The Traefik wrapper chart and the image it ships are one release: chart 43.0.0 carries Traefik 3.8.0, and the tag in values.yaml names that image. One branch carries both.",
+      "description": "The Traefik wrapper chart and the image it ships are one release: chart 43.3.1 carries Traefik 3.8.3, and the tag in values.yaml names that image. One branch carries both.",
       "groupName": "traefik",
       "matchDatasources": [
         "docker",

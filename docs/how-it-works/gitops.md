@@ -64,7 +64,8 @@ develop` and points at one chart, or at a values file for a remote chart.
   exports with a values file each.
 
 An Application that points at a path with no chart renders nothing and still reports `Synced`, which
-is how the NFS provisioners sat broken until 2026-11-19. `AGENTS.md` §7 keeps the resolved list.
+is how the NFS provisioners sat broken until 2026-11-19. `docs/cleanup/` and `docs/superpowers/` keep
+the resolved records.
 
 ## Why auto-sync is not in git
 
@@ -73,7 +74,7 @@ the root Application is the exception, because its job is to keep `cluster/argoc
 
 A pull request that adds `syncPolicy.automated` is therefore a regression, though not for the reason
 it reads like: a root-app sync does not rewrite the field, because Argo CD does not report it as a
-difference. On 2026-12-10 the root app's last sync left all 69 Applications `Synced`, 67 of them
+difference. On 2026-12-10 the root app's last sync left every Application `Synced`, most of them
 automated in the live object while git records the field for none. A file that writes it is a claim
 git cannot keep true, and a reader who trusts it is wrong about which switch is on. Leave it out and
 set the switch in the interface.

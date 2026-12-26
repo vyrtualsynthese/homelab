@@ -1,10 +1,10 @@
 # Backups
 
-> **In one line.** Every night, four `restic` repositories (restic is the backup program: it stores
-> encrypted, deduplicated snapshots — one point-in-time copy each — in one OVH bucket) carry the data
-> a rebuild cannot recreate: application configuration, the PostgreSQL dumps and their roles,
-> syncthing and koillection's uploads. The cluster's own database sits in the same bucket, uploaded
-> by K3s itself.
+> **In one line.** Every night, `restic` streams (restic is the backup program: it stores encrypted,
+> deduplicated snapshots — one point-in-time copy each — in repositories inside one OVH bucket) carry
+> the data a rebuild cannot recreate: application configuration, the PostgreSQL dumps and their
+> roles, syncthing and koillection's uploads, and the two edge Pis' own state. The cluster's own
+> database sits in the same bucket, uploaded by K3s itself.
 >
 > **Use it when** you are adding a stateful application, a job went red, a stream looks stale, or you
 > are weighing what a loss would cost · **Verified** 2026-12-15: the second copy and its alert read
@@ -21,7 +21,7 @@ its drill log are [`runbooks/restore.md`](../runbooks/restore.md). When the clus
 page is [`runbooks/last-resort.md`](../runbooks/last-resort.md): a laptop, the vault and the bucket,
 with no `kubectl` at all.
 
-## One bucket, four repositories
+## One bucket, one repository per stream
 
 One OVH Object Storage bucket in `GRA`, 1-AZ Standard class, €7.10 per TB-month. Each stream is its
 own restic repository inside it, so a broken stream cannot damage another's history.

@@ -12,14 +12,14 @@ portfolio.
 
 ## Current state
 
-| Thing | Reality on the cluster, 2026-11-26 |
+| Thing | Reality on the cluster, 2026-12-26 |
 |---|---|
 | K3s | `v1.36.6+k3s1` on all four nodes, containerd `2.3.7-k3s1.36`, embedded etcd |
-| Ingress | Traefik `3.8.0`, chart `43.0.0`, owned by this repository since 2026-11-21; it was the K3s addon until then |
+| Ingress | Traefik `3.8.3`, chart `43.3.1`, owned by this repository since 2026-11-21; it was the K3s addon until then |
 | Storage | `local-path` for configuration, the NFS classes for media and data. **No replicated storage:** Longhorn was abandoned after the disk failure and its volumes are gone |
-| Applications | 67 ArgoCD Applications; no pod is `Pending` |
-| GitOps coverage | Auto-sync is enabled per Application from the ArgoCD UI; no manifest in git records it |
-| Backups | Four restic repositories in one OVH bucket, copied nightly to a Scaleway bucket, seven jobs. Every run completes, and `backup-verify` proves each stream is still advancing |
+| Applications | ArgoCD Applications under `cluster/argocd/projects/`; no pod is `Pending` |
+| GitOps coverage | Auto-sync is enabled per Application from the ArgoCD UI; no project manifest in git records it, and a PR that adds `syncPolicy.automated` is a regression (see `AGENTS.md` §7.1) |
+| Backups | Restic repositories for the four cluster streams in one OVH bucket, copied nightly to a Scaleway bucket, plus the two edge Pi repositories; seven jobs in all. Every run completes, and `backup-verify` proves each stream is still advancing |
 | Observability | Prometheus, Grafana and Loki on `nas`, Fluent Bit on all four nodes; Grafana evaluates the alert rules, and a relay writes a card on the `alerts` board |
 
 The pages under [`docs/`](docs/README.md) are the authority on every row;
@@ -67,15 +67,15 @@ Commit to `develop` → the ArgoCD root app (`cluster/argocd/argocd-root.yaml`) 
 - Never `kubectl edit` or `kubectl apply` a resource ArgoCD manages; drift is fixed in git.
 - `cluster/infrastructure/**` is **not** referenced by any Application and is applied by hand.
 - Auto-sync is switched on from the ArgoCD UI rather than from git, because that is faster while
-  debugging. It works, but the manifests in git understate the real policy — and a root-app sync that
-  rewrites an Application can silently turn automation back off. Codify it per app when you touch it.
+  debugging. The root app does not reconcile that field, so writing `syncPolicy.automated` in a
+  project Application is a regression that git cannot keep true; see `AGENTS.md` §7.1.
 
 ## Storage
 
 | Class | Use |
 |---|---|
 | `local-path` (default) | application configuration, node-bound |
-| `plex-media`, `nfs-audio`, `nfs-books`, `qbittorrent-download`, `nfs-syncthing`, `stash-nfs` | media and data on the NAS, one class per export |
+| `plex-media`, `nfs-audio`, `nfs-books`, `qbittorrent-download`, `nfs-syncthing`, `nfs-paperless`, `stash-nfs` | media and data on the NAS, one class per export |
 | `traefik-nfs` | Traefik's ACME certificate store, on the NAS |
 
 `local-path` volumes are tied to one node. Every workload is pinned to a named node and its
@@ -86,7 +86,7 @@ configuration volume lands on that same node; there is no failover, by design.
 ```
 ansible/                  host playbooks (see the caveat in ansible/README.MD)
 cluster/argocd/           root Application + per-app Applications (CRLF line endings)
-cluster/helm/             57 charts: local charts and wrapper charts around upstream ones
+cluster/helm/             hand-maintained charts: local charts and wrapper charts around upstream ones
 cluster/infrastructure/   CoreDNS overrides, the system-upgrade controller, Traefik middlewares and TLS — applied by hand
 kubectl/                  standalone manifests and one-shot helpers
 docs/                     audit, design, plans, runbooks — the authoritative documents
@@ -101,11 +101,11 @@ README) were deleted on 2026-11-11 because they disagreed with each other and wi
 ## Validating before a commit
 
 ```bash
-# every chart: helm lint and helm template, each dependency chart built in a temporary copy
-hack/check-charts.sh
+# every local check at once: charts, labels, contract, docs, exposure, versions, keys, tests
+hack/check-all.sh
 
-# documentation: generated pages, relative links, cited paths, nav and banners
-hack/check-docs.sh
+# one step at a time (see --help for the list), e.g. documentation only
+hack/check-all.sh --only docs
 
 # check that ArgoCD references resolve (CRLF-safe)
 while read -r p; do [ -d "$p" ] || echo "BROKEN PATH $p"; done < <(
