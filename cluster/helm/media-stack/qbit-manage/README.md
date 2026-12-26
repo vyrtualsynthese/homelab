@@ -47,6 +47,12 @@ deleting anything it requires at least one healthy completed torrent's `content_
 to resolve under `/downloads`; when the export is not mounted, nothing resolves and
 the run skips without deleting.
 
+A new pod's first connection to qBittorrent can be refused before the namespace
+NetworkPolicy allows it: the 13:15 and 14:15 runs on 2026-12-26 each failed their
+first pod on `Connection refused` and succeeded on the Job's retry. The script now
+retries a refused or unreachable API itself, eight attempts two seconds apart, so a
+run finishes without a failed pod.
+
 The script is the `cleanup.py` key of the `<release>-missing-files` ConfigMap at
 `templates/configmap-missing-files.yaml`. It is custom because qbit_manage 5.0.0 has no
 command for `missingFiles`; the other qbit_manage commands (`rem_orphaned`,
