@@ -20,7 +20,7 @@ kubectl get applications -n argocd \
 kubectl get pods -A --no-headers | awk '$4!="Running" && $4!="Completed"'
 
 kubectl get deploy,statefulset,daemonset -A
-kubectl get pvc -A   # one `Pending` minecraft claim is expected
+kubectl get pvc -A   # a Pending claim is a finding unless the accepted faults below name it
 kubectl get pv        # nothing should read `Terminating`
 ```
 
@@ -44,8 +44,8 @@ has **changed**:
   question is whether the membership changed.
 - The pod filter prints rows. A row whose application is one of the accepted faults is a fault you
   already own, not one you just found.
-- One Application reads `Progressing` with nothing wrong: `minecraft-server` at 0 replicas has no
-  pod to become healthy. It is switched off in its values file, not broken.
+- A scaled-down Application can read `Progressing` with nothing wrong; the values file says whether
+  it is meant to be at zero replicas, so read it before calling the row a fault.
 - On Health, everything firing is already known — an accepted fault below. On Disks, every other
   drive has life left.
 

@@ -27,9 +27,10 @@ What each shape costs when you change it is [gitops.md](../how-it-works/gitops.m
 
 New chart at `cluster/helm/<area>/<app>`.
 
-- **Image pinned.** `image.tag` an explicit version, `appVersion` the same number, never `latest`.
-  The one exception is `mktxp`, whose upstream publishes no usable tag; the
-  [contract](../charts/README.md) names it as the exception rather than a precedent.
+- **Image pinned.** `image.tag` is pinned `<tag>@sha256:<digest>` and `appVersion` is the version
+  inside the tag with the packaging suffix dropped (requirements 1 and 2 of the
+  [contract](../charts/README.md)). Never `latest`; the one exception is `mktxp`, whose upstream
+  publishes no usable tag, and the contract names it as the exception rather than a precedent.
 - **Node pinned.** `nodeSelector` names one node and the config claim lands there. Never `rbp2`.
 - **Recreate and a claim.** An app that keeps config gets `strategy: Recreate` and a
   `<fullname>-config` claim on `local-path`, `128Mi` unless there is a reason.
@@ -60,7 +61,8 @@ One file, `cluster/argocd/projects/<area>/<app>.yaml`, `metadata.name` matching 
 Two things fail quietly: **CRLF** line endings like the rest of `cluster/argocd/`, and **writing
 `syncPolicy.automated` into the file**. Auto-sync is a switch in the interface, and the root
 Application does not reconcile the field: an Application automated there stays automated, keeps
-reporting `Synced`, and git never learns of it (2026-12-10: 67 of the 69). A file that writes the
+reporting `Synced`, and git never learns of it (2026-12-10: none of the project Applications records
+it in git). A file that writes the
 field is a claim git cannot keep true, so leave it out and set the switch in the interface.
 
 ## 4. The route and the gate

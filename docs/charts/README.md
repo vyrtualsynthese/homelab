@@ -4,7 +4,7 @@
 > `autobrr` is the worked example of what meeting it looks like.
 >
 > **Use it when** you are writing a chart, reviewing one against the list it has to satisfy, or
-> looking for the reason a rule exists · **Verified** 2026-12-15 · **Kind:** reference
+> looking for the reason a rule exists · **Verified** 2026-12-26 · **Kind:** reference
 >
 > **Sources** `cluster/helm/media-stack/autobrr` (the reference chart), `hack/check-charts.sh`,
 > `hack/check-pod-labels.sh`, `hack/check-chart-contract.sh`, `hack/check-app-version.sh`,
@@ -46,7 +46,7 @@ templates where the image demands it; it is not allowed to diverge from the cont
 | 9 | Labels from `app.labels` on every object, and every pod template's `metadata.labels` is non-empty and sits under `metadata` | Selectors and dashboards depend on them, and a labels block written one indent too shallow renders, is pruned by the API server, and keeps the Application `OutOfSync` |
 | 10 | No tabs, and no tab indentation in any template | Invisible in review, fatal in YAML |
 | 11 | `helm lint` and `helm template <release> . --namespace <ns>` both pass | The only local test these charts have; `hack/check-charts.sh` runs both on every chart |
-| 12 | A chart whose route carries the authentik gate sets `apiBypassMiddlewares` when the app authenticates `/api` itself | An API client sends a key, not a browser session, and cannot complete a sign-in redirect. `lan-only` is a boundary, not a credential |
+| 21 | A chart whose route carries the authentik gate sets `apiBypassMiddlewares` when the app authenticates `/api` itself | An API client sends a key, not a browser session, and cannot complete a sign-in redirect. `lan-only` is a boundary, not a credential |
 
 ### How `appVersion` relates to `image.tag`
 

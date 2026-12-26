@@ -74,25 +74,16 @@ treat `lint` and `template` as the gate, or fetch it from
 Then, from the repo root, run the gate. It is one command, and the steps run side by side:
 
 ```bash
-hack/check-all.sh               # every step below, concurrently
-```
-
-```bash
-hack/check-charts.sh            # helm lint and helm template on every chart
-hack/check-pod-labels.sh        # every pod template carries its labels under metadata
-hack/check-docs.sh              # generated pages, links, nav, banners, secrets
-hack/check-exposure.sh          # a non-public route must keep its LAN gate
-hack/check-app-version.sh       # every appVersion names the version in image.tag
-hack/check-config-keys.sh       # a config key must exist in the pinned chart's schema
-hack/check-private-keys.sh      # no tracked file carries a private key block
-hack/check-api-removals.sh      # no removed Kubernetes API is referenced
-uv run --with-requirements hack/tests/requirements.txt python -m pytest -q hack/tests
+hack/check-all.sh               # every step, concurrently
+hack/check-all.sh --help        # the authoritative list of steps
 ```
 
 `check-all.sh` prints one line per step and quotes the log of any that failed; a run costs its
-slowest step, about a minute on this box against seven serially. The individual commands are here
-because each is also run alone while working on its own subject, and `--only <step>` limits
-`check-all.sh` to one of them.
+slowest step rather than their sum. The individual commands are in `hack/check-all.sh` (charts,
+pod-labels, chart-contract, docs, exposure, traefik-refs, app-version, config-keys,
+host-addresses, private-keys, api-removals, pytest) because each is also run alone while working on
+its own subject, and `--only <step>` limits `check-all.sh` to one of them. A new checker is added
+to that script's `STEPS` array in the same change that creates it.
 
 Two things make the steps cheap. The chart renderers share one cache
 (`~/.cache/homelab/chart-render`, keyed by a digest of the chart and the Helm version, disabled with
@@ -117,8 +108,8 @@ With the checks green on the rebased tree, commit and push:
 A release of `main` is a different pair of merges — `develop` into `main` and then `main` back into
 `develop` — and [Cutting a release](../runbooks/release.md) is that procedure.
 
-The long form — worktrees, handover, review — is [`AGENTS.md`](../../AGENTS.md) §6, "Validate the
-rebased tree before the pull request".
+The long form — worktrees, handover, review — lives in the board rules (the instance's
+`board-rules.md`) and the `vikunja-board` skill; `AGENTS.md` §6 is the local validation gate above.
 
 ## Merge and sync
 
@@ -162,7 +153,7 @@ time — replicas ready, restarts, memory — and
 The switch you set in the interface is the one that keeps working, and `syncPolicy.automated` in an
 Application file is the trap. The root app does not reconcile the field, so git and the cluster can
 say different things and every Application still reports `Synced`: on 2026-12-10 the root app synced
-at 00:19Z with all 69 of them `Synced`, 67 automated in the live object, while
+at 00:19Z with every Application `Synced`, most automated in the live object, while
 `cluster/argocd/projects/**` records the field for none. A file that writes it is a claim git cannot
 keep true.
 
