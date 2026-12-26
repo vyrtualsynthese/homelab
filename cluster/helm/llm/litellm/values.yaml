@@ -15,7 +15,7 @@ image:
   repository: ghcr.io/berriai/litellm
   # `main-stable` resolved to this release tag and digest on 2026-12-15; the
   # moving tag itself is never pinned here. Renovate moves both halves.
-  tag: "1.115.0@sha256:985c86adab944dc7d8dc88ff8a1b8d325c221b196c965ab1747f29eb5a33fc07"
+  tag: "1.115.1@sha256:77a5829661ef3bcf03ba661ce9e59668ceaab6e1d1dc6dc52b14811209c43110"
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []
