@@ -14,7 +14,7 @@ renovate:
     # -- Pinned, and kept equal to `appVersion` in Chart.yaml. Renovate's own
     # docker manager updates this tag; bump `appVersion` with it so the two
     # numbers never disagree.
-    tag: "45.49.4@sha256:347a9194ebc6684fefebd5b7b0e25c59b1f425aedc804225ba96390c303136e2"
+    tag: "45.54.0@sha256:0e6d2c69e4c0d6c6abfa5912bd50034d7a44a8ca75f188719b975b03c88b1e3c"
     # -- The tag is pinned, so pulling on every run buys nothing.
     pullPolicy: IfNotPresent
 
