@@ -8,7 +8,7 @@ app:
   image:
     repository: koillection/koillection
     # Pinned. Renovate manages this tag; Chart.yaml's appVersion follows it.
-    tag: "1.9.1@sha256:76360df1ad6aebc64f654f1622aed3c78c43086d56b56805275f2504307cc3d4"
+    tag: "1.9.1@sha256:91e1a091deb973a9a4ec573fea420de6828792183754b99313e3d6e0da0f634f"
     pullPolicy: IfNotPresent
 
   imagePullSecrets: []
