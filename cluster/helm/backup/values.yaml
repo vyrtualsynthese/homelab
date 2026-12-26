@@ -109,17 +109,18 @@ streams:
   # three nightlies taken before the fix still held the art; they were forgotten by hand the same
   # night (task #449) and `restic stats --mode raw-data` then read 650.8 MiB over four snapshots,
   # compressed 4.35x. Two of those four were the mislabelled etcd copies; forgotten by hand on
-  # 2026-11-22 they leave 650.8 MiB over two, compressed 4.36x. A night adds about 0.22 GiB of
-  # new data, so with the ~23 snapshots the 7/4/12 tail can retain the plateau is near 6 GiB:
-  # 0.65 + 23 × 0.22. The one `etcd-pre131-streaming` copy left from the 1.31 move is extra and
-  # permanent — its host is its own, so `forget` sees a group of one and no keep-* rule can ever
-  # drop it — at no real size, since it holds the same streaming snapshot directory the nightly
-  # already carries. 9 leaves ~3 GiB of headroom, still a canary for a row that picks up a
-  # directory it should not: a media directory is hundreds of GiB. The 7 GiB this carried until
-  # 2026-11-22 was the design's 3.7 GB of claim data plus one etcd copy, and the stream passed it
-  # on the fifth night.
+  # 2026-11-22 they leave 650.8 MiB over two, compressed 4.36x. A night added about 0.22 GiB of
+  # new data before 2026-12-17, so the old ~23-snapshot tail was expected near 6 GiB. Adding the
+  # `minecraft-server-data` row raised the nightly delta to about 0.33-0.42 GiB (350.212 MiB
+  # stored on 2026-12-26): the verifier then read 9.2 GiB over 26 snapshots, the weekly peak
+  # before `backup-prune` runs, and failed the 9 GiB ceiling. 12 GiB restores the old ~3 GiB of
+  # headroom over that peak, still a canary for a row that picks up a directory it should not:
+  # a media directory is hundreds of GiB. The one `etcd-pre131-streaming` copy left from the 1.31
+  # move is extra and permanent — its host is its own, so `forget` sees a group of one and no
+  # keep-* rule can ever drop it — at no real size, since it holds the same streaming snapshot
+  # directory the nightly already carries.
   - name: nodes-streaming
-    budgetGiB: 9
+    budgetGiB: 12
   # The only stream whose contents no source can re-supply: the Syncthing photos and
   # documents and koillection's uploads. Overflowing this ceiling means a decade of history
   # is genuinely larger than expected, or a directory that should not be here arrived; both
