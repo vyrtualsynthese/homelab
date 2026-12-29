@@ -182,7 +182,7 @@ gotenberg:
   image:
     # renovate: datasource=docker depName=gotenberg/gotenberg
     repository: docker.io/gotenberg/gotenberg
-    tag: "9.18@sha256:6073304b61e6d264ba82e7f4efb0f419f866a15c6986662a0bc6606dd807ac78"
+    tag: "8.38@sha256:aa552cc115db488e0f0bcb07446aac13071ad51505b642c84bb894500907b42b"
     pullPolicy: IfNotPresent
   port: 3000
   args:
