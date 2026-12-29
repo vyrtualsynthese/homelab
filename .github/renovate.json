@@ -201,6 +201,16 @@
       "allowedVersions": "<9.0.0"
     },
     {
+      "description": "qbit_manage v5.0.0 refuses qBittorrent above v5.3.1 (UnsupportedVersion at startup), so the qbittorrent 5.3.2 bump broke the CronJob on 2026-12-29. Support is on qbit_manage's develop branch (qbit_manage 5.0.1, unreleased). Drop this rule once a qbit_manage release says it accepts 5.3.2.",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "ghcr.io/linuxserver/qbittorrent"
+      ],
+      "allowedVersions": "<5.3.2"
+    },
+    {
       "description": "cluster/infrastructure/traefik/snapshot/ records what the old release looked like. A pull request there would rewrite a record rather than change the cluster: nothing applies it, and the image tags in it are history.",
       "matchFileNames": [
         "cluster/infrastructure/traefik/snapshot/**"
