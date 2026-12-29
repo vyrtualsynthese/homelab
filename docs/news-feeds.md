@@ -9,7 +9,7 @@
 > **Sources** `hack/freshrss/feeds.opml`, `hack/freshrss_sync.py`, and the live FreshRSS instance at
 > `https://freshrss.kub.home.ashudev.com`
 
-FreshRSS at `https://freshrss.kub.home.ashudev.com` is the main news intake. It holds 95 feeds in six
+FreshRSS at `https://freshrss.kub.home.ashudev.com` is the main news intake. It holds 99 feeds in six
 categories, and the OPML is the source of truth.
 
 Two rules decide what is in the set:
@@ -145,6 +145,10 @@ picks items out of the HTML, with selectors that travel in the OPML (see "XPath 
 | Elite Dangerous | XPath | `https://www.elitedangerous.com/news` |
 | Vampire Survivors | native | `https://store.steampowered.com/feeds/news/app/1794680/?cc=US&l=english` |
 | Vampire Crawlers | native | `https://store.steampowered.com/feeds/news/app/3265700/?cc=US&l=english` |
+| Dispatch | native | `https://store.steampowered.com/feeds/news/app/2592160/?cc=US&l=english` |
+| RimWorld | native | `https://store.steampowered.com/feeds/news/app/294100/?cc=US&l=english` |
+| Factorio | native | `https://store.steampowered.com/feeds/news/app/427520/?cc=US&l=english` |
+| Don't Starve Together | native | `https://store.steampowered.com/feeds/news/app/322330/?cc=US&l=english` |
 | Remedy Games | XPath | `https://remedygames.com/news` |
 | Alan Wake / Alan Wake 2 | native | `https://www.alanwake.com/story/feed/` |
 | Control | native | `https://store.steampowered.com/feeds/news/app/870780/?cc=US&l=english` |
@@ -205,9 +209,13 @@ line in the OPML; `apply` does not carry it to an existing feed, so it is re-app
 drop-and-import procedure below.
 
 Command Code's changelog feed carries every CLI and desktop release, so the XPath feed reads the
-changelog page and keeps only the entries mentioning the GOAT subscription. LiteLLM's blog mixes
-project posts with model-provider pricing and day-0 announcements; its GitHub releases feed carries
-the project's own release notes instead.
+changelog page and keeps only the entries mentioning the GOAT subscription; it also takes the entry
+itself as the item content, because the listing page has no separate body to select. LiteLLM's blog
+mixes project posts with model-provider pricing and day-0 announcements; its GitHub releases feed
+carries the project's own release notes instead. Git's own GitHub releases carry only a one-line
+release body ("Git 2.98"), because the project publishes its release notes inside the repository;
+the release feed stays for the version and date. Neovim and Zsh announce fetch the article page to
+fill their empty summaries.
 
 ### IA
 
@@ -276,7 +284,7 @@ the list stays short rather than complete.
 | Argo CD | native | `https://blog.argoproj.io/feed` |
 | Authentik | native | `https://goauthentik.io/blog/rss.xml` |
 | Dashy | native | `https://github.com/lissy93/dashy/releases.atom` |
-| pgAdmin | native | `https://github.com/pgadmin-org/pgadmin4/releases.atom` |
+| pgAdmin | XPath | `https://www.pgadmin.org/docs/pgadmin4/latest/release_notes.html` |
 | PostgreSQL releases | native | `https://www.postgresql.org/news/pgsql.rss` |
 | PostgreSQL changelog | native | `https://www.postgresql.org/versions.rss` |
 | FileBrowser Quantum | native | `https://github.com/gtsteffaniak/filebrowser/releases.atom` |
@@ -329,7 +337,10 @@ policies) have no upstream news source of their own.
 
 PostgreSQL's general `news.rss` mixes third-party extension releases and community notices into the
 project's announcements, so the set carries its two narrower official feeds instead: `pgsql.rss` for
-PostgreSQL releases and `versions.rss` for the release notes of each supported version.
+PostgreSQL releases and `versions.rss` for the release notes of each supported version; the latter
+fetches the linked release-notes page for the full notes. pgAdmin's GitHub release bodies are only
+"Tag v9.20", so its feed now reads the documentation's release-notes index and keeps versions 9.20
+onward, with the page body as the article.
 
 ## Sources with no feed
 
@@ -348,7 +359,7 @@ through an aggregator.
 
 ## XPath selectors
 
-Thirteen feeds read their items out of an HTML page; their selectors travel in the OPML itself, as
+Fourteen feeds read their items out of an HTML page; their selectors travel in the OPML itself, as
 `frss:xPathItem*` attributes — the format FreshRSS writes on export and reads on import.
 
 Importing the file is how the feeds are *created*: *Subscription management* → *Import / export* →
@@ -374,10 +385,17 @@ selectors because the GReader API does not carry them.
 | DeepSeek | `//a[contains(@class,'ds-news-hero-card') or contains(@class,'ds-news-list-item')]` | `.//h2 | .//h3` | `@href` |
 | Z.ai / GLM | `//div[contains(@class,'update-container')]` | `concat(string(./div[1]/button), ' — ', normalize-space(.//*[@data-component-part='update-description']))` | `concat('https://docs.z.ai/release-notes/new-released#', @id)` |
 | Command Code | `//div[starts-with(@id,'v') and .//span[contains(@class,'leading-relaxed')][contains(.,'GOAT')]]` | `concat(@id, ' — ', normalize-space(.//span[contains(@class,'leading-relaxed')][contains(.,'GOAT')]))` | `concat('https://commandcode.ai/changelog#', @id)` |
+| pgAdmin | `//div[contains(@class,'toctree-wrapper')]//a[starts-with(@href,'release_notes_9_') and number(substring-before(substring-after(@href,'release_notes_9_'),'.html')) >= 20]` | `normalize-space(.)` | `@href` |
+
+Star Citizen and Squadron 42 also carry `frss:xPathItemThumbnail`, read from the card's
+`background-image` URL, so the card artwork is the article image without scraping the JavaScript-only
+article page. Command Code carries `frss:xPathItemContent="."`, which stores the entry's own text
+instead of an empty body.
 
 Counts observed on 2026-12-18, from the live pages: Star Citizen 9, Squadron 42 1, The Witcher 12,
 Cyberpunk 17, Elite Dangerous 12, Anthropic 1, Remedy Games 6, NVIDIA drivers
-1, Streamer.bot 36, Zsh archive 137, DeepSeek 5, Z.ai / GLM 8, Command Code 2.
+1, Streamer.bot 36, Zsh archive 137, DeepSeek 5, Z.ai / GLM 8, Command Code 2; pgAdmin 1 on
+2026-12-29 (versions 9.20 onward).
 
 Both news pages print the same story several times, so neither can be read with "every link that
 looks like an article":
@@ -422,13 +440,15 @@ with the part of that page a CSS selector picks (a CSS selector is the rule a st
 target one element — `.entry-content` means "the element carrying the `entry-content` class"). The
 selector travels in the OPML as `frss:cssFullContent`, so a rebuilt instance gets it from the file.
 
-Fourteen feeds carry a selector. The column is what `verify` printed on 2026-12-17, read from the
-newest article of each feed.
+Twenty-two feeds carry a selector. Counts are read from the stored article body of each feed's newest
+item; the fourteen feeds that carried a selector on 2026-12-17 come from `verify` on that day.
 
 | Feed | Selector | Text taken from one article (characters) |
 |---|---|---|
 | Guild Wars 2 | `#content` | 8002 |
 | Discord blog | `article` | 1289 |
+| The Witcher | `article._6wrZ7G_content, div._6wrZ7G_details > img` | 1017 (plus the hero image) |
+| Cyberpunk | `article#the-news` | 752 (plus its image) |
 | Docker blog | `.entry-content` | 19351 |
 | Kubernetes blog | `main` | 33662 |
 | WSL2 | `.entry-content` | 5886 |
@@ -441,6 +461,12 @@ newest article of each feed.
 | NVIDIA drivers | `.general-container-text` | 266 |
 | Streamer.bot | `main` | 24281 |
 | DeepSeek | `article` | 2063 |
+| Neovim | `div.post-content` | 10817 (plus six images) |
+| Zsh announce | `pre` | 912 |
+| Mistral | `article` | 11380 (plus nine images) |
+| pgAdmin | `div.pga-docbody` | 21605 |
+| PostgreSQL changelog | `#docContent` | 41849 |
+| PaperMC | `div.prose` | 11121 (plus six images) |
 
 What it costs: one extra request per new article, made by the pod, so the source sees the cluster's
 address rather than yours. What it breaks on: a redesign makes the selector match nothing, and the
@@ -454,16 +480,21 @@ extraction is empty, naming the page it read.
 combinators, attribute tests and pseudo-classes — through `soupsieve`. A selector `soupsieve`
 cannot parse reports `unsupported` and fails the run.
 
-Rise of Gunpla is the one feed whose selector is a comma list. FreshRSS concatenates every matched
-node, so one article carries the product gallery images, the title, the stock line and the price;
-its feed item alone held only the generic site paragraph.
+Rise of Gunpla and The Witcher are the feeds whose selectors are comma lists. FreshRSS concatenates
+every matched node, so one article carries the product gallery images, the title, the stock line and
+the price for Rise of Gunpla, and the hero image and article body for The Witcher (the narrow image
+selector leaves out the share icons). Images inside the selected nodes stay as `<img>` tags in the
+stored article: full-content retrieval keeps them, so Neovim, Mistral, PaperMC, The Witcher and
+Cyberpunk show their pictures without any separate image setting. Dispatch, RimWorld, Factorio and
+Don't Starve Together are Steam feeds: their announcements already carry the images.
 
 The feeds without a selector either carry the whole item in the feed already or have no server-side
-article body. Steam's store announcements are already the whole text, and Star Citizen's article is
-built by JavaScript, so the HTML the fetcher receives is empty. Mistral is served as `text/plain`, so
-the URL needs the force-feed marker; the publisher's summary is the whole article.
+article body. Steam's store announcements are already the whole text and carry their images.
+Star Citizen's article is built by JavaScript, so the HTML the fetcher receives is empty; the RSI
+feeds use the card image as thumbnail instead. Mistral is served as `text/plain`, so its URL needs
+the force-feed marker even though it now also fetches the full article.
 
-On the instance the fourteen feeds carry these selectors. `apply` used to write them — it put the
+On the instance the twenty-two feeds carry these selectors. `apply` used to write them — it put the
 file's `frss:cssFullContent` into the feed's *Retrieve full content* field — but it cannot since the
 app moved behind OIDC: that form sits behind a login the instance no longer serves, and an OPML
 import skips a feed it already holds. A selector edited in the file reaches the instance through a
