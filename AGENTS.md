@@ -338,6 +338,14 @@ as a second log in this file.
 - Do not introduce a shared/library chart or restructure the per-app charts unless asked.
 - Do not merge the app patterns into one. A and D are in active use, B is legacy and converted one app at a time, and C has no chart left in the repo: do not bring it back for a new app.
 - Changes go through git. Never apply manifests by hand to "fix" drift.
+- **Renovate pull requests are read before they are merged.** For each open one, check
+  `gh pr view <n> --comments --json labels` and search project memory (all projects) for the package
+  name and "breaking" before deciding. A comment starting `Held:` or a `stop-updating` label is a
+  decision already made — never merge past it, whatever the checks say. When holding one, post a
+  `Held: <reason and what unblocks it>` comment **and** add the `stop-updating` label (Renovate then
+  stops rewriting the branch); list the hold in the handover. A known upstream incompatibility goes
+  into `.github/renovate.json` as an `allowedVersions` rule on the package so the pull request is not
+  reopened at all. The procedure is `docs/runbooks/renovate.md#merging-open-pull-requests`.
 - Adding an app means adding the chart (or values-only dir) **and** the Application file; the root app
   finds it automatically via `directory.recurse`.
 - Do not hardcode a count in prose that the tree already knows (Applications, charts, NFS classes,
