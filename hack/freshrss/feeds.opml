@@ -91,7 +91,7 @@
                frss:xPathItem="//a[starts-with(@href,'msg')]"
                frss:xPathItemTitle="."
                frss:xPathItemUri="concat('https://www.zsh.org/mla/announce/', @href)"/>
-      <outline type="rss" text="Oh My Zsh" title="Oh My Zsh" xmlUrl="https://github.com/ohmyzsh/ohmyzsh/commits/master.atom"/>
+      <outline type="rss" text="Oh My Zsh" title="Oh My Zsh" xmlUrl="https://github.com/ohmyzsh/ohmyzsh/commits/master.atom" frss:filtersActionRead="!intitle:/^(feat|perf|refactor)\b|security|CVE|breaking|deprecat/i"/>
       <outline type="rss" text="LiteLLM" title="LiteLLM" xmlUrl="https://github.com/BerriAI/litellm/releases.atom"/>
     </outline>
     <outline text="IA" title="IA">
@@ -153,7 +153,7 @@
       <outline type="rss" text="Sonarr" title="Sonarr" xmlUrl="https://github.com/Sonarr/Sonarr/releases.atom"/>
       <outline type="rss" text="Tautulli" title="Tautulli" xmlUrl="https://github.com/Tautulli/Tautulli/releases.atom"/>
       <outline type="rss" text="Unpackerr" title="Unpackerr" xmlUrl="https://github.com/Unpackerr/unpackerr/releases.atom"/>
-      <outline type="rss" text="Renovate" title="Renovate" xmlUrl="https://github.com/renovatebot/renovate/releases.atom"/>
+      <outline type="rss" text="Renovate" title="Renovate" xmlUrl="https://github.com/renovatebot/renovate/releases.atom" frss:filtersActionRead="!intext:/\b(Features|Security|BREAKING CHANGES?)\b/i"/>
       <outline type="rss" text="Vikunja" title="Vikunja" xmlUrl="https://github.com/go-vikunja/vikunja/releases.atom"/>
       <outline type="rss" text="Syncthing" title="Syncthing" xmlUrl="https://github.com/syncthing/syncthing/releases.atom"/>
       <outline type="rss" text="The Lounge" title="The Lounge" xmlUrl="https://github.com/thelounge/thelounge/releases.atom"/>
