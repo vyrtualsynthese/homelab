@@ -186,7 +186,9 @@ official patch-notes JSON, which has no RSS; the `feed-bridge` chart renders it 
 only full releases, not snapshots, pre-releases or release candidates. The same bridge serves
 PaperMC stable builds from the PaperMC Fill API in the Dev category below, filtered to the stable
 channel. The bridge is cluster-internal: FreshRSS fetches it over the cluster Service DNS name,
-and no route exposes it.
+and no route exposes it. FreshRSS's guard against fetching private addresses needs one exception
+for it, so the chart sets `INTERNAL_HOST_ALLOWLIST` to `feed-bridge.news.svc.cluster.local:8080`
+and nothing wider.
 
 ### Dev
 

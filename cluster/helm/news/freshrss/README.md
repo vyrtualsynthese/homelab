@@ -41,7 +41,7 @@ helm template news-freshrss cluster/helm/news/freshrss --namespace news
 | `strategy` | Must stay `Recreate` with a config claim. | `Recreate` |
 | `service.port` | The container port, the Service port and every probe read this one value. | `80` |
 | `storage.*` | The claim: class, size, mount path, or an existing claim. | `local-path`, `1Gi`, `/config` |
-| `env` | Plain variables, rendered inline so a change rolls the pod. | `TZ`, `DATA_PATH`, `CRON_MIN`, the `OIDC_*` set |
+| `env` | Plain variables, rendered inline so a change rolls the pod. | `TZ`, `DATA_PATH`, `CRON_MIN`, `INTERNAL_HOST_ALLOWLIST` (feed-bridge only), the `OIDC_*` set |
 | `extraEnv`, `envFrom` | Secret-backed variables. Here the OIDC client secret and crypto key. | two keys from `freshrss-oidc` |
 | `probes.*` | TCP for startup/liveness, HTTP `/i/` for readiness — see below. | enabled |
 | `resources` | A protection ceiling, **unmeasured**. | `10m`/`128Mi` request, `512Mi` limit |

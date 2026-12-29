@@ -74,6 +74,10 @@ env:
   # The official image refreshes feeds from its own cron; the LinuxServer image
   # did this for itself. Twice an hour, at 1 and 31 minutes.
   CRON_MIN: "1,31"
+  # FreshRSS refuses private addresses unless the host:port is allowlisted.
+  # feed-bridge is cluster-internal on purpose; this is the only internal
+  # endpoint FreshRSS may fetch, and no wildcard or CIDR opens the rest.
+  INTERNAL_HOST_ALLOWLIST: "feed-bridge.news.svc.cluster.local:8080"
   # OIDC. The provider and its exact callback are in the authentik blueprint
   # `ashulab-app-freshrss`. With OIDC on, the image protects /i/ only; /p/api/
   # keeps its own login, which is what the phone app and the sync script use.
