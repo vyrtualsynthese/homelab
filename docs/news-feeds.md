@@ -196,8 +196,13 @@ the whole licences rather than one game's Steam feed.
 | LiteLLM | native | `https://github.com/BerriAI/litellm/releases.atom` |
 
 The Logseq blog is dormant: its newest article is from August 2024. The feed stays because the
-project may resume; it costs one line in the folder. Oh My Zsh publishes no releases or blog; its
-commit feed is the only official signal and is the one feed of that shape.
+project may resume; it costs one line in the folder. Oh My Zsh publishes no releases or blog (its
+GitHub releases and tags feeds are empty); its commit feed is the only official signal and is the
+one feed of that shape. Most commits are per-plugin fixes, chores and dependency bumps, so the feed
+auto-reads every commit whose title does not name a feature (`feat`), performance or refactor change,
+or a security, CVE, breaking or deprecation change. The regex is the feed's `frss:filtersActionRead`
+line in the OPML; `apply` does not carry it to an existing feed, so it is re-applied by the
+drop-and-import procedure below.
 
 Command Code's changelog feed carries every CLI and desktop release, so the XPath feed reads the
 changelog page and keeps only the entries mentioning the GOAT subscription. LiteLLM's blog mixes
@@ -314,8 +319,11 @@ the list stays short rather than complete.
 The category follows the applications in `docs/how-it-works/applications.md`: each deployed
 application that publishes a news or release feed is listed. Docker, Kubernetes and LiteLLM stay in
 Dev because they are the operator's development tools too. Renovate uses its own release feed rather
-than Mend's company blog. FreshRSS already subscribes itself to its own release feed under
-Uncategorized, so it is not duplicated here. WireGuard publishes no news feed; the helper exporters
+than Mend's company blog; the feed publishes every patch and dependency bump, so its
+`frss:filtersActionRead` line auto-reads releases whose notes have no `Features`, `Security` or
+`BREAKING CHANGES` heading, leaving the feature and breaking releases unread. FreshRSS already
+subscribes itself to its own release feed under Uncategorized, so it is not duplicated here.
+WireGuard publishes no news feed; the helper exporters
 and this repository's own charts (alert-relay, security-exporter, the docs site and the network
 policies) have no upstream news source of their own.
 
