@@ -110,7 +110,7 @@ one pull request to `43.0.0`, not a `43` branch next to a `42.4.3` one. Prerelea
 `ignoreUnstable`, which is on by default, so a major is only offered once it is a published stable
 release.
 
-Three rules narrow that for the packages where it does not fit:
+Some rules narrow that for the packages where it does not fit:
 
 - **PostgreSQL's major waits for a person.** A PostgreSQL major cannot run on the previous data
   directory: the image reads the version out of `PG_VERSION`, exits, and the pod crash-loops until
@@ -139,6 +139,12 @@ Three rules narrow that for the packages where it does not fit:
   `argocd` group puts it and the `argo-cd` dependency on one branch, so the chart bump and the image
   pin cannot drift apart. Authentik's group covers its server and LDAP outpost pins for the same
   reason.
+- **Gotenberg stays on 8 while paperless-ngx cannot speak 9.** paperless-ngx 3.6.3 sends the
+  Gotenberg 8 `pdfa` form field to `/forms/libreoffice/convert`, which Gotenberg 9 rejects with
+  `400` (paperless-ngx#14839), so Office document ingestion fails; paperless-ngx 3.7.0 (PR #15156)
+  is the first release that speaks Gotenberg 9. An `allowedVersions: "<9.0.0"` rule on
+  `gotenberg/gotenberg` keeps the 9.x pull request from opening until that release is deployed
+  (`#2194` was held, merged, and reverted in #2234 on 2026-12-29).
 - **The Traefik snapshot is outside Renovate.** `cluster/infrastructure/traefik/snapshot/` is a
   written record of what the old release looked like and nothing applies it, so an image bump there
   rewrites a record instead of changing the cluster. Pull requests #1514 and #1519 were exactly that.
@@ -269,6 +275,34 @@ delete.
 | Alert `RenovateTokenExpiring` | the fine-grained token expires in under 30 days | rotate it, below; the next 04:00 run rewrites the marker |
 | Job `renovate-token-expiry` Failed | its log names the cause: `GET /user failed` is a `401` (the token is expired or revoked), a missing `github-authentication-token-expiration` header is a token created without an expiry, a value `date` cannot read or an expiry more than two years out is a bad answer, and a write error is the host directory | `kubectl -n renovate logs job/<job>`; the marker is left as it was, so the expiry alert still holds the last date it saw |
 | every open Renovate PR reads `dirty` with ~275 changed files, and Renovate does not rebase them | `develop` was force-pushed, so the branches still carry the history that no longer exists on the base | rebase each `renovate/*` branch onto `develop` by hand; see the 2026-11-25 note below |
+
+## Merging open pull requests
+
+Renovate opens a pull request, it does not say whether the bump is safe for the app beside it.
+On 2026-12-29 a session merged the Gotenberg 9 pull request (#2194) that an earlier session had held
+with a `Held:` comment on the PR itself, then found Office document ingestion in paperless-ngx
+failing with `400` on `/forms/libreoffice/convert`. The hold was written where the merging session
+did not look. Every merge decision therefore starts with:
+
+1. `gh pr view <n> --comments --json labels,mergeable,statusCheckRollup` — a comment starting
+   `Held:` or a `stop-updating` label blocks the merge, whatever the diff and the checks say.
+2. `memory search "<package> breaking"` across all projects — a previous session's hold or
+   incompatibility note is a decision, not noise.
+3. For a major bump, the upstream release notes and the consuming app's compatibility notes: a
+   field or route the app sends to the component is the failure mode a version comparison hides.
+
+When holding a pull request, do both of these so the next session cannot miss it:
+
+- comment `Held: <reason> — unblocks when <condition>` on the PR;
+- add the `stop-updating` label (`gh pr edit <n> --add-label stop-updating`): Renovate then stops
+  rewriting the branch, and the label shows in every `gh pr list` output.
+
+When the incompatibility is upstream and durable — a pinned consumer that cannot move yet — encode it
+in `.github/renovate.json` with an `allowedVersions` rule on the package, as `gotenberg/gotenberg`
+carries today (`<9.0.0` until paperless-ngx 3.7.0 is deployed). Then Renovate does not open the pull
+request at all, and the rule's description names the condition that removes it. Remember that
+`.github/renovate.json` is read from `main`: a rule merged to `develop` takes effect on the next
+release.
 
 ## What a force-push does to the open branches, 2026-11-25
 

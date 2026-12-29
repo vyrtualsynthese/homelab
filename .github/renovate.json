@@ -191,6 +191,16 @@
       ]
     },
     {
+      "description": "Gotenberg 9 rejects the `pdfa` form field paperless-ngx 3.6.3 sends to /forms/libreoffice/convert (HTTP 400), so Office document ingestion fails (paperless-ngx#14839). Support for Gotenberg 9 arrives in paperless-ngx 3.7.0 (PR #15156). The 9.x pull request was merged and reverted on 2026-12-29 (PR #2234). Drop this rule once paperless-ngx 3.7.0 is deployed.",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "gotenberg/gotenberg"
+      ],
+      "allowedVersions": "<9.0.0"
+    },
+    {
       "description": "cluster/infrastructure/traefik/snapshot/ records what the old release looked like. A pull request there would rewrite a record rather than change the cluster: nothing applies it, and the image tags in it are history.",
       "matchFileNames": [
         "cluster/infrastructure/traefik/snapshot/**"
