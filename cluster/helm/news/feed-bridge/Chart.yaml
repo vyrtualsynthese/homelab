@@ -1,0 +1,6 @@
+apiVersion: v2
+name: feed-bridge
+description: Feed bridge — Atom feeds built from the official Mojang and PaperMC release APIs
+type: application
+version: 0.1.0
+appVersion: "3.12"

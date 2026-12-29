@@ -57,9 +57,9 @@ def serve(page=ARTICLE, fail=()):
 
 
 class ParseTests(unittest.TestCase):
-    def test_the_shipped_opml_yields_99_feeds_in_six_categories(self):
+    def test_the_shipped_opml_yields_101_feeds_in_six_categories(self):
         feeds = mod.parse_opml(OPML_PATH.read_text())
-        self.assertEqual(len(feeds), 99)
+        self.assertEqual(len(feeds), 101)
         self.assertEqual({f.category for f in feeds},
                          {"Jeux", "Dev", "IA", "Boutiques", "Veille", "Homelab"})
 
