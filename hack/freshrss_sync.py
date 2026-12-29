@@ -387,8 +387,10 @@ class Row(NamedTuple):
 
 
 def select_text(page: str, selector: str) -> int:
-    """Characters of text inside the first element the selector picks, 0 when it picks none.
+    """Characters of text across every element the selector picks, 0 when it picks none.
 
+    FreshRSS concatenates every matched node, so a comma list counts all of them; the count is
+    only used to tell a selector that matched text from one that matched nothing.
     `soupsieve` evaluates the full CSS selector grammar FreshRSS accepts. Raises ValueError for a
     selector it cannot parse.
     """
@@ -396,12 +398,10 @@ def select_text(page: str, selector: str) -> int:
     for tag in soup(["script", "style"]):
         tag.decompose()
     try:
-        node = soup.select_one(selector)
+        nodes = soup.select(selector)
     except soupsieve.SelectorSyntaxError as error:
         raise ValueError(selector) from error
-    if node is None:
-        return 0
-    return len(" ".join(node.get_text(" ").split()))
+    return sum(len(" ".join(node.get_text(" ").split())) for node in nodes)
 
 
 def _linked_article(page: str, feed: Feed) -> str:

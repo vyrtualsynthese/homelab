@@ -10,22 +10,26 @@
                xmlUrl="https://robertsspaceindustries.com/comm-link" htmlUrl="https://robertsspaceindustries.com/comm-link"
                frss:xPathItem="//a[contains(@href,'/comm-link/transmission/')]"
                frss:xPathItemTitle=".//div[contains(@class,'title-holder')]"
-               frss:xPathItemUri="@href"/>
+               frss:xPathItemUri="@href"
+               frss:xPathItemThumbnail="translate(substring-before(substring-after(.//div[contains(@class,'background')]/@style, &quot;url('&quot;), &quot;')&quot;), &quot;'&quot;, &quot;&quot;)"/>
       <outline type="HTML+XPath" text="Squadron 42" title="Squadron 42"
                xmlUrl="https://robertsspaceindustries.com/en/comm-link" htmlUrl="https://robertsspaceindustries.com/en/comm-link"
                frss:xPathItem="//a[contains(@href,'/comm-link/transmission/') and contains(.,'Squadron 42')]"
                frss:xPathItemTitle=".//div[contains(@class,'title-holder')]"
-               frss:xPathItemUri="@href"/>
+               frss:xPathItemUri="@href"
+               frss:xPathItemThumbnail="translate(substring-before(substring-after(.//div[contains(@class,'background')]/@style, &quot;url('&quot;), &quot;')&quot;), &quot;'&quot;, &quot;&quot;)"/>
       <outline type="HTML+XPath" text="The Witcher" title="The Witcher"
                xmlUrl="https://www.thewitcher.com/en/news" htmlUrl="https://www.thewitcher.com/en/news"
                frss:xPathItem="//a[contains(@href,'/news/') and contains(@href,'-')]"
                frss:xPathItemTitle="normalize-space(.//div[contains(@class,'title')])"
-               frss:xPathItemUri="@href"/>
+               frss:xPathItemUri="@href"
+               frss:cssFullContent="article._6wrZ7G_content, div._6wrZ7G_details &gt; img"/>
       <outline type="HTML+XPath" text="Cyberpunk" title="Cyberpunk"
                xmlUrl="https://www.cyberpunk.net/en/news/" htmlUrl="https://www.cyberpunk.net/en/news/"
                frss:xPathItem="//a[contains(@class,'c-news') and contains(@href,'/en/news/')]"
                frss:xPathItemTitle="normalize-space(.//h2)"
-               frss:xPathItemUri="@href"/>
+               frss:xPathItemUri="@href"
+               frss:cssFullContent="article#the-news"/>
       <outline type="HTML+XPath" text="Elite Dangerous" title="Elite Dangerous"
                xmlUrl="https://www.elitedangerous.com/news" htmlUrl="https://www.elitedangerous.com/news"
                frss:xPathItem="//*[contains(@class,'__article-info')]//a[starts-with(@href,'/news/') and not(contains(@href,'/news/updates/'))]"
@@ -34,6 +38,10 @@
                frss:cssFullContent="main"/>
       <outline type="rss" text="Vampire Survivors" title="Vampire Survivors" xmlUrl="https://store.steampowered.com/feeds/news/app/1794680/?cc=US&amp;l=english"/>
       <outline type="rss" text="Vampire Crawlers" title="Vampire Crawlers" xmlUrl="https://store.steampowered.com/feeds/news/app/3265700/?cc=US&amp;l=english"/>
+      <outline type="rss" text="Dispatch" title="Dispatch" xmlUrl="https://store.steampowered.com/feeds/news/app/2592160/?cc=US&amp;l=english"/>
+      <outline type="rss" text="RimWorld" title="RimWorld" xmlUrl="https://store.steampowered.com/feeds/news/app/294100/?cc=US&amp;l=english"/>
+      <outline type="rss" text="Factorio" title="Factorio" xmlUrl="https://store.steampowered.com/feeds/news/app/427520/?cc=US&amp;l=english"/>
+      <outline type="rss" text="Don't Starve Together" title="Don't Starve Together" xmlUrl="https://store.steampowered.com/feeds/news/app/322330/?cc=US&amp;l=english"/>
       <outline type="HTML+XPath" text="Remedy Games" title="Remedy Games"
                xmlUrl="https://remedygames.com/news" htmlUrl="https://remedygames.com/news"
                frss:xPathItem="//a[contains(@class,'news-card')]"
@@ -82,20 +90,22 @@
                xmlUrl="https://commandcode.ai/changelog" htmlUrl="https://commandcode.ai/changelog"
                frss:xPathItem="//div[starts-with(@id,'v') and .//span[contains(@class,'leading-relaxed')][contains(.,'GOAT')]]"
                frss:xPathItemTitle="concat(@id, ' — ', normalize-space(.//span[contains(@class,'leading-relaxed')][contains(.,'GOAT')]))"
-               frss:xPathItemUri="concat('https://commandcode.ai/changelog#', @id)"/>
+               frss:xPathItemUri="concat('https://commandcode.ai/changelog#', @id)"
+               frss:xPathItemContent="."/>
       <outline type="rss" text="Ubuntu blog" title="Ubuntu blog" xmlUrl="https://ubuntu.com/blog/feed"/>
       <outline type="rss" text="Git" title="Git" xmlUrl="https://github.com/git/git/releases.atom"/>
-      <outline type="rss" text="Neovim" title="Neovim" xmlUrl="https://neovim.io/news.xml"/>
+      <outline type="rss" text="Neovim" title="Neovim" xmlUrl="https://neovim.io/news.xml" frss:cssFullContent="div.post-content"/>
       <outline type="HTML+XPath" text="Zsh announce" title="Zsh announce"
                xmlUrl="https://www.zsh.org/mla/announce/" htmlUrl="https://www.zsh.org/mla/announce/"
                frss:xPathItem="//a[starts-with(@href,'msg')]"
                frss:xPathItemTitle="."
-               frss:xPathItemUri="concat('https://www.zsh.org/mla/announce/', @href)"/>
+               frss:xPathItemUri="concat('https://www.zsh.org/mla/announce/', @href)"
+               frss:cssFullContent="pre"/>
       <outline type="rss" text="Oh My Zsh" title="Oh My Zsh" xmlUrl="https://github.com/ohmyzsh/ohmyzsh/commits/master.atom" frss:filtersActionRead="!intitle:/^(feat|perf|refactor)\b|security|CVE|breaking|deprecat/i"/>
       <outline type="rss" text="LiteLLM" title="LiteLLM" xmlUrl="https://github.com/BerriAI/litellm/releases.atom"/>
     </outline>
     <outline text="IA" title="IA">
-      <outline type="rss" text="Mistral" title="Mistral" xmlUrl="https://mistral.ai/news/rss#force_feed"/>
+      <outline type="rss" text="Mistral" title="Mistral" xmlUrl="https://mistral.ai/news/rss#force_feed" frss:cssFullContent="article"/>
       <outline type="HTML+XPath" text="Anthropic / Claude" title="Anthropic / Claude"
                xmlUrl="https://www.anthropic.com/news" htmlUrl="https://www.anthropic.com/news"
                frss:xPathItem="//li[@data-listing-row][.//a[contains(@class,'_title-link')][contains(.,'Opus') or contains(.,'Sonnet') or contains(.,'Haiku') or contains(.,'Fable') or contains(.,'Mythos')]]//a[contains(@class,'_title-link')]"
@@ -131,9 +141,14 @@
       <outline type="rss" text="Argo CD" title="Argo CD" xmlUrl="https://blog.argoproj.io/feed"/>
       <outline type="rss" text="Authentik" title="Authentik" xmlUrl="https://goauthentik.io/blog/rss.xml"/>
       <outline type="rss" text="Dashy" title="Dashy" xmlUrl="https://github.com/lissy93/dashy/releases.atom"/>
-      <outline type="rss" text="pgAdmin" title="pgAdmin" xmlUrl="https://github.com/pgadmin-org/pgadmin4/releases.atom"/>
+      <outline type="HTML+XPath" text="pgAdmin" title="pgAdmin"
+               xmlUrl="https://www.pgadmin.org/docs/pgadmin4/latest/release_notes.html" htmlUrl="https://www.pgadmin.org/docs/pgadmin4/latest/release_notes.html"
+               frss:xPathItem="//div[contains(@class,'toctree-wrapper')]//a[starts-with(@href,'release_notes_9_') and number(substring-before(substring-after(@href,'release_notes_9_'),'.html')) &gt;= 20]"
+               frss:xPathItemTitle="normalize-space(.)"
+               frss:xPathItemUri="@href"
+               frss:cssFullContent="div.pga-docbody"/>
       <outline type="rss" text="PostgreSQL releases" title="PostgreSQL releases" xmlUrl="https://www.postgresql.org/news/pgsql.rss"/>
-      <outline type="rss" text="PostgreSQL changelog" title="PostgreSQL changelog" xmlUrl="https://www.postgresql.org/versions.rss"/>
+      <outline type="rss" text="PostgreSQL changelog" title="PostgreSQL changelog" xmlUrl="https://www.postgresql.org/versions.rss" frss:cssFullContent="#docContent"/>
       <outline type="rss" text="FileBrowser Quantum" title="FileBrowser Quantum" xmlUrl="https://github.com/gtsteffaniak/filebrowser/releases.atom"/>
       <outline type="rss" text="Koillection" title="Koillection" xmlUrl="https://github.com/benjaminjonard/koillection/releases.atom"/>
       <outline type="rss" text="Autobrr" title="Autobrr" xmlUrl="https://autobrr.com/release-notes/rss.xml"/>
@@ -157,7 +172,7 @@
       <outline type="rss" text="Vikunja" title="Vikunja" xmlUrl="https://github.com/go-vikunja/vikunja/releases.atom"/>
       <outline type="rss" text="Syncthing" title="Syncthing" xmlUrl="https://github.com/syncthing/syncthing/releases.atom"/>
       <outline type="rss" text="The Lounge" title="The Lounge" xmlUrl="https://github.com/thelounge/thelounge/releases.atom"/>
-      <outline type="rss" text="PaperMC" title="PaperMC" xmlUrl="https://papermc.io/news/rss.xml"/>
+      <outline type="rss" text="PaperMC" title="PaperMC" xmlUrl="https://papermc.io/news/rss.xml" frss:cssFullContent="div.prose"/>
       <outline type="rss" text="CrowdSec" title="CrowdSec" xmlUrl="https://www.crowdsec.net/blog/rss"/>
       <outline type="rss" text="Prometheus" title="Prometheus" xmlUrl="https://prometheus.io/blog/feed.xml"/>
       <outline type="rss" text="Grafana" title="Grafana" xmlUrl="https://grafana.com/blog/index.xml"/>
