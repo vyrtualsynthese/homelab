@@ -286,7 +286,7 @@ did not look. Every merge decision therefore starts with:
 
 1. `gh pr view <n> --comments --json labels,mergeable,statusCheckRollup` — a comment starting
    `Held:` or a `stop-updating` label blocks the merge, whatever the diff and the checks say.
-2. `memory search "<package> breaking"` across all projects — a previous session's hold or
+2. `memory search "<package name>"` across all projects (the package name alone; extra words can drop matches) — a previous session's hold or
    incompatibility note is a decision, not noise.
 3. For a major bump, the upstream release notes and the consuming app's compatibility notes: a
    field or route the app sends to the component is the failure mode a version comparison hides.
