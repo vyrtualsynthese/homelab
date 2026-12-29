@@ -1,12 +1,15 @@
-# news — FreshRSS, the RSS reader.
+# news — FreshRSS, the RSS reader, and feed-bridge, the Atom feeds it reads
+# from the Mojang and PaperMC JSON APIs.
 #
-# Two outbound hops. It fetches feeds over HTTP and HTTPS on the internet,
-# short of the cluster and the LAN. Its OIDC sign-in calls the provider by its
-# public name, which resolves to Traefik's LAN address; the three shapes below
-# are the ones every OIDC allow in this chart carries (see README.md): the node
-# address, the svclb-traefik pod after the hostPort DNAT, and the Traefik pod
-# on its own target ports.
-# Ingress floor: FreshRSS answers Traefik alone on its HTTP port.
+# FreshRSS fetches feeds over HTTP and HTTPS on the internet, short of the
+# cluster and the LAN, plus the one cluster hop to feed-bridge on 8080. Its
+# OIDC sign-in calls the provider by its public name, which resolves to
+# Traefik's LAN address; the three shapes below are the ones every OIDC allow
+# in this chart carries (see README.md): the node address, the svclb-traefik
+# pod after the hostPort DNAT, and the Traefik pod on its own target ports.
+# feed-bridge answers FreshRSS alone, and reaches Mojang and PaperMC over HTTPS.
+# Ingress floor: FreshRSS answers Traefik on its HTTP port; feed-bridge is not
+# exposed through Traefik.
 defaultDeny: true
 accept:
   - name: freshrss
@@ -17,6 +20,13 @@ accept:
         podSelector:
           app.kubernetes.io/name: traefik
         ports: [80]
+  - name: feed-bridge
+    podSelector:
+      app.kubernetes.io/name: feed-bridge
+    from:
+      - podSelector:
+          app.kubernetes.io/name: freshrss
+        ports: [8080]
 
 egress:
   defaultDeny: true
@@ -41,3 +51,16 @@ egress:
           podSelector:
             app.kubernetes.io/name: traefik
           ports: [8000, 8443]
+        - podSelector:
+            app.kubernetes.io/name: feed-bridge
+          ports: [8080]
+    - name: feed-bridge
+      podSelector:
+        app.kubernetes.io/name: feed-bridge
+      to:
+        - cidr: 0.0.0.0/0
+          except:
+            - 10.42.0.0/16
+            - 10.43.0.0/16
+            - 192.168.1.0/24
+          ports: [443]

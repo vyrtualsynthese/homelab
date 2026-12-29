@@ -1,0 +1,84 @@
+# Default values for feed-bridge.
+#
+# A small Python stdlib service that turns the official Mojang patch-notes JSON
+# and PaperMC Fill JSON into Atom feeds. It holds no config volume and no state:
+# the feed cache lives in memory and is rebuilt after a restart.
+replicaCount: 1
+
+image:
+  repository: python
+  # Pinned, never floating: the first tag is the chart's own appVersion source.
+  tag: 3.12-alpine@sha256:3ed2b2d6f92e4b4fce1ae0ea0e6759f05799626387ec288962e947565ab7d3dc
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+nameOverride: ""
+# The Service is fetched over cluster DNS by FreshRSS as
+# feed-bridge.news.svc.cluster.local; no IngressRoute exposes it.
+fullnameOverride: feed-bridge
+
+podAnnotations: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65534
+  runAsGroup: 65534
+  fsGroup: 65534
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+  seccompProfile:
+    type: RuntimeDefault
+
+service:
+  type: ClusterIP
+  # One value drives the container port, the Service port and the probes.
+  port: 8080
+
+env:
+  TZ: "Europe/Paris"
+  PORT: "8080"
+  # Feed readers poll every half hour; the bridge refreshes its upstream JSON
+  # at most once per 15 minutes and serves stale data when an API fails.
+  FEED_CACHE_SECONDS: "900"
+  FEED_MAX_ITEMS: "10"
+  PYTHONDONTWRITEBYTECODE: "1"
+  PYTHONUNBUFFERED: "1"
+
+probes:
+  liveness:
+    path: /healthz
+    initialDelaySeconds: 10
+    periodSeconds: 30
+    timeoutSeconds: 3
+    failureThreshold: 3
+  readiness:
+    # Process readiness only. The upstream APIs are not dependencies of a
+    # listening pod: a request with no cache answers 503 if a build fails, and
+    # probing upstreams from kubelet would hammer them every 15 seconds.
+    path: /readyz
+    initialDelaySeconds: 5
+    periodSeconds: 15
+    timeoutSeconds: 3
+    failureThreshold: 3
+
+resources:
+  requests:
+    cpu: 5m
+    memory: 32Mi
+  limits:
+    memory: 96Mi
+
+nodeSelector:
+  # Every workload is pinned to a named node; keep it on the general catalogue
+  # node next to FreshRSS.
+  kubernetes.io/hostname: nuc0
+
+tolerations: []
+affinity: {}

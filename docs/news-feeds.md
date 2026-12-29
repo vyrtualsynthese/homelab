@@ -3,14 +3,14 @@
 > **In one line.** The FreshRSS feed set, the sources that have no feed, how much of each article you
 > get, and how to replay the list onto a rebuilt instance.
 >
-> **Use it when** you add or audit a feed, or rebuild FreshRSS · **Verified** 2026-12-20 ·
+> **Use it when** you add or audit a feed, or rebuild FreshRSS · **Verified** 2026-12-29 ·
 > **Kind:** reference
 >
 > **Sources** `hack/freshrss/feeds.opml`, `hack/freshrss_sync.py`, and the live FreshRSS instance at
 > `https://freshrss.kub.home.ashudev.com`
 
-FreshRSS at `https://freshrss.kub.home.ashudev.com` is the main news intake. It holds 99 feeds in six
-categories, and the OPML is the source of truth.
+FreshRSS at `https://freshrss.kub.home.ashudev.com` is the main news intake. It holds 101 feeds in
+six categories, and the OPML is the source of truth.
 
 Two rules decide what is in the set:
 
@@ -171,6 +171,7 @@ picks items out of the HTML, with selectors that travel in the OPML (see "XPath 
 | Forza Horizon 5 | native | `https://store.steampowered.com/feeds/news/app/1551360/?cc=US&l=english` |
 | Forza Horizon 6 | native | `https://store.steampowered.com/feeds/news/app/2483190/?cc=US&l=english` |
 | Forza Motorsport | native | `https://store.steampowered.com/feeds/news/app/2440510/?cc=US&l=english` |
+| Minecraft Java releases | bridge | `http://feed-bridge.news.svc.cluster.local:8080/minecraft.xml` |
 
 Star Citizen has no separate CCU-only official feed; the comm-link page is the one official channel,
 and the feed carries its transmission and ship-upgrade posts. Poncle publishes no site feed of its
@@ -180,7 +181,12 @@ general AI blog. Resident Evil reads Capcom's press feed across the whole licenc
 every release whose title and body do not mention Resident Evil; the Requiem-only Steam feed is
 gone. Squadron 42 reads the same RSI comm-link page as Star Citizen and keeps the transmissions that
 mention Squadron 42. The Witcher and Cyberpunk read CD PROJEKT RED's own news pages, which cover
-the whole licences rather than one game's Steam feed.
+the whole licences rather than one game's Steam feed. Minecraft Java releases comes from Mojang's
+official patch-notes JSON, which has no RSS; the `feed-bridge` chart renders it as Atom and keeps
+only full releases, not snapshots, pre-releases or release candidates. The same bridge serves
+PaperMC stable builds from the PaperMC Fill API in the Dev category below, filtered to the stable
+channel. The bridge is cluster-internal: FreshRSS fetches it over the cluster Service DNS name,
+and no route exposes it.
 
 ### Dev
 
@@ -311,6 +317,10 @@ the list stays short rather than complete.
 | Syncthing | native | `https://github.com/syncthing/syncthing/releases.atom` |
 | The Lounge | native | `https://github.com/thelounge/thelounge/releases.atom` |
 | PaperMC | native | `https://papermc.io/news/rss.xml` |
+| PaperMC stable builds | bridge | `http://feed-bridge.news.svc.cluster.local:8080/paper.xml` |
+
+PaperMC stable builds comes from the PaperMC Fill API; the bridge keeps the stable channel only
+and lists each build's commits with links to the Paper repository.
 | CrowdSec | native | `https://www.crowdsec.net/blog/rss` |
 | Prometheus | native | `https://prometheus.io/blog/feed.xml` |
 | Grafana | native | `https://grafana.com/blog/index.xml` |
