@@ -1,6 +1,6 @@
-# Dashboards: the fourteen Homelab screens
+# Dashboards: the fifteen Homelab screens
 
-> **In one line.** The fourteen Grafana dashboards in the `Homelab` folder, what each is for, and the API
+> **In one line.** The fifteen Grafana dashboards in the `Homelab` folder, what each is for, and the API
 > calls that change one.
 >
 > **Use it when** you need to know where to look, are adding or editing a panel, or are explaining why
@@ -13,7 +13,7 @@
 
 ## Dashboards
 
-All fourteen live in the **Homelab** folder, created through the HTTP API. Health, Applications,
+All fifteen live in the **Homelab** folder, created through the HTTP API. Health, Applications,
 Backups, Logs, Media, Showcase and Cloud were moved in from the default `General` folder on
 2026-12-10, so the MCP service account's `dashboards:read` on `folders:uid:homelab` covers every
 screen:
@@ -34,6 +34,7 @@ screen:
 | Homelab · Security | `homelab-security` | 21 | Danger state, bans, posture; the CrowdSec detector's own decisions, alerts, hits, LAPI callers, heartbeat table and WAF; the CrowdSec detail row (bans by scenario and country, a world map of alert origins, top cities in 24 h, recent alerts and decisions); the CAPI guard on the LAN; volume, rejected share, top addresses, sign-in outcomes, host blocks |
 | Homelab · LiteLLM | `homelab-litellm` | 13 + rows | Model gateway and inference: failed-request share, request rate by lane, p95/p99 request latency and time to first token, fallbacks and cool-downs, deployment failures, spend and tokens by lane and wallet, gateway warnings and errors |
 | Homelab · Minecraft | `homelab-minecraft` | 13 + rows | Game server health: players, status, response time, TPS/MSPT, heap and GC, container CPU/memory, storage backing `/data`, restarts |
+| Homelab · Quota and credits | `homelab-quota` | 15 + rows | Remaining LLM provider quota and credit: OpenCode Go rolling 5-hour, weekly and monthly percent used; CommandCode 5-hour and weekly limits and remaining monthly, purchased and free credits; DeepSeek USD balance, granted and topped-up split and availability; scrape health and data age |
 
 On 2026-12-10 the watched screens were brought back to the skill's panel budget: Health reads as
 three labelled rows (needs attention, workloads, capacity and logs) with three panels each, Showcase is
@@ -191,10 +192,11 @@ One data problem the second pass found is not a dashboard defect: the bouncer's 
 *local bans* beside a blank *blocklist*. The panel renders the gap truthfully; `ScrapeTargetDown` is
 firing for it.
 
-All fourteen refresh on a one-minute cadence or faster — Traefik every 30 s, the rest every 1 m — and
+All fifteen refresh on a one-minute cadence or faster — Traefik every 30 s, the rest every 1 m — and
 hold a 6 h–24 h default range, except Homelab · Backups: it refreshes
 every 30 minutes over 7 days, because a backup ages in hours and the panels read the verifier's
-nightly log lines rather than a scrape.
+nightly log lines rather than a scrape, and Homelab · Quota and credits: it refreshes every 5 minutes,
+because its provider numbers update every 15 minutes or every hour.
 
 The dashboards are not in git: they live in Grafana's database, and the API is how they change.
 That database is no longer a single copy — the `grafana` claim is one row of the nightly

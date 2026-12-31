@@ -88,6 +88,7 @@ belong to is [media.md](media.md).
 | `alert-relay` | `monitoring` | nas | A | turns Grafana alerts into cards on the alerts board |
 | `blackbox-exporter` | `monitoring` | nas | D | probes a URL from outside and reports whether it answered, and with which status |
 | `grafana` | `monitoring` | nas | D | the dashboards |
+| `json-exporter` | `monitoring` | nas | D | turns the LLM provider quota and balance APIs into Prometheus gauges |
 | `loki` | `monitoring` | nas | D | the log store Fluent Bit writes into |
 | `mktxp` | `monitoring` | nuc0 | A | metrics from the MikroTik router |
 | `pihole-exporter` | `monitoring` | nuc0 | A | metrics from Pi-hole |
