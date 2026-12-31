@@ -85,7 +85,7 @@ accept:
         ports: [9115]
   - name: json-exporter
     podSelector:
-      app.kubernetes.io/name: json-exporter
+      app.kubernetes.io/name: prometheus-json-exporter
     from:
       - podSelector:
           app.kubernetes.io/name: prometheus
@@ -199,7 +199,7 @@ egress:
           udpPorts: [53]
     - name: json-exporter
       podSelector:
-        app.kubernetes.io/name: json-exporter
+        app.kubernetes.io/name: prometheus-json-exporter
       to:
         # The three provider APIs, HTTPS only, short of the cluster and the LAN.
         - cidr: 0.0.0.0/0
