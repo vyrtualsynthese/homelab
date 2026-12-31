@@ -196,7 +196,9 @@ All fifteen refresh on a one-minute cadence or faster — Traefik every 30 s, th
 hold a 6 h–24 h default range, except Homelab · Backups: it refreshes
 every 30 minutes over 7 days, because a backup ages in hours and the panels read the verifier's
 nightly log lines rather than a scrape, and Homelab · Quota and credits: it refreshes every 5 minutes,
-because its provider numbers update every 15 minutes or every hour.
+because its provider numbers update every 15 minutes or every hour, and its panels read
+`last_over_time(...[2h])` so a value stays visible between scrapes despite Prometheus's 5-minute
+lookback delta.
 
 The dashboards are not in git: they live in Grafana's database, and the API is how they change.
 That database is no longer a single copy — the `grafana` claim is one row of the nightly

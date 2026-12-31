@@ -1223,9 +1223,13 @@ the metrics from the `json-exporter` probes of the provider APIs
 (`cluster/helm/monitoring/json-exporter/`), not LiteLLM's own counters: `LLMQuotaNearLimit` reads
 `opencode_go_*_percent` and the CommandCode used/cap pairs; `LLMCreditsLow` reads the CommandCode
 credit gauges and the DeepSeek USD balance; `LLMQuotaEndpointDown` reads `up` on the three static
-quota jobs; and `LLMQuotaDataStale` uses `time() - timestamp(...)` with `noDataState: Alerting`, so a
-series that disappears altogether fires as well as one that stops moving. All four are warning and
-inactive until the chart is synced and the keys exist in `monitoring/json-exporter-keys`.
+quota jobs; and `LLMQuotaDataStale` reads the latest sample's age through a subquery over
+`timestamp(...)` and adds `absent_over_time`, so a series that disappears altogether fires as well
+as one that stops moving. All four are warning and inactive until the chart is synced and the keys
+exist in `monitoring/json-exporter-keys`. The 15-minute and hourly scrape intervals are longer than
+Prometheus's 5-minute lookback delta, so every value rule and the dashboard panels wrap the gauges
+in `last_over_time(...[2h])`; that keeps them stable between scrapes and makes the `for:` windows
+measurable.
 
 - **`LLMQuotaNearLimit`** uses 85 % for both providers, below the 100 % at which requests start
   failing, and labels the window so the summary names which quota is filling. Both CommandCode
@@ -1237,8 +1241,9 @@ inactive until the chart is synced and the keys exist in `monitoring/json-export
   does not alert on absent targets: a missing job is `LLMQuotaDataStale`'s job, so a renamed scrape
   job still shows somewhere.
 - **`LLMQuotaDataStale`** allows 1 hour for the 15-minute jobs and 2 hours for the hourly DeepSeek
-  scrape, and carries `noDataState: Alerting` and `execErrState: Alerting` so a vanished series or a
-  broken expression is loud rather than silently healthy.
+  scrape, and carries `noDataState: OK` and `execErrState: Alerting`: absence is reported as data by
+  `absent_over_time` rather than by treating NoData as firing, so the normal gaps between sparse
+  scrapes do not alert while a broken expression is still loud.
 
 **The five Minecraft rules joined on 2026-12-17** (card #420) and all carry
 `severity: warning`, `noDataState: OK` and `execErrState: OK`. Two sit in
