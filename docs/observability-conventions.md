@@ -9,6 +9,7 @@
 > **Sources** `cluster/helm/monitoring/prometheus/values.yaml`,
 > `cluster/helm/monitoring/loki/values.yaml`, `cluster/helm/monitoring/grafana/values.yaml`,
 > `cluster/helm/monitoring/fluent-bit/values.yaml`, `cluster/helm/monitoring/blackbox-exporter/values.yaml`,
+> `cluster/helm/monitoring/json-exporter/values.yaml`,
 > `cluster/helm/renovate/values.yaml`, `cluster/helm/platform/traefik/values.yaml`,
 > `ansible/roles/traefik_logs/tasks/main.yml`,
 > `ansible/roles/traefik_logs/defaults/main.yml` (the 200 MB and seven copies),
@@ -34,6 +35,7 @@ after the media chart repairs. Re-verify a measured number before trusting it in
 | Loki | 3.7.11 | `nas`, monolithic |
 | Fluent Bit | 5.2.1 | DaemonSet, all 4 nodes |
 | blackbox exporter | v0.29.1 | `nas`, 64 MiB limit |
+| json-exporter | v0.7.0 | `nas`, 64 MiB limit |
 
 Fluent Bit tails `/var/log/containers/*.log` on every node, plus `/var/log/traefik/access.log` on
 `streaming`; both are files a container writes. Every host path it mounts is **read-only** —
@@ -275,13 +277,13 @@ endpoint answer `500`. The boards are rendered with Playwright against the real 
 ```bash
 source ~/.config/secrets/homelab.env
 npx --yes playwright@1.65.2 install chromium   # once, if the browser is missing
-node hack/render-dashboards.mjs                # all fourteen, into out/wip/dashboard-renders
+node hack/render-dashboards.mjs                # all fifteen, into out/wip/dashboard-renders
 node hack/render-dashboards.mjs homelab-health # one board
 ```
 
 [`hack/render-dashboards.mjs`](../hack/render-dashboards.mjs) sends `GRAFANA_TOKEN` as an
 `Authorization` header, so no browser sign-in is needed. `PW_CHROME` names a specific Chromium
-binary; `OUT_DIR` moves the output. The fourteen dashboards all live in the `Homelab` folder, which is
+binary; `OUT_DIR` moves the output. The fifteen dashboards all live in the `Homelab` folder, which is
 what lets the MCP service account read them.
 
 ## How metrics get in
@@ -394,6 +396,18 @@ what lets the MCP service account read them.
   drop 19 unread labels; the `kubernetes-pods-slow` job drops the remaining `_created` metadata and
   three gauges the exclusion list cannot name. The kept families and why are in
   [`reference/metrics.md`](reference/metrics.md#exporter-quirks).
+- **LLM provider quota and credit come from `json-exporter`, static-scraped since 2026-12-31.**
+  One replica on `nas` runs `quay.io/prometheuscommunity/json-exporter:v0.7.0` and turns three
+  provider API responses into gauges: `opencode-go-quota` and `commandcode-credits` every 15
+  minutes, `deepseek-balance` every hour, each a `scrapeConfigs` job pointing at
+  `json-exporter.monitoring.svc:7979/probe?module=…&target=…`. The module config has no
+  environment expansion; each module reads its bearer token from a file under `/srv/secrets/`, mounted
+  from the hand-made Secret `json-exporter-keys` in `monitoring` (the values are copied from the
+  `litellm` Secret because Secrets do not cross namespaces). The metrics and their quirks are in
+  [`reference/metrics.md`](reference/metrics.md#exporter-quirks); the dashboard is
+  [`Homelab · Quota and credits`](reference/dashboards.md); the rules are `LLMQuotaNearLimit`,
+  `LLMCreditsLow`, `LLMQuotaEndpointDown` and `LLMQuotaDataStale` in
+  [`reference/alerts.md`](reference/alerts.md#alerting).
 - **Argo CD's three components are annotation discovery since 2026-11-22**, on their **metrics
   Services** — controller 8082, repo-server 8084, server 8083 — not on the pods.
   `global.addPrometheusAnnotations` stamps the annotation; `controller.metrics` and

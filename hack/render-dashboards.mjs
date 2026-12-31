@@ -9,7 +9,7 @@
 // Usage:
 //   source ~/.config/secrets/homelab.env
 //   npx --yes playwright@1.65.2 install chromium   # once, if the browser is missing
-//   node hack/render-dashboards.mjs                # all fourteen, into out/wip/dashboard-renders
+//   node hack/render-dashboards.mjs                # all fifteen, into out/wip/dashboard-renders
 //   node hack/render-dashboards.mjs homelab-health # one board
 //
 // Environment:
@@ -69,6 +69,7 @@ const DASHBOARDS = [
   ['homelab-security', 'Homelab Security'],
   ['homelab-litellm', 'Homelab LiteLLM'],
   ['homelab-minecraft', 'Homelab Minecraft'],
+  ['homelab-quota', 'Homelab Quota and credits'],
 ];
 
 const token = process.env.GRAFANA_TOKEN;
