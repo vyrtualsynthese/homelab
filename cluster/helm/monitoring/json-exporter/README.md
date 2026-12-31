@@ -12,7 +12,9 @@ API responses into Prometheus metrics:
 The exporter is probed at `http://json-exporter.monitoring.svc:7979/probe?module=<name>&target=<url>`
 by the static Prometheus scrape jobs in `cluster/helm/monitoring/prometheus/values.yaml`.
 OpenCode Go and CommandCode are scraped every 15 minutes (rolling windows),
-DeepSeek every hour.
+DeepSeek every hour. The monitoring namespace's default-deny network policy
+allows Prometheus to reach port 7979 and this pod to reach the public internet
+on 443 in `cluster/helm/platform/network-policy/values/monitoring.yaml`.
 
 ## Secret
 
