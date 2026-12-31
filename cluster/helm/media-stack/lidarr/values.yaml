@@ -25,7 +25,7 @@ image:
   repository: ghcr.io/linuxserver/lidarr
   # -- Pin the full release tag. `3.1.6` is the series tag and moves; this one
   # does not. Must equal Chart.yaml's appVersion.
-  tag: "3.1.6.5079-ls54@sha256:a41dc107e2ef71a8f6dd4dffb0e3d996dbdf1861203198f59b8a522953d1e77d"
+  tag: "3.1.6.5079-ls55@sha256:bf97a09d257a9b6545ffd6dc1d14ac9c1d87ad8a59e7ff18cc008ef20de9038a"
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []
