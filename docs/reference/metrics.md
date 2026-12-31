@@ -170,10 +170,11 @@ rule reads at the source, so the proxy's own metric state does not grow with cal
   traces, not one line per request.
 
 **json-exporter** (`quay.io/prometheuscommunity/json-exporter:v0.7.0`, metrics `opencode_go_*`,
-`commandcode_*`, `deepseek_*`). Three static `scrapeConfigs` jobs call `/probe?module=<name>&target=<url>`
-on port 7979: `opencode-go-quota` and `commandcode-credits` every 15 minutes and `deepseek-balance`
-every hour. The exporter asks the provider once per scrape, sends the bearer token from a file under
-`/srv/secrets/` (mounted from the `json-exporter-keys` Secret), and converts JSON paths to gauges:
+`commandcode_*`, `deepseek_*`, `github_actions_*`). Four static `scrapeConfigs` jobs call `/probe?module=<name>&target=<url>`
+on port 7979: `opencode-go-quota` and `commandcode-credits` every 15 minutes, `deepseek-balance`
+and `github-actions-quota` every hour. The exporter asks the provider once per scrape, sends the
+bearer token from a file under `/srv/secrets/` (mounted from the `json-exporter-keys` Secret; GitHub
+uses the optional `github-billing` Secret at `/srv/github/token`), and converts JSON paths to gauges:
 each window has its own metric name and no label, so a renamed field shows as an absent series rather
 than a mislabelled one. DeepSeek's `balance_infos[]` is excepted: the exporter iterates the array and
 carries `currency` as a label on `deepseek_balance_{total,granted,topped_up}`, while `is_available`
@@ -181,7 +182,10 @@ becomes the 1/0 gauge `deepseek_available`. A provider failure or a bad key make
 (`up == 0`), because the exporter emits no metric for a module whose HTTP call failed; the panels
 therefore read a failed scrape as missing data, not as zero balance. The provider APIs are
 third-party and rate-limited, which is why the intervals are 15 minutes and 1 hour rather than the
-metric endpoint's own cadence. The chart README has the key-to-file mapping and the probe paths.
+metric endpoint's own cadence. GitHub Actions billing becomes `github_actions_included_minutes`,
+`github_actions_total_minutes_used` and `github_actions_paid_minutes_used`, the monthly allowance
+and usage for the account; public-repository standard runners are free, so private-repository
+minutes are what it counts. The chart README has the key-to-file mapping and the probe paths.
 
 **qBittorrent** (`martabal/qbittorrent-exporter`, metrics `qbittorrent_*`):
 qBittorrent 5.2 answers `/api/v2/auth/login` with `204 No Content` and sets a

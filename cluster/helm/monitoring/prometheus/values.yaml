@@ -730,6 +730,27 @@ prometheus:
           target_label: __param_module
         - target_label: __address__
           replacement: json-exporter.monitoring.svc:7979
+    # GitHub Actions billing for the user account: included and paid minutes
+    # used in the calendar month. Hourly is enough for a monthly allowance;
+    # public-repository standard runners are free, so private-repo minutes are
+    # what this counts. The alert reads last_over_time because of the interval.
+    github-actions-quota:
+      metrics_path: /probe
+      scrape_interval: 1h
+      scrape_timeout: 15s
+      static_configs:
+        - targets:
+            - https://api.github.com/users/vyrtualsynthese/settings/billing/actions
+          labels: {module: github_actions}
+      relabel_configs:
+        - source_labels: [__address__]
+          target_label: __param_target
+        - source_labels: [__param_target]
+          target_label: instance
+        - source_labels: [module]
+          target_label: __param_module
+        - target_label: __address__
+          replacement: json-exporter.monitoring.svc:7979
     # The two edge resolvers, asked directly. Every other DNS job here asks a
     # public authoritative server about a zone; this one asks the Pi-holes the
     # LAN actually resolves through, so a Pi that stops answering is seen even

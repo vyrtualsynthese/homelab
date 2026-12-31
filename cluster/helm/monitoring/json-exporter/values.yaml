@@ -61,9 +61,23 @@ prometheus-json-exporter:
             path: commandcode
           - key: DEEPSEEK_KEY
             path: deepseek
+    # Optional so the three provider modules keep working before the billing
+    # token exists: a missing Secret leaves /srv/github empty and only the
+    # github-actions-quota probe fails.
+    - name: github-billing
+      secret:
+        secretName: github-billing
+        optional: true
+        defaultMode: 0444
+        items:
+          - key: GITHUB_BILLING_TOKEN
+            path: token
   additionalVolumeMounts:
     - name: provider-keys
       mountPath: /srv/secrets
+      readOnly: true
+    - name: github-billing
+      mountPath: /srv/github
       readOnly: true
   configuration:
     structuredConfig:
@@ -158,3 +172,29 @@ prometheus-json-exporter:
               valuetype: gauge
               path: '{.is_available}'
               help: Whether the DeepSeek account can currently serve requests (1 yes, 0 no)
+        github_actions:
+          http_client_config:
+            authorization:
+              type: Bearer
+              credentials_file: /srv/github/token
+          headers:
+            Accept: application/vnd.github+json
+            X-GitHub-Api-Version: "2022-11-28"
+          valid_status_codes:
+            - 200
+          metrics:
+            - name: github_actions_included_minutes
+              type: value
+              valuetype: gauge
+              path: '{.included_minutes}'
+              help: GitHub Actions included minutes in the account's monthly allowance
+            - name: github_actions_total_minutes_used
+              type: value
+              valuetype: gauge
+              path: '{.total_minutes_used}'
+              help: GitHub Actions included minutes used this month
+            - name: github_actions_paid_minutes_used
+              type: value
+              valuetype: gauge
+              path: '{.total_paid_minutes_used}'
+              help: GitHub Actions paid minutes used this month

@@ -398,15 +398,16 @@ what lets the MCP service account read them.
   [`reference/metrics.md`](reference/metrics.md#exporter-quirks).
 - **LLM provider quota and credit come from `json-exporter`, static-scraped since 2026-12-31.**
   One replica on `nas` runs `quay.io/prometheuscommunity/json-exporter:v0.7.0` and turns three
-  provider API responses into gauges: `opencode-go-quota` and `commandcode-credits` every 15
-  minutes, `deepseek-balance` every hour, each a `scrapeConfigs` job pointing at
-  `json-exporter.monitoring.svc:7979/probe?module=…&target=…`. The module config has no
-  environment expansion; each module reads its bearer token from a file under `/srv/secrets/`, mounted
-  from the hand-made Secret `json-exporter-keys` in `monitoring` (the values are copied from the
-  `litellm` Secret because Secrets do not cross namespaces). The metrics and their quirks are in
+  provider API responses into gauges, plus GitHub Actions billing: `opencode-go-quota` and
+  `commandcode-credits` every 15 minutes, `deepseek-balance` and `github-actions-quota` every hour,
+  each a `scrapeConfigs` job pointing at `json-exporter.monitoring.svc:7979/probe?module=…&target=…`.
+  The module config has no environment expansion; each module reads its bearer token from a file
+  under `/srv/secrets/`, mounted from the hand-made Secret `json-exporter-keys` in `monitoring` (the
+  values are copied from the `litellm` Secret because Secrets do not cross namespaces); the GitHub
+  module reads the optional `github-billing` Secret at `/srv/github/token`. The metrics and their quirks are in
   [`reference/metrics.md`](reference/metrics.md#exporter-quirks); the dashboard is
   [`Homelab · Quota and credits`](reference/dashboards.md); the rules are `LLMQuotaNearLimit`,
-  `LLMCreditsLow`, `LLMQuotaEndpointDown` and `LLMQuotaDataStale` in
+  `LLMCreditsLow`, `LLMQuotaEndpointDown`, `LLMQuotaDataStale` and `GitHubActionsQuotaNearLimit` in
   [`reference/alerts.md`](reference/alerts.md#alerting).
 - **Argo CD's three components are annotation discovery since 2026-11-22**, on their **metrics
   Services** — controller 8082, repo-server 8084, server 8083 — not on the pods.
