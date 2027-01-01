@@ -52,6 +52,9 @@
     group: "{{ human_user }}"
     mode: "0600"
     backup: true
+  # The external VPS has no human account; the automation account is the only
+  # login the layer writes there. `roles/automation` still writes the keys.
+  when: human_account_managed | default(true)
 
 - name: Remove the passwordless sudo grant on the admins group
   ansible.builtin.lineinfile:

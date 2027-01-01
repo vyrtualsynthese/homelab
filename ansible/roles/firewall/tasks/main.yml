@@ -21,7 +21,7 @@
 
 - name: Allow what this host runs, from the addresses that use it
   community.general.ufw:
-    rule: allow
+    rule: "{{ item.rule | default('allow') }}"
     # `resolve.yml` writes `port: None` for a rule declared without one, and
     # `default` replaces only *undefined*: the `true` is what turns that None
     # into `omit`, so a protocol rule reaches ufw with no port at all.
@@ -42,6 +42,13 @@
   community.general.ufw:
     default: allow
     direction: routed
+  when: "'external' not in group_names"
+
+- name: Refuse forwarding on the public host
+  community.general.ufw:
+    default: deny
+    direction: routed
+  when: "'external' in group_names"
 
 - name: Turn it on
   community.general.ufw:

@@ -1,7 +1,7 @@
 # The Ansible layer
 
 > **In one line.** `ansible/` gives each machine everything that is not a container: one play applies
-> every role in `ansible/roles/` to six hosts, and `make check` is the command that says whether a
+> every role in `ansible/roles/` to seven hosts, and `make check` is the command that says whether a
 > host still matches what git declares.
 >
 > **Use it when** you need to know what a host owns outside the cluster, you are preparing a new or
@@ -22,17 +22,17 @@ and that no chart creates. If it fails that test a role here owns it. K3s itself
 and the node labels fail the opposite way: they belong to `cluster/argocd` and `cluster/helm`, so this
 layer prepares the host *under* the cluster and stops there.
 
-Six machines are in scope: the four K3s nodes and the two edge Pis that sit in front of them, which
-[the machines](nodes.md) describes.
+Seven machines are in scope: the four K3s nodes and the two edge Pis that sit in front of them, which
+[the machines](nodes.md) describes, and the OVHcloud VPS `ovh-box-1` outside the house.
 
 | Role | Hosts | What it changes |
 |---|---|---|
 | `baseline` | all | marks the host as managed from here: writes `HOMELAB_MANAGED=1` into `/etc/profile.d/99-homelab.sh` |
 | `automation` | all | creates the `ansible` account, writes the declared SSH keys into it, and gives it the one passwordless sudo rule |
-| `accounts` | all six | removes the `%admins ALL=(ALL) NOPASSWD: ALL` grant and its group, closes password logins, turns X11 forwarding off, and removes cloud-init's grant for the retired `ubuntu` account |
+| `accounts` | all, except the human account on `external` | removes the `%admins ALL=(ALL) NOPASSWD: ALL` grant and its group, closes password logins, turns X11 forwarding off, and removes cloud-init's grant for the retired `ubuntu` account |
 | `packages` | all | removes what `inventory/host_vars/<host>.yml` names, after resolving each pattern against dpkg |
 | `system` | all | one time zone, two kernels kept (the running one and the newest other, marked manual so the autoremove cannot collect the rollback), `apt autoremove --purge`, the `rc` residue purged |
-| `firewall` | `cluster`; the Pis through `pi/hosts-pi.sh` | `ufw`, default deny in, and the ports each host runs opened to the addresses that use them |
+| `firewall` | `cluster`; `external`; the Pis through `pi/hosts-pi.sh` | `ufw`, default deny in, and the ports each host runs opened to the addresses that use them; on `external` only rate-limited SSH from anywhere and forwarding denied |
 | `units` | `cluster` | no swap on the nodes, the `failed` state of a unit whose file is gone cleared, the leftover `rc.local` removed, `wait-online` pointed at the interface the host has |
 | `resolver` | `cluster` | `/etc/resolv.conf` names the two edge Pi-holes and nothing else, with resolved's stub listener off |
 | `disks` | `storage` (`nas`) | the nine data mounts, `nofail` with a 30 s device timeout, so a missing disk cannot stop the host reaching `sshd`; `/` and `/boot/efi` stay strict |
@@ -41,7 +41,7 @@ Six machines are in scope: the four K3s nodes and the two edge Pis that sit in f
 | `snapraid` | `storage` (`nas`) | a nightly parity sync from cron, which replaced a runner that needed the Python 2 no supported release ships |
 | `traefik_logs` | `streaming` | `/var/log/traefik` owned by Traefik's user, setgid so the file inherits the group, and a rotation rule |
 | `crowdsec` | `streaming` | the firewall bouncer (the host half of CrowdSec), pulling the ban list from the cluster's API and reading its key from `~/.config/secrets/homelab.env` |
-| `unattended_upgrades` | hosts whose `inventory/host_vars/<host>.yml` declares a blacklist (today `streaming`) | writes `/etc/apt/apt.conf.d/51unattended-upgrades-local` with the declared package-name regular expressions so unattended-upgrades leaves those packages alone, and installs the packages declared present (`linux-headers-generic` on `streaming`, so DKMS can rebuild for a new kernel) |
+| `unattended_upgrades` | hosts whose `inventory/host_vars/<host>.yml` declares a blacklist (today `streaming`); `external`, which sets `unattended_upgrades_manage_service` | writes `/etc/apt/apt.conf.d/51unattended-upgrades-local` with the declared package-name regular expressions so unattended-upgrades leaves those packages alone, and installs the packages declared present (`linux-headers-generic` on `streaming`, so DKMS can rebuild for a new kernel). On `external` it also installs `unattended-upgrades`, writes `/etc/apt/apt.conf.d/20auto-upgrades` and keeps the service running, so the public host takes security updates without a session |
 
 Every role answers for one concern, and a role skips the hosts it does not own by testing its own
 group or its declared variables, so the list in `site.yml` never grows into a second inventory.
@@ -53,10 +53,17 @@ not taste: `baseline` first, `automation` before `accounts` because `accounts` r
 `automation` replaces, `packages` before `system` because the removals create the orphans `system`
 collects, and `disks` before `union` before `nfs` because the exports name paths inside the union.
 
-`inventory/hosts.yml` is the one address list, with four groups: `cluster`, `servers`, `edge` and
-`storage`. A host in two groups references its own entry through a YAML anchor instead of repeating
-the address. `inventory/group_vars/` holds the values every host shares and `inventory/host_vars/` the
-ones one host declares.
+`inventory/hosts.yml` is the one address list, with five groups: `cluster`, `servers`, `edge`,
+`storage` and `external`. A host in two groups references its own entry through a YAML anchor instead
+of repeating the address. `inventory/group_vars/` holds the values every host shares and
+`inventory/host_vars/` the ones one host declares.
+
+`external` is the OVHcloud VPS and nothing else: a public host gets the baseline, the automation
+account, the packages and system roles, the `unattended_upgrades` role (which keeps security updates
+enabled there), and the firewall role with its own rule set — rate-limited SSH from anywhere, no LAN
+or cluster rule, and forwarding denied rather than allowed. It runs no cluster role,
+carries no human account (`human_account_managed: false` in `group_vars/external.yml`), and is not a
+bastion: the dedicated tunnel to the house is card #2273 and adds its port there, not here.
 
 Run everything from `ansible/`:
 
@@ -155,7 +162,7 @@ describes each; [Changing a switch](../runbooks/switch-change.md) and
 
 Until 2026-11-24 this directory was not runnable: there was no inventory and no `ansible.cfg` anywhere
 in the repository or its history, the Docker repository was pinned to `focal`, and one playbook ran a
-full `apt upgrade` on all six hosts at once, which on a three-server etcd cluster is how quorum is
+full `apt upgrade` on every host at once, which on a three-server etcd cluster is how quorum is
 lost. Both old playbooks were deleted. The evidence for each statement is
 [the Ansible audit](../audit/ansible-hosts.md), and the work that replaced them is
 [the hosts plan](../superpowers/plans/2026-11-24-hosts-stabilise.md).

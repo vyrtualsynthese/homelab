@@ -1,6 +1,7 @@
 # Ansible
 
-Host preparation for the six machines: four K3s nodes converged in place, two edge Pis reflashed.
+Host preparation for the seven machines: four K3s nodes converged in place, two edge Pis reflashed,
+one OVHcloud VPS outside the house.
 What the layer owns, what each role changes, the two-step first run on a new host and what it
 deliberately leaves alone are on one page:
 [`docs/how-it-works/ansible.md`](../docs/how-it-works/ansible.md).
