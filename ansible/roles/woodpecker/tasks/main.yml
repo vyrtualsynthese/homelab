@@ -1,0 +1,70 @@
+---
+- name: Run Woodpecker CI on the public host
+  when: "'external' in group_names"
+  block:
+    - name: Require the host-held Woodpecker secrets
+      ansible.builtin.assert:
+        that:
+          - woodpecker_github_client | length > 0
+          - woodpecker_github_secret | length > 0
+          - woodpecker_agent_secret | length > 0
+          - woodpecker_grpc_secret | length > 0
+        fail_msg: >-
+          Missing one of WOODPECKER_GITHUB_CLIENT, WOODPECKER_GITHUB_SECRET,
+          WOODPECKER_AGENT_SECRET or WOODPECKER_GRPC_SECRET in
+          {{ woodpecker_secrets_file }}. The
+          inventory is docs/secrets.md; the setup is in
+          docs/runbooks/woodpecker-ci.md.
+
+    - name: Create the Woodpecker stack directory
+      ansible.builtin.file:
+        path: "{{ woodpecker_stack_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Create the Woodpecker secrets directory
+      ansible.builtin.file:
+        path: "{{ woodpecker_env_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Install the Woodpecker compose file
+      ansible.builtin.template:
+        src: compose.yaml.j2
+        dest: "{{ woodpecker_stack_dir }}/compose.yaml"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Install the Woodpecker server environment
+      ansible.builtin.template:
+        src: server.env.j2
+        dest: "{{ woodpecker_env_dir }}/server.env"
+        owner: root
+        group: root
+        mode: "0600"
+      no_log: true
+
+    - name: Install the Woodpecker agent environment
+      ansible.builtin.template:
+        src: agent.env.j2
+        dest: "{{ woodpecker_env_dir }}/agent.env"
+        owner: root
+        group: root
+        mode: "0600"
+      no_log: true
+
+    - name: Run the Woodpecker server and agent
+      community.docker.docker_compose_v2:
+        project_src: "{{ woodpecker_stack_dir }}"
+        files:
+          - compose.yaml
+        state: present
+        pull: missing
+        remove_orphans: true
+        wait: true
+        wait_timeout: 180

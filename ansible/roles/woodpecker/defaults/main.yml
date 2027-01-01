@@ -1,0 +1,47 @@
+---
+# Woodpecker CI on the public VPS. The server and its single containerised
+# agent run from one compose project behind Caddy; the server publishes only
+# on loopback, and the agent speaks to the server over the compose network.
+woodpecker_stack_dir: /opt/woodpecker
+woodpecker_env_dir: /etc/woodpecker
+
+# Pinned to the release tag and its multi-arch manifest digest. Renovate's
+# custom regex manager reads these two lines and keeps the digests in step.
+woodpecker_server_image: "woodpeckerci/woodpecker-server:v3.21.0@sha256:54000bd06b022dcac0b8fd987072c43766ed10b7643cf25ad9ff70af51196f08"
+woodpecker_agent_image: "woodpeckerci/woodpecker-agent:v3.21.0@sha256:9cf65859a977c20b44f27d4a1d69a5d1fcb2dfae21d2f6a08711f2b3cfac4e72"
+
+woodpecker_host: https://ci.ashudev.com
+# Only this GitHub login can sign in while registration is closed, and it is
+# the server administrator.
+woodpecker_admin: vyrtualsynthese
+# Fork pull requests need approval by default. The repository is public, so
+# outside contributors must not run a pipeline before a maintainer approves it.
+woodpecker_default_approval_mode: forks
+
+# The secrets file is the same operator file `crowdsec` reads, mode 600 outside
+# git. A missing file reads as empty values, refused by the role's assert before
+# any host change; `-e woodpecker_agent_secret=...` still wins for a one-off run.
+woodpecker_secrets_file: "{{ lookup('env', 'HOME') }}/.config/secrets/homelab.env"
+woodpecker_github_client: >-
+  {{ (lookup('ansible.builtin.file', woodpecker_secrets_file, errors='ignore')
+      | regex_findall('(?m)^\s*(?:export\s+)?WOODPECKER_GITHUB_CLIENT=(.*?)\s*$')
+      | first | default('', true)) }}
+woodpecker_github_secret: >-
+  {{ (lookup('ansible.builtin.file', woodpecker_secrets_file, errors='ignore')
+      | regex_findall('(?m)^\s*(?:export\s+)?WOODPECKER_GITHUB_SECRET=(.*?)\s*$')
+      | first | default('', true)) }}
+woodpecker_agent_secret: >-
+  {{ (lookup('ansible.builtin.file', woodpecker_secrets_file, errors='ignore')
+      | regex_findall('(?m)^\s*(?:export\s+)?WOODPECKER_AGENT_SECRET=(.*?)\s*$')
+      | first | default('', true)) }}
+woodpecker_grpc_secret: >-
+  {{ (lookup('ansible.builtin.file', woodpecker_secrets_file, errors='ignore')
+      | regex_findall('(?m)^\s*(?:export\s+)?WOODPECKER_GRPC_SECRET=(.*?)\s*$')
+      | first | default('', true)) }}
+
+# On a 1 vCPU / 2 GiB host, leave the kernel and SSH room to work: the two
+# Woodpecker processes are small, and a pipeline step is capped below 2 GiB.
+woodpecker_server_memory: 256m
+woodpecker_agent_memory: 192m
+woodpecker_step_memory: "1342177280"
+woodpecker_step_cpu_quota: "90000"

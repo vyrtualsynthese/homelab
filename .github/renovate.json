@@ -52,6 +52,18 @@
       ],
       "autoReplaceStringTemplate": "\n{{{indentation}}}{{{depType}}}{{{newValue}}}{{#if newDigest}}@{{{newDigest}}}{{/if}}",
       "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "The two Woodpecker role pins, written as `woodpecker_server_image` and `woodpecker_agent_image` with the tag and its multi-arch digest. The compose file is a Jinja template under `ansible/roles/woodpecker/templates/`, so Renovate's docker-compose manager cannot see these pins; this manager reads the defaults and keeps the digest with the tag.",
+      "managerFilePatterns": [
+        "/^ansible\\/roles\\/woodpecker\\/defaults\\/main\\.yml$/"
+      ],
+      "matchStrings": [
+        "(?<indentation>[ \\t]*)(?<depType>woodpecker_(?:server|agent)_image:[ \\t]*\")(?<depName>[a-zA-Z0-9][a-zA-Z0-9._/-]*):(?<currentValue>[a-zA-Z0-9._-]+)@(?<currentDigest>sha256:[a-f0-9]+)(?<closing>\")"
+      ],
+      "autoReplaceStringTemplate": "{{{indentation}}}{{{depType}}}{{{depName}}}:{{{newValue}}}{{#if newDigest}}@{{{newDigest}}}{{/if}}{{{closing}}}",
+      "datasourceTemplate": "docker"
     }
   ],
 

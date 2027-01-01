@@ -44,6 +44,10 @@ Seven machines are in scope: the four K3s nodes and the two edge Pis that sit in
 | `unattended_upgrades` | hosts whose `inventory/host_vars/<host>.yml` declares a blacklist (today `streaming`); `external`, which sets `unattended_upgrades_manage_service` | writes `/etc/apt/apt.conf.d/51unattended-upgrades-local` with the declared package-name regular expressions so unattended-upgrades leaves those packages alone, and installs the packages declared present (`linux-headers-generic` on `streaming`, so DKMS can rebuild for a new kernel). On `external` it also installs `unattended-upgrades`, writes `/etc/apt/apt.conf.d/20auto-upgrades` and keeps the service running, so the public host takes security updates without a session |
 | `docker` | `external` | Docker Engine and the Compose plugin from Docker's apt repository, pinned to the release bands `hosts-pi.sh` uses so unattended-upgrades still takes patch releases only; `daemon.json` publishes container ports on loopback by default and keeps the bridge IPv4-only; a `DOCKER-USER` guard script and its oneshot unit drop outside traffic to published ports and keep containers away from the LAN and the reserved WireGuard tunnel range, re-seeded before dockerd starts and on Docker or ufw unit start/stop |
 | `caddy` | `external` | Caddy on 80/443 as the single public reverse proxy, terminating TLS for `ci.ashudev.com` and proxying to the loopback address Woodpecker publishes on |
+| `woodpecker` | `external` | the Woodpecker server and its one containerised agent in a compose project at `/opt/woodpecker`, SQLite on a Docker volume, the server on `127.0.0.1:8000` only, the agent on the Docker socket with one workflow at a time, and the secrets file read from `~/.config/secrets/homelab.env` |
+
+The Woodpecker role is the last one and cannot run without the four host secrets in
+`~/.config/secrets/homelab.env`; its assert names them, and `docs/secrets.md` inventories them.
 
 Every role answers for one concern, and a role skips the hosts it does not own by testing its own
 group or its declared variables, so the list in `site.yml` never grows into a second inventory.
@@ -62,7 +66,7 @@ of repeating the address. `inventory/group_vars/` holds the values every host sh
 
 `external` is the OVHcloud VPS and nothing else: a public host gets the baseline, the automation
 account, the packages and system roles, the `unattended_upgrades` role (which keeps security updates
-enabled there), the `docker` and `caddy` roles that host Woodpecker's prerequisites, and the firewall
+enabled there), the `docker`, `caddy` and `woodpecker` roles that run the CI host, and the firewall
 role with its own rule set — rate-limited SSH and 80/443 from anywhere for the CI reverse proxy, no
 LAN or cluster rule, and forwarding denied rather than allowed. It runs no cluster role,
 carries no human account (`human_account_managed: false` in `group_vars/external.yml`), and is not a
