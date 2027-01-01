@@ -100,7 +100,10 @@ creates the GitHub webhook, and `PATCH /api/repos/<id>` updates its settings. No
 environment before the shell sees the file, and the top-level `variables:` key is only for YAML
 anchors, not environment variables. A command that needs a fixed value should carry it directly.
 Step containers start as root, so the gate drops to `nobody` with `setpriv`: the switch installer
-refuses `--destdir` as root, and the tests build a fake root tree through it.
+refuses `--destdir` as root, and the tests build a fake root tree through it. The job installs the
+checker requirements into `/opt/ci-venv` and puts it on `PATH`, because the checks call `python3`
+directly and the image carries no PyYAML. CI has no kubeconfig, so `CHECK_API_REMOVALS_MANIFESTS_ONLY=1`
+makes `check-api-removals` scan the manifests alone and skip the live cluster read.
 
 ## Prove the host rules
 
