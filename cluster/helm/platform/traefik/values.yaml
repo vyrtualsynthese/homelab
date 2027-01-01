@@ -303,10 +303,11 @@ traefik:
       manualRouting: false
 
   # The OVH DNS-01 provider reads its credentials from the environment. The
-  # Secret holds the four values only; the two timeouts are configuration and
-  # stay readable here. Two zones, one key: the consumer key is scoped to
-  # /domain/zone/{ashudev.com,ashuvidz.com}/{record,record/*,refresh}, so a copy
-  # of this pod cannot change delegation, storage or another domain.
+  # Secret holds the three names only; the two timeouts are configuration and
+  # stay readable here. Two zones, one client: the OAuth2 service account
+  # `traefik` is granted the DNS zones ashudev.com and ashuvidz.com by its IAM
+  # policy and nothing else, so a copy of this pod cannot read another zone,
+  # the cloud project or the billing account.
   envFrom:
     - secretRef:
         name: traefik-ovh

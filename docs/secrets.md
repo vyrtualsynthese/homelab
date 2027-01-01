@@ -108,7 +108,7 @@ keys at all.
 | `alert-relay` | `monitoring` | `TOKEN` → `VIKUNJA_TOKEN`, `bot-alertmanager`'s board token; `RELAY_TOKEN` → `RELAY_TOKEN`, the bearer token Grafana presents on `POST /alert` (the same value sits in the `vikunja-alerts` contact point's secure field); both hand-made, and a missing one is `CreateContainerConfigError` |
 | `local-cert` | `kube-system` | Traefik default TLS cert (`TLSStore`) |
 | `traefik-dashboard` | `kube-system` | `users` — the htpasswd line(s) for the dashboard's basic auth |
-| `traefik-ovh` | `kube-system` | `OVH_ENDPOINT`, `OVH_APPLICATION_KEY`, `OVH_APPLICATION_SECRET`, `OVH_CONSUMER_KEY` → `envFrom` on the Traefik pod; the consumer key is scoped to `/domain/zone/{ashudev.com,ashuvidz.com}/{record,record/*,refresh}` |
+| `traefik-ovh` | `kube-system` | `OVH_ENDPOINT`, `OVH_CLIENT_ID`, `OVH_CLIENT_SECRET` → `envFrom` on the Traefik pod; the OAuth2 service account `traefik` is granted the DNS zones `ashudev.com` and `ashuvidz.com` by its IAM policy |
 | `litellm` | `litellm` | `LITELLM_MASTER_KEY`, `OPENCODE_GO_KEY`, `COMMANDCODE_KEY`, `DEEPSEEK_KEY`, `KILO_KEY`, `UI_USERNAME`, `UI_PASSWORD` → `envFrom` on the gateway pod; `config.yaml` reads the provider and master keys through `os.environ/`. `UI_USERNAME`/`UI_PASSWORD` stay in the Secret but the local password form is rejected while SSO is configured. Copied by hand from the workstation gateway's `.env` when the gateway moved into the cluster; never committed |
 | `litellm-oidc` | `litellm` | `CLIENTSECRET` → `GENERIC_CLIENT_SECRET`, the authentik OAuth2 provider's client secret; the same value is `LITELLM_CLIENT_SECRET` in `authentik-sso`. Created by [`runbooks/authentik-apps.md`](runbooks/authentik-apps.md#litellm-oidc-generic-provider) with `openssl rand -hex 24`; never committed |
 | `n8n` | `n8n` | `encryption-key` → `N8N_ENCRYPTION_KEY`, the key n8n encrypts stored credentials with |
@@ -173,12 +173,12 @@ curl -s -o /dev/null -w '%{http_code}\n' -u "ops:$OPS" --cacert ~/.config/secret
   https://prometheus.kub.internal/-/healthy                                              # 200
 ```
 
-`traefik-ovh` holds the OVH API credential the DNS-01 resolver uses. The application key is the
-existing one; the consumer key was created for this purpose and is limited to creating and deleting
-TXT records under `ashudev.com` and `ashuvidz.com` and refreshing those two zones, so a copy of it
-cannot change delegation, storage, mail or another domain. It is validated once in the OVH browser,
-and the four values are kept in `~/.config/secrets/homelab.env` outside git. Rotating it is a Secret
-update and a pod restart.
+`traefik-ovh` holds the OVH OAuth2 service account the DNS-01 resolver uses. The account `traefik`
+uses the client credentials flow, and its IAM policy grants the DNS zones `ashudev.com` and
+`ashuvidz.com` only, so a copy of it cannot read another zone, the cloud project, the account or the
+billing records. The client id and secret are kept in `~/.config/secrets/homelab.env` outside git as
+`OVH_TRAEFIK_CLIENT_ID` and `OVH_TRAEFIK_CLIENT_SECRET`, beside `OVH_TRAEFIK_ENDPOINT`. Rotating it
+is a new service account and IAM policy, a Secret update and a pod restart.
 
 `n8n` is an application Secret that must exist **before** its first sync: the deployment reads
 `encryption-key` without `optional`, so a missing Secret is `CreateContainerConfigError`, not a pod
