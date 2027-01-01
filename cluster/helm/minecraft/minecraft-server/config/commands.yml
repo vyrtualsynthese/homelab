@@ -1,0 +1,32 @@
+# Paper/Bukkit command aliases for the moderation command set.
+# Paper's vanilla /ban and /kick conflict with LibertyBans' aliases and the
+# server may otherwise pick either one arbitrarily; every moderation command
+# therefore goes through LibertyBans, which records the punishment in its
+# database and enforces mutes in chat. The rest of the plugin's
+# commands (including the IP forms) stay behind the `libertybans` root command
+# and the moderator/admin LuckPerms nodes.
+aliases:
+  ban:
+    - "libertybans ban $1-"
+  unban:
+    - "libertybans unban $1-"
+  mute:
+    - "libertybans mute $1-"
+  unmute:
+    - "libertybans unmute $1-"
+  warn:
+    - "libertybans warn $1-"
+  unwarn:
+    - "libertybans unwarn $1-"
+  kick:
+    - "libertybans kick $1-"
+  banlist:
+    - "libertybans banlist $1-"
+  mutelist:
+    - "libertybans mutelist $1-"
+  history:
+    - "libertybans history $1-"
+  warns:
+    - "libertybans warns $1-"
+  blame:
+    - "libertybans blame $1-"

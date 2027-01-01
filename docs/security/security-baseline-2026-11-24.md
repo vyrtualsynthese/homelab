@@ -80,6 +80,11 @@ publishing it from the host firewall's blind spot. Neither needs a new component
 *Not established:* whether the house router also forwards `5000` from outside. The router's rules are
 not in git; `docs/how-it-works/network.md` lists only 80, 443, 25565, 22000 and 21027.
 
+*Corrected 2026-12-10:* both halves are closed. `5000` stopped being published on 2026-11-26 and
+Caddy's `8443` is the only socket the LAN can open there. `9902` left the published set on
+2026-12-10: the exporter now runs on the host network and the edge rule set admits it from the four
+cluster nodes alone (`ansible/roles/firewall/vars/main.yml`).
+
 ## 3. The LAN to the control plane
 
 **A finding, informational.** No host on any of the six runs a packet filter of its own. `ufw` is
@@ -143,6 +148,17 @@ starts from nothing.
 fails when a fifth appears. That is a `grep` over the rendered charts, the shape `check-exposure.sh`
 already uses.
 
+*Corrected 2026-11-26:* two of the four have left the list. `pihole-exporter` and `mktxp` only call
+an API over TCP — Pi-hole's HTTP API and the RouterOS API — and mount no device, so neither ever
+needed the host; the paragraph above took the flag at face value and was wrong about `mktxp`.
+`qbittorrent` (the WireGuard interface) and `prometheus-smartctl` (the disk devices) genuinely need
+it. The exempt list is two, and the check that fails on a third is still unbuilt.
+
+*Corrected 2026-12-10:* the two edge Pis' exporter left `privileged` as well. It reads one mapped
+device (`/dev/sda`) and needs `CAP_SYS_RAWIO` for the SG_IO passthrough, nothing else, so
+`ansible/playbooks/templates/runners/docker-compose.yml` drops every capability and adds that one
+back. The list above is about the cluster's charts, where the DaemonSet still holds the flag.
+
 *Holds today:* the Docker socket is `root:docker 0660` on every host that has one and the `docker`
 group has no human member, so shell access to Docker is not an unprivileged action anywhere.
 
@@ -166,7 +182,7 @@ needs sits on one named account instead of a group: `ansible`, key-only, in
 `/etc/sudoers.d/00-homelab-automation`, which `ansible/roles/automation` writes and `visudo` validates.
 Re-authentication is therefore still defeated for that one account, by design, while the operator's
 own account needs its password and the sudo log tells the two apart.
-[The record](../decisions/2026-11-24-automation-sudo-account.md) says why the alternative — no
+[The record](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-24-automation-sudo-account.md) says why the alternative — no
 passwordless grant anywhere — was rejected: `make check` would need a password typed at a terminal,
 and that drift report is the layer's whole output.
 
@@ -191,7 +207,7 @@ account has no key.
 `24.04.5 LTS`, so ESM is the wrong lever — the release move is — but `streaming` carries 151 pending
 updates and `rbp0` 100, and nothing schedules a patch window at all. The Pro half is settled: no host
 attaches, the move is the cover —
-[the record](../decisions/2026-11-25-no-ubuntu-pro.md).
+[the record](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-25-no-ubuntu-pro.md).
 
 *Decision, 2026-11-25 — it stays un-attached.* The free personal subscription covers five machines
 and the estate has six, and all six move to 26.04.1 LTS, whose standard support runs to 2031: ESM
@@ -243,7 +259,7 @@ list the thing that has to be right.
 | Bind wg-easy's admin to `127.0.0.1`; move `9902` into the cluster | §2 the VPN | medium | nothing |
 | Turn `ufw` on with the K3s and Docker rules; install it on `streaming` | §3 LAN → control plane | informational | the export's client list, or the NFS clients break |
 | Drop `%admins ALL=(ALL) NOPASSWD: ALL`; key-only SSH on both Pis | §6 identity | medium, low | nothing |
-| List the four privileged charts and check for a fifth | §5 host → container | medium | nothing |
+| List the two privileged charts and check for a third | §5 host → container | medium | nothing |
 | Schedule etcd snapshots and the S3 upload | §6 the control plane's copy | low | done 2026-11-25, card #506 |
 | Reconcile the four rendered-but-not-live routes | §1 internet → Traefik | — | nothing |
 

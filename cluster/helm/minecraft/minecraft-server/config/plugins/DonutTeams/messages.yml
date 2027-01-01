@@ -1,0 +1,355 @@
+# Donut Teams 2.0.2 — messages joueurs en français (les fonctions désactivées restent vides).
+messages-version: 2
+prefix: '<#49d6a0><bold>Équipes</bold></#49d6a0> <dark_gray>»</dark_gray> '
+format:
+  tag: <dark_gray>[</dark_gray><tag><dark_gray>]</dark_gray>
+  'on': <green>Oui
+  'off': <red>Non
+  open: <green>Ouverte à tous
+  invite-only: <gold>Sur invitation
+  none: <dark_gray>aucune
+  no-description: Aucune description.
+  no-motd: Aucun message du jour.
+  online: <green>● En ligne
+  offline: <gray>● Hors ligne <dark_gray>(depuis <ago>)</dark_gray>
+roles:
+  owner: <gold>Chef
+  officer: <aqua>Officier
+  member: <gray>Membre
+relation-names:
+  teammate: <green>Équipier
+  ally: <aqua>Allié
+  neutral: <gray>Neutre
+  enemy: <red>Ennemi
+permissions:
+  invite:
+    name: Inviter
+    description: Inviter des joueurs et répondre aux demandes
+  kick:
+    name: Exclure
+    description: Exclure les rangs inférieurs
+  home:
+    name: ''
+    description: ''
+  sethome:
+    name: ''
+    description: ''
+  speak:
+    name: Chat d'équipe
+    description: Parler dans le chat d'équipe
+  pvp:
+    name: Dégâts alliés
+    description: Activer ou couper les dégâts entre équipiers
+  bank-deposit:
+    name: ''
+    description: ''
+  bank-withdraw:
+    name: ''
+    description: ''
+  chest:
+    name: ''
+    description: ''
+  relations:
+    name: ''
+    description: ''
+  settings:
+    name: Réglages
+    description: Changer l'étiquette, la couleur, l'icône, la description et le message du jour
+  level-up:
+    name: ''
+    description: ''
+buttons:
+  accept-invite:
+    label: <green><bold>[Accepter]</bold>
+    hover: <gray>Rejoindre <white><team>
+  decline-invite:
+    label: <red><bold>[Refuser]</bold>
+    hover: <gray>Refuser l'invitation
+  accept-request:
+    label: <green><bold>[Accepter]</bold>
+    hover: <gray>Laisser <white><player></white> rejoindre
+  deny-request:
+    label: <red><bold>[Refuser]</bold>
+    hover: <gray>Refuser <white><player></white>
+  accept-ally:
+    label: ''
+    hover: ''
+  request:
+    label: <gold><bold>[Demander à rejoindre]</bold>
+    hover: <gray>Demander à <white><team></white> de vous accepter
+  confirm:
+    label: <red><bold>[Confirmer]</bold>
+    hover: <gray>Cliquez pour confirmer
+  create:
+    label: <green><bold>[Créer]</bold>
+    hover: <gray>Ouvrir le menu d'équipe
+  open-invites:
+    label: <green><bold>[Voir]</bold>
+    hover: <gray>Voir vos invitations
+  cancel-prompt:
+    label: <red>[Annuler]
+    hover: <gray>Annuler
+error:
+  no-permission: <red>Vous n'avez pas la permission.
+  players-only: <red>Seuls les joueurs peuvent faire cela.
+  not-in-team: <red>Vous n'êtes pas dans une équipe. <create>
+  already-in-team: <red>Vous êtes déjà dans une équipe. Quittez-la d'abord.
+  team-not-found: <red>Aucune équipe nommée <white><team></white>.
+  no-team-permission: <red>Votre rang ne permet pas cela <dark_gray>(<gray><permission></gray>)</dark_gray>.
+  owner-only: <red>Seul le chef de l'équipe peut faire cela.
+  not-a-member: <red><white><player></white> n'est pas dans votre équipe.
+  manage-self: <red>Vous ne pouvez pas faire cela sur vous-même.
+  rank-too-low: <red>Vous ne pouvez gérer que les membres sous votre rang.
+  player-not-found: <red><white><player></white> n'est pas en ligne.
+  player-offline: <red><white><player></white> est maintenant hors ligne.
+  cancelled: <red>Annulé.
+  generic: <red>Une erreur est survenue. Vérifiez la console.
+  invalid-amount: ''
+  feature-disabled: <red>Cette fonction est désactivée sur ce serveur.
+  unknown-command: <red>Commande inconnue. <gray>Tapez <white>/team help</white>.
+  usage: '<gray>Usage : <white><usage>'
+help:
+  header: <dark_gray><st>              </st> <#49d6a0><bold>Équipes</bold></#49d6a0> <dark_gray><st>              </st>
+  lines:
+  - <white>/team</white> <dark_gray>·</dark_gray> <gray>ouvrir le menu d'équipe
+  - <white>/team create <nom> [étiquette]</white> <dark_gray>·</dark_gray> <gray>créer une équipe
+  - <white>/team invite <joueur></white> <dark_gray>·</dark_gray> <gray>inviter quelqu'un
+  - <white>/team join <équipe></white> <dark_gray>·</dark_gray> <gray>accepter une invitation ou rejoindre une équipe ouverte
+  - <white>/team request <équipe></white> <dark_gray>·</dark_gray> <gray>demander à rejoindre
+  - <white>/team chat [message]</white> <dark_gray>·</dark_gray> <gray>chat d'équipe (aussi <white>/tc</white>)
+  - <white>/team quit</white> <dark_gray>·</dark_gray> <gray>quitter l'équipe
+  - <white>/team promote|demote|kick <joueur></white> <dark_gray>·</dark_gray> <gray>gérer les membres
+  - ''
+  - ''
+  - ''
+  - ''
+  - ''
+  - ''
+  - ''
+  footer: <dark_gray>Survolez les éléments du menu · <gray>/team help
+create:
+  created: <green>Vous avez fondé <team_display> <tag_display><green> ! Invitez vos amis avec <white>/team invite \<joueur></white>.
+  announce: <gray>✦ <white><player></white> a fondé l'équipe <team_display><gray>.
+  exists: <red>Une équipe nommée <white><team></white> existe déjà.
+  invalid-name: <red>Le nom d'équipe fait <white><min></white>–<white><max_length></white> lettres, chiffres ou tirets bas.
+  invalid-tag: <red>L'étiquette fait <white><tag_min></white>–<white><tag_max></white> lettres ou chiffres.
+  blocked: <red>Ce nom n'est pas autorisé.
+  no-permission: <red>Vous ne pouvez pas créer d'équipe.
+  cannot-afford: <red>Créer une équipe coûte <white><cost></white>.
+  paid: <gray>Vous avez payé <white><cost></white> pour fonder l'équipe.
+disband:
+  confirm: <red>Dissoudre <team_display><red> ? Les membres sont retirés. <confirm>
+  disbanded: <red>L'équipe <white><team></white> a été dissoute.
+  announce: <gray>✦ L'équipe <white><team></white> a été dissoute.
+  refund: ''
+  chest-returned: ''
+invite:
+  sent: <green><white><player></white> a été invité dans <team_display><green>.
+  received: <gold><white><player></white> vous invite dans <team_display> <tag_display><gold>. <accept> <decline>
+  pending: <gold>Vous avez <white><count></white> invitation(s) d'équipe. <open>
+  already: <red><white><player></white> est déjà invité ou dans une équipe.
+  self: <red>Vous ne pouvez pas vous inviter vous-même.
+  full: <red>Votre équipe est pleine (<white><max></white> membres).
+  revoked: <yellow>Invitation retirée à <white><player></white>.
+  declined: <yellow>Vous avez refusé l'invitation de <team_display><yellow>.
+  declined-notify: <yellow><white><player></white> a refusé votre invitation.
+join:
+  welcome: <green>Bienvenue dans <team_display> <tag_display><green> ! <gray>Tapez <white>/team</white> pour le menu.
+  joined: <green><white><player></white> a rejoint l'équipe !
+  no-invite: <red><team_display> <red>est sur invitation. <request>
+  no-invite-plain: <red>Vous n'avez pas d'invitation pour <white><team></white>.
+  expired: <red>Cette invitation a expiré.
+  full: <red><team_display> <red>est pleine.
+request:
+  sent: ''
+  received: ''
+  already: ''
+  accepted: ''
+  denied: ''
+  denied-target: ''
+  none: ''
+leave:
+  left: <yellow>Vous avez quitté <team_display><yellow>.
+  broadcast: <yellow><white><player></white> a quitté l'équipe.
+  owner: <red>Un chef ne peut pas quitter. <white>/team transfer \<joueur></white> ou <white>/team disband</white>.
+kick:
+  kicked: <red><white><player></white> a été exclu de l'équipe.
+  target: <red>Vous avez été exclu de <team_display><red>.
+promote:
+  promoted: <green><white><player></white> est maintenant <role><green>.
+  highest: ''
+demote:
+  demoted: <green><white><player></white> est maintenant <role><green>.
+  lowest: ''
+transfer:
+  confirm: ''
+  transferred: <gold><white><player></white> est le nouveau chef de <team_display><gold>.
+settings:
+  renamed: <green>L'équipe s'appelle maintenant <team_display> <tag_display><green>.
+  description: <green>Description mise à jour.
+  motd: '<green><white><player></white> a défini le message du jour : <white><motd>'
+  color: ''
+  icon: ''
+  icon-empty: ''
+  opened: '<green><white><player></white> a ouvert l''équipe : tout le monde peut <white>/team join <team></white>.'
+  closed: <yellow><white><player></white> a mis l'équipe sur invitation.
+pvp:
+  enabled: <red>Les dégâts entre équipiers sont <bold>ACTIVÉS</bold>.
+  disabled: <green>Les dégâts entre équipiers sont <bold>DÉSACTIVÉS</bold>.
+  ally-enabled: ''
+  ally-disabled: ''
+  blocked: '<red>Les dégâts entre équipiers sont coupés : vous ne pouvez pas blesser <white><player></white>.'
+  ally-blocked: ''
+motd:
+  show: ''
+notify:
+  online: ''
+  offline: ''
+  member-online: <gray><white><player></white> est en ligne.
+  member-offline: <gray><white><player></white> est hors ligne.
+info:
+  header: ''
+  lines:
+  - ''
+  - ''
+  - ''
+  - ''
+  - ''
+  - ''
+  - ''
+  relation: ''
+chat:
+  format: <dark_gray>[</dark_gray><#49d6a0>Équipe</#49d6a0><dark_gray>]</dark_gray> <role> <white><player></white><dark_gray>:</dark_gray> <#bff5df><message>
+  ally-format: ''
+  spy-format: <dark_gray>[Espion]</dark_gray> <message>
+  enabled: '<green>Chat d''équipe <bold>ACTIVÉ</bold> : vos messages vont à votre équipe. <gray>/team chat</gray> pour l''arrêter.'
+  disabled: '<yellow>Chat d''équipe coupé : retour au chat public.'
+  ally-enabled: ''
+  ally-disabled: ''
+  no-allies: ''
+  spy-on: <green>Espionnage du chat activé.
+  spy-off: <yellow>Espionnage du chat coupé.
+home:
+  set: ''
+  deleted: ''
+  none: ''
+  not-found: ''
+  invalid-name: ''
+  limit: ''
+  limit-one: ''
+  disabled-world: ''
+  invalid-world: ''
+  cooldown: ''
+  warmup: ''
+  actionbar: ''
+  title: ''
+  subtitle: ''
+  teleported: ''
+  cancelled-move: ''
+  cancelled-damage: ''
+  cancelled: ''
+bank:
+  balance: ''
+  deposited: ''
+  withdrew: ''
+  cannot-afford: ''
+  team-cannot-afford: ''
+  max-balance: ''
+  no-economy: ''
+level:
+  upgraded: ''
+  perks: ''
+  max: ''
+  cannot-afford: ''
+chest:
+  title: ''
+  in-use: ''
+  in-use-disband: ''
+relations:
+  self: ''
+  request-sent: ''
+  request-received: ''
+  request-pending: ''
+  allied: ''
+  alliance-ended: ''
+  enemy-declared: ''
+  enemy-received: ''
+  neutral: ''
+  already-allies: ''
+  already-enemies: ''
+  already-neutral: ''
+  max-allies: ''
+  other-max-allies: ''
+prompt:
+  hint: ''
+  cancelled: ''
+  create: ''
+  invite: ''
+  rename: ''
+  tag: ''
+  description: ''
+  motd: ''
+  home-name: ''
+  deposit: ''
+  withdraw: ''
+  ally: ''
+  enemy: ''
+  join: ''
+dialog:
+  create-title: ''
+  create-body: ''
+  create-name: ''
+  create-tag: ''
+  confirm: ''
+  cancel: ''
+  text-title: ''
+  text-field: ''
+  submit: ''
+admin:
+  usage: ''
+  reload: ''
+  disbanded: ''
+  joined: ''
+  already-in-team: ''
+  not-in-team: ''
+  kick-owner: ''
+  already-owner: ''
+  balance: ''
+  level: ''
+  chest: ''
+  board-created: ''
+  board-deleted: ''
+  board-exists: ''
+  board-missing: ''
+  board-list: ''
+  purge-preview: ''
+  purged: ''
+  version: ''
+  update: ''
+board:
+  title: ''
+  entry: ''
+  entry-top: ''
+  empty: ''
+  footer: ''
+menu:
+  chat-public: <gray>Chat public
+  chat-team: <#49d6a0>Chat d'équipe
+  chat-ally: ''
+  manage-hint: <yellow>Cliquez pour gérer
+  confirm-disband: ''
+  confirm-disband-detail: ''
+  confirm-leave: ''
+  confirm-leave-detail: ''
+  confirm-kick: ''
+  confirm-kick-detail: ''
+  confirm-transfer: ''
+  confirm-transfer-detail: ''
+stats:
+  kills: Éliminations
+  balance: Banque
+  level: Niveau
+  members: Membres
+placeholders:
+  none: ''
+  no-team: Aucune équipe

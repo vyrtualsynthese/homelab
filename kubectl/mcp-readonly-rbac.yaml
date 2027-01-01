@@ -1,6 +1,19 @@
-# Read-only identity for the OpenCode kubernetes MCP server.
+# Read-only identity for the OpenCode kubernetes MCP server and for every shell it starts.
+# This file is the whole record of who may read the cluster as an agent: one ServiceAccount,
+# kube-system/opencode-mcp, its token Secret, two ClusterRoleBindings, and one Role in
+# system-upgrade for the upgrade plans. Nothing else is granted to it, and nothing else should be.
+# A second read-only account, kube-system/mcp-reader with its mcp-read-only ClusterRole and
+# mcp-reader-binding, lived unrecorded until 2026-11-26, when it was deleted with the seven
+# cluster-admin bindings that dead Helm releases had left on orphaned helm-* ServiceAccounts.
 # Applied by hand (not GitOps-managed): kubectl apply -f kubectl/mcp-readonly-rbac.yaml
+# Prove it as the identity itself:
+#   KUBECONFIG=~/.kube/mcp-readonly.yaml kubectl auth can-i list clusterrolebindings    # yes
+#   KUBECONFIG=~/.kube/mcp-readonly.yaml kubectl auth can-i list secrets -n kube-system # no
 # The built-in `view` ClusterRole grants read on most resources and deliberately excludes Secrets.
+# The token below never expires, by design: it is read-only, it cannot read Secrets, and outside
+# the cluster it is written down only in the workstation's ~/.kube/mcp-readonly.yaml. Rotate it on
+# 2027-12-10 and yearly after that — the procedure, and why a rotation restarts at the
+# ServiceAccount, is in docs/agent-access.md, "The token, and its rotation".
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -53,14 +66,11 @@ rules:
   - apiGroups: ["argoproj.io"]
     resources: ["applications", "appprojects", "applicationsets"]
     verbs: ["get", "list", "watch"]
-  - apiGroups:
-      - traefik.io
-      - traefik.containo.us
-      - gateway.networking.k8s.io
-      - cert-manager.io
-      - longhorn.io
-      - k8s.cni.cncf.io
-      - helm.toolkit.fluxcd.io
+  # Only the groups the cluster actually serves. The old storage driver was retired on 2026-11-19,
+  # the old Traefik CRD group was deleted on 2026-11-21, and the certificate-manager, Flux, Gateway
+  # API and CNI groups were never installed; a grant on an absent group reads like access that
+  # exists and is not.
+  - apiGroups: ["traefik.io"]
     resources: ["*"]
     verbs: ["get", "list", "watch"]
   # The K3s addon controllers' own objects: the chart K3s asks for, the overrides, and what was

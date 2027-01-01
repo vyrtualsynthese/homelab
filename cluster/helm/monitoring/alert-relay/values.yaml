@@ -2,7 +2,7 @@
 # ConfigMap, so there is no image to build and no registry to trust.
 image:
   repository: python
-  tag: "3.15.2-alpine"
+  tag: "3.15.3-alpine@sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b"
 
 replicaCount: 1
 
@@ -22,6 +22,13 @@ vikunja:
   # Name of the Secret holding bot-alertmanager's token, created by hand.
   secretName: alert-relay
   secretKey: TOKEN
+
+# The bearer token Grafana presents on POST /alert. A second key in the same
+# Secret as the board token: they have different owners and different lifetimes,
+# and neither rotation should force the other.
+auth:
+  secretName: alert-relay
+  secretKey: RELAY_TOKEN
 
 service:
   port: 8080

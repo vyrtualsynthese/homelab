@@ -4,7 +4,11 @@
 > `autobrr` is the worked example of what meeting it looks like.
 >
 > **Use it when** you are writing a chart, reviewing one against the list it has to satisfy, or
-> looking for the reason a rule exists · **Verified** 2026-11-20 · **Kind:** living page
+> looking for the reason a rule exists · **Verified** 2026-12-26 · **Kind:** reference
+>
+> **Sources** `cluster/helm/media-stack/autobrr` (the reference chart), `hack/check-charts.sh`,
+> `hack/check-pod-labels.sh`, `hack/check-chart-contract.sh`, `hack/check-app-version.sh`,
+> `hack/config-key-checks.yaml`, `hack/check-docs.sh`, `.github/renovate.json`
 
 Most charts in `cluster/helm/` are written here rather than vendored. This page is the checklist
 every one of them is expected to satisfy. [`cluster/helm/media-stack/autobrr`](../../cluster/helm/media-stack/autobrr)
@@ -32,17 +36,17 @@ templates where the image demands it; it is not allowed to diverge from the cont
 | # | Requirement | Why |
 |---|---|---|
 | 1 | `Chart.yaml` has `name`, `description`, `version` and `appVersion`, and `appVersion` is the version of the image in `image.tag` | Three numbers that disagree are worse than one number that is wrong |
-| 2 | `image.tag` is pinned to an explicit version. Never `latest`, never empty | A rolling tag makes every deploy a different app |
+| 2 | `image.tag`, or a full `image:` string, is pinned to an explicit version and its digest, written `<tag>@sha256:<digest>`. Never empty, and never a tag without a digest | A rolling or re-pushed tag changes what runs with no diff; the digest fixes the bytes and Renovate moves both |
 | 3 | `strategy: Recreate` whenever the app has a config volume | A `ReadWriteOnce` claim cannot attach to two pods. Deployments only: a `CronJob` has no strategy field |
 | 4 | `nodeSelector` pins the pod to one node, and the `local-path` claim lands there | There is no failover; pretending otherwise hides it |
 | 5 | Config claim named `<fullname>-config`, `storageClassName: local-path`, `128Mi` unless there is a reason | Config is small; sizes in the GiB range are a guess |
 | 6 | Configuration reaches the app by the rule in the next section | Indirection has to earn its keep |
 | 7 | Every name goes through `app.fullname` / `app.selectorLabels` | A copied chart still saying `autobrr-config` is a bug waiting for a restart |
 | 8 | Ingress is a Traefik `IngressRoute` with the API group in a value | This repo never uses `networking.k8s.io/v1`, and v3 needs a rename |
-| 9 | Labels from `app.labels` on every object | Selectors and dashboards depend on them |
+| 9 | Labels from `app.labels` on every object, and every pod template's `metadata.labels` is non-empty and sits under `metadata` | Selectors and dashboards depend on them, and a labels block written one indent too shallow renders, is pruned by the API server, and keeps the Application `OutOfSync` |
 | 10 | No tabs, and no tab indentation in any template | Invisible in review, fatal in YAML |
 | 11 | `helm lint` and `helm template <release> . --namespace <ns>` both pass | The only local test these charts have; `hack/check-charts.sh` runs both on every chart |
-| 12 | A chart whose route carries the authentik gate sets `apiBypassMiddlewares` when the app authenticates `/api` itself | An API client sends a key, not a browser session, and cannot complete a sign-in redirect. `lan-only` is a boundary, not a credential |
+| 21 | A chart whose route carries the authentik gate sets `apiBypassMiddlewares` when the app authenticates `/api` itself | An API client sends a key, not a browser session, and cannot complete a sign-in redirect. `lan-only` is a boundary, not a credential |
 
 ### How `appVersion` relates to `image.tag`
 
@@ -68,20 +72,53 @@ claim a build that is no longer the one running.
 
 The image a chart runs, and therefore the tag `appVersion` follows, is **the first `tag:` in
 `values.yaml`**: the app's own image goes first, sidecars, exporters and init images after it.
+The `@sha256:...` digest beside the tag is not part of the version: `v4.0.8@sha256:...` is still
+version `4.0.8`.
 
 A chart that pins no versioned tag states why on an `# appVersion-check: exempt — <reason>` line in
-`Chart.yaml`, next to the `appVersion` it would otherwise carry. Five do:
+`Chart.yaml`, next to the `appVersion` it would otherwise carry. Six do:
 
 | Chart | Why the check does not read it |
 |---|---|
-| `argocd` | the controller image belongs to the `argo-cd` dependency; only the sidecars are pinned here |
-| `docs-site` | two images pinned as full strings, mkdocs-material builds and nginx serves; neither owns the version |
+| `argocd` | the controller image belongs to the `argo-cd` dependency; its tag and digest are pinned in `values.yaml` and moved with the dependency by Renovate's `argocd` group |
+| `docs-site` | two images pinned as full strings, zensical builds and nginx serves; neither owns the version |
 | `monitoring/mktxp` | upstream publishes no semver tag, only `latest` |
 | `platform/gpu-operator` | upstream pins every image with its own `version:` key, so the only `tag:` is the node-feature-discovery operand, not the operator this chart deploys |
+| `platform/network-policy` | renders `NetworkPolicy` objects only and runs no image, so there is no tag to compare |
 | `platform/traefik-gate` | runs no image; its `appVersion` names the Traefik release the middlewares target |
 
 `hack/check-app-version.sh` enforces all of this, and it is the check to run after an image bump:
-Renovate moves `image.tag` and cannot move `appVersion`.
+Renovate moves `image.tag` and cannot move `appVersion`. The table above is read back by
+`hack/check_docs.py` (`--only appversion`), in both directions: an annotated chart with no row, and a
+row whose chart no longer carries the line, both fail `hack/check-docs.sh`. The count word in the
+sentence above the table is compared with the rows for the same reason — it drifted with them once.
+
+### Image digests
+
+Every container image this repository pins carries the digest of its registry manifest list
+beside the tag, written `<tag>@sha256:<digest>`:
+
+- an `image:` block puts it in `tag:` (or `version:` where an upstream chart builds the reference
+  from `repository` + `image` + `version`, as GPU Operator does);
+- a full image string in a value, such as docs-site's `builder.image`, carries it in the same
+  string;
+- a literal `image:` in a template carries it on that line.
+
+The digest is the multi-arch index digest the registry answers for the tag, not one architecture's
+manifest, so the same pin runs on the amd64 nodes and the arm64 Pi.
+
+Renovate owns both halves. `.github/renovate.json` sets `pinDigests: true`, and the two regex
+custom managers capture `currentDigest` and write `newDigest` in their
+`autoReplaceStringTemplate`, so a tag bump and its new digest arrive in one branch. Images whose
+tag comes from another image or from the chart dependency keep their own pinned value so each
+repository carries its own digest: the `authentik` LDAP outpost has its own `ldapOutpost.image`
+block, and the `argocd` controller pin sits beside the chart's values; Renovate's `authentik` and
+`argocd` group rules move them with their releases. `n8n` is the one two-step case: its tag
+version comes from GitHub releases because Docker Hub tags prereleases as ordinary versions, so a
+version bump drops the digest and the next run's Docker pin writes the new one.
+
+Two kinds of image stay upstream's: a Helm test-hook image, which ArgoCD never syncs, and a GPU
+Operator operand this wrapper does not override, which moves with the chart dependency.
 
 ### How configuration reaches the app
 
@@ -103,7 +140,7 @@ that are not valid environment-variable names. If a rollout is only correct beca
 | # | Requirement | Why |
 |---|---|---|
 | 12 | A liveness probe on the app's own health endpoint, not on `/` | `/` often returns 200 with a broken backend |
-| 13 | A readiness probe that fails when a dependency is down, and **not** the same endpoint as liveness | Sharing them turns a database blip into a restart loop. If the app has no dependency that can fail while the process stays up, sharing the endpoint is fine — record why in the chart README |
+| 13 | A readiness probe that fails when a dependency is down, and **not** the same endpoint as liveness | Sharing them turns a database blip into a restart loop. If the app has no dependency that can fail while the process stays up, sharing the endpoint is fine — record why in the chart README on a `<!-- chart-contract: readiness exempt — <reason> -->` line |
 | 14 | `resources.requests.memory` and `limits.memory` on every container | Without a limit one app can evict a node |
 | 15 | `allowPrivilegeEscalation: false`, `capabilities.drop: [ALL]`, `seccompProfile: RuntimeDefault` | Free, and breaks nothing that does not need privileges |
 | 16 | Extra volumes with an explicit `mountPath` under `/srv/` or the app's own path | Keeps the NFS-media convention readable |
@@ -197,7 +234,8 @@ or exposes an endpoint that reports dependency health, and steps aside only for 
 
 A batch workload is the other exception, and it is a stronger one: a `CronJob` has no long-running
 process and no listener, so a probe has nothing to check. The Job's exit status and `backoffLimit` are
-the health signal, and the run's logs are the record. `recyclarr` is the worked example.
+the health signal, and the run's logs are the record. `renovate` is the worked example; `recyclarr`
+was the other until it became a server on 2026-12-04.
 
 ### Changing the UID breaks the config volume
 
@@ -216,6 +254,11 @@ The procedure that worked for `autobrr`, in order: scale the deployment to zero,
 its PV and the PV to its hostPath, `chown -R 1100:1100` that directory over SSH on the node, then set
 `runAsUser`, `runAsGroup` and `runAsNonRoot`. Scale back up and confirm the app can still write its
 own state — a pod that starts and then fails on a write is the failure this order avoids.
+
+A chart that cannot rely on a manual step does the hand-over itself: a root init container that runs
+`chown -R <uid>:<gid> /data` only when the top of the volume is not already the build user's, with
+`CHOWN` as its single capability. `docs-site` is the specimen (card #845) — its builder is a CronJob
+that may recreate the claim, and the process that parses every repository's files must not be root.
 
 **New volumes now arrive writable by any UID.** The `local-path` chart sets `userPattern` and
 `groupPattern` to `1100` and leaves `permPattern` empty, so the provisioner's setup script creates
@@ -250,7 +293,7 @@ Two habits follow:
 | `prowlarr` | yes, on `/ping` | seccomp, no privilege escalation; capabilities kept for the LinuxServer init | **no — the image starts as root, then drops to 1100** |
 | `sonarr` | yes, on `/ping` | seccomp, no privilege escalation; capabilities kept for the LinuxServer init | **no — the image starts as root, then drops to 1100** |
 | `sonarr-anime` | yes, on `/ping` | seccomp, no privilege escalation; capabilities kept for the LinuxServer init | **no — the image starts as root, then drops to 1100** |
-| `recyclarr` | n/a (batch job) | capabilities dropped, seccomp, no privilege escalation, no API token | **yes — 1000**, the image's default and the claim's existing owner |
+| `recyclarr` | yes, `/livez` and `/readyz` on the management port 7983 (upstream chart) | capabilities dropped, seccomp, no privilege escalation, no API token, read-only root filesystem | **yes — 1000**, the image's default and the claim's existing owner |
 | `tautulli` | yes, on `/status` | capabilities dropped except `CHOWN`/`SETUID`/`SETGID`, which the image's root init needs; seccomp; no privilege escalation | **no — the image starts as root, then drops to 1100** |
 | `radarr` | yes, on `/ping` | seccomp, no privilege escalation; capabilities kept for the LinuxServer init | **no — the image starts as root, then drops to 1100** |
 | `radarr-anime` | yes, on `/ping` | seccomp, no privilege escalation; capabilities kept for the LinuxServer init | **no — the image starts as root, then drops to 1100**; `PUID` moved from 0 |
@@ -268,10 +311,13 @@ Two habits follow:
 | `ashuvidz-website` | liveness on `/healthz`, a `return 200` in the chart's own `nginx.conf`; readiness on `/`, which is the site's `index.html` | capabilities dropped, seccomp, no privilege escalation, read-only root filesystem; `/site` mounted read-only into nginx and dotfiles denied | **yes — 101**, the `nginx-unprivileged` image's own UID; no claim (the content is an `emptyDir` clone) |
 | `freshrss` | startup and liveness on a **TCP connect** to the WebUI port; readiness on `/i/`, which boots Apache and PHP (under OIDC it answers `302`, which a probe counts as ready) | capabilities dropped except `CHOWN`/`SETUID`/`SETGID` for the entrypoint and **`DAC_OVERRIDE`**, which root needs to create `/config/data` inside a claim owned by uid 1100; seccomp; no privilege escalation | **no — the image starts as root, then runs Apache as `www-data`**; config claim `1Gi`, not `128Mi` |
 | `qbittorrent` | liveness only, a TCP connect to the WebUI port — there is no unauthenticated HTTP endpoint to ask; readiness off | pod seccomp `RuntimeDefault` and `allowPrivilegeEscalation: false` on the app; the WireGuard sidecar is `privileged`, adds `NET_ADMIN`/`SYS_MODULE` and sets seccomp `Unconfined` for `/dev/net/tun` | **no — the image starts as root, then drops to 1100** |
+| `n8n` | yes, startup, liveness and readiness on `/healthz`; readiness shares it because the only dependency is the local SQLite database, which fails with the process | capabilities dropped, seccomp, no privilege escalation | **yes — 1000**, the image's own `node` user, so the claim needs no `chown` |
 | `minecraft-server` | startup, readiness and liveness are all a **TCP connect** to the game port; readiness shares it because the server has no second endpoint that reports dependency health | capabilities dropped except `CHOWN`/`SETUID`/`SETGID`, which the entrypoint's chown and `gosu` need; seccomp; no privilege escalation; no API token | **no — the image starts as root, then drops to 1000** |
 | `thelounge` | liveness only, a TCP connect to the web port — `/` answers the login page with a 200 either way; readiness off, no endpoint reports the IRC connections | capabilities dropped, seccomp, no privilege escalation | **yes — 1000**, the image's own `node` user; the claim is new, so no `chown` |
 | `syncthing` | startup, liveness and readiness, all on `/rest/noauth/health`; readiness shares it because a disconnected folder is a sync state, not a failed dependency | capabilities dropped except `CHOWN`/`SETUID`/`SETGID`, which the LinuxServer init needs; seccomp; no privilege escalation | **no — the image starts as root, then drops to 1100**; config claim `1Gi` on `local-path`, not `128Mi` |
 | `filebrowser` | liveness and readiness on `/health`, shared because the only dependency is the local SQLite database, which fails with the process | capabilities dropped, seccomp, no privilege escalation, no API token | **yes — 1100**, primary gid 1000 for the mergerfs export; the claims it keeps were already owned by 1100 |
+| `pihole-exporter` | liveness and readiness share the image's own `-healthcheck` on `/liveness`; readiness shares it because a lost API session leaves the process healthy and a restart cannot fix a credential | capabilities dropped, seccomp, no privilege escalation, read-only root filesystem, **`privileged: true` dropped**, app passwords mounted as files rather than set in the environment, **TLS verified** against the internal CA root in a ConfigMap — no `SKIP_TLS_VERIFICATION` | **yes — 65532**, the image's own `USER` |
+| `authentik` | yes, server on `/-/health/live/` and `/-/health/ready/`, worker on `ak healthcheck`, LDAP outpost on a TCP connect to 3389 | capabilities dropped, seccomp, no privilege escalation; server and worker run a read-only root filesystem with `emptyDir` at `/data`, `/media`, `/certs` and `/tmp`; server keeps AppArmor `Unconfined` for gunicorn on 26.04; the LDAP outpost has no read-only root; the worker reload hook's kubectl container runs as 65534 with a read-only root | **yes — 1000**, the image's own server/worker UID; the reload hook runs as 65534 |
 
 ## Checking a chart against this list
 
@@ -280,7 +326,10 @@ cd cluster/helm/<area>/<app>
 helm lint . --namespace <ns>
 helm template <release> . --namespace <ns> | kubeconform -strict -summary
 hack/check-exposure.sh --only cluster/helm/<area>/<app>   # non-public routes carry the LAN gate
+hack/check-traefik-refs.sh --only cluster/helm/<area>/<app> # every kube-system middleware/TLSOption reference exists
 hack/check-charts.sh --only cluster/helm/<area>/<app>      # requirement 11: helm lint and helm template
+hack/check-pod-labels.sh --only cluster/helm/<area>/<app>  # requirement 9: pod template labels, under metadata
+hack/check-chart-contract.sh --only cluster/helm/<area>/<app> # requirements 9 and 13: standard labels and readiness probes
 hack/check-app-version.sh --only cluster/helm/<area>/<app> # appVersion names the version in image.tag
 hack/check-config-keys.sh --only cluster/helm/<area>/<app> # every config key exists in the pinned chart's schema
 

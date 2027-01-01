@@ -43,13 +43,20 @@ entries:
       meta_icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/dashy.svg
       policy_engine_mode: any
 
-  # Admins only, for now: the page links to every application, including the
-  # admin tools, and it now answers the internet, so the binding is the only
-  # thing deciding who reads the list of hosts. Widening it is a second binding
-  # for `homelab-users`, nothing in the chart.
+  # Admins, and the plain user level since 2026-12-12: the page links to every
+  # application, including the admin tools, and it answers the internet, so the
+  # binding is the only thing deciding who reads the list of hosts. Width is
+  # decided here alone; adding an audience is one more binding, nothing in the
+  # chart.
   - model: authentik_policies.policybinding
     identifiers:
       target: !KeyOf dashy-app
       order: 0
     attrs:
       group: !Find [authentik_core.group, [name, authentik Admins]]
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf dashy-app
+      order: 1
+    attrs:
+      group: !Find [authentik_core.group, [name, homelab-users]]

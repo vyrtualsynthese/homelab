@@ -5,9 +5,9 @@
 > before moving anything.
 >
 > **Use it when** you are about to place an application, want to know what a machine is for, or need
-> to know what a dead node would take with it · **Verified** 2026-11-17 · **Kind:** explanation
+> to know what a dead node would take with it · **Verified** 2026-12-15 · **Kind:** explanation
 >
-> **Sources** `ansible/`, `AGENTS.md` §1 and §4, the live cluster on 2026-11-22
+> **Sources** `ansible/`, `AGENTS.md` §1 and §4, the live cluster on 2026-12-12
 
 ## The machines
 
@@ -16,29 +16,33 @@ single-board computers that run Pi-hole, the DNS filter every device on the LAN 
 WireGuard, the VPN that gets you in from outside. No Kubernetes workload runs on them.
 
 The four cluster nodes are all `Ready`, with no memory or disk pressure, on K3s `v1.36.6+k3s1`
-(since 24 November). `streaming` is the only one on a 6.8 kernel; the other
-three are on 5.15. Memory below is the total Kubernetes reports for the node.
+(since 24 November). All four run Ubuntu 26.04.1 LTS (resolute) on the 7.0 kernel since 12 December.
+Memory below is the total Kubernetes reports for the node.
 
-Measured on 2026-11-24, the four run Ubuntu 22.04.5 LTS (jammy): `nas` and `nuc0` on
-5.15.0-187-generic, `streaming` on 6.8.0-149-generic, `rbp2` on 5.15.0-1105-raspi. The two edge Pis are
-split across releases — `rbp0` is on Ubuntu 24.04.4 LTS (noble) with 6.8.0-1060-raspi, and `rbp1` is
-still on 22.04.5 (jammy) with 5.15.0-1105-raspi — so the Pis do not upgrade as a pair. Kernel and
-package detail for all six is in the record:
-[the six hosts, measured](../audit/hosts-2026-11-24.md).
+Measured on 2026-12-12, the four run 26.04.1: `nas`, `nuc0` and `streaming` on 7.0.0-48-generic,
+`rbp2` on 7.0.0-1024-raspi. The two edge Pis were reflashed to 26.04.1 on 11 December and both run
+7.0.0-1017-raspi, so the six hosts share a release. What each one carried before the move, and the
+package detail behind it, is in the record:
+[the six hosts, measured](../audit/hosts-2026-11-24.md); the move itself is
+[the upgrade runbook](../runbooks/ubuntu-upgrade.md).
 
 ![The four cluster nodes with their workloads and disks, the router, and the two edge Pis](../assets/diagrams/nodes.svg)
 
 | Node | Role | CPU / architecture | Memory | What runs there |
 |---|---|---|---|---|
-| `nas` | worker | 12 vCPU, amd64 | ~62.6 GiB | the media library and its NFS exports, the observability stack (Prometheus, Grafana, Loki), PostgreSQL |
+| `nas` | worker | 12 vCPU, amd64 | ~62.6 GiB | the media library and its NFS exports, qBittorrent and its download export, the observability stack (Prometheus, Grafana, Loki), PostgreSQL |
 | `nuc0` | control plane, etcd | 16 vCPU, amd64 | ~62.4 GiB | the general catalogue: authentik, Vikunja, Koillection, n8n, and the forum and chat tools |
-| `streaming` | control plane, etcd, NVIDIA GPU | 16 vCPU, amd64 | ~31.2 GiB | Plex and transcoding, the *arr apps (Sonarr, Radarr, Lidarr and Prowlarr, the tools that fetch and organise media), qBittorrent and its download helpers, Seerr, Tautulli, Kavita, Calibre-Web |
+| `streaming` | control plane, etcd, NVIDIA GPU | 16 vCPU, amd64 | ~31.2 GiB | Plex and transcoding, the *arr apps (Sonarr, Radarr, Lidarr and Prowlarr, the tools that fetch and organise media), Seerr, Tautulli, Kavita, Calibre-Web |
 | `rbp2` | control plane, etcd | 4 cores, arm64 | ~7.6 GiB | nothing but the control plane |
 
 Three of the four are control-plane machines and hold etcd, the database that keeps the
 cluster's own state. One of them down leaves the cluster running; two down stops it. What is healthy is
 another question, and not one a page answers: run the sweep in
 [Every day](../running-it/every-day.md).
+
+Nothing about a host's own configuration is in a chart. Its kernel settings, disks, resolver, firewall
+and NFS exports are declared in `ansible/`, one role per concern, and a merge to `develop` changes none
+of them: [the Ansible layer](ansible.md) is applied from a laptop and says what it owns.
 
 ## Placement is a rule, not a hint
 
@@ -74,12 +78,15 @@ mitigation for both is a backup, not a second copy, and today none has been rest
 too small for its CPU. Both are accepted, neither is being repaired now, and neither sends
 a notification. The measurements and the silences are in the two records:
 [`streaming` overheating
-deferred](../decisions/2026-11-13-streaming-overheating-deferred.md) and [`nuc0` throttling
-accepted](../decisions/2026-11-13-nuc0-throttling-accepted.md).
+deferred](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-13-streaming-overheating-deferred.md) and [`nuc0` throttling
+accepted](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-13-nuc0-throttling-accepted.md).
 
 ## Where to look next
 
 - [storage.md](storage.md) — the two storage worlds, claim naming, and the backup gap.
+- [lan-and-firewall.md](lan-and-firewall.md) — the switches, the flat house network and the ports
+  each machine's own firewall admits.
+- [ansible.md](ansible.md) — the layer that prepares each host, its two-step first run and what it omits.
 - [applications.md](applications.md) — every application with its node, route, protection and chart.
 - [observability.md](observability.md) — what watches these machines, and the known holes.
-- [the six hosts, measured](../audit/hosts-2026-11-24.md) — kernel, packages, runtime and exports as the machines report them.
+- [the six hosts, measured on 2026-11-24](../audit/hosts-2026-11-24.md) — kernel, packages, runtime and exports as the machines reported them before the upgrade.

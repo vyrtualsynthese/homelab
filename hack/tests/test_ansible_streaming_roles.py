@@ -6,6 +6,7 @@ nobody is in is a role that silently never runs.
 """
 
 import pathlib
+import re
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -71,18 +72,70 @@ class BouncerRoleTests(unittest.TestCase):
         tasks = (self.role / "tasks/main.yml").read_text()
         self.assertIn('name: "{{ crowdsec_package }}"', tasks)
 
-    def test_the_key_is_required_and_comes_from_the_environment(self):
+    def test_the_key_is_required_and_comes_from_the_secrets_file(self):
         tasks = (self.role / "tasks/main.yml").read_text()
-        self.assertIn("CROWDSEC_BOUNCER_KEY", tasks)
-        self.assertIn("lookup('env', 'CROWDSEC_BOUNCER_KEY')", tasks)
+        defaults = (self.role / "defaults/main.yml").read_text()
+        site = (ANSIBLE / "playbooks/site.yml").read_text()
+        # The key is a secret the operator keeps in a file outside git, so the
+        # drift report runs from a shell that exported nothing. Reading the
+        # shell again would make `make check` fail on setup, not on drift.
+        self.assertIn("crowdsec_secrets_file", defaults)
+        self.assertIn("/.config/secrets/homelab.env", defaults)
+        self.assertIn("CROWDSEC_BOUNCER_KEY", defaults)
+        self.assertIn("lookup('ansible.builtin.file', crowdsec_secrets_file", defaults)
+        self.assertNotIn("lookup('env', 'CROWDSEC_BOUNCER_KEY')", tasks)
+        self.assertNotIn("lookup('env', 'CROWDSEC_BOUNCER_KEY')", site)
+        self.assertIn("crowdsec_bouncer_key | length >= 32", tasks)
+        self.assertIn("crowdsec_secrets_file", tasks)
         self.assertIn("no_log: true", tasks)
 
-    def test_the_config_file_carries_the_lan_address_and_no_plaintext_key(self):
+    def test_a_missing_secrets_file_reads_as_an_empty_key(self):
+        # `errors='ignore'` plus the empty default is what keeps the assert, and
+        # not an unhandled lookup error, the thing a run without the file stops
+        # at: the play still reaches the fail_msg, before any host changes.
+        defaults = (self.role / "defaults/main.yml").read_text()
+        self.assertIn("errors='ignore'", defaults)
+        self.assertIn("| default('', true)", defaults)
+
+    def test_the_assert_points_at_the_rotation_rather_than_a_bare_rewrite(self):
+        # The LAPI registers a bouncer name once, so writing a new key in both
+        # places leaves the old registration valid and the bouncer refused
+        # (card #843). The message must not send the operator down that
+        # half-procedure.
+        tasks = (self.role / "tasks/main.yml").read_text()
+        message = tasks.split("fail_msg: >-", 1)[1].split("\n\n", 1)[0]
+        self.assertIn("Rotate a bouncer key", message)
+        self.assertNotIn("same value in both places", message)
+
+    def test_the_config_file_carries_the_pinned_address_and_no_plaintext_key(self):
         template = (self.role / "templates/bouncer.yaml.j2").read_text()
         self.assertIn("api_url: {{ crowdsec_lapi_url }}", template)
         self.assertIn("api_key: {{ crowdsec_bouncer_key }}", template)
         for key in ("table: crowdsec", "chain: crowdsec-chain", "deny_action: DROP"):
             self.assertIn(key, template)
+
+    def test_the_lapi_address_is_the_pinned_clusterip_and_not_a_node_address(self):
+        # The bouncer is a host service and needs a literal address. The chart
+        # pins it so this file stays true across a Service recreation, and the
+        # address is a ClusterIP: the NodePort that came first answered on every
+        # node's LAN address (card #570).
+        defaults = (self.role / "defaults/main.yml").read_text()
+        template = (
+            ROOT / "cluster/helm/security/crowdsec/templates/lapi-host-service.yaml"
+        ).read_text()
+        pinned = re.search(r"^  clusterIP: (\S+)$", template, re.MULTILINE).group(1)
+        self.assertIn(f'crowdsec_lapi_url: "http://{pinned}:8080/"', defaults)
+        self.assertNotIn("30500", defaults)
+        # No cluster URL read from the inventory: the address is fixed, not
+        # discovered, so a run cannot write a stale one.
+        self.assertNotIn("http://{{", defaults)
+
+    def test_the_play_proves_the_lapi_before_it_writes_the_configuration(self):
+        # A stale address would leave the bouncer polling nothing while its own
+        # listener stays healthy, so the play fails before it touches the file.
+        tasks = (self.role / "tasks/main.yml").read_text()
+        self.assertIn('url: "{{ crowdsec_lapi_url }}health"', tasks)
+        self.assertLess(tasks.index("Prove the LAPI answers"), tasks.index("name: Configure it"))
 
     def test_its_own_prometheus_endpoint_is_on_and_scrapeable(self):
         template = (self.role / "templates/bouncer.yaml.j2").read_text()

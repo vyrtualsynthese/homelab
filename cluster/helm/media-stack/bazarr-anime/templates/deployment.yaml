@@ -108,8 +108,9 @@ spec:
               mountPath: {{ .Values.media.mountPath }}
               readOnly: {{ .Values.media.readOnly }}
         {{- if .Values.exportarr.enabled }}
-        # Exportarr sidecar. URL is the release name plus the Service port, so it
-        # cannot disagree with the port Bazarr listens on.
+        # Exportarr sidecar. Loopback and the container port the app listens on:
+        # a Service name leaves the pod, where the namespace's egress floor
+        # refuses it (card #700), and the port still cannot disagree.
         - name: {{ .Chart.Name }}-exporter
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}
@@ -123,7 +124,7 @@ spec:
             - name: PORT
               value: {{ .Values.exportarr.port | quote }}
             - name: URL
-              value: "http://{{ include "app.fullname" . }}:{{ .Values.service.port }}"
+              value: "http://localhost:{{ include "app.containerPort" . }}"
             - name: APIKEY
               valueFrom:
                 secretKeyRef:

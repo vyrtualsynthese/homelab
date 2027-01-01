@@ -5,6 +5,8 @@ import sys
 import tempfile
 import unittest
 
+import yaml
+
 HACK = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HACK))
 
@@ -180,6 +182,15 @@ class RenderRoutesTests(unittest.TestCase):
         page = gen_docs.render_routes(FIXTURE_ROOT, live_ingress_routes=FIXTURE_LIVE_ROUTES)
         self.assertIn("| `fixture.kub.local` |", page)
         self.assertIn("| `media-stack` |", page)
+
+    def test_the_page_cites_the_counts_the_shared_dispatcher_produces(self):
+        import check_exposure
+
+        manifest = gen_docs.render_chart(FIXTURE_CHART)
+        http, l4 = check_exposure.route_counts(yaml.safe_load_all(manifest))
+        page = gen_docs.render_routes(FIXTURE_ROOT, live_ingress_routes=FIXTURE_LIVE_ROUTES)
+        self.assertIn(f"checked: {http} routes", page)
+        self.assertIn(f"{l4} L4 routes", page)
 
     def test_an_application_is_named_by_metadata_name_not_the_file_stem(self):
         with temp_tree(

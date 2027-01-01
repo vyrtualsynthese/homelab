@@ -3,9 +3,9 @@ name: renovate
 description: Renovate - nightly dependency pull requests
 type: application
 version: 0.1.0
-appVersion: "44.263.1"
+appVersion: "45.60.8"
 
 dependencies:
   - name: renovate
-    version: 46.454.2
+    version: 47.54.7
     repository: https://docs.renovatebot.com/helm-charts

@@ -3,7 +3,7 @@ image:
   # A floating minor tag: Docker Hub republishes 18.7 with each 18.7.x patch. The
   # reference is the tag alone; digest pinning was decided against on 2026-11-19,
   # so a re-pushed 18.7 changes what runs without being detected here.
-  tag: "18.7"
+  tag: "18.7@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc"
 
 nodeSelector:
   kubernetes.io/hostname: nas
@@ -19,6 +19,8 @@ data:
 dumps:
   size: 20Gi
   storageClassName: local-path
+  # Read as Europe/Paris, which the CronJob template pins: 03:30 there is 02:30Z in
+  # winter and 01:30Z in summer. The wall clock stays put across the two clocks.
   schedule: "30 3 * * *"
   retentionDays: 14
 
@@ -38,26 +40,21 @@ postgresql:
   work_mem: 8MB
   maintenance_work_mem: 64MB
   log_min_duration_statement: 1000
+  # PostgreSQL 18 defaults to asynchronous I/O through worker processes. On
+  # 2026-12-12, after nas rebooted into 26.04.1, every new backend hung in
+  # authentication waiting on ep_poll for a catalog page (pg_authid) that its
+  # I/O worker never delivered; the 60 slots filled and the database was
+  # unusable. sync I/O is the supported fallback and costs throughput this
+  # database does not need. Card #691.
+  io_method: sync
 
-networkPolicy:
-  # Off, and this is a finding, not a preference (2026-11-13).
-  #
-  # On this cluster any NetworkPolicy selecting the database pod isolates it: the
-  # default-drop is installed and the allow rules are never translated, so even a
-  # one-rule policy naming a single namespace refuses every connection. Verified
-  # with the full policy, then with a minimal one, then with no policy at all
-  # (which connects). Until the platform can enforce NetworkPolicy, a policy in
-  # git means an unreachable database, so the chart ships it switched off.
-  #
-  # The database is still not reachable from outside the cluster: the Service is
-  # ClusterIP, there is no ingress for 5432, and CONNECT is revoked from PUBLIC on
-  # every database. Re-enable this once enforcement is known to work, and prove it
-  # with a denied connection from a namespace that is not in the list.
-  enabled: false
-  consumerNamespaces:
-    - authentik
-    - koillection
+# The NetworkPolicy is not here any more (card 829, 2026-11-26). The chart used
+# to carry one, switched off, and a namespace floor cannot live in one
+# application's chart anyway: it has to cover pgadmin too. The floor and every
+# allow, this pod's included, are in
+# `cluster/helm/platform/network-policy/values/databases.yaml`, applied by
+# Application network-policy-databases.
 
 exporter:
   repository: prometheuscommunity/postgres-exporter
-  tag: "v0.17.1"
+  tag: "v0.17.1@sha256:38606faa38c54787525fb0ff2fd6b41b4cfb75d455c1df294927c5f611699b17"

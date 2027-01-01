@@ -8,11 +8,14 @@ kind: IngressRoute
 metadata:
   name: dashy-local
   namespace: dashy
+  labels:
+    app.kubernetes.io/name: dashy
+    app.kubernetes.io/instance: {{ .Release.Name }}
 spec:
   entryPoints:
     - websecure
   routes:
-    - match: Host(`dashy.kub.local`)
+    - match: Host(`dashy.kub.internal`)
       kind: Rule
       middlewares:
         - name: lan-only
@@ -32,11 +35,14 @@ kind: IngressRoute
 metadata:
   name: dashy-redirect
   namespace: dashy
+  labels:
+    app.kubernetes.io/name: dashy
+    app.kubernetes.io/instance: {{ .Release.Name }}
 spec:
   entryPoints:
     - web
   routes:
-    - match: Host(`dashy.kub.local`)
+    - match: Host(`dashy.kub.internal`)
       kind: Rule
       middlewares:
         - name: lan-only

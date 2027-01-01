@@ -1,14 +1,13 @@
-# Default values for dashy.
-# This is a YAML-formatted file.
-# Declare variables to be passed into your templates.
-
-replicaCount: 1
+# Default values for pihole-exporter.
 
 image:
   repository: ekofr/pihole-exporter
-  pullPolicy: Always
-  # Overrides the image tag whose default is the chart appVersion.
-  tag: v1.4.0
+  pullPolicy: IfNotPresent
+  # v1.4.0 is the first release that speaks Pi-hole v6's own API: it posts the
+  # password to /api/auth for a session id and reads /api/stats/summary. The
+  # chart runs the same tag as the image it was already on; the defect was in
+  # the environment, not the version.
+  tag: v1.4.0@sha256:bd849cd5e0f7f89bf38943d7988c5facfd603d9813c4c089fcff8ed121f718bb
 
 imagePullSecrets: []
 nameOverride: ""
@@ -23,47 +22,126 @@ serviceAccount:
   # If not set and create is true, a name is generated using the fullname template
   name: ""
 
-podAnnotations:
-  prometheus.io/scrape: "true"
-  prometheus.io/scheme: "http"
-  prometheus.io/port: "9617"
+pihole:
+  # Both edge Pis by name, in this order: rbp0 then rbp1. One exporter reads all
+  # of them and labels every series with its hostname, so Prometheus scrapes one
+  # target. The names are Pi-hole's own records in 02-my-wildcard-dns.conf; the
+  # bare addresses would never match a certificate, because a client verifies
+  # the name it dialled.
+  hostnames:
+    - pihole-rbp0.kub.local
+    - pihole-rbp1.kub.local
 
-podSecurityContext: {}
+  # What those names stand for, written into the pod's own /etc/hosts instead of
+  # asked of cluster DNS. CoreDNS forwards to the node's /etc/resolv.conf, and
+  # nuc0 — the node this pod is pinned to — listed 1.1.1.1 beside the Pi-hole, so
+  # roughly one `*.kub.local` query in three went to Cloudflare and came back
+  # NXDOMAIN: the exporter warned for a minute, recovered, and warned again. The
+  # name stays because the leaf is verified against it; only the address is
+  # pinned. The addresses are the edge hosts' in ansible/inventory/hosts.yml, and
+  # test_pihole_exporter_chart.py compares the two.
+  addresses:
+    pihole-rbp0.kub.local: 192.168.1.22
+    pihole-rbp1.kub.local: 192.168.1.38
 
-  # fsGroup: 2000
+  # Pi-hole v6 serves its panel and API over TLS on 443, and each Pi presents
+  # its own leaf from the ashulab internal CA — pihole-rbp0.kub.local and
+  # pihole-rbp1.kub.local, minted with `hack/internal-cert.sh --host`. The
+  # exporter trusts that root and nothing else, so the peer is authenticated and
+  # the skip that used to be here is gone. The root is public, which is why it
+  # lives in a ConfigMap: a Secret would imply a key that does not exist.
+  ca:
+    configMapKey: ashulab-internal-ca.pem
+    # The root every internal name chains to, valid until 2036-11-12. Its
+    # fingerprint and its two backups are in docs/runbooks/internal-ca.md; a
+    # `--force-ca` replacement changes this value in the same change that
+    # reinstalls the root on the Pis, and the exporter then dials leaves the old
+    # root cannot vouch for.
+    certificate: |
+      -----BEGIN CERTIFICATE-----
+      MIIEZjCCAs6gAwIBAgIUZNMggRB5hJCCslwipa2VLws9wXwwDQYJKoZIhvcNAQEL
+      BQAwOTEZMBcGA1UECgwQYXNodWxhYiBpbnRlcm5hbDEcMBoGA1UEAwwTYXNodWxh
+      YiBpbnRlcm5hbCBDQTAeFw0yNjExMTUwMjA5NDZaFw0zNjExMTIwMjA5NDZaMDkx
+      GTAXBgNVBAoMEGFzaHVsYWIgaW50ZXJuYWwxHDAaBgNVBAMME2FzaHVsYWIgaW50
+      ZXJuYWwgQ0EwggGiMA0GCSqGSIb3DQEBAQUAA4IBjwAwggGKAoIBgQDRdGY0oDcL
+      YAUfsbOFlzVh9ex8d1sf16HGVpWQu/nzeiq/uPOrx3diw6BUK15sQAVEMz6P632a
+      1VHw2QJDTl4+taFWO+qFsl2EMt457tn0OatfDp8va8Kb14ApTmfe3R+mHHyv0Umc
+      s+Sh4uYcJ0lcpHg1J65fbim84LYxuEfHvNEwWoizKGcrG459ZZlP87UUSzFGK2/Q
+      S0VD8CYgki+Wk+mDWoQ966loWmsNeT1BnufOP6/gJUTQSJAOZg3Zw9dorXm47zCf
+      Z2Ck4C6Sk1qicrjdpERAJaLVhG177RzwzfbsbXNoBWDWUCJLpbQtwMOkaNq8X1Ck
+      PGPv8UFsmH5xouTaXVzvDri4Z32mZW3kNcXDeDESJwkmaX6upsjFDKwxn/2YkTfQ
+      qtXEtp+RWB2gt0rrpTh3Gr4qVess0SrNmdOng2qHupy8aWU09rUZTBFK2iMbObwV
+      2zGejUcga9/jz4BsU8Pk7RAj0iKJ/DGR28Ldxp+xteJmZ/0yuZS0oo0CAwEAAaNm
+      MGQwHwYDVR0jBBgwFoAUvr+LeXqnsbhPJxgSP+NHbihbozwwEgYDVR0TAQH/BAgw
+      BgEB/wIBADAOBgNVHQ8BAf8EBAMCAQYwHQYDVR0OBBYEFL6/i3l6p7G4TycYEj/j
+      R24oW6M8MA0GCSqGSIb3DQEBCwUAA4IBgQBaOsLJngJy1tP/xYINso6Vum6GkD/m
+      89uicqwXGQV3leoCIzNuoG5uXQR6yrJqnrQeaFI8HK1w7oRN6ASbuZPr7esAkuQZ
+      yQwuKEauR64HgfJIYekT7zpXhLtA38HrVnuD/JUW7YbTAv15eConQztWQQy3Zojk
+      CvLn8SOsBO0QGUHlsEK3uNr1WM/biKy5XIIMzCeqsUO2kcYOq4z2q1PHv5onrc7L
+      l2Hr9T09Li/nvTCsroOXVQ3Xcq+pauIXZGKA/DNYgT1QTbnWARZ+/CVQuJL7DHJ1
+      pzKtrFj1U08VAwdmvnU/VHsWjhThR2hr0qv5yeu1CS7jgpR4PKp88T+jMvFyidqV
+      SrTYe+s+yJsbcAmWtDFcIGs5dczYmNTWW6fz20LlAD+2t3QXoqPUqueY7KSV3kE1
+      SUnODaQGtjECRuP0zfUuKLV2IO10ZEg/YFmY5OPyYyU4oiuuM/7/SnwJ/jKhtYWx
+      IUHHgSH6UtnISz56ak+M9R5PFxqopdfvXZM=
+      -----END CERTIFICATE-----
+
+  protocol: https
+  port: 443
+
+  # Application passwords, one per hostname above and in the same order, because
+  # the exporter's PIHOLE_PASSWORD_FILE is a comma-separated list it pairs
+  # positionally with PIHOLE_HOSTNAME. Created per Pi-hole under
+  # Settings > Web interface / API; the keys double as the mounted file names.
+  # The operator owns the Secret; this chart only references it.
+  passwordSecret:
+    name: pihole-exporter
+    mountPath: /etc/pihole-exporter
+    keys:
+      - rbp0
+      - rbp1
+
+metrics:
+  # One number, three consumers: PORT in the environment, the containerPort and
+  # the scrape annotation. The chart declared 9902 for a listener on 9617, so
+  # nothing that read the container port could find the exporter.
+  port: 9617
+
+# Fluent Bit ships every line to Loki unfiltered. `warn` keeps what matters —
+# the once-a-minute authentication failures — and drops the startup chatter.
+logLevel: warn
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  seccompProfile:
+    type: RuntimeDefault
 
 securityContext:
-  privileged: true
-  # capabilities:
-  #   drop:
-  #   - ALL
-  # readOnlyRootFilesystem: true
-  # runAsNonRoot: true
-  # runAsUser: 1000
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
 
+# Re-measured 2026-12-11 over 7 days on the current pod: 17 MiB average, 18 MiB
+# p95, 22 MiB peak. The 2026-11-26 sizing (11.4 p95 / 12.2 peak, request =
+# p95, limit = peak x 1.5) no longer covers it — the exporter grew past its
+# 24Mi ceiling to 92 % at peak. The request moves to 24Mi (above the peak, the
+# band is narrow) and the limit to 48Mi; the exporter holds one HTTP session per
+# Pi-hole and nothing else.
 resources:
   requests:
     cpu: 1m
-    memory: 28Mi
+    memory: 24Mi
   limits:
-    memory: 56Mi
-  # We usually recommend not to specify default resources and to leave this as a conscious
-  # choice for the user. This also increases chances charts run on environments with little
-  # resources, such as Minikube. If you do want to specify resources, uncomment the following
-  # lines, adjust them as necessary, and remove the curly braces after 'resources:'.
-  # limits:
-  #   cpu: 100m
-  #   memory: 128Mi
-  # requests:
-  #   cpu: 100m
-  #   memory: 128Mi
+    memory: 48Mi
 
-# Pinned the way every other workload is: a hostname, not the retired
-# `node-type` label. `nuc0` is where this pod has run, and the exporter
-# reaches the Pi-holes over the network, so the node is a home, not a need.
+# Pinned the way every other workload is. The pod reads both Pis over the LAN,
+# so the node is a home, not a need; it stays where it has run since 2023.
 nodeSelector:
   kubernetes.io/hostname: nuc0
 
-tolerations: {}
+tolerations: []
 
 affinity: {}

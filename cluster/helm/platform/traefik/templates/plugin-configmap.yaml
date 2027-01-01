@@ -1,0 +1,30 @@
+{{- /*
+  The transport for the CrowdSec plugin: one ConfigMap key per vendored file,
+  base64 so the bytes are exact. A ConfigMap volume is flat, so `items` in
+  values.yaml rebuilds the module's directories (`pkg/`, `vendor/`) from these
+  keys. Keys are the file's path with `/` replaced by `-`.
+
+  Provenance and the re-vendor procedure: docs/runbooks/traefik-release.md
+  § The CrowdSec plugin.
+
+  A key named in `items` but absent here fails the mount, which is loud and
+  intended. The other direction — a file added under files/ and not added to
+  `items` — mounts fine and fails only when Yaegi imports it;
+  hack/tests/test_traefik_crowdsec_plugin.py is what catches that, and it is
+  not run by CI.
+*/}}
+{{- $prefix := "files/plugins/crowdsec-bouncer-traefik-plugin" }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: traefik-crowdsec-plugin
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: traefik
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/part-of: traefik
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+binaryData:
+{{- range $path, $_ := .Files.Glob (printf "%s/**" $prefix) }}
+  {{ trimPrefix (printf "%s/" $prefix) $path | replace "/" "-" }}: {{ $.Files.Get $path | b64enc | quote }}
+{{- end }}

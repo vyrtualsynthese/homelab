@@ -1,0 +1,37 @@
+# n8n — workflow automation.
+#
+# The database is SQLite on its local-path claim, so the pod has no peer in the
+# cluster. Its workflows call HTTP and HTTPS APIs on the internet; the one
+# stored workflow has no external node, but the 80/443 rule is the egress the
+# automation is for, short of the pod and Service CIDRs and the LAN.
+# Ingress floor: the editor answers Traefik and Prometheus's pod scrape, both
+# on its single 5678 port.
+defaultDeny: true
+accept:
+  - name: n8n
+    podSelector:
+      app.kubernetes.io/name: n8n
+    from:
+      - namespace: kube-system
+        podSelector:
+          app.kubernetes.io/name: traefik
+        ports: [5678]
+      - namespace: monitoring
+        podSelector:
+          app.kubernetes.io/name: prometheus
+          app.kubernetes.io/component: server
+        ports: [5678]
+
+egress:
+  defaultDeny: true
+  allow:
+    - name: n8n
+      podSelector:
+        app.kubernetes.io/name: n8n
+      to:
+        - cidr: 0.0.0.0/0
+          except:
+            - 10.42.0.0/16
+            - 10.43.0.0/16
+            - 192.168.1.0/24
+          ports: [80, 443]

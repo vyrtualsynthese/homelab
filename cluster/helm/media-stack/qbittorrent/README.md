@@ -36,7 +36,7 @@ chart sets is an environment variable rendered inline in the pod template.
 
 ## Routing: gated, and no `/api` exemption
 
-`https://qbittorrent.kub.local`, TLS from the cluster default certificate, with `web` only
+`https://qbittorrent.kub.internal`, TLS from the cluster default certificate, with `web` only
 redirecting. Two middlewares, in this order:
 
 1. `kube-system-lan-only@kubernetescrd` — the network floor. An off-LAN request is refused with
@@ -168,13 +168,15 @@ outside to `109.235.50.35:18515`, the tunnel's exit address and the port qBittor
 `/api/v2/transfer/info` answered `connection_status: connected` with
 `last_external_address_v4: 109.235.50.35`. Two consequences:
 
-- `qbittorrent_transfer_connection_status` reads `firewalled` for a few minutes after a restart and
-  then returns to `connected`. That is the normal wait for the first incoming peer, not a broken
-  forward — a forward that is gone stays `firewalled`.
+- `qbittorrent_transfer_connection_status` reads `firewalled` for up to nine minutes after a restart
+  (measured 2026-11-25) and then returns to `connected`. That is the normal wait for the first
+  incoming peer, not a broken forward — a forward that is gone stays `firewalled`.
 - The forwarding is provider-side state, not GitOps state. Rebuilding the tunnel identity
-  (`qbittorrent-vpn-config`) is the moment to check it again, and nothing in the cluster notices if
-  it is missing: the client keeps downloading from outgoing peers only, and no alert watches that
-  metric.
+  (`qbittorrent-vpn-config`) is the moment to check it again. `QbittorrentFirewalled` now watches it:
+  the rule fires when `connection_status` stays `firewalled` for 30 minutes, long after the
+  post-restart wait, and opens one card for the person who can re-register the forward. The rule is
+  Grafana's, not this chart's — its description and the rest of the rule set are in
+  [`docs/reference/alerts.md`](../../../../docs/reference/alerts.md).
 
 The WebUI really does listen on 8080: the previous values carried 32400, Plex's port left over from
 the scaffold, and the Service template ignored the value, so the two could disagree silently.
@@ -218,9 +220,11 @@ To re-measure (Prometheus is on `nas`):
 
 ```bash
 set -a; . ~/.config/secrets/homelab.env; set +a
-curl -sG -u "ops:$PROMETHEUS_AUTH_PASSWORD" http://prometheus.kub.local/api/v1/query --data-urlencode \
+curl -sG --cacert ~/.config/secrets/kub-local/local-ca.pem \
+  -u "ops:$PROMETHEUS_AUTH_PASSWORD" https://prometheus.kub.internal/api/v1/query --data-urlencode \
   'query=max_over_time(container_memory_working_set_bytes{namespace="media-stack",pod=~"qbittorrent-.*",container="qbittorrent"}[5d])/2^20'
-curl -sG -u "ops:$PROMETHEUS_AUTH_PASSWORD" http://prometheus.kub.local/api/v1/query --data-urlencode \
+curl -sG --cacert ~/.config/secrets/kub-local/local-ca.pem \
+  -u "ops:$PROMETHEUS_AUTH_PASSWORD" https://prometheus.kub.internal/api/v1/query --data-urlencode \
   'query=rate(container_cpu_usage_seconds_total{namespace="media-stack",pod=~"qbittorrent-.*",container="qbittorrent"}[5m])'
 ```
 
@@ -298,3 +302,5 @@ Deleting the release deletes the `qbittorrent-vpn-config` and `qbittorrent-confi
 Take a copy of the WireGuard keys first if the tunnel has to survive, and of the config claim if the
 torrent list does. `/downloads` is a directory on `nas`, not an object of this release: nothing here
 deletes it, and the *arrs keep reading it over NFS.
+
+<!-- chart-contract: readiness exempt — readiness is disabled because no unauthenticated endpoint reports dependency health and liveness is already a TCP connect -->

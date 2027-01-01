@@ -4,8 +4,7 @@
 > where the app speaks it, a proxy provider where it does not, and the client secret each one needs.
 >
 > **Use it when** an application needs a sign-in, a login loops, or a provider's client secret has to
-> be reissued · **Verified** 2026-11-19, except the CrowdSec Web UI section added 2026-11-25 and
-> verified locally against the image · **Kind:** how-to
+> be reissued · **Verified** 2026-12-15 · **Kind:** how-to
 >
 > **Sources** `cluster/helm/authentik/files/*.yaml`, `docs/secrets.md`, each application's chart
 
@@ -157,13 +156,13 @@ and `POST /api/account/login` with a password answers
 Argo CD runs its bundled Dex, so the redirect address is `/api/dex/callback`. Since 2026-11-19 it is
 an Application in this repository, not a hand-run release: `cluster/argocd/projects/platform/argocd.yaml`
 syncs the wrapper chart at `cluster/helm/argocd`, and that chart's values carry the connector, RBAC
-and ingress. Rebuilding it from nothing is [`argocd.md`](argocd.md).
+and ingress. What a rebuild from nothing would involve is [`argocd.md`](argocd.md).
 
 **The scheme is part of the address.** Argo CD compares the SSO return URL against its own
 `configs.cm.url` and answers `Invalid redirect URL: the protocol and host (including port) must
 match …` on any difference, before authentik is contacted. The browser reaches this host over TLS,
-so `url` is `https://argocd.kub.local`, and the provider in `files/app-argocd.yaml` lists
-`https://argocd.kub.local/api/dex/callback`. A plain-HTTP value here breaks every sign-in, SSO and
+so `url` is `https://argocd.kub.internal`, and the provider in `files/app-argocd.yaml` lists
+`https://argocd.kub.internal/api/dex/callback`. A plain-HTTP value here breaks every sign-in, SSO and
 local form alike, while the page itself still loads.
 
 Traefik terminates that TLS: the chart's core Ingress is disabled (`server.ingress.enabled: false`)
@@ -194,6 +193,48 @@ The values carry `g, authentik Admins, role:admin` and `g, homelab-users, role:r
 **no local account**: `admin.enabled: "false"`, so authentik is the only way in. Break-glass is
 patching `argocd-cm` back to `"true"` and rolling the server out, then signing in with the password
 in `argocd-secret` — the command sits in `cluster/helm/argocd/values.yaml`, next to the setting.
+
+## LiteLLM (OIDC, generic provider)
+
+LiteLLM `v1.113.5` signs its Admin UI in through a generic OIDC client. The blueprint is
+`cluster/helm/authentik/files/app-litellm.yaml`: provider `litellm-oidc`, client id `litellm`,
+strict redirect `https://litellm.kub.internal/sso/callback`, scopes `openid email profile`, and a
+binding to `authentik Admins` only, because the gateway holds every provider key. The gateway's
+chart maps that group to `proxy_admin` with `GENERIC_ROLE_MAPPINGS_ROLES`, and its route carries
+`lan-only` with no forward-auth gate: native OIDC is the login, and the bearer-key API stays open
+to API clients.
+
+Two Secrets carry the one client secret, because Secrets do not cross namespaces: `authentik-sso`
+key `LITELLM_CLIENT_SECRET` (read by the worker's `!Env`) and `litellm-oidc` key `CLIENTSECRET` in
+namespace `litellm` (read by the pod as `GENERIC_CLIENT_SECRET`).
+
+```bash
+S=$(openssl rand -hex 24)
+kubectl -n authentik patch secret authentik-sso --type merge \
+  -p "$(jq -n --arg s "$S" '{stringData:{"LITELLM_CLIENT_SECRET":$s}}')"
+kubectl -n litellm create secret generic litellm-oidc \
+  --from-literal=CLIENTSECRET="$S" --dry-run=client -o yaml | kubectl apply -f -
+unset S
+```
+
+Create both before the first sync of the new chart and blueprint: the blueprint fails atomically
+when `!Env` resolves to nothing. Sync **authentik first** so the provider and application exist and
+the worker reload hook applies the blueprint, then sync **litellm**. A later secret rotation patches
+both Secrets and syncs authentik (to recreate the worker) before syncing litellm.
+
+The chart disables LiteLLM's local password form while SSO is configured
+(`disable_password_login_when_sso_enabled: true`), turns off the Scalar docs and `/openapi.json`,
+redirects `/` to `/ui/`, and lets the UI send an unauthenticated browser from `/ui/login` straight to
+`/sso/key/generate` and on to authentik. The master key still administers the proxy over its API, so
+a UI lockout is recovered with `Authorization: Bearer $LITELLM_MASTER_KEY`; removing the
+`disable_password_login_when_sso_enabled` line from `files/config.yaml` restores the form. The
+break-glass for an authentik outage is the same.
+
+Verify after sync: `curl -sI https://litellm.kub.internal/` answers `307` to `/ui/`,
+`https://litellm.kub.internal/sso/key/generate` answers `302` to authentik with `client_id=litellm`,
+the signed-in admin lands in `/ui/`, `/metrics` and `/openapi.json` answer `404` on the hostname
+while Prometheus still scrapes the pod on port 4000, and a virtual-key `/v1/chat/completions` call
+still succeeds without a browser session.
 
 ## Granting access
 
@@ -311,55 +352,6 @@ There is no local login to fall back on. Restore one through git, not through th
 Share links keep working during an authentik outage: the app answers `/share/...` itself, with no
 gate in front. The files themselves are also reachable over SMB/NFS on the NAS, which is the recovery
 that does not need the cluster at all.
-
-## CrowdSec Web UI (OIDC, configured 2026-11-25)
-
-Its own OIDC, from the `app-crowdsec-web-ui` blueprint: client id `crowdsec-web-ui`, confidential,
-callback `https://crowdsec.kub.local/api/auth/oidc/callback`. The chart disables the password form,
-so the first sign-in is the only way in; `/login?local=1` is the way past the automatic redirect.
-
-Unlike every other application here it needs a second credential that authentik does not issue: a
-CrowdSec *machine* (watcher) account, which is how it reads the LAPI's alerts and decisions. Create
-it against the running LAPI, with an admin kubeconfig — the agent's shells are read-only and answer
-`403`.
-
-**Generate the two secrets in the same shell that uses them, and print them before anything else.**
-`--password "$(openssl rand -hex 32)"` looks harmless and is not: the shell expands it, `cscli` never
-prints it, and `-f /dev/null` discards the file it would have written. The machine then exists with a
-password nobody knows, which only `cscli machines delete` undoes. The same care applies to
-`--from-literal=key=…`: `…` is a literal, not a placeholder.
-
-```bash
-set -euo pipefail
-LAPI_PW=$(openssl rand -hex 32)
-OIDC_SECRET=$(openssl rand -hex 32)
-printf 'LAPI machine password: %s\nOIDC client secret:   %s\n' "$LAPI_PW" "$OIDC_SECRET"
-
-# The machine. `-f /dev/null` keeps cscli from rewriting the container's own
-# credentials file; --ignore-missing makes a re-run harmless.
-kubectl -n security exec deploy/crowdsec-lapi -- \
-  cscli machines delete crowdsec-web-ui --ignore-missing
-kubectl -n security exec deploy/crowdsec-lapi -- \
-  cscli machines add crowdsec-web-ui --password "$LAPI_PW" -f /dev/null
-
-# authentik's half. A blueprint's !Env resolves when it is applied, so the key
-# has to exist before the worker restarts — not after.
-kubectl -n authentik patch secret authentik-sso --type merge \
-  -p "$(jq -n --arg s "$OIDC_SECRET" '{stringData:{"CROWDSEC_CLIENT_SECRET":$s}}')"
-kubectl -n authentik rollout restart deployment/authentik-worker
-
-# The app's Secret, in `security`: Secrets do not cross namespaces. `apply`
-# makes this the command to re-run when either value changes.
-kubectl -n security create secret generic crowdsec-web-ui \
-  --from-literal=lapi-password="$LAPI_PW" \
-  --from-literal=oidc-client-secret="$OIDC_SECRET" \
-  --dry-run=client -o yaml | kubectl apply -f -
-```
-
-Then sync `crowdsec-web-ui`, which is not auto-synced. A missing Secret is a
-`CreateContainerConfigError`; a missing machine leaves the pod `Running` and the UI empty; a
-blueprint whose `!Env` variable was absent reports `status: error` in the authentik API and creates
-no provider, so the sign-in answers *The client identifier (client_id) is missing or invalid*.
 
 ## The LDAP outpost (The Lounge)
 

@@ -14,7 +14,7 @@ renovate:
     # -- Pinned, and kept equal to `appVersion` in Chart.yaml. Renovate's own
     # docker manager updates this tag; bump `appVersion` with it so the two
     # numbers never disagree.
-    tag: "44.263.1"
+    tag: "45.60.8@sha256:1b74caa14e7629fc76dc2ee39968b8e7d6a1035498c164a6229b260a0b94e01e"
     # -- The tag is pinned, so pulling on every run buys nothing.
     pullPolicy: IfNotPresent
 
@@ -84,3 +84,41 @@ renovate:
       capabilities:
         drop:
           - ALL
+
+# --- This chart's own workload, beside the dependency -------------------------
+# The token's expiry, read daily from GitHub and written where a node-exporter
+# on nas already reads it. These keys sit outside the `renovate:` block above,
+# so the dependency never sees them. The two overrides name this chart's own
+# object: without them `app.fullname` would render `renovate`, the name the
+# upstream CronJob already holds.
+nameOverride: renovate-token-expiry
+fullnameOverride: renovate-token-expiry
+
+tokenExpiry:
+  # Alpine, so `date` and `awk` in the job are busybox's. Pinned, and kept
+  # current by Renovate through the annotation above the tag — which is here,
+  # after the renovate image, because requirement 1 of docs/charts/README.md
+  # reads the FIRST `tag:` in this file as the appVersion.
+  image:
+    repository: curlimages/curl
+    # renovate: datasource=docker depName=curlimages/curl
+    tag: "8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c"
+    pullPolicy: IfNotPresent
+  # An hour after the nightly run and before the 04:30 database dump. The value
+  # changes once a year, so the hour is chosen for quiet, not for freshness.
+  schedule: "0 4 * * *"
+  timeZone: Europe/Paris
+  # The directory node-exporter's textfile collector reads on nas, served by the
+  # snapraid-exporter Deployment. ansible/roles/snapraid creates it 0755
+  # root:root, so the writer runs as root: a non-root UID cannot create the file
+  # in it, and `fsGroup` does not apply to a hostPath.
+  textfileDirectory: /var/lib/node-exporter/textfile
+  nodeSelector:
+    kubernetes.io/hostname: nas
+  # One curl and one `date`: the image's working set is under 10MiB.
+  resources:
+    requests:
+      cpu: 5m
+      memory: 16Mi
+    limits:
+      memory: 32Mi

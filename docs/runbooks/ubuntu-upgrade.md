@@ -4,13 +4,12 @@
 > watching each one come back before the next starts.
 >
 > **Use it when** a cluster node has to move to the next Ubuntu LTS. The two edge Pis do not take this
-> route: they are reflashed — [reflashing an edge Pi](pi-reflash.md) · **Verified** 2026-11-24: the
-> releases offered and the state of all six hosts read from the machines, and the P400's 580 module
-> built against both 26.04 kernels in a throwaway container; no node has taken the path below ·
-> **Kind:** how-to
+> route: they are reflashed — [reflashing an edge Pi](pi-reflash.md) · **Verified** 2026-12-12: all
+> four cluster nodes took both hops and run 26.04.1, and the P400's module built and loaded on the new
+> kernel · **Kind:** how-to
 >
-> **Status:** pending — written from the design, the measured hosts and the runbooks it links to, not
-> from a run. The first node makes it `proved`.
+> **Status:** proved — `rbp2` took both hops on 2026-12-11, `nuc0`, `streaming` and `nas` on
+> 2026-12-12, each verified before the next. The traps below are what the run cost.
 >
 > **Sources** [`docs/superpowers/specs/2026-11-24-hosts-stabilise-and-ubuntu-upgrade-design.md`](../superpowers/specs/2026-11-24-hosts-stabilise-and-ubuntu-upgrade-design.md),
 > `ansible/playbooks/site.yml` and `ansible/inventory/`, [`docs/audit/hosts-2026-11-24.md`](../audit/hosts-2026-11-24.md),
@@ -63,7 +62,7 @@ Each node's gate, in this order, recorded in the card:
 - **Ubuntu Pro — settled on 2026-11-25: nothing is attached, and nothing attaches.** The cover this
   move needs is the release it lands on, 26.04 LTS to May 2031; the jammy hosts keep standard support
   to April 2027, past these hops. `pro status` reading un-attached is the intended state, not drift —
-  [the record](../decisions/2026-11-25-no-ubuntu-pro.md).
+  [the record](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-25-no-ubuntu-pro.md).
 - **`nas`'s parity is synced — settled on 2026-11-25**: `snapraid status` prints no `NOT fully synced`
   warning and no `sync in progress` line, and its last `scrub/sync` is 0 days old. On 2026-11-24 the
   parity and the content both dated from 2024-02-10, so the union had no protection since; the forced
@@ -136,6 +135,8 @@ procedure, and 1.37 is a decision of its own — [moving K3s to a new minor](k3s
    kubectl get nodes -o wide       # this node Ready, same version as the rest
    sudo ufw status verbose         # still active, still the layer's rules
    timedatectl | grep 'Time zone'  # Europe/Paris, not UTC
+   dpkg-query -W -f='${db:Status-Abbrev}\n' 'linux-image-[0-9]*' | grep -c '^ii'   # 2: the new kernel and the one before it
+   grep -c '^menuentry' /boot/grub/grub.cfg   # x86 nodes, one top-level entry per kernel: 2
    ```
 
    On `streaming` add: `nvidia-smi -L` names the Quadro P400 and `dkms status` shows the 580 module built
@@ -223,8 +224,21 @@ none of it undoes the hop.
 | Symptom | What it is |
 |---|---|
 | the upgrade stops at a configuration prompt nobody answered | the prompt is answered at the keyboard, not from scrollback: keep the local file, on every host, every time |
+| `ssh` refuses connections mid-hop | the openssh-server package stops `sshd` while the upgrade keeps running in `tmux`; start it again with `systemctl start ssh`, from the host console or through a `kubectl debug node/<host>` pod (`chroot /host`), then carry on watching the pane |
+| the machine never comes back after the reboot, and its NIC has link but no address | GRUB is sitting at the recordfail menu with no countdown: set `GRUB_RECORDFAIL_TIMEOUT=10` and `GRUB_TIMEOUT=5` in `/etc/default/grub` before the first hop, and press Enter at the keyboard if a host still stops — 24.04 does not do this, 22.04 does |
+| the conffile menu opens for `sshd_config`, `grub`, `nfs.conf` or `nfs-kernel-server` | keep the local version. `Enter` takes it while the highlight is on *keep the local version currently installed* (Debian's default), and `k` then `Enter` takes it from anywhere; `Dpkg::Options --force-confold` does not suppress these debconf dialogs |
+| `logrotate --debug` fails with `duplicate log entry` | 26.04 ships `/etc/logrotate.d/cloud-init` and `/etc/logrotate.d/cloud-init-base` with the same stanza; remove one, and the layer's parse check passes |
+| PostgreSQL never becomes `Ready` after the hop | its startup probe allowed 60 s, and recovery after an unclean shutdown takes longer: the probe killed it mid-recovery and the next start replayed again. The chart allows ten minutes since 2026-12-12 |
+| PostgreSQL answers "sorry, too many clients" with nobody connected | PostgreSQL 18's asynchronous I/O (`io_method=worker`, its default) can wedge a backend in the `authentication` state waiting for a catalog page; every new connection then takes a slot and nothing can connect, not even the `postgres` superuser over the local socket. `io_method=sync` is the supported fallback and is set in the chart since 2026-12-12 |
+| a container crash-loops with `PermissionError: [Errno 13] Permission denied` on `os.kill(os.getppid(), SIGUSR1)`, or a linuxserver image exits 2 with no log line | Ubuntu 26.04's container AppArmor profile refuses a signal between two processes of the same pod when their UIDs differ. authentik's gunicorn, Tautulli's `start.sh` and CrowdSec's entrypoint all signal that way. Set `appArmorProfile: {type: Unconfined}` on the pod (`podSecurityContext` in the chart, or on one container); it reproduces on the 6.8 kernel too, so a kernel rollback is not the fix |
+| a linuxserver app restarts every few seconds while its **container** keeps 0 restarts, so `RestartStorm` stays quiet, and its sidecars answer HTTP 500 to the scrape | the AppArmor denial seen from the pod rather than the container: `s6` runs as root, supervises the app under UID 1100, and the kernel audit on the node shows `apparmor="DENIED" class="signal"` with `peer="cri-containerd.apparmor.d//&unconfined"` for the app's `abrt`/`rtmin` and for `s6-notifyoncheck`'s `term`. The app exits with no log line; `kubectl logs` holds only the `Bootstrap: Starting` line repeated, and `kubectl get events` shows the liveness probe refused. Read the tally with `{job="fluent-bit"} \|= "apparmor" \|= "DENIED"` in Loki. Sonarr and sonarr-anime carry `Unconfined` since 2026-12-12 (card #753); the rest of the media stack is audited by card #752, and card #750 restores confinement for all of them once Ubuntu's profile allows the signal |
+| a route with the CrowdSec AppSec middleware answers exactly 10 s late | the AppSec pod is down and Traefik waits its AppSec timeout before forwarding. Fix the AppSec pod (the AppArmor row above) — the delay is not the router and not the app |
+| the upgrade asks about Docker, the console character set and a keyboard | answer `yes` to the Docker daemon restart, `23` (guess the optimal character set) and `35` then `1` for English (US), the layout this estate uses |
+| `tmux: command not found` on a host | install it before the hop (`apt-get install -y tmux`); `nuc0` and `nas` have it, a freshly upgraded `streaming` did not |
 | `ufw` reports the default policy back to `allow` after the reboot | the package's `/etc/default/ufw` won the diff; re-apply `--limit <node> --tags firewall` and check the read-back in the role |
 | `kubectl` cannot reach the API mid-hop | the kubeconfig names the node being moved; use `--server` against another control plane, as in [the K3s runbook](k3s-upgrade.md) |
 | a node comes back `Ready` on the old kernel | the upgrade installed 26.04 and the firmware still boots the old entry: `uname -r` before `uncordon`, not after |
 | `nas` serves an empty `/mnt/storage` after the hop | mergerfs did not mount; the disks are fine and the union is missing — `mount -a`, then `snapraid status` |
+| `vikunja` is `0/1` with a restarting container after the hop | it connects to PostgreSQL before it listens, so the first start after `nas` comes back has nothing to answer on `:3456`. The startup probe now holds it for up to 10 minutes instead of liveness killing it; wait for `postgres-0` to read `2/2`, then it goes `1/1` on its own. Do not delete the pod. Only if it is still `0/1` once `postgres` is Ready is it a finding — `kubectl -n vikunja logs deploy/vikunja` names the connection error |
+| `filebrowser` is in `CrashLoopBackOff` with `[FATAL] Error validating OIDC auth … 503` when `nuc0` comes back | it validates the OIDC provider at startup, so it cannot start before `authentik`. The `wait-for-oidc` init container now holds the pod in `Init:` until the discovery URL answers `200`; no delete. `Init:Error` means `authentik-server` is not Ready — check it, and the pod retries by itself |
 | `nvidia.com/gpu` reads 0 with the driver answering | the device plugin has not re-advertised; [the GPU stack](gpu-operator.md) has the one-pod recovery |

@@ -49,13 +49,40 @@ repository:
   # password manager; the chart never creates or initialises anything.
   secretName: backup-restic
 
+# The second copy: the same four cluster streams, written to a bucket at a second provider so
+# that losing the OVH account, one bucket or one region no longer loses every copy. The bucket
+# is `ashudev-homelab-backup-2` at Scaleway (France, EU), created and versioned by
+# infra-main's `scaleway/backup.tf`; this chart only writes into it.
+#
+# The copy reads the OVH repository natively and writes through rclone, because restic holds
+# one backend configuration per process: with both sides native S3, the source and destination
+# would share the `AWS_*` key pair, which cannot open both providers. rclone carries the
+# Scaleway pair alone, configured from the Secret below; restic's `copy` then re-encrypts under
+# the mirror's own password, so a stolen OVH key does not open the copy.
+#
+# The three mirror keys live in their own Secret, `backup-mirror`, and only `backup-copy` and
+# `backup-prune` read it. `backup-restic` is `envFrom` on every job on every node, and a key
+# that writes the second copy has no business in the containers that read application data:
+# `MIRROR_PASSWORD`, `SCW_ACCESS_KEY_ID`, `SCW_SECRET_ACCESS_KEY`.
+mirror:
+  bucket: ashudev-homelab-backup-2
+  endpoint: s3.fr-par.scw.cloud
+  region: fr-par
+  secretName: backup-mirror
+
 image:
   restic:
     repository: restic/restic
-    tag: "0.19.1"
+    tag: "0.19.1@sha256:136600b6ff6843d61d355f7f71f460a166429f35de6fd11b568fece3c9a4d510"
   python:
     repository: python
-    tag: "3.12-alpine"
+    tag: "3.12-alpine@sha256:bc21b0346f531d55bcf3759f1f03df668fa0f0ba6bb1f5fa50f395f9dd680ea7"
+  # Not used by restic itself: an init container copies the binary into the copy and prune
+  # jobs, whose restic image carries no rclone.
+  rclone:
+    # renovate: datasource=docker depName=rclone/rclone
+    repository: rclone/rclone
+    tag: "1.76.1@sha256:62dae32d3bf7a5d665b6bdb184ae8a154f94a4ef3481de0172d9f25768166134"
 
 staging:
   # Holds the consistent SQLite copies while restic reads them. The largest single database
@@ -82,17 +109,18 @@ streams:
   # three nightlies taken before the fix still held the art; they were forgotten by hand the same
   # night (task #449) and `restic stats --mode raw-data` then read 650.8 MiB over four snapshots,
   # compressed 4.35x. Two of those four were the mislabelled etcd copies; forgotten by hand on
-  # 2026-11-22 they leave 650.8 MiB over two, compressed 4.36x. A night adds about 0.22 GiB of
-  # new data, so with the ~23 snapshots the 7/4/12 tail can retain the plateau is near 6 GiB:
-  # 0.65 + 23 × 0.22. The one `etcd-pre131-streaming` copy left from the 1.31 move is extra and
-  # permanent — its host is its own, so `forget` sees a group of one and no keep-* rule can ever
-  # drop it — at no real size, since it holds the same streaming snapshot directory the nightly
-  # already carries. 9 leaves ~3 GiB of headroom, still a canary for a row that picks up a
-  # directory it should not: a media directory is hundreds of GiB. The 7 GiB this carried until
-  # 2026-11-22 was the design's 3.7 GB of claim data plus one etcd copy, and the stream passed it
-  # on the fifth night.
+  # 2026-11-22 they leave 650.8 MiB over two, compressed 4.36x. A night added about 0.22 GiB of
+  # new data before 2026-12-17, so the old ~23-snapshot tail was expected near 6 GiB. Adding the
+  # `minecraft-server-data` row raised the nightly delta to about 0.33-0.42 GiB (350.212 MiB
+  # stored on 2026-12-26): the verifier then read 9.2 GiB over 26 snapshots, the weekly peak
+  # before `backup-prune` runs, and failed the 9 GiB ceiling. 12 GiB restores the old ~3 GiB of
+  # headroom over that peak, still a canary for a row that picks up a directory it should not:
+  # a media directory is hundreds of GiB. The one `etcd-pre131-streaming` copy left from the 1.31
+  # move is extra and permanent — its host is its own, so `forget` sees a group of one and no
+  # keep-* rule can ever drop it — at no real size, since it holds the same streaming snapshot
+  # directory the nightly already carries.
   - name: nodes-streaming
-    budgetGiB: 9
+    budgetGiB: 12
   # The only stream whose contents no source can re-supply: the Syncthing photos and
   # documents and koillection's uploads. Overflowing this ceiling means a decade of history
   # is genuinely larger than expected, or a directory that should not be here arrived; both
@@ -106,6 +134,26 @@ streams:
     retention:
       keepMonthly: 24
       keepYearly: 10
+  # The two edge Pis back themselves up: a host that saves its state only when the
+  # cluster is reachable is not saved. Each runs `hosts-pi.sh stream` on its own
+  # timer straight to one of these repositories, and this chart only reads them —
+  # the prune job skips an `external` stream, because the host's own weekly
+  # `forget` is the one writer and two would race the lock. The `mustMatch` paths
+  # are the lower bound the verifier enforces: freshness alone passes a night that
+  # staged a fragment. Measured on rbp0 on 2026-11-26: 56 MB of gravity.db, 97 KB
+  # of wg-easy.db, and a 385 MB query log left out on purpose.
+  - name: edge-rbp0
+    budgetGiB: 1
+    external: true
+    mustMatch:
+      - dockers/etc-pihole/gravity.db
+      - dockers/config/wg-easy.db
+  - name: edge-rbp1
+    budgetGiB: 1
+    external: true
+    mustMatch:
+      - dockers/etc-pihole/gravity.db
+      - dockers/config/wg-easy.db
 
 # The one place the retention policy is written. The prune job renders its flags from these
 # numbers, so the schedule and the flags cannot disagree. A stream may override any key under
@@ -149,6 +197,12 @@ nfs:
     # weekly duplicate limit.
     - tag: traefik
       path: /mnt/storage/traefik
+    # 13.2 KiB at the first snapshot (one test PDF, 2026-12-23); the card budgets
+    # 10 GB for the real archive, to be re-measured after the Google Drive migration.
+    # Restoring it without this stream loses every scanned document and archived
+    # mail that the database no longer has a file pointer for.
+    - tag: paperless
+      path: /mnt/storage/nfs/paperless
 # qBittorrent's config left this stream on 2026-11-25, when the claim moved from the
 # `nfs-qbittorrent-config` export to `local-path` (board card 758). Its row is under `nodes`,
 # `nas`, where the pod runs since 2026-11-25; the export itself was retired with its release
@@ -163,7 +217,9 @@ nodes:
       # The PostgreSQL backup, deduped. A dump still being written is not a dump, so the
       # partial files are skipped. `mustMatch` is what catches the dump CronJob stopping: the
       # claim directory stays, the stream keeps succeeding on it, and the verifier is the only
-      # thing that would notice it holds no dump.
+      # thing that would notice it holds no dump. The dump script enumerates every database
+      # except `postgres` and templates, so an application with no claim of its own — litellm's
+      # gateway, whose state is the `litellm` database — is covered here without a row.
       - {claim: postgres-dumps, namespace: databases, kind: files, exclude: ["*.partial"], mustMatch: ["*.dump"]}
       # 58.4 MB, every dashboard and alert rule in the cluster.
       - {claim: grafana, namespace: monitoring, kind: sqlite}
@@ -188,6 +244,10 @@ nodes:
       # list and the resume data, which no rebuild can recreate. Logs, the GeoIP database, the
       # VueTorrent archive and the old web UI copy are rebuilt from the image or the internet.
       - {claim: qbittorrent-config, namespace: media-stack, kind: files, exclude: ["logs", "log", "geoip", "ui.prev", ".cache", ".npm", "vuetorrent-*.zip"]}
+      # 128 MiB claim, mostly idle: Paperless's data directory on local-path holds the
+      # classification model, settings and the app's own state. The documents
+      # themselves are on the `nfs-paperless` export and its stream above.
+      - {claim: paperless-ngx-config, namespace: paperless, kind: files}
 
   nuc0:
     schedule: "0 5 * * *"
@@ -209,10 +269,6 @@ nodes:
       # 20.8 MB when measured on 2026-11-20; the snapshot of 2026-11-22 holds no file from this
       # claim at all, so whatever the application keeps in it is already excluded or gone.
       - {claim: filebrowser-filebrowser-quantum-data, namespace: filebrowser, kind: files, exclude: ["cache/"]}
-      # CrowdSec's web UI: users, settings and a 168h mirror of the LAPI's alerts, so not
-      # just configuration. `cache.db` refills from the LAPI and is left out; `state.db`
-      # and `statistics.db` are the row. Size measured after the first night.
-      - {claim: crowdsec-web-ui-config, namespace: security, kind: sqlite, exclude: ["cache.db*"]}
       - {claim: koillection-conf, namespace: koillection, kind: files}
       # 100 KB. index-v* rebuilds itself by rescan.
       - {claim: syncthing-config, namespace: syncthing, kind: files, exclude: ["index-v*"]}
@@ -221,12 +277,26 @@ nodes:
       # 120 KB, attachments. The board's cards are in PostgreSQL.
       - {claim: vikunja-data, namespace: vikunja, kind: files}
       # 157.7 MB → 0.07: resources/ is the Trash Guides cache the app re-downloads.
+      # Since recyclarr 9 (2026-12-04) the claim holds the server's state at its root and
+      # data (resources/, logs/) is an emptyDir; the old subdirectories are left in place.
       - {claim: recyclarr-config, namespace: media-stack, kind: files, exclude: ["resources/", "logs/"]}
 
   streaming:
     schedule: "30 5 * * *"
     roots:
       - /mnt/ssd0
+    # Minecraft snapshot consistency: the server keeps world region files and plugin SQLite
+    # databases open. Around staging and restic the job sends save-off, save-all flush, and
+    # always save-on in a finally block (card #1700). The Secret is in `backup` because
+    # Secrets do not cross namespaces; create it with the same password as
+    # `minecraft/minecraft-rcon` before the first snapshot. The service is the cluster-only
+    # RCON Service, reached inside the cluster; port 25575 is never forwarded by the router.
+    rcon:
+      enabled: true
+      host: minecraft-server-rcon.minecraft.svc.cluster.local
+      port: 25575
+      secretName: backup-minecraft-rcon
+      secretKey: password
     claims:
       # Every `→` figure below is the same measurement: snapshot 7ac41aa9 of 2026-11-22, read
       # from the bucket, in MB of 10^6 bytes. It is what the row holds there — the claim with its
@@ -302,3 +372,17 @@ nodes:
       # No file in the 2026-11-22 snapshot: nothing was waiting to be filed. The thumbnails live
       # in the config claim above, where they are excluded, not here.
       - {claim: calibre-web-automated-ingest, namespace: media-stack, kind: files, exclude: ["thumbnails/"]}
+      # 460.1 MB on disk (du -sb, 2026-12-17): the Paper server, plugins, the 53.0 MB world and
+      # the plugin databases. The live SQLite files are staged through SQLite's backup API and
+      # the rest of the claim is file-copied while the RCON snapshot guard holds saves off. The
+      # plugin list is measured from the running beta server: the two H2 databases
+      # (LuckPerms and GravesX) are not SQLite and remain part of the claim copy.
+      - claim: minecraft-server-data
+        namespace: minecraft
+        kind: sqlite
+        db:
+          - plugins/DonutTeams/teams.db
+          - plugins/GrimAC/data/history.v1.db
+          - plugins/MailboxGUI/data/data.db
+          - plugins/WorldGuard/cache/profiles.sqlite
+          - plugins/prism/prism.db

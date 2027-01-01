@@ -1,0 +1,36 @@
+# The local gate, on the same tree a session runs before its pull request.
+#
+# Woodpecker runs this repository's pull requests against ci.ashudev.com. The
+# image carries what hack/check-all.sh shells out to: bash, python3, uv, jq,
+# git, openssl and helm (the version pinned below, matching the worktree's).
+# CodeQL stays on GitHub; the Actions workflow keeps only that scan.
+when:
+  event:
+    - pull_request
+    - push
+    - tag
+    - manual
+
+steps:
+  check:
+    image: ghcr.io/astral-sh/uv:python3.12-bookworm
+    commands:
+      - apt-get update
+      - apt-get install -y --no-install-recommends bash ca-certificates curl git jq openssl
+      - curl -fsSL "https://get.helm.sh/helm-v4.3.1-linux-amd64.tar.gz" | tar -xz -C /tmp
+      - install -m 0755 "/tmp/linux-amd64/helm" /usr/local/bin/helm
+      - uv venv /opt/ci-venv
+      - uv pip install --python /opt/ci-venv/bin/python -r hack/tests/requirements.txt
+      # Woodpecker step containers start as root, and the switch installer's
+      # --destdir mode refuses root on purpose: the tests build a fake root
+      # tree, which only an unprivileged user may do. Drop to nobody for the
+      # gate (every check only reads the tree; temp files go to /tmp).
+      - chmod -R a+rX . /opt/ci-venv
+      - mkdir -p /tmp/ci-home && chown 65534:65534 /tmp/ci-home
+      - git config --system --add safe.directory "*"
+      # CI has no kubeconfig: check the manifests alone, not the live cluster.
+      - setpriv --reuid=65534 --regid=65534 --clear-groups
+        env PATH="/opt/ci-venv/bin:$PATH" HOME=/tmp/ci-home UV_CACHE_DIR=/tmp/ci-home/.cache
+        PYTHONDONTWRITEBYTECODE=1 PYTEST_ADDOPTS="-p no:cacheprovider"
+        CHECK_API_REMOVALS_MANIFESTS_ONLY=1
+        bash hack/check-all.sh

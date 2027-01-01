@@ -68,3 +68,5 @@ The claim only binds once a pod schedules, and the chart does not create the fol
 5. Force a rescan and confirm a test file syncs both ways before trusting the index.
 6. Then clear the old claim and volume, PV first
    (`docs/cleanup/longhorn-disposition.md`, phase 2).
+
+<!-- chart-contract: readiness exempt — readiness shares /rest/noauth/health with liveness because a disconnected folder is a sync state, not a failed dependency -->

@@ -18,7 +18,7 @@ case "${1:-}" in
   --self-test)
     exec python3 -m unittest discover -s "$ROOT/hack/tests" -p 'test_check_api_removals.py' -v ;;
   -h|--help)
-    sed -n '2,12p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    awk 'NR > 1 && /^#/ { print; next } NR > 1 { exit }' "${BASH_SOURCE[0]}"; exit 0 ;;
 esac
 
 exec python3 "$ROOT/hack/check_api_removals.py" "$@"

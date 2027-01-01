@@ -17,9 +17,10 @@ The poll loop and the HTTP server are separate threads on purpose: a poll that
 hangs on the API server must not stop `/metrics` answering, and a failed poll
 leaves both the last snapshot and the success timestamp exactly where they were,
 so `SecurityStackBlind` reads a number that only moves on success. The timestamp
-covers every configured source: the cluster read always, and the authentik sign-in
-read when a token is present, so an authentik outage stops it rather than leaving
-stale counts looking live. One asymmetry, in `measure()`: the fifteen-minute window
+covers every configured source: the cluster read always, the authentik sign-in
+read when a token is present, and the LAPI guard read when a machine password is,
+so an authentik or CrowdSec outage stops it rather than leaving stale counts
+looking live. One asymmetry, in `measure()`: the fifteen-minute window
 is the one the rule reads, so a wide window too large to walk keeps its last value
 and freezes the timestamp instead of taking the narrow count down with it. With no
 token the exporter is posture-only and publishes no sign-in family at all — a zero
@@ -30,6 +31,7 @@ else, see `templates/rbac.yaml`.
 """
 
 import hashlib
+import ipaddress
 import json
 import os
 import re
@@ -55,6 +57,24 @@ REQUEST_TIMEOUT = 10
 POD_TEMPLATE_HASH = re.compile(r"-[a-z0-9]{5,10}$")
 # From values.yaml, so the endpoint is a chart decision and not a constant in code.
 AUTHENTIK_URL = os.environ.get("AUTHENTIK_URL", "https://authentik.kub.home.ashudev.com")
+# The CrowdSec Local API, over the cluster network. The machine credential is a
+# secret made by hand; without it the CAPI guard publishes nothing, like the
+# sign-in families without their authentik token.
+CROWDSEC_URL = os.environ.get("CROWDSEC_URL", "http://crowdsec-service:8080").rstrip("/")
+CROWDSEC_ALLOWLIST = os.environ.get("CROWDSEC_ALLOWLIST", "homelab-lan")
+CROWDSEC_MACHINE_ID = os.environ.get("CROWDSEC_MACHINE_ID", "security-exporter")
+# The GeoLite2 city database is copied into the pod by an init container from the
+# pinned CrowdSec image, so the exporter can turn an alert's address into a
+# country and a city. The LAPI's alert API has the country and coordinates but
+# no city name. A missing database leaves both as "unknown" and is logged once;
+# it must never stop the posture or CAPI reads.
+CROWDSEC_GEOIP_DB = os.environ.get("CROWDSEC_GEOIP_DB", "")
+_GEOIP_READER = None
+_GEOIP_TRIED = False
+# A 24-hour spray must not turn the alert walk into an OOM: 1,000 alerts is
+# about five times the measured day. Ask for one more and refuse a partial
+# count rather than undercount or freeze the freshness stamp silently.
+CROWDSEC_ACTIVITY_CAP = 1000
 # The server caps `page_size` at 100 however large a value is asked for. Twenty
 # pages is 2,000 events, roughly 130 a minute across the fifteen-minute walk, and
 # far past the measured baseline (a handful a day). It is a cap rather than a
@@ -114,6 +134,35 @@ class SignIns(NamedTuple):
     sources: Sources | None = None
 
 
+class Crowdsec(NamedTuple):
+    """The CAPI guard: how many active CAPI decisions touch the allowlist, and its size.
+
+    Present only after a successful LAPI read. `allowlist` is the name the gauge
+    carries as a label, so an operator can tell which list was measured. Zero entries
+    is a measurement ("the list is gone"), never an absence.
+    """
+
+    guarded: int
+    allowlist_items: int
+    allowlist: str
+
+
+class CrowdsecActivity(NamedTuple):
+    """Bounded counts and per-record log lines from the LAPI's local alerts.
+
+    The Prometheus families carry only bounded labels: scenario, origin and
+    country. The address and the city never become labels (Prometheus answers
+    unauthenticated on the LAN); they are emitted as JSON lines and read from
+    Loki, which is gated. `records` holds `(key, line)` pairs so a poll can log
+    each alert and active decision once while the snapshot itself stays a plain
+    value.
+    """
+
+    active: dict[tuple[str, str, str], int]
+    alerts_24h: dict[str, int]
+    records: tuple[tuple[str, str], ...] = ()
+
+
 class Snapshot(NamedTuple):
     routes: int
     ungated: int
@@ -123,6 +172,11 @@ class Snapshot(NamedTuple):
     # None means "not read": no token configured, or no successful authentik read
     # yet. `render()` publishes no sign-in family in that case, never a zero.
     signins: SignIns | None = None
+    # None for the same reason: no machine credential, or no successful LAPI read.
+    crowdsec: Crowdsec | None = None
+    # The local alerts and active decisions, read with the same machine
+    # credential as the CAPI guard.
+    activity: CrowdsecActivity | None = None
 
 
 def _middleware_names(route):
@@ -171,11 +225,14 @@ def posture(documents, public: set[str]) -> Posture:
 
     Three grains, and each number means exactly one thing:
 
-    * `routes` is `IngressRoute` objects that publish at least one host, so it is
-      the same unit `kubectl get ingressroute | wc -l` counts and the constant in
-      values.yaml is written in. Counting host matches instead would inflate one
-      object that routes `/` and `/api` on one name, and one name that two objects
-      serve (a `websecure` router and its `web` redirect twin).
+    * `routes` is every live `IngressRoute` object, the same unit
+      `kubectl get ingressroute | wc -l` counts and the constant in values.yaml is
+      written in. An object that publishes no host still exists and is still
+      counted: the `legacy-internal-redirect` pair carries no `Host()` match, and
+      leaving them out made the gauge read 76 against a constant of 78 (2026-12-04).
+      Counting host matches instead would inflate one object that routes `/` and
+      `/api` on one name, and one name that two objects serve (a `websecure` router
+      and its `web` redirect twin).
     * `published` is the allowlisted **hostnames** that are live: the intersection,
       so a name served by two objects counts once.
     * `ungated` is the **hostnames** nobody declared that have at least one router
@@ -191,7 +248,7 @@ def posture(documents, public: set[str]) -> Posture:
     header, and calling it "internal" because DNS says so is the assumption
     `hack/check_exposure.py` exists to refuse.
     """
-    objects = 0
+    objects = len(documents)
     live: set[str] = set()
     ungated_hosts: set[str] = set()
     for document in documents:
@@ -201,8 +258,6 @@ def posture(documents, public: set[str]) -> Posture:
             seen.extend(route_hosts)
             if LAN_GATE not in _middleware_names(route):
                 ungated_hosts.update(route_hosts)
-        if seen:
-            objects += 1
         live.update(seen)
     return Posture(objects, len(ungated_hosts - public), len(public & live))
 
@@ -349,23 +404,25 @@ def events_url(now, minutes, page=None):
     return url
 
 
-def _created(event):
-    """The event's own timestamp, or None when the payload has none.
+def _timestamp(stamp):
+    """One RFC 3339 string as an aware datetime, or None when it cannot be read.
 
-    authentik writes RFC 3339 with a `Z`; `fromisoformat` reads it on 3.11+.
+    authentik's events and CrowdSec's decisions both write `Z`; `fromisoformat`
+    reads it on 3.11+. A naive value gets UTC, because the alternative is a
+    `TypeError` in a comparison that escapes the per-event loop.
     """
-    stamp = event.get("created")
     if not stamp:
         return None
     try:
         parsed = datetime.fromisoformat(str(stamp).replace("Z", "+00:00"))
     except ValueError:
         return None
-    # authentik always writes an offset. A serialiser that ever writes a naive
-    # one would otherwise raise `TypeError` on the comparison below, and that
-    # exception escapes the per-event loop: one bad event would freeze every
-    # family for as long as the event stays in the retention period.
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
+def _created(event):
+    """The event's own timestamp, or None when the payload has none."""
+    return _timestamp(event.get("created"))
 
 
 def fetch_authentik(token, now, minutes, cap=AUTHENTIK_PAGE_CAP, opener=urllib.request.urlopen):
@@ -433,14 +490,281 @@ def fetch(path: str):
         return json.loads(answer.read())
 
 
+def allowlist_entries(allowlists, name):
+    """The values of the named allowlist, or [] when the list is gone.
+
+    The LAPI answers one object per allowlist, each with its `items`. A missing
+    name is not an error here: it is the failure the rule exists to report, so it
+    becomes a measurement of zero rather than an exception.
+    """
+    for allowlist in allowlists or []:
+        if str(allowlist.get("name") or "") == name:
+            return [str(item.get("value") or "") for item in allowlist.get("items") or []]
+    return []
+
+
+def _network(value):
+    """One value as a network, or None when it is not an address (a country, a user)."""
+    try:
+        return ipaddress.ip_network(str(value).strip(), strict=False)
+    except ValueError:
+        return None
+
+
+def guarded_decisions(alerts, allowlist_values, now):
+    """Active CAPI decisions that overlap one of the allowlist's own entries.
+
+    The ranges are the allowlist's entries, not a second copy in this file: the
+    exporter counts, it never decides, and a copy here would be the place the
+    policy drifts from the database. Overlap rather than containment, so a CAPI
+    ban on `10.0.0.0/8` counts: it refuses the pods and the tunnel exactly as a
+    ban on `10.8.0.0/24` would.
+    """
+    allowed = [net for net in (_network(value) for value in allowlist_values) if net is not None]
+    if not allowed:
+        return 0
+    guarded = 0
+    for alert in alerts or []:
+        for decision in alert.get("decisions") or []:
+            if str(decision.get("origin") or "") != "CAPI":
+                continue
+            until = _timestamp(decision.get("until"))
+            # CrowdSec serialises a permanent decision's zero time as year 1, not
+            # as an absent field. Reading it as an expiry would skip the ban this
+            # guard exists to find.
+            if until is not None and until.year > 1 and until <= now:
+                continue
+            value = _network(decision.get("value") or "")
+            if value is not None and any(value.overlaps(net) for net in allowed):
+                guarded += 1
+    return guarded
+
+
+def crowdsec_login(url, machine_id, password, opener=urllib.request.urlopen):
+    """A machine JWT from `/v1/watchers/login`.
+
+    A watcher, not a bouncer: a bouncer key reads `/v1/decisions` but not
+    `/v1/allowlists`, so the allowlist size would need a second credential. One
+    machine reads both, with the same call `cscli decisions list` makes.
+    """
+    body = json.dumps({"machine_id": machine_id, "password": password}).encode()
+    request = urllib.request.Request(
+        f"{url}/v1/watchers/login",
+        data=body,
+        headers={"Content-Type": "application/json", "Accept": "application/json"},
+        method="POST",
+    )
+    with opener(request, timeout=REQUEST_TIMEOUT) as answer:
+        if answer.status != 200:
+            raise RuntimeError(f"crowdsec login: HTTP {answer.status}")
+        payload = json.loads(answer.read())
+    token = str(payload.get("token") or "")
+    if not token:
+        raise RuntimeError("crowdsec login: no token in the answer")
+    return token
+
+
+def crowdsec_get(url, path, token, opener=urllib.request.urlopen):
+    """One authenticated LAPI read. A non-200 raises, never an empty answer."""
+    request = urllib.request.Request(
+        f"{url}{path}",
+        headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
+    )
+    with opener(request, timeout=REQUEST_TIMEOUT) as answer:
+        if answer.status != 200:
+            raise RuntimeError(f"{path}: HTTP {answer.status}")
+        return json.loads(answer.read())
+
+
+def geo_reader():
+    """The MaxMind city reader, opened once, or None when the database is absent."""
+    global _GEOIP_READER, _GEOIP_TRIED
+    if not _GEOIP_TRIED:
+        _GEOIP_TRIED = True
+        if CROWDSEC_GEOIP_DB:
+            try:
+                import maxminddb
+
+                _GEOIP_READER = maxminddb.open_database(CROWDSEC_GEOIP_DB, maxminddb.MODE_MMAP)
+            except Exception as error:  # noqa: BLE001 — a missing DB must not blind the guard
+                print(f"geoip database not read ({CROWDSEC_GEOIP_DB}): {error}",
+                      file=sys.stderr, flush=True)
+        else:
+            print("CROWDSEC_GEOIP_DB is empty: city names will read unknown",
+                  file=sys.stderr, flush=True)
+    return _GEOIP_READER
+
+
+def geo_lookup(reader, address):
+    """Return `(country, city)` for one address, `("", "")` when unknown.
+
+    The reader is the MaxMind reader (injected in tests); only a single address
+    is looked up, so a CIDR range falls back to the country the alert carries.
+    """
+    if reader is None or not address:
+        return "", ""
+    try:
+        network = ipaddress.ip_network(str(address).strip(), strict=False)
+        if network.num_addresses != 1:
+            return "", ""
+        record = reader.get(str(network.network_address)) or {}
+    except Exception:  # noqa: BLE001 — an unreadable address is unknown, not fatal
+        return "", ""
+    country = str((record.get("country") or {}).get("iso_code") or "")
+    city = str(((record.get("city") or {}).get("names") or {}).get("en") or "")
+    return country, city
+
+
+_DURATION = re.compile(r"(\d+(?:\.\d+)?)(ns|us|µs|ms|s|m|h)")
+_DURATION_SECONDS = {
+    "ns": 1e-9, "us": 1e-6, "µs": 1e-6, "ms": 1e-3,
+    "s": 1.0, "m": 60.0, "h": 3600.0,
+}
+
+
+def parse_duration(value):
+    """A Go duration string (`3h58m28s`) as a timedelta; zero when unreadable."""
+    total = 0.0
+    for amount, unit in _DURATION.findall(str(value or "")):
+        total += float(amount) * _DURATION_SECONDS[unit]
+    return timedelta(seconds=total)
+
+
+def _escape_label(value):
+    return str(value).replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+
+
+def _activity_record(event, when, address, scenario, country, city, actions):
+    """One JSON line for the gated log store; never a Prometheus label."""
+    payload = {
+        "event": event,
+        "when": str(when or ""),
+        "address": str(address or ""),
+        "scenario": str(scenario or ""),
+        "country": str(country or "unknown"),
+        "city": str(city or "unknown"),
+        "actions": str(actions or ""),
+    }
+    return json.dumps(payload, sort_keys=True)
+
+
+class ActivityCapError(RuntimeError):
+    """An alert read went past the cap; the detail snapshot keeps its last value."""
+
+
+def check_activity_cap(alerts, name):
+    """Refuse an alert read past the cap instead of silently undercounting."""
+    if len(alerts) > CROWDSEC_ACTIVITY_CAP:
+        raise ActivityCapError(
+            f"crowdsec {name}: more than {CROWDSEC_ACTIVITY_CAP} alerts; "
+            "refusing a partial count"
+        )
+    return alerts
+
+
+def crowdsec_activity(local_alerts, active_alerts, reader, now):
+    """Bounded aggregates and log records from the LAPI's local alerts.
+
+    `local_alerts` is the last 24 hours of alerts, `active_alerts` those
+    carrying a decision still in force. Every aggregate key is bounded except
+    the address and city, which go only into `records` for Loki.
+    """
+    active: dict[tuple[str, str, str], int] = {}
+    alerts_24h: dict[str, int] = {}
+    records: list[tuple[str, str]] = []
+    for alert in local_alerts or []:
+        source = alert.get("source") or {}
+        address = str(source.get("ip") or source.get("value") or "")
+        country, city = geo_lookup(reader, address)
+        country = country or str(source.get("cn") or "") or "unknown"
+        city = city or "unknown"
+        alerts_24h[country] = alerts_24h.get(country, 0) + 1
+        actions = ", ".join(
+            f"{decision.get('type') or 'ban'} ({decision.get('origin') or 'local'})"
+            for decision in alert.get("decisions") or []
+            if not decision.get("simulated")
+        ) or "alert only"
+        key = (f"alert:{alert.get('id') or alert.get('uuid') or address}"
+               f"{alert.get('created_at') or ''}")
+        line = _activity_record(
+            "alert", alert.get("created_at") or alert.get("start_at"),
+            address, alert.get("scenario"), country, city, actions,
+        )
+        records.append((key, line))
+    for alert in active_alerts or []:
+        source = alert.get("source") or {}
+        for decision in alert.get("decisions") or []:
+            if decision.get("simulated"):
+                continue
+            value = str(decision.get("value") or source.get("ip") or "")
+            scenario = str(decision.get("scenario") or alert.get("scenario") or "")
+            origin = str(decision.get("origin") or "crowdsec")
+            country, city = geo_lookup(reader, value)
+            if not country:
+                country = str(source.get("cn") or "")
+            country = country or "unknown"
+            city = city or "unknown"
+            active[(scenario, origin, country)] = active.get((scenario, origin, country), 0) + 1
+            action = decision.get("type") or "ban"
+            until = _timestamp(decision.get("until"))
+            span = parse_duration(decision.get("duration"))
+            raw_duration = str(decision.get("duration") or "").strip()
+            if until is not None:
+                if until.year <= 1:
+                    actions = f"{action} permanent"
+                else:
+                    actions = f"{action} until {until.isoformat(timespec='seconds')}"
+            elif span:
+                actions = f"{action} until {(now + span).isoformat(timespec='seconds')}"
+            elif raw_duration in ("0", "0s"):
+                actions = f"{action} permanent"
+            else:
+                actions = f"{action} (expiry unknown)"
+            key = f"decision:{decision.get('id') or value + scenario + origin}"
+            line = _activity_record(
+                "decision", alert.get("created_at") or alert.get("start_at"),
+                value, scenario, country, city, actions,
+            )
+            records.append((key, line))
+    return CrowdsecActivity(active, alerts_24h, tuple(records))
+
+
+def activity_lines(records, seen):
+    """The lines this poll has not logged yet, and the keys now in force.
+
+    The seen set is the current set, so an alert leaving the 24-hour window or a
+    decision expiring is forgotten rather than grown into forever. A key
+    repeated inside one poll is still logged once.
+    """
+    current = {key for key, _ in records}
+    lines = []
+    emitted: set[str] = set()
+    for key, line in records:
+        if key in seen or key in emitted:
+            continue
+        emitted.add(key)
+        lines.append(line)
+    return lines, current
+
+
+def log_activity(activity, seen, write=print):
+    """Write the poll's new activity lines and return the keys now in force."""
+    records = activity.records if activity is not None else ()
+    lines, current = activity_lines(records, seen)
+    for line in lines:
+        write(line, flush=True)
+    return current
+
+
 def measure(public: set[str], now: datetime | None = None, previous: Snapshot | None = None,
             opener=urllib.request.urlopen) -> Snapshot:
     """One full poll. Raising here is how a failure keeps the old timestamp.
 
-    The cluster is always read; authentik only when `AUTHENTIK_TOKEN` is set. A
-    token that is present but cannot be read raises, so both the previous counts
-    and the success timestamp stay where they were — a failed read must never
-    look like a quiet day.
+    The cluster is always read; authentik only when `AUTHENTIK_TOKEN` is set, and
+    the CrowdSec LAPI only when `CROWDSEC_MACHINE_PASSWORD` is set. A token that
+    is present but cannot be read raises, so both the previous counts and the
+    success timestamp stay where they were — a failed read must never look like a
+    quiet day.
 
     The two authentik windows are not symmetrical. The narrow one is what
     `AuthentikSignInFailures` reads, so it is read first and a failure there is
@@ -478,8 +802,70 @@ def measure(public: set[str], now: datetime | None = None, previous: Snapshot | 
             wide = previous.signins.last_24h
             stamp = previous.last_success
         signins = SignIns(narrow, wide, sources)
+    crowdsec = None
+    activity = None
+    password = os.environ.get("CROWDSEC_MACHINE_PASSWORD", "").strip()
+    if password:
+        token = crowdsec_login(CROWDSEC_URL, CROWDSEC_MACHINE_ID, password, opener=opener)
+        # `limit=0` is the LAPI's count-all: QueryAlertWithFilter counts the rows
+        # and paginates internally (pkg/database/alerts.go), and `origin=CAPI`
+        # sets `include_capi` itself. This is the same query `cscli decisions
+        # list --origin CAPI` makes; only active decisions are wanted, so a
+        # finished ban leaves this read on its next poll.
+        alerts = crowdsec_get(
+            CROWDSEC_URL,
+            "/v1/alerts?origin=CAPI&has_active_decision=true&limit=0",
+            token,
+            opener=opener,
+        )
+        entries = allowlist_entries(
+            # The list endpoint omits `items` unless it is asked for them
+            # (`with_content=true`); measured on 2026-12-12, the answer was
+            # `items: []` and the size read 0 against a list holding 8.
+            crowdsec_get(
+                CROWDSEC_URL,
+                "/v1/allowlists?with_content=true",
+                token,
+                opener=opener,
+            ),
+            CROWDSEC_ALLOWLIST,
+        )
+        crowdsec = Crowdsec(
+            guarded_decisions(alerts, entries, now), len(entries), CROWDSEC_ALLOWLIST
+        )
+        try:
+            local_alerts = check_activity_cap(
+                crowdsec_get(
+                    CROWDSEC_URL,
+                    "/v1/alerts?since=24h&include_capi=false"
+                    f"&limit={CROWDSEC_ACTIVITY_CAP + 1}",
+                    token,
+                    opener=opener,
+                ),
+                "24h alerts",
+            )
+            active_alerts = check_activity_cap(
+                crowdsec_get(
+                    CROWDSEC_URL,
+                    "/v1/alerts?include_capi=false&has_active_decision=true"
+                    f"&limit={CROWDSEC_ACTIVITY_CAP + 1}",
+                    token,
+                    opener=opener,
+                ),
+                "active alerts",
+            )
+            activity = crowdsec_activity(local_alerts, active_alerts, geo_reader(), now)
+        except ActivityCapError as error:
+            # The wide authentik window's trade: a spray past the cap leaves the
+            # detail view at its last value instead of blinding the posture and
+            # CAPI guard on the day the dashboard matters most.
+            if previous is not None and previous.activity is not None:
+                activity = previous.activity
+            print(f"crowdsec alert detail not read, keeping its last value: {error}",
+                  file=sys.stderr, flush=True)
     return Snapshot(
-        counted.routes, counted.ungated, counted.public, privileged(pods), stamp, signins
+        counted.routes, counted.ungated, counted.public, privileged(pods), stamp, signins,
+        crowdsec, activity,
     )
 
 
@@ -490,7 +876,7 @@ FRESHNESS = [
 
 
 def render(state: Snapshot) -> str:
-    """The page, ten families at most, and one label that names nobody.
+    """The page, fifteen families at most, and one label that names nobody.
 
     Prometheus is open on the LAN, so nothing here names a visitor except
     `homelab_authentik_signins_15m_by_source`, whose `source` is a salted
@@ -511,7 +897,7 @@ def render(state: Snapshot) -> str:
     if state.last_success <= 0:
         return "\n".join([*FRESHNESS, "homelab_security_exporter_last_success_timestamp_seconds 0", ""])
     lines = [
-        "# HELP homelab_security_ingress_routes Live IngressRoute objects that publish a host.",
+        "# HELP homelab_security_ingress_routes Live IngressRoute objects, whether or not they publish a host.",
         "# TYPE homelab_security_ingress_routes gauge",
         f"homelab_security_ingress_routes {state.routes}",
         "# HELP homelab_security_ungated_routes Live hosts with no LAN gate that are not on the allowlist.",
@@ -559,6 +945,63 @@ def render(state: Snapshot) -> str:
                 "# TYPE homelab_authentik_signins_by_source_omitted gauge",
                 f"homelab_authentik_signins_by_source_omitted {state.signins.sources.omitted}",
             ]
+    if state.crowdsec is not None:
+        # Two numbers, and zero is a measurement in both: a successful read that
+        # found no guarded ban, or no allowlist by that name. The list's absence
+        # is the failure the rule exists for, so it must publish rather than
+        # disappear.
+        allowlist = (
+            state.crowdsec.allowlist.replace("\\", "\\\\").replace('"', '\\"')
+        )
+        lines += [
+            "# HELP homelab_crowdsec_capi_guarded_decisions Active CAPI decisions whose"
+            " value overlaps an entry of the centralized allowlist.",
+            "# TYPE homelab_crowdsec_capi_guarded_decisions gauge",
+            f"homelab_crowdsec_capi_guarded_decisions {state.crowdsec.guarded}",
+            "# HELP homelab_crowdsec_allowlist_items Entries in the centralized allowlist"
+            " the CAPI guard reads; zero means the list is gone.",
+            "# TYPE homelab_crowdsec_allowlist_items gauge",
+            f'homelab_crowdsec_allowlist_items{{allowlist="{allowlist}"}}'
+            f" {state.crowdsec.allowlist_items}",
+        ]
+    if state.activity is not None:
+        # Bounded labels only: a scenario, an origin and an ISO country code. The
+        # address and city travel in the JSON lines Loki holds, which is gated.
+        # The two totals are the always-present zero on a quiet day; the keyed
+        # families below cannot carry a bare zero.
+        lines += [
+            "# HELP homelab_crowdsec_local_decisions_active_total Active local decisions in the"
+            " last read.",
+            "# TYPE homelab_crowdsec_local_decisions_active_total gauge",
+            f"homelab_crowdsec_local_decisions_active_total {sum(state.activity.active.values())}",
+            "# HELP homelab_crowdsec_local_alerts_24h_total Local alerts in the last 24 hours in"
+            " the last read.",
+            "# TYPE homelab_crowdsec_local_alerts_24h_total gauge",
+            f"homelab_crowdsec_local_alerts_24h_total {sum(state.activity.alerts_24h.values())}",
+        ]
+        if state.activity.active:
+            lines += [
+                "# HELP homelab_crowdsec_local_decisions_active Active local decisions by"
+                " scenario, origin and source country.",
+                "# TYPE homelab_crowdsec_local_decisions_active gauge",
+            ]
+            for (scenario, origin, country), count in sorted(state.activity.active.items()):
+                lines.append(
+                    "homelab_crowdsec_local_decisions_active"
+                    f'{{scenario="{_escape_label(scenario)}",origin="{_escape_label(origin)}",'
+                    f'country="{_escape_label(country)}"}} {count}'
+                )
+        if state.activity.alerts_24h:
+            lines += [
+                "# HELP homelab_crowdsec_local_alerts_24h Local alerts in the last 24 hours,"
+                " by source country.",
+                "# TYPE homelab_crowdsec_local_alerts_24h gauge",
+            ]
+            for country, count in sorted(state.activity.alerts_24h.items()):
+                lines.append(
+                    f'homelab_crowdsec_local_alerts_24h{{country="{_escape_label(country)}"}} '
+                    f"{count}"
+                )
     lines += [
         *FRESHNESS,
         f"homelab_security_exporter_last_success_timestamp_seconds {int(state.last_success)}",
@@ -571,11 +1014,12 @@ def render(state: Snapshot) -> str:
 # 0 is what the silence rule is written to catch.
 STATE = Snapshot(0, 0, 0, 0, 0.0)
 LOCK = threading.Lock()
+SEEN_ACTIVITY: set[str] = set()
 
 
 def poll_forever(public: set[str], interval: int) -> None:
     """Refresh the snapshot on a timer, and never touch it on a failure."""
-    global STATE
+    global STATE, SEEN_ACTIVITY
     while True:
         with LOCK:
             previous = STATE
@@ -586,6 +1030,7 @@ def poll_forever(public: set[str], interval: int) -> None:
         else:
             with LOCK:
                 STATE = fresh
+            SEEN_ACTIVITY = log_activity(fresh.activity, SEEN_ACTIVITY)
         time.sleep(interval)
 
 
@@ -636,6 +1081,12 @@ def main() -> int:
         # stays absent until the key exists.
         print("AUTHENTIK_ADDRESS_SALT is empty: the per-source sign-in family is off until "
               "its Secret key exists", file=sys.stderr, flush=True)
+    if not os.environ.get("CROWDSEC_MACHINE_PASSWORD", "").strip():
+        # The CAPI guard's switch, and one line like the token's: no machine
+        # credential means no CAPI family, never two zeros that would read as
+        # "CAPI is not banning my LAN".
+        print("CROWDSEC_MACHINE_PASSWORD is empty: the CAPI guard is off until its "
+              "machine Secret exists", file=sys.stderr, flush=True)
     threading.Thread(target=poll_forever, args=(PUBLIC_HOSTS, INTERVAL), daemon=True).start()
     # Threaded so a slow scrape cannot hold the next one; the state is a single
     # immutable tuple behind a lock, so there is nothing else to coordinate.

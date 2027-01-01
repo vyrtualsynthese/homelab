@@ -1,0 +1,30 @@
+# ashudev — the public site and its git sidecar.
+#
+# The nginx container serves local files; git-sync clones and refreshes the
+# content from github.com over HTTPS. They share one pod, so the pod's egress
+# is the 443 the sidecar needs, short of the cluster and the LAN.
+# Ingress floor: the public site answers Traefik alone on its nginx port.
+defaultDeny: true
+accept:
+  - name: nginx
+    podSelector:
+      app.kubernetes.io/name: nginx
+    from:
+      - namespace: kube-system
+        podSelector:
+          app.kubernetes.io/name: traefik
+        ports: [8080]
+
+egress:
+  defaultDeny: true
+  allow:
+    - name: site-content
+      podSelector:
+        app.kubernetes.io/name: nginx
+      to:
+        - cidr: 0.0.0.0/0
+          except:
+            - 10.42.0.0/16
+            - 10.43.0.0/16
+            - 192.168.1.0/24
+          ports: [443]

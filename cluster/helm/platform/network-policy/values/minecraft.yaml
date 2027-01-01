@@ -1,0 +1,49 @@
+# minecraft — the Java server.
+#
+# Every outbound connection is HTTPS: the image fetches the Paper server, the
+# plugin-bootstrap init container fetches the pinned plugin jars from GitHub,
+# LuckPerms and Modrinth, and online-mode verifies accounts against Mojang's
+# session servers. Players connect inbound through Traefik's 25565 entry point.
+# Ingress floor: players reach the server through Traefik's mc entry point on
+# 25565, and Prometheus scrapes the mc-monitor sidecar on 8080 (the pod
+# template's prometheus.io annotation) and the TickScope plugin listener on
+# 9101 (the minecraft-tickscope job). RCON on 25575 is cluster-only: no LAN
+# ipBlock peer is admitted, because RCON is plaintext console authority and
+# administrators reach it through kubectl port-forward from an admin session.
+# It is never behind Traefik and never forwarded by the router.
+defaultDeny: true
+accept:
+  - name: minecraft-server
+    podSelector:
+      app.kubernetes.io/name: minecraft-server
+    from:
+      - namespace: kube-system
+        podSelector:
+          app.kubernetes.io/name: traefik
+        ports: [25565]
+      - namespace: monitoring
+        podSelector:
+          app.kubernetes.io/name: prometheus
+          app.kubernetes.io/component: server
+        ports: [8080, 9101]
+      # The backup job's RCON snapshot guard stops and resumes automatic saving around the
+      # nightly snapshot. It reaches the pod directly on 25575, never through the router.
+      - namespace: backup
+        podSelector:
+          app.kubernetes.io/name: backup
+          homelab.io/backup-stream: nodes-streaming
+        ports: [25575]
+
+egress:
+  defaultDeny: true
+  allow:
+    - name: minecraft-server
+      podSelector:
+        app.kubernetes.io/name: minecraft-server
+      to:
+        - cidr: 0.0.0.0/0
+          except:
+            - 10.42.0.0/16
+            - 10.43.0.0/16
+            - 192.168.1.0/24
+          ports: [443]

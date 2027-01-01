@@ -1,0 +1,27 @@
+---
+# Docker Engine and the Compose plugin, installed only on the public VPS for
+# now. The release bands match ansible/pi/hosts-pi.sh: apt preferences hold
+# every package inside its band, so unattended-upgrades can still install Patch
+# releases while a new major stays a deliberate change.
+docker_ce_pin: "5:29.*"
+docker_containerd_pin: "2.4.*"
+docker_compose_pin: "5.8.*"
+
+docker_keyring: /etc/apt/keyrings/docker.asc
+docker_sources: /etc/apt/sources.list.d/docker.sources
+docker_apt_preferences: /etc/apt/preferences.d/docker
+docker_daemon_config: /etc/docker/daemon.json
+
+# The default bind address for a published container port when a compose file
+# or `docker run -p` names no host address (`"ip"` in daemon.json, dockerd's
+# `--ip`). Loopback keeps Woodpecker's own ports behind Caddy; the DOCKER-USER
+# guard below also blocks any explicit public bind from forwarding traffic that
+# arrived from outside.
+docker_publish_ip: 127.0.0.1
+
+docker_guard_script: /usr/local/sbin/docker-firewall-guard
+docker_guard_unit: /etc/systemd/system/docker-firewall-guard.service
+docker_service_dropin_dir: /etc/systemd/system/docker.service.d
+docker_service_dropin: "{{ docker_service_dropin_dir }}/10-docker-firewall-guard.conf"
+docker_ufw_dropin_dir: /etc/systemd/system/ufw.service.d
+docker_ufw_dropin: "{{ docker_ufw_dropin_dir }}/10-docker-firewall-guard.conf"

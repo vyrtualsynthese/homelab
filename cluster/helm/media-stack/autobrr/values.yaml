@@ -16,7 +16,7 @@ strategy: Recreate
 image:
   repository: ghcr.io/autobrr/autobrr
   # -- Pin the tag. Never `latest`. Renovate manages this.
-  tag: "v1.91.1"
+  tag: "v1.94.0@sha256:f2349a4f6065a77123495195e1b6f4055817488f846b0515a749c5d2d5ead0a4"
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []
@@ -85,11 +85,11 @@ ingressRoute:
   # -- API group. `traefik.io/v1alpha1` is what the cluster's Traefik
   # 2.x watches today; flip this to `traefik.io/v1alpha1` when Traefik v3 lands.
   apiVersion: traefik.io/v1alpha1
-  # -- Traefik entry points. `web` is plain HTTP on kub.local; `websecure` is TLS.
+  # -- Traefik entry points. `web` is plain HTTP on kub.internal; `websecure` is TLS.
   entryPoints:
     - websecure
   # -- Single host. For a second host, copy the chart.
-  host: autobrr.kub.local
+  host: autobrr.kub.internal
   # -- Path prefix. `/` matches everything.
   pathPrefix: /
   # -- Render the plain-HTTP mirror router that redirects to this one.
@@ -105,7 +105,7 @@ ingressRoute:
   labels: {}
   annotations: {}
   tls:
-    # -- Send the router over TLS. On: the cluster serves `*.kub.local` from the
+    # -- Send the router over TLS. On: the cluster serves `*.kub.internal` from the
     # -- default certificate (`kube-system/local-cert`), and the `web` router only
     # -- redirects here. See docs/runbooks/internal-ca.md.
     enabled: true
@@ -161,7 +161,7 @@ env:
   AUTOBRR__OIDC_CLIENT_ID: "autobrr"
   # Must match the provider's registered redirect exactly, scheme included: the
   # route is TLS on `websecure`, and autobrr builds this from X-Forwarded-Proto.
-  AUTOBRR__OIDC_REDIRECT_URL: "https://autobrr.kub.local/api/auth/oidc/callback"
+  AUTOBRR__OIDC_REDIRECT_URL: "https://autobrr.kub.internal/api/auth/oidc/callback"
   # autobrr keeps the password form whenever a user exists in its database, so
   # it has to be switched off explicitly to get one login.
   AUTOBRR__OIDC_DISABLE_BUILT_IN_LOGIN: "true"

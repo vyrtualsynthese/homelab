@@ -1,10 +1,16 @@
 # Rebuilding Argo CD
 
 > **In one line.** Argo CD is an Application in this repository since 2026-11-19, so a rebuild means
-> rendering its chart from git and applying it by hand — the controller cannot restore itself.
+> rendering its chart from git and applying it by hand — the controller cannot restore itself. The
+> rebuild has never been run; this page explains what it would do and why the chart behaves as it
+> does, not a proved procedure.
 >
-> **Use it when** the controller is down, its Application is gone, or a sync cannot repair it ·
-> **Status:** pending — the rebuild has not been run · **Verified:** never
+> **Use it when** the controller is down, its Application is gone, or a sync cannot repair it, and
+> you need to know what a by-hand rebuild would involve · **Verified** 2026-12-15 against the chart
+> and values · **Kind:** explanation
+>
+> **Sources** `cluster/argocd/projects/platform/argocd.yaml`, `cluster/helm/argocd/`,
+> [`how-it-works/gitops.md`](../how-it-works/gitops.md)
 
 ## What owns what
 
@@ -12,7 +18,7 @@
 |---|---|
 | root Application | `cluster/argocd/argocd-root.yaml`, applied by hand once; syncs `cluster/argocd/` recursively |
 | Argo CD's Application | `cluster/argocd/projects/platform/argocd.yaml` |
-| the chart | `cluster/helm/argocd/`, a wrapper on `argo-cd` `10.18.1` |
+| the chart | `cluster/helm/argocd/`, a wrapper on `argo-cd` `10.20.12` |
 | namespace | `argocd` |
 
 Helm is **not** an owner. What the hand install left behind, and how it is cleared, is below.
@@ -27,8 +33,8 @@ assuming what a sync will do.
 One thing survived the adoption: `helm -n argocd list` reports `argocd`, chart `argo-cd-10.4.1`,
 **revision 5, status `superseded`**, and `helm history argocd` ends at revision 5. There is no
 revision 6 and no `deployed` revision at all, and nothing has been rendered from it since the
-adoption: `argocd-server` runs `quay.io/argoproj/argocd:v3.6.1` and carries
-`helm.sh/chart: argo-cd-10.18.1`, the dependency pinned in `cluster/helm/argocd/Chart.yaml`, so the
+adoption: `argocd-server` runs `quay.io/argoproj/argocd:v3.6.6` and carries the `helm.sh/chart` of
+the dependency pinned in `cluster/helm/argocd/Chart.yaml`, so the
 live objects come from the wrapper and not from that record.
 
 That record is deleted rather than kept. A `superseded` revision with no `deployed` successor reads
@@ -58,10 +64,13 @@ was run by hand that day, because clearing it needs write access the agent Servi
 have. Since then `helm -n argocd list` prints the header row alone, `helm history argocd` answers
 `release: not found`, and all seven pods stayed `1/1`.
 
-## Rebuild from nothing
+## What a rebuild from nothing would do
 
-Preconditions: this repository checked out at the commit you want, Helm 3 or later, and a kubeconfig
-with cluster-admin. Nothing here depends on Argo CD being up — that is the point.
+No one has run these commands. They are the path the chart implies, written down so the shape of a
+recovery is clear — not a procedure that has been proved.
+
+A rebuild assumes this repository checked out at the commit you want, Helm 3 or later, and a
+kubeconfig with cluster-admin. Nothing here depends on Argo CD being up — that is the point.
 
 ```bash
 helm repo add argo https://argoproj.github.io/argo-helm   # once per machine
@@ -74,7 +83,7 @@ The chart carries its CRDs in `templates/`, so the apply creates them too; no `-
 separate `kubectl apply -k` are needed. Expected: `argocd-server`, `argocd-repo-server`,
 `argocd-redis`, `argocd-dex-server`, `argocd-notifications-controller` and
 `argocd-applicationset-controller` as Deployments, `argocd-application-controller` as a StatefulSet,
-all `1/1` once the rollout finishes. Sign in at `https://argocd.kub.local`.
+all `1/1` once the rollout finishes. Sign in at `https://argocd.kub.internal`.
 
 ### The values file only works through the wrapper
 
@@ -84,7 +93,7 @@ silently keeps every default, which is seven log levels at `info` and no `server
 the two before trusting a rebuild:
 
 ```bash
-helm template argocd argo/argo-cd --version 10.18.1 -f cluster/helm/argocd/values.yaml | grep 'log.level'
+helm template argocd argo/argo-cd --version 10.20.12 -f cluster/helm/argocd/values.yaml | grep 'log.level'
 helm template argocd cluster/helm/argocd -n argocd | grep 'log.level'
 ```
 
@@ -163,6 +172,28 @@ The failure when they differ: the browser completes the authentik login, then De
 exchange with `invalid_client`. A wrong `url` in `configs.cm` fails earlier, with
 `Invalid redirect URL` — see [`authentik-apps.md`](authentik-apps.md) §5.
 
+## Dex's own state, and who owns it
+
+Dex keeps its signing key, refresh tokens and auth codes in `dex.coreos.com` custom resources in the
+`argocd` namespace, on `storage: kubernetes` in `dex.config`. Nothing in this repository creates them:
+Dex registers the twelve CRDs at its first start — the chart's ClusterRole grants `list` and `create`
+on `customresourcedefinitions` for exactly that — and writes the objects afterwards. They are not
+Argo CD-managed objects, so a prune never touches them.
+
+Two consequences. A rebuild from nothing re-registers them and starts with an empty key set, which
+logs every session out once; that is the one logout left, and the reason
+[`../agent-access.md`](../agent-access.md) says a restart no longer ends a session. And removing Argo
+CD leaves them behind, signing key included: no Application prunes them, so the CRDs
+(`<kind>.dex.coreos.com`) and their objects in `argocd` are deleted by hand when the release goes.
+
+The first start after the CRDs appear needs a second one. Dex creates the twelve CRDs, then lists the
+`connectors` resource before the API server has finished initializing the new type; the answer is
+`429 storage is (re)initializing`, Dex logs `failed to initialize server` and serves nothing —
+`/api/dex/keys` answers `502` and no single sign-on works. It does not retry, so run the rollout
+restart once more; the CRDs exist by then. Then `/api/dex/keys` answers the key set and
+`kubectl get signingkeies.dex.coreos.com -n argocd` lists `openid-connect-keys`. Measured on
+2026-12-10, on the first start after this page's `storage` block landed.
+
 ## What deleting the Application file does
 
 It removes the Application record and nothing else. No `resources-finalizer.argocd.argoproj.io` is
@@ -209,5 +240,5 @@ the identity provider cannot see.
 
 ## Status
 
-Pending. The first real rebuild fills in what the commands printed, and that is what moves this page
-from pending to proved.
+The first real rebuild fills in what the commands printed, and that is what would turn this page
+into a how-to, re-dated that day.

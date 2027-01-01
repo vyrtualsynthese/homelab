@@ -8,19 +8,21 @@
     "config:recommended",
     "docker:enableMajor"
   ],
+  "pinDigests": true,
   "prConcurrentLimit": 0,
   "prHourlyLimit": 0,
   "separateMajorMinor": false,
+  "minimumReleaseAge": "3 days",
 
   "argocd": {
-    "description": "Only the Applications. The default pattern (`\\.yaml$`) walks every YAML in the repository, including 52 charts of templates and the docs fixtures, and finds nothing there.",
+    "description": "Only the Applications. The default pattern (`\\.yaml$`) walks every YAML in the repository, including the Helm chart templates and the docs fixtures, and finds nothing there.",
     "managerFilePatterns": [
       "/^cluster\\/argocd\\/.+\\.ya?ml$/"
     ]
   },
 
   "kubernetes": {
-    "description": "Plain manifests that no chart renders. Renovate disables this manager by default, so it is switched on for the two hand-applied directories: the only pin it finds today is the `latest` scratch pod under `kubectl/test-pod`, but a real pin added there tomorrow is seen without another config edit.",
+    "description": "Plain manifests that no chart renders. Renovate disables this manager by default, so it is switched on for the two hand-applied directories: it finds no image there today, but a real pin added tomorrow is seen without another config edit.",
     "managerFilePatterns": [
       "/^kubectl\\/.+\\.ya?ml$/",
       "/^cluster\\/infrastructure\\/.+\\.ya?ml$/"
@@ -30,23 +32,37 @@
   "customManagers": [
     {
       "customType": "regex",
-      "description": "A pin in a chart's values.yaml that is not an `image:` block, written as `# renovate: datasource=<ds> depName=<package>` on the line above the value. Today that is qBittorrent's VueTorrent release, the Alpine base of its installer, and n8n's tag (read from GitHub releases because Docker Hub carries no prerelease flag). The key list is deliberately narrow: an `image:` block's `tag:` is already read by the helm-values manager, so a `tag:` only comes through here when it carries the annotation, and the packageRules switch the docker entry off.",
+      "description": "A pin in a chart's values.yaml that is not an `image:` block, written as `# renovate: datasource=<ds> depName=<package>` on the line above the value. Today that is qBittorrent's VueTorrent release, the Alpine base of its installer, n8n's tag (read from GitHub releases because Docker Hub carries no prerelease flag), and the GPU Operator images, whose chart writes each image as `repository` + `image` + `version` — three keys the helm-values manager joins wrongly, so their annotations name the full `nvcr.io/...` path. The key list is deliberately narrow: an `image:` block's `tag:` is already read by the helm-values manager, so a `tag:` only comes through here when it carries the annotation, and the packageRules switch the docker entry off. `depType` carries the key and opening quote, `indentation` the leading spaces, and the match stops before the closing quote or newline, so the replacement rebuilds the line without touching its formatting; the optional currentDigest keeps the @sha256: pin writable.",
       "managerFilePatterns": [
         "/^cluster\\/helm\\/.+\\/values\\.ya?ml$/"
       ],
       "matchStrings": [
-        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)[ \\t]*\\n[ \\t]*(?:version|appVersion|initTag|dockerTag|tag):[ \\t]*\"?(?<currentValue>[^\"\\n]+?)\"?[ \\t]*\\n"
-      ]
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)[ \\t]*\\n(?<indentation>[ \\t]*)(?<depType>(?:version|appVersion|initTag|dockerTag|tag):[ \\t]*[\"']?)(?<currentValue>[^\"\\n@]+)(?:@(?<currentDigest>sha256:[a-f0-9]+))?"
+      ],
+      "autoReplaceStringTemplate": "# renovate: datasource={{{datasource}}} depName={{{depName}}}\n{{{indentation}}}{{{depType}}}{{{newValue}}}{{#if newDigest}}@{{{newDigest}}}{{/if}}"
     },
     {
       "customType": "regex",
-      "description": "An image pinned literally in a chart template, as `image: repository:tag`. Five containers do this (four init containers and Authentik's kubectl hook) and nothing in values.yaml would let Renovate see them. Lines whose tag is a template expression (`image: \"{{ .Values... }}\"`) do not match, because the package name cannot contain a brace.",
+      "description": "An image pinned literally in a chart template, as `image: repository:tag@sha256:...`. Nothing in values.yaml would let Renovate see them. Lines whose tag is a template expression (`image: \"{{ .Values... }}\"`) do not match, because the package name cannot contain a brace. `depType` carries the indentation, optional dash, `image:` prefix, opening quote and repository, and the match stops before the closing quote or newline, so the replacement keeps the line's formatting and the optional currentDigest keeps the digest writable.",
       "managerFilePatterns": [
         "/^cluster\\/helm\\/.+\\/templates\\/.+\\.ya?ml$/"
       ],
       "matchStrings": [
-        "\\n[ \\t]*(?:-[ \\t]*)?image:[ \\t]*\"?(?<depName>[a-zA-Z0-9][a-zA-Z0-9._/-]*):(?<currentValue>[a-zA-Z0-9._-]+)\"?"
+        "\\n(?<indentation>[ \\t]*)(?<depType>(?:-[ \\t]*)?image:[ \\t]*[\"']?(?<depName>[a-zA-Z0-9][a-zA-Z0-9._/-]*):)(?<currentValue>[a-zA-Z0-9._-]+)(?:@(?<currentDigest>sha256:[a-f0-9]+))?"
       ],
+      "autoReplaceStringTemplate": "\n{{{indentation}}}{{{depType}}}{{{newValue}}}{{#if newDigest}}@{{{newDigest}}}{{/if}}",
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "The two Woodpecker role pins, written as `woodpecker_server_image` and `woodpecker_agent_image` with the tag and its multi-arch digest. The compose file is a Jinja template under `ansible/roles/woodpecker/templates/`, so Renovate's docker-compose manager cannot see these pins; this manager reads the defaults and keeps the digest with the tag.",
+      "managerFilePatterns": [
+        "/^ansible\\/roles\\/woodpecker\\/defaults\\/main\\.yml$/"
+      ],
+      "matchStrings": [
+        "(?<indentation>[ \\t]*)(?<depType>woodpecker_(?:server|agent)_image:[ \\t]*\")(?<depName>[a-zA-Z0-9][a-zA-Z0-9._/-]*):(?<currentValue>[a-zA-Z0-9._-]+)@(?<currentDigest>sha256:[a-f0-9]+)(?<closing>\")"
+      ],
+      "autoReplaceStringTemplate": "{{{indentation}}}{{{depType}}}{{{depName}}}:{{{newValue}}}{{#if newDigest}}@{{{newDigest}}}{{/if}}{{{closing}}}",
       "datasourceTemplate": "docker"
     }
   ],
@@ -81,12 +97,31 @@
       "extractVersion": "^n8n@(?<version>.+)$"
     },
     {
-      "description": "n8n publishes prerelease builds to Docker Hub as ordinary version tags (`3.3.0`), and only GitHub's release flag marks them unstable; Docker Hub has no such flag, so the docker datasource read a prerelease as an ordinary major upgrade (pull request #1001). The tag is read from GitHub releases through the annotation above it in cluster/helm/n8n/values.yaml, and this rule stops the docker lookup from offering the same pin a second time.",
+      "description": "n8n publishes prerelease builds to Docker Hub as ordinary version tags (`3.3.0`), and only GitHub's release flag marks them unstable; Docker Hub has no such flag, so the docker datasource read a prerelease as an ordinary major upgrade (pull request #1001). The tag version is read from GitHub releases through the annotation above it in cluster/helm/n8n/values.yaml, so docker's version updates stay off; the docker entry is left on only to pin and update the @sha256: digest, which github-releases cannot supply.",
       "matchDatasources": [
         "docker"
       ],
       "matchPackageNames": [
         "n8nio/n8n"
+      ],
+      "matchUpdateTypes": [
+        "major",
+        "minor",
+        "patch"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "The GPU Operator chart writes every NVIDIA image as a `repository` + `image` + `version` triplet, and the helm-values manager joins `image:` with the sibling `version:` while dropping the `repository:` beside it. It therefore looked up the bare names below on Docker Hub, where none of them exists, and the nightly run reported six lookup failures (issue #135). Each `version:` in cluster/helm/platform/gpu-operator/values.yaml now carries an annotation with the full `nvcr.io/...` path; this rule switches the bare lookups off so the same pin is not read twice.",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "gpu-operator",
+        "container-toolkit",
+        "k8s-device-plugin",
+        "dcgm-exporter",
+        "k8s-mig-manager"
       ],
       "enabled": false
     },
@@ -149,7 +184,7 @@
       "dependencyDashboardApproval": true
     },
     {
-      "description": "The Traefik wrapper chart and the image it ships are one release: chart 43.0.0 carries Traefik 3.8.0, and the tag in values.yaml names that image. One branch carries both.",
+      "description": "The Traefik wrapper chart and the image it ships are one release: chart 43.3.1 carries Traefik 3.8.3, and the tag in values.yaml names that image. One branch carries both.",
       "groupName": "traefik",
       "matchDatasources": [
         "docker",
@@ -158,6 +193,34 @@
       "matchPackageNames": [
         "traefik"
       ]
+    },
+    {
+      "description": "The Argo CD chart and the controller image are one release: the tag in cluster/helm/argocd/values.yaml carries the chart's appVersion plus its digest, so one branch carries both when the dependency moves.",
+      "groupName": "argocd",
+      "matchPackageNames": [
+        "argo-cd",
+        "quay.io/argoproj/argocd"
+      ]
+    },
+    {
+      "description": "Gotenberg 9 rejects the `pdfa` form field paperless-ngx 3.6.3 sends to /forms/libreoffice/convert (HTTP 400), so Office document ingestion fails (paperless-ngx#14839). Support for Gotenberg 9 arrives in paperless-ngx 3.7.0 (PR #15156). The 9.x pull request was merged and reverted on 2026-12-29 (PR #2234). Drop this rule once paperless-ngx 3.7.0 is deployed.",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "gotenberg/gotenberg"
+      ],
+      "allowedVersions": "<9.0.0"
+    },
+    {
+      "description": "qbit_manage v5.0.0 refuses qBittorrent above v5.3.1 (UnsupportedVersion at startup), so the qbittorrent 5.3.2 bump broke the CronJob on 2026-12-29. Support is on qbit_manage's develop branch (qbit_manage 5.0.1, unreleased). Drop this rule once a qbit_manage release says it accepts 5.3.2.",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "ghcr.io/linuxserver/qbittorrent"
+      ],
+      "allowedVersions": "<5.3.2"
     },
     {
       "description": "cluster/infrastructure/traefik/snapshot/ records what the old release looked like. A pull request there would rewrite a record rather than change the cluster: nothing applies it, and the image tags in it are history.",

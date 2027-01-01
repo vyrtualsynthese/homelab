@@ -191,6 +191,17 @@ class UsageTests(unittest.TestCase):
     def test_an_unknown_flag_is_a_usage_error(self):
         self.assertEqual(run(["--nope"]).returncode, 2)
 
+    def test_no_grep_reads_from_a_pipe_under_pipefail(self):
+        # The script runs under `set -o pipefail`: when a grep leaves early on its match (-q, -m1),
+        # the upstream writer gets SIGPIPE and the pipeline reports 141, so a live timer looks
+        # missing. Join backslash continuations first so a wrapped pipeline cannot hide from the scan.
+        text = re.sub(r"\\\n", " ", SCRIPT.read_text())
+        offenders = [
+            (n, line) for n, line in enumerate(text.splitlines(), 1)
+            if not line.lstrip().startswith("#") and re.search(r"\|\s*grep\b", line)
+        ]
+        self.assertEqual(offenders, [])
+
     def test_a_malformed_target_list_prints_no_partial_set(self):
         done = run(["--list-targets"], env={"SWITCH_CHANGE_TARGETS": "crs326=192.168.1.11 broken"})
         self.assertEqual(done.returncode, 2)

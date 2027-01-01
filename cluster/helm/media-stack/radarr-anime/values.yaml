@@ -15,11 +15,12 @@ replicaCount: 1
 strategy: Recreate
 
 image:
-  # LinuxServer publishes on lscr.io. The image starts as root and drops to
+  # LinuxServer publishes on lscr.io and mirrors on ghcr.io; this chart pulls
+  # from the ghcr mirror. The image starts as root and drops to
   # PUID/PGID through s6, so the securityContext cannot use runAsNonRoot.
-  repository: lscr.io/linuxserver/radarr
+  repository: ghcr.io/linuxserver/radarr
   # -- Pin the tag. Never `latest`. Renovate manages this.
-  tag: "7.0.3.10918-ls328"
+  tag: "7.1.2.11103-ls333@sha256:19c62708aa10459ab1a71261e0b3d4827f619a08a6b0d9b10deea854b587f25a"
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []
@@ -44,6 +45,12 @@ podLabels: {}
 podSecurityContext:
   seccompProfile:
     type: RuntimeDefault
+  # Ubuntu 26.04's container profile refuses s6's stop signal to the service it
+  # dropped to, so a stop waits out the grace period and ends in SIGKILL
+  # (kernel audit, 2026-12-12; card #752). Card #750 removes this when the
+  # profile is fixed.
+  appArmorProfile:
+    type: Unconfined
 
 securityContext:
   allowPrivilegeEscalation: false
@@ -64,7 +71,7 @@ ingressRoute:
   apiVersion: traefik.io/v1alpha1
   entryPoints:
     - websecure
-  host: radarr-anime.kub.local
+  host: radarr-anime.kub.internal
   pathPrefix: /
   # -- Render the plain-HTTP mirror router that redirects to this one.
   redirectToHttps: true
@@ -90,7 +97,7 @@ ingressRoute:
   labels: {}
   annotations: {}
   tls:
-    # -- Send the router over TLS. On: the cluster serves `*.kub.local` from the
+    # -- Send the router over TLS. On: the cluster serves `*.kub.internal` from the
     # -- default certificate (`kube-system/local-cert`), and the `web` router only
     # -- redirects here. See docs/runbooks/internal-ca.md.
     enabled: true
@@ -156,7 +163,7 @@ exportarr:
   image:
     repository: ghcr.io/onedr0p/exportarr
     pullPolicy: IfNotPresent
-    tag: "v2.3.0"
+    tag: "v2.3.0@sha256:af535d94061cf97a52e1661945ffba78c03f9443eae7c0da1a80a5a4be56b520"
   # -- Port exportarr listens on, and the port in the scrape annotation.
   port: 9707
   apiKey:
@@ -203,7 +210,7 @@ probes:
     # kubelet would otherwise send the pod IP, which no list can contain.
     httpHeaders:
       - name: Host
-        value: radarr-anime.kub.local
+        value: radarr-anime.kub.internal
     periodSeconds: 5
     timeoutSeconds: 5
     failureThreshold: 60
@@ -214,7 +221,7 @@ probes:
     # kubelet would otherwise send the pod IP, which no list can contain.
     httpHeaders:
       - name: Host
-        value: radarr-anime.kub.local
+        value: radarr-anime.kub.internal
     initialDelaySeconds: 20
     periodSeconds: 30
     timeoutSeconds: 5
@@ -226,7 +233,7 @@ probes:
     # kubelet would otherwise send the pod IP, which no list can contain.
     httpHeaders:
       - name: Host
-        value: radarr-anime.kub.local
+        value: radarr-anime.kub.internal
     initialDelaySeconds: 10
     periodSeconds: 15
     timeoutSeconds: 5

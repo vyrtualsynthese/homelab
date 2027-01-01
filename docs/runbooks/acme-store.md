@@ -8,9 +8,9 @@ Date: 2026-11-22 · values paths re-checked 2026-11-23
 >
 > **Use it when** a certificate exists for a hostname no route serves, a renewal alert names a host
 > nobody visits, or a hostname is renamed and the old name must stop consuming the Let's Encrypt
-> issuance limit · **Verified** 2026-11-22 · **Kind:** how-to · **Sources**
+> issuance limit · **Verified** 2026-12-15 · **Kind:** how-to · **Sources**
 > `cluster/helm/platform/traefik/values.yaml`, `docs/runbooks/traefik-release.md`, and the live
-> `acme.json` read through the cluster.
+> acme.json read through the cluster.
 
 ## What the store is
 
@@ -26,7 +26,7 @@ the OVH API, with Let's Encrypt as the authority. Its state is one file, `acme.j
 | Backing volume | `pv-traefik-nfs`, NFS `192.168.1.41:/mnt/storage/traefik`, reclaim policy `Retain` |
 | Owner | uid/gid `65532`, mode `0600`; the Traefik image runs as that user |
 | Contents | the `ovhresolver` account registration, then one array entry per certificate |
-| Not in it | the internal `*.kub.local` leaf, which is the Secret `kube-system/local-cert` — see [`internal-ca.md`](internal-ca.md) |
+| Not in it | the internal `*.kub.internal` leaf, which is the Secret `kube-system/local-cert` — see [`internal-ca.md`](internal-ca.md) |
 
 The backup reads it through the same export. `/mnt/storage/traefik` maps a client's root to uid/gid
 `65532` rather than the usual `1100`, because the restic job runs as root and a `0600` file owned by
@@ -40,8 +40,11 @@ retired from the cluster therefore keep being reissued, and every `*.kub.home.as
 against the weekly issuance limit of its registered domain (`ashudev.com`).
 
 The router is one `Deployment` replica on `streaming`, applied by the ArgoCD `Application` `traefik`,
-which never syncs itself: scaling it down is not reverted by self-heal, because nothing is applied
-without a person running a sync. The live release is chart `42.4.1` / Traefik `v3.7.19`, read from
+which syncs itself with `selfHeal` on: a `kubectl scale` to zero is put back within a couple of
+minutes, because self-heal compares the deployment with the chart and the chart says one replica.
+Stopping the router therefore takes the Application's auto-sync switched off in the interface first,
+and the procedure below starts and ends with that switch. The live release is chart `43.1.0` /
+Traefik `v3.8.1`, read from
 `cluster/helm/platform/traefik/values.yaml`, whose keys nest under
 `traefik:` because that chart wraps the upstream one. `values-25.0.3.yaml` and `values-2.11.yaml` in
 `cluster/infrastructure/traefik/` belong to the earlier charts, and
@@ -116,7 +119,9 @@ half-minute the router is stopped.
    jq '.ovhresolver.Certificates | length' acme.json acme-new.json
    ```
 
-2. Stop the router and confirm the pod is gone:
+2. Switch the `traefik` Application's auto-sync off in the Argo CD interface, then stop the router and
+   confirm the pod is gone. Skip the switch and self-heal puts the replica back within a couple of
+   minutes, so the router can come up on a file that is half-written:
 
    ```bash
    kubectl -n kube-system scale deploy traefik --replicas=0
@@ -169,7 +174,7 @@ half-minute the router is stopped.
    first 108 KiB of a 204 KiB file and no error, and the store failed to parse. `kubectl cp` needs
    `tar` in the container; the Python Alpine image has it.
 
-5. Start the router again and wait for readiness:
+5. Start the router again, wait for readiness, then switch the Application's auto-sync back on:
 
    ```bash
    kubectl -n kube-system scale deploy traefik --replicas=1
@@ -197,9 +202,10 @@ half-minute the router is stopped.
    plus one for the internal certificate. A removed name now answers with the internal wildcard
    certificate, which does not match it, and returns `404` because no router serves it.
 
-**Rollback:** scale the router to zero, copy the `acme.json.pre-orphan-cleanup-*` file back over
-`/data/acme.json`, scale to one. The router re-reads the file at start; no ACME account action is
-needed, because the account block was never touched.
+**Rollback:** with auto-sync still off, scale the router to zero, copy the
+`acme.json.pre-orphan-cleanup-*` file back over
+`/data/acme.json`, scale to one, and switch auto-sync back on. The router re-reads the file at start;
+no ACME account action is needed, because the account block was never touched.
 
 ## The 2026-11-22 second run
 
@@ -214,7 +220,7 @@ rebuilt its pair from the anchor route.
 - The router ordered both at start: the four-name `ashudev.com` bundle (only `kub.home.ashudev.com`
   needed a fresh DNS-01 validation; the other three authorizations were still valid) and the
   `ashuvidz.com` + `www` pair over TLS-ALPN. Both finished inside two minutes.
-- All sixteen hostnames completed a TLS handshake with the right certificate, and `*.kub.local` stayed
+- All sixteen hostnames completed a TLS handshake with the right certificate, and `*.kub.internal` stayed
   on the internal CA.
 - One avoidable detour: a filter on `domain.sans` kept zero entries and deleted the wildcard along
   with its duplicate. Nothing was lost — the router re-issued it at once from still-valid
@@ -262,7 +268,7 @@ day both are ordered by one resolver:
 | `ovhresolver` (second order) | `ashuvidz.com`, `www.ashuvidz.com` | the same key; the zone has answered from OVH nameservers since 2026-11-22 |
 
 Only the apex route of each domain carries `tls.certResolver` and `tls.domains`; every other route is
-served from this store by SNI. The store therefore holds exactly **two** entries, and `kub.local` is
+served from this store by SNI. The store therefore holds exactly **two** entries, and `kub.internal` is
 not one of them — the internal leaf is the Secret `kube-system/local-cert`, never in `acme.json`. A
 new application under `ashudev.com` now orders nothing, so two is the number to expect.
 
@@ -277,8 +283,8 @@ Two things have to be true before the release that does this:
 
 - **The OVH credential can write both zones.** The key in `kube-system/traefik-ovh` was scoped to
   `/domain/zone/ashudev.com/{record,record/*,refresh}` by its first run, and a key cannot widen
-  itself (`PUT /auth/currentCredential` answers `405`). A new consumer key is created for the pair of
-  zones, validated once in the browser, and the Secret updated with it — the router restart that
+  itself (`PUT /auth/currentCredential` answers `405`). An OAuth2 service account scoped to both
+  zones is created, and the Secret updated with its client id and secret — the router restart that
   follows the upgrade picks it up, because the values mount it with `envFrom`. The zone is reached
   by name in the API call, so a credential without rights on the second zone fails the order with a
   `403` and the name keeps whatever certificate the store already holds for it.

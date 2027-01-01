@@ -1,8 +1,45 @@
 services:
+  unbound:
+    # The recursor, and the only thing that now leaves the house: it walks from
+    # the root servers instead of forwarding to DNS4EU, and validates DNSSEC
+    # itself (the image's default trust anchor). Its config is the image default
+    # plus ./unbound.conf, which sets the port and the two clients allowed.
+    image: klutchell/unbound:1.26.3
+    container_name: unbound
+    # The image's own unbound account, uid 101 gid 102, from the first process:
+    # started as root it would have to hold SETUID/SETGID just to drop to itself,
+    # and the config runs unbound as `username: ""` because of it. 5335 is above
+    # 1024, so no capability is needed at all, unlike pihole and wg-easy (NET_ADMIN).
+    user: "101:102"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      # A file, not a directory: Docker creates a missing bind-mount source as a
+      # directory, which would hide the shipped config and start a recursor on
+      # the image's default 0.0.0.0:53.
+      - './unbound.conf:/etc/unbound/custom.conf.d/edge.conf:ro'
+    ports:
+      # Loopback only, and 5335 because Pi-hole owns 53. Pi-hole runs on the host
+      # network, so it reaches this as 127.0.0.1#5335; the LAN has no published
+      # port to dial, so the recursor cannot become an open resolver. TCP as well
+      # as UDP: a truncated answer is retried over TCP, and a large DNSSEC
+      # response is truncated often.
+      - "127.0.0.1:5335:5335/tcp"
+      - "127.0.0.1:5335:5335/udp"
+    networks:
+      - panel
+    restart: unless-stopped
   pihole:
     container_name: pihole
-    image: jacklul/pihole:2026.11.0
+    image: jacklul/pihole:2026.12.0
     network_mode: host
+    # Started behind the recursor, so a first boot has something to ask. The
+    # ordering is the first start only: a recursor restarted later costs the
+    # queries sent while it is down, and Pi-hole asks it again afterwards.
+    depends_on:
+      - unbound
     # Two files, in this order. pihole.settings is rendered from the template and
     # byte-identical on both Pis; pihole.env holds the panel password and stays
     # on the host. A key in both is won by the later file, i.e. the secret.
@@ -13,8 +50,38 @@ services:
       - './etc-pihole:/etc/pihole'
       - './etc-dnsmasq.d:/etc/dnsmasq.d'
       - './etc-pihole-updatelists/pihole-updatelists.conf:/etc/pihole-updatelists.conf'
+      # The panel's certificate, one combined PEM per host. Same directory Caddy
+      # reads on the VPN panel side; this file is pihole.pem, named by
+      # FTLCONF_webserver_tls_cert in pihole.settings.
+      - './certs:/certs:ro'
+      # FTL writes its operational log to /var/log/pihole inside the container;
+      # the shipper below reads it from the host. The rate-limit line lives here
+      # and nowhere in the exporter's metrics.
+      - './logs/pihole:/var/log/pihole'
     cap_add:
       - NET_ADMIN # Required if you are using Pi-hole as your DHCP server, else not needed
+    restart: unless-stopped
+  fluent-bit:
+    # The one thing Prometheus cannot see: Pi-hole rate-limiting a client. The
+    # config keeps only those lines and pushes them to the Loki route the Pis
+    # already reach; it is rendered per host so the stream carries `host`.
+    image: cr.fluentbit.io/fluent/fluent-bit:5.2.3
+    container_name: fluent-bit
+    # It reads one file and writes its position database. Nothing else, so it
+    # needs no capability and cannot gain one by exec.
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - './logs/pihole:/var/log/pihole:ro'
+      - './fluent-bit.conf:/fluent-bit/etc/fluent-bit.conf:ro'
+      # The internal root, mounted at the path the config names. The whole
+      # directory, not the file: Docker creates a directory when a file mount's
+      # source is missing, which would break `monitor --ca`. Written by
+      # `hosts-pi.sh monitor --ca`, and `verify` names it when it is missing.
+      - '/usr/local/share/ca-certificates:/etc/ssl/internal-ca:ro'
+      - './logs/fluent-bit:/var/lib/fluent-bit'
     restart: unless-stopped
   wg-easy:
     # 15 keeps its settings — host, port, DNS, allowed IPs, peers — in its own
@@ -23,11 +90,19 @@ services:
     image: ghcr.io/wg-easy/wg-easy:15.5.0
     container_name: wg-easy
     environment:
-      # The panel's port, published below as 5000 like it was on 14.
+      # The panel listens on this port inside the compose network. It is not
+      # published, so nothing on the LAN reaches it directly: caddy below is the
+      # only thing that can.
       - PORT=5000
-      # No TLS in front of the panel: it answers plain HTTP on the LAN, and
-      # without this it refuses the session cookie it sets itself.
-      - INSECURE=true
+      # TLS is terminated by caddy. The cookie is Secure and the panel's public
+      # URL is https, which is what INSECURE=false says; the hop from caddy to
+      # this container is plain HTTP on the compose network alone.
+      - INSECURE=false
+      # caddy is the only address allowed to tell the panel which scheme and
+      # host the browser used, or the login URL is built from the proxy's own
+      # name. Sign-in is the panel's own account, not a provider: no OAuth
+      # block, no auto-launch, and no secret file to supply.
+      - TRUSTED_PROXIES=172.30.0.0/24
       # 14 handed out IPv4 addresses only, and the v14 backup carries no IPv6
       # one. Turning it on here would add ::/0 routes to client configs.
       - DISABLE_IPV6=true
@@ -37,10 +112,14 @@ services:
       # see the host's module tree to do it after a reboot.
       - /lib/modules:/lib/modules:ro
     ports:
-      # Both sides are the panel's configured port: the interface listens on it
-      # inside the container, so the host mapping is the same number twice.
-      - "@WG_UDP_PORT@:@WG_UDP_PORT@/udp"
-      - "5000:5000/tcp"
+      # One UDP port, the WireGuard listener, and the same number on both hosts:
+      # they share one panel database, so a config minted on either names this
+      # port and a client keeps dialling it whichever host answers. The panel's
+      # 5000 is deliberately absent: it answers on the compose network and
+      # nowhere else.
+      - "51821:51821/udp"
+    networks:
+      - panel
     restart: unless-stopped
     cap_add:
       - NET_ADMIN
@@ -48,9 +127,32 @@ services:
     sysctls:
       - net.ipv4.ip_forward=1
       - net.ipv4.conf.all.src_valid_mark=1
+  caddy:
+    # The panel's TLS, on the Pi itself. This is here rather than on the
+    # cluster's Traefik on purpose: the VPN panel has to answer when the
+    # cluster is down, and a route on a router in another machine cannot.
+    # One certificate from the internal CA, one name, one port, no ACME.
+    image: caddy:2.11.9
+    container_name: caddy
+    depends_on:
+      - wg-easy
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # tls.pem and tls-key.pem, minted by hack/internal-cert.sh --host and
+      # copied here. Never written by the setup script.
+      - ./certs:/certs:ro
+    ports:
+      - "8443:8443"
+    networks:
+      - panel
+    restart: unless-stopped
   # No router here, by decision (task 480, 2026-11-24). The cluster's Traefik on
   # `streaming` answers every *.kub.home.ashudev.com name and holds the only
   # certificate store; the copy these Pis ran had none, so it could not serve TLS.
+  #
+  # caddy above is not that router: one name, one upstream, no dashboard, no
+  # discovery, and nothing but the VPN panel. It is here because the panel must
+  # open when the cluster is down, which a route on another machine cannot do.
   #
   # Its whole configuration was --api.insecure=true: a dashboard on 8080 with no
   # authentication, on a host that faces the LAN, and `docker ps` had not shown it
@@ -61,6 +163,7 @@ services:
     container_name: node_exporter
     command:
       - '--path.rootfs=/host'
+      - '--collector.textfile.directory=/host/var/lib/node-exporter/textfile'
     network_mode: host
     pid: host
     restart: unless-stopped
@@ -69,7 +172,32 @@ services:
   smartctl-exporter:
     image: matusnovak/prometheus-smartctl:v2.5.0
     container_name: smartctl-exporter
-    privileged: true
-    ports:
-      - "9902:9902"
+    # On the host network since 2026-12-10, not behind a published port: Docker
+    # DNATs a published port before INPUT is consulted, so ufw could not filter
+    # the one endpoint that answers with the disk's model and serial. Here the
+    # request reaches ufw like any other, and the edge rule set admits 9902 from
+    # the four cluster nodes only. The file stays byte-identical on both Pis.
+    network_mode: host
+    # smartctl reads /dev/sda through SG_IO, which needs CAP_SYS_RAWIO and
+    # nothing more. The image runs as root, and the container's root is in the
+    # `disk` group, so the mapped node is readable without DAC_OVERRIDE.
+    # `privileged` would also hand over every other device, the host's modules
+    # and /etc, which is why it is gone; measured against the v2.5.0 image on
+    # 2026-12-10, `smartctl --scan-open` opens the mapped device with this set.
+    cap_drop:
+      - ALL
+    cap_add:
+      - SYS_RAWIO
+    devices:
+      - '/dev/sda:/dev/sda'
+    security_opt:
+      - no-new-privileges:true
     restart: unless-stopped
+
+networks:
+  panel:
+    # A fixed subnet so wg-easy can name the only address allowed to reach it
+    # through TRUSTED_PROXIES. caddy is the only other service on it.
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24

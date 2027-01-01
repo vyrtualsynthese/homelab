@@ -5,7 +5,9 @@
 > row in the catalogue — in that order, because each step leans on the one before.
 >
 > **Use it when** you are putting something the cluster does not run yet on it ·
-> **Verified** 2026-11-17 · **Kind:** living page
+> **Verified** 2026-12-15 · **Kind:** how-to
+>
+> **Sources** `docs/charts/README.md`, `cluster/argocd/projects/`, `cluster/helm/`
 
 The contract is [charts/README.md](../charts/README.md); this page is the order. Read
 `media-stack/autobrr` first; `filebrowser` shows the wrapper shape.
@@ -25,7 +27,10 @@ What each shape costs when you change it is [gitops.md](../how-it-works/gitops.m
 
 New chart at `cluster/helm/<area>/<app>`.
 
-- **Image pinned.** `image.tag` an explicit version, `appVersion` the same number, never `latest`.
+- **Image pinned.** `image.tag` is pinned `<tag>@sha256:<digest>` and `appVersion` is the version
+  inside the tag with the packaging suffix dropped (requirements 1 and 2 of the
+  [contract](../charts/README.md)). Never `latest`; the one exception is `mktxp`, whose upstream
+  publishes no usable tag, and the contract names it as the exception rather than a precedent.
 - **Node pinned.** `nodeSelector` names one node and the config claim lands there. Never `rbp2`.
 - **Recreate and a claim.** An app that keeps config gets `strategy: Recreate` and a
   `<fullname>-config` claim on `local-path`, `128Mi` unless there is a reason.
@@ -53,9 +58,12 @@ One file, `cluster/argocd/projects/<area>/<app>.yaml`, `metadata.name` matching 
 `targetRevision: develop`, a `path:` that exists, the destination namespace and
 `CreateNamespace=true`; the root Application finds it on its own.
 
-Two things fail quietly: **CRLF** line endings like the rest of `cluster/argocd/`, and **no
-`syncPolicy.automated`** — auto-sync is a switch in the interface, and a file that writes it there
-switches automation off at the next sync.
+Two things fail quietly: **CRLF** line endings like the rest of `cluster/argocd/`, and **writing
+`syncPolicy.automated` into the file**. Auto-sync is a switch in the interface, and the root
+Application does not reconcile the field: an Application automated there stays automated, keeps
+reporting `Synced`, and git never learns of it (2026-12-10: none of the project Applications records
+it in git). A file that writes the
+field is a claim git cannot keep true, so leave it out and set the switch in the interface.
 
 ## 4. The route and the gate
 

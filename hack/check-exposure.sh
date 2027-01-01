@@ -15,6 +15,7 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CHECKER="$ROOT/hack/check_exposure.py"
+RENDERER="$ROOT/hack/route_inventory.py"
 HELM="${HELM:-helm}"
 ONLY=""
 SELF_TEST=0
@@ -23,7 +24,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --self-test) SELF_TEST=1; shift ;;
     --only) ONLY="${2:-}"; shift 2 ;;
-    -h|--help) sed -n '2,16p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    -h|--help) awk 'NR > 1 && /^#/ { print; next } NR > 1 { exit }' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -36,6 +37,7 @@ fi
 violations=0
 skipped=0
 routes=0
+l4_routes=0
 tmpdirs=()
 
 cleanup() {
@@ -44,29 +46,9 @@ cleanup() {
 trap cleanup EXIT
 
 render() {
-  local chart="$1" work="$1" repoconfig cache
-  if grep -q '^dependencies:' "$chart/Chart.yaml" 2>/dev/null && [ ! -d "$chart/charts" ]; then
-    work="$(mktemp -d)"
-    tmpdirs+=("$work")
-    cp -R "$chart/." "$work/"
-    # Build dependencies against a private repo config so the operator's helm is untouched.
-    repoconfig="$work/.repositories.yaml"
-    userconfig="$("$HELM" env HELM_REPOSITORY_CONFIG 2>/dev/null || true)"
-    usercache="$("$HELM" env HELM_REPOSITORY_CACHE 2>/dev/null || true)"
-    if [ -n "$userconfig" ] && [ -f "$userconfig" ]; then
-      cp "$userconfig" "$repoconfig"
-    fi
-    HELM_REPOSITORY_CONFIG="$repoconfig" HELM_REPOSITORY_CACHE="$usercache" \
-      "$HELM" repo add bitnami https://charts.bitnami.com/bitnami >/dev/null 2>&1
-    if ! HELM_REPOSITORY_CONFIG="$repoconfig" HELM_REPOSITORY_CACHE="$usercache" \
-      "$HELM" dependency build "$work" >/dev/null 2>&1; then
-      return 3
-    fi
-    HELM_REPOSITORY_CONFIG="$repoconfig" HELM_REPOSITORY_CACHE="$usercache" \
-      "$HELM" template test "$work" -f "$work/values.yaml"
-    return $?
-  fi
-  "$HELM" template test "$work" -f "$work/values.yaml"
+  # One renderer, shared with `hack/gen_docs.py`, so the page and this count cannot
+  # disagree. It builds dependencies in a private copy and returns 3 when that fails.
+  HELM="$HELM" python3 "$RENDERER" render "$1"
 }
 
 while IFS= read -r chart_yaml; do
@@ -95,8 +77,17 @@ while IFS= read -r chart_yaml; do
     grep -v '^level=INFO' "$errfile" >&2 || true
   fi
 
-  count="$(printf '%s\n' "$rendered" | grep -c '^kind: Ingress')"
+  # Count what the checker reads, through the checker's own dispatcher: an object is
+  # counted exactly when `route_kind` routes it to a check, so a mis-versioned route
+  # cannot inflate the count. The parser reads YAML, so CRLF templates need no strip.
+  if ! counts="$(printf '%s\n' "$rendered" | python3 "$CHECKER" --counts -)"; then
+    echo "FAIL $rel (the rendered manifest could not be read)"
+    violations=1
+    continue
+  fi
+  read -r count l4 <<< "$counts"
   routes=$((routes + count))
+  l4_routes=$((l4_routes + l4))
 
   if ! out="$(printf '%s\n' "$rendered" | python3 "$CHECKER" -)"; then
     while IFS= read -r line; do
@@ -111,7 +102,11 @@ while IFS= read -r chart_yaml; do
   fi
 
   # A chart that renders nothing passes vacuously; say so, so a missing route is visible.
-  printf '%-52s %s routes\n' "$rel" "$count"
+  if [ "$l4" -gt 0 ]; then
+    printf '%-52s %s routes, %s L4\n' "$rel" "$count" "$l4"
+  else
+    printf '%-52s %s routes\n' "$rel" "$count"
+  fi
 done < <(find "$ROOT/cluster/helm" -name Chart.yaml | sort)
 
 # Charts that exist only as values for an external chart have no Chart.yaml, so they
@@ -141,7 +136,7 @@ if [ -z "$ONLY" ]; then
   done < <(cd "$ROOT" && git ls-files 'cluster/argocd/**')
 fi
 
-echo "checked: $routes routes"
+echo "checked: $routes routes, $l4_routes L4 routes"
 if [ $skipped -ne 0 ]; then
   echo "result: INCOMPLETE (a chart could not be rendered)"
   exit 2

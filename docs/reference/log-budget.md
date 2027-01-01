@@ -4,7 +4,7 @@
 > selector that reproduces each number — so the next pass can tell a regression from an old event.
 >
 > **Use it when** you are about to reduce log volume, or a week of logs looks larger than the last
-> measurement · **Verified** 2026-11-25 · **Kind:** reference
+> measurement · **Verified** 2026-12-15 · **Kind:** reference
 >
 > **Sources** `cluster/helm/monitoring/fluent-bit/values.yaml` (the inputs, filters and outputs),
 > `cluster/helm/monitoring/loki/values.yaml` (retention and the limits), and
@@ -14,6 +14,10 @@
 The numbers below were taken from Loki's own HTTP API against the live cluster. Nothing here is
 estimated: every figure has the query that produced it, and a change is only "fixed" if the number
 moved.
+
+Every Grafana call below passes `--cacert ~/.config/secrets/kub-local/local-ca.pem`, because
+`grafana.kub.internal` is served by the cluster's internal CA; `-k` would accept whatever answered and
+hand it the token.
 
 ## The day
 
@@ -35,11 +39,13 @@ answer the same number, because nothing is older than that. Read the two command
 rather than the line count:
 
 ```bash
-curl -skG -H "Authorization: Bearer $GRAFANA_TOKEN" \
-  "https://grafana.kub.local/api/datasources/proxy/uid/P8E80F9AEF21F6940/loki/api/v1/query" \
+curl -sG --cacert ~/.config/secrets/kub-local/local-ca.pem \
+  -H "Authorization: Bearer $GRAFANA_TOKEN" \
+  "https://grafana.kub.internal/api/datasources/proxy/uid/P8E80F9AEF21F6940/loki/api/v1/query" \
   --data-urlencode 'query=sum by (unit) (count_over_time({source="journal"}[24h]))'
-curl -skG -H "Authorization: Bearer $GRAFANA_TOKEN" \
-  "https://grafana.kub.local/api/datasources/proxy/uid/P8E80F9AEF21F6940/loki/api/v1/query" \
+curl -sG --cacert ~/.config/secrets/kub-local/local-ca.pem \
+  -H "Authorization: Bearer $GRAFANA_TOKEN" \
+  "https://grafana.kub.internal/api/datasources/proxy/uid/P8E80F9AEF21F6940/loki/api/v1/query" \
   --data-urlencode 'query=sum by (unit) (bytes_over_time({source="journal"}[24h]))'
 ```
 
@@ -68,11 +74,12 @@ journal holds no `sshd` line, fails just as quietly, and the count is what says 
 
 Loki is behind `authentik-forwardauth` since 2026-11-22, so a script asks through Grafana's
 datasource proxy: prefix every path in the table below with
-`https://grafana.kub.local/api/datasources/proxy/uid/P8E80F9AEF21F6940`, and send the token.
+`https://grafana.kub.internal/api/datasources/proxy/uid/P8E80F9AEF21F6940`, and send the token.
 
 ```bash
-curl -skG -H "Authorization: Bearer $GRAFANA_TOKEN" \
-  "https://grafana.kub.local/api/datasources/proxy/uid/P8E80F9AEF21F6940/loki/api/v1/query" \
+curl -sG --cacert ~/.config/secrets/kub-local/local-ca.pem \
+  -H "Authorization: Bearer $GRAFANA_TOKEN" \
+  "https://grafana.kub.internal/api/datasources/proxy/uid/P8E80F9AEF21F6940/loki/api/v1/query" \
   --data-urlencode 'query=sum(count_over_time({job="fluent-bit"}[24h]))'
 ```
 
@@ -95,9 +102,9 @@ when the app logs JSON or a level word. Use `query_range` when the shape over ti
 | Service | Lines | % lines | MB | % bytes | What it is |
 |---|---:|---:|---:|---:|---|
 | `news/freshrss` | 112,283 | 21.0 | 22.6 | 19.3 | 103,617 are `oidc_check_x_forwarded`, three per readiness probe |
-| `authentik/server` | 28,386 | 5.3 | 16.3 | 13.9 | one request line per probe, at the default `info` |
+| `authentik/server` | 28,386 | 5.3 | 16.3 | 13.9 | one request line per probe; back at `info` on purpose since 2026-12-02 — see the exception below |
 | `monitoring/prometheus-smartctl` | 1,729 | 0.3 | 13.2 | 11.3 | the whole smartctl JSON echoed on exit code 32 |
-| `authentik/worker` | 23,508 | 4.4 | 12.4 | 10.6 | health checks at `info` |
+| `authentik/worker` | 23,508 | 4.4 | 12.4 | 10.6 | health checks at `info` in this window; `warning` since 2026-11-22 |
 | `kube-system/traefik` | 12,494 | 2.3 | 9.2 | 7.8 | access log, deliberate (card 544) |
 | `vikunja/vikunja` | 33,184 | 6.2 | 6.4 | 5.5 | 52 % is the `/api/v1/info` probe at `info` |
 | `default/loop-device-cleaner` | 82,000 | 15.4 | 4.6 | 4.0 | a hand-applied shell loop, one line per device per minute |
@@ -122,6 +129,16 @@ the log. The lever is each app's own level: `AUTHENTIK_LOG_LEVEL=warning`,
 `VIKUNJA_LOG_LEVEL=WARNING`, `operator.logging.level: error`. What an operator acts on — sign-ins,
 admin actions, workflow outcomes — lives in the application's own record (authentik's Events table,
 n8n's executions), not in the request log.
+
+**One exception, and it is deliberate: authentik's server went back to `info` on 2026-12-02.** A
+failed sign-in produces no request line and no error: the form re-renders with `200`, so the router's
+access log shows nothing. What it does produce is `Created Event` with `action: login_failed`, and
+authentik writes that at `INFO`. CrowdSec's `firix/authentik-logs` parser reads exactly that line,
+which is how a brute-force attempt against the sign-in page becomes a ban (card 1227). The cost is
+the row above, 16.3 MB a day and 14 % of the store, so it stays inside the budget's own line; the
+lever if it does not is a Fluent Bit filter dropping `/-/health/` for this one container — 17,267 of
+those 28,386 lines are health checks, so most of the volume is the probe rather than the events. The
+worker stays at `warning`: its lines are task logs, not events.
 
 **A probe that trips an application check.** FreshRSS was the largest single source, and it was not
 a level choice: mod_auth_openidc warns when `X-Forwarded-Host/Port/Proto` are missing, and a kubelet
@@ -169,13 +186,21 @@ the next burst of that shape is what the per-service selectors above are for.
 
 The 2026-11-22 pass filed cards 627–636. Their fixes, in one line each:
 
-- authentik, vikunja and the GPU operator log at warning/error, not `info`.
+- authentik's worker, vikunja and the GPU operator log at warning/error, not `info`; authentik's
+  server went back to `info` on 2026-12-02 for the brute-force detector, which the class above
+  explains.
 - The FreshRSS readiness probe carries the three `X-Forwarded-*` headers.
 - The three hand-applied DaemonSets are gone.
 - The nginx charts and pgAdmin stop logging probes.
 - Fluent Bit's own metrics are scraped, so a dropped line is visible.
 - CoreDNS's two glob warnings are gone: `cluster/infrastructure/coredns/custom.yaml` gives the
   `import` globs a file to match.
+- **The edge Pis' FTL rate-limit lines arrive from 2026-12-09**, under `{job="pihole-ftl"}` from a
+  Fluent Bit service on each Pi, once `hosts-pi.sh setup` has run there. Only the `Rate-limiting` and
+  `Ending rate-limitation` lines are kept, so the volume follows episodes rather than queries. It is
+  **not measured yet**: no episode has been shipped since the change. Measure it with
+  `sum(count_over_time({job="pihole-ftl"}[24h]))` after the first one and put the number in the day
+  above.
 
 Re-measure a week after these land. The expected shape is under 300,000 lines a day, with
 `docs/builder`, Traefik and maintainerr as the largest honest sources.

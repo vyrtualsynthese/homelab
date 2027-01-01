@@ -33,6 +33,8 @@ spec:
             claimName: {{ include "n8n.fullname" . }}-config
       containers:
         - name: {{ .Chart.Name }}
+          securityContext:
+            {{- toYaml .Values.n8n.securityContext | nindent 12 }}
           image: "{{ .Values.n8n.image.repository }}:{{ .Values.n8n.image.tag | default .Chart.AppVersion }}"
           imagePullPolicy: {{ .Values.n8n.image.pullPolicy }}
           env:

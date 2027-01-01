@@ -1,0 +1,25 @@
+---
+- name: Run the reverse proxy on the public host
+  when: "'external' in group_names"
+  block:
+    - name: Install Caddy
+      ansible.builtin.apt:
+        name: caddy
+        state: present
+        lock_timeout: 300
+
+    - name: Install the Caddyfile for ci.ashudev.com
+      ansible.builtin.template:
+        src: Caddyfile.j2
+        dest: "{{ caddy_config }}"
+        owner: root
+        group: root
+        mode: "0644"
+        validate: /usr/bin/caddy validate --config %s --adapter caddyfile
+      notify: Restart Caddy
+
+    - name: Keep Caddy enabled and running
+      ansible.builtin.systemd_service:
+        name: caddy
+        enabled: true
+        state: started

@@ -12,3 +12,14 @@ lanOnly:
   # provider over its public URL, and their source address is a pod address,
   # not a LAN one.
   podRange: "10.42.0.0/16"
+
+appsec:
+  # The route this is attached to is the public authentik sign-in page, so the
+  # middleware is fail-open on every error path: an AppSec outage must cost the
+  # WAF, never the identity provider.
+  enabled: true
+  host: crowdsec-appsec-service.security:7422
+  # Mounted into the Traefik pod from `kube-system/crowdsec-bouncer-key`
+  # (cluster/helm/platform/traefik/values.yaml). The plugin reads this file
+  # itself and never holds the value in a CRD.
+  keyFile: /etc/crowdsec/traefik-bouncer-key

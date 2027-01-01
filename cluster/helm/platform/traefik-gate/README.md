@@ -1,8 +1,24 @@
 # traefik-gate
 
-One Traefik `Middleware`, `kube-system/lan-only`, that rejects a request with `403` when the
-connecting address is outside the LAN or the WireGuard tunnel. It is the single gate every
-non-public route in the cluster references.
+The cluster's shared Traefik objects for internal names. `lan-only` rejects a request with `403` when
+the connecting address is outside the LAN or the WireGuard tunnel, and it is the single gate every
+non-public route in the cluster references. `redirect-to-https` and the `internal-tls` policy are the
+scheme redirect and the TLS settings each serving chart points at. `legacy-internal-redirect` and
+`legacy-internal-redirect-tls` are the two routers that keep an old `*.kub.local` name alive: they
+send it to its `*.kub.internal` replacement, through `redirect-to-internal-tls` for a name that serves
+TLS and through `redirect-to-internal-plain` for `pgadmin` and `prometheus`, which have no
+`websecure` router.
+
+## The AppSec middleware
+
+`crowdsec-appsec` is not a gate. It sends the request to CrowdSec's AppSec component
+(`crowdsec-appsec-service.security:7422`) in mode `appsec` and forwards the answer; the IP check is off
+because the nftables bouncer already drops a banned address on every port. Only the authentik route
+references it — the whole host, not one path — and every failure knob is false: an AppSec outage must
+cost the WAF, never the identity provider. The inspected body is capped at 1 MiB so the buffering
+stays bounded in the router's own memory. The key it presents is mounted into the Traefik pod as
+`/etc/crowdsec/traefik-bouncer-key`; it is the `traefik` key of the `kube-system/crowdsec-bouncer-key`
+Secret, and nothing in git holds its value.
 
 ## Why it exists
 

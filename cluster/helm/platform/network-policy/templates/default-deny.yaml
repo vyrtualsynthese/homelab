@@ -1,0 +1,58 @@
+{{- /*
+A values file that lists consumers and no floor is the defect this chart exists
+to remove: the allows would be the only policies, and everything they do not
+name would stay open. Rendering it is an error, not a quiet no-op.
+*/}}
+{{- if and .Values.accept (not .Values.defaultDeny) }}
+{{- fail "defaultDeny must be true when accept is not empty" }}
+{{- end }}
+{{- $egress := .Values.egress | default dict }}
+{{- if and $egress.allow (not $egress.defaultDeny) }}
+{{- fail "egress.defaultDeny must be true when egress.allow is not empty" }}
+{{- end }}
+{{- if .Values.defaultDeny }}
+{{- /*
+The ingress floor. `podSelector: {}` selects every pod in the namespace, and an
+`Ingress` policy with no ingress rule denies every inbound connection to them.
+The allows live one object each, in allow.yaml; NetworkPolicies are additive, so
+they open their ports on top of this and nothing else gets in.
+*/}}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  labels:
+    app.kubernetes.io/name: network-policy
+    app.kubernetes.io/instance: {{ .Release.Name }}
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+{{- end }}
+{{- if $egress.defaultDeny }}
+{{- /*
+The egress floor, and the card that added it (#700). It denies every outbound
+connection, so a pod can reach DNS (the chart renders its own allow-egress-dns)
+and the peers its values file names, and nothing else. Without it a compromised
+pod keeps the whole cluster reachable: the card's own example is `security`,
+which holds the bouncer key and the LAPI's machine identity, so a pod there
+could reach the API server or hand the key to an address of its choosing.
+
+The floor is deliberately separate from the ingress one, behind its own
+`egress.defaultDeny`, so a namespace can roll egress back by one value without
+touching the ingress floor that is already proven.
+*/}}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-egress
+  labels:
+    app.kubernetes.io/name: network-policy
+    app.kubernetes.io/instance: {{ .Release.Name }}
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+{{- end }}

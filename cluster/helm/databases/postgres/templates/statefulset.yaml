@@ -18,6 +18,8 @@ spec:
     metadata:
       labels:
         app: {{ include "postgres.name" . }}
+        app.kubernetes.io/name: {{ include "postgres.name" . }}
+        app.kubernetes.io/instance: {{ .Release.Name }}
       annotations:
         checksum/postgresql-config: {{ include (print $.Template.BasePath "/configmap-postgresql.yaml") . | sha256sum }}
         checksum/pg-hba: {{ include (print $.Template.BasePath "/configmap-pg-hba.yaml") . | sha256sum }}
@@ -33,6 +35,12 @@ spec:
         fsGroup: 999
         seccompProfile:
           type: RuntimeDefault
+        # Ubuntu 26.04's container AppArmor profile denies PostgreSQL's
+        # SIGURG wakeups within the pod, so a restart hangs in recovery with
+        # "the database system is starting up". The trap is in
+        # docs/runbooks/ubuntu-upgrade.md.
+        appArmorProfile:
+          type: Unconfined
       containers:
         - name: postgres
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
@@ -75,7 +83,12 @@ spec:
                 - 127.0.0.1
             periodSeconds: 5
             timeoutSeconds: 5
-            failureThreshold: 12
+            # Ten minutes, not one. After an unclean shutdown PostgreSQL replays
+            # WAL and then checkpoints before it accepts connections; on 2026-12-12
+            # a node reboot left it longer than the old 60 s, the probe killed it
+            # mid-recovery, and every restart began the recovery again. The card is
+            # #691 and the trap is in docs/runbooks/ubuntu-upgrade.md.
+            failureThreshold: 120
           readinessProbe:
             exec:
               command:

@@ -22,7 +22,7 @@ image:
   # (see the chart README).
   repository: ghcr.io/linuxserver/sonarr
   # -- Pin the full release tag. `4.0.20` is the series tag and moves; this one does not.
-  tag: "4.0.20.3014-ls329"
+  tag: "4.0.20.3014-ls329@sha256:44b06045a98bc1f237b9ffefc4b28dab64cb29305e4a2a94875ae93b5224e4cc"
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []
@@ -56,6 +56,20 @@ podLabels: {}
 podSecurityContext:
   seccompProfile:
     type: RuntimeDefault
+  # Ubuntu 26.04's container AppArmor profile denies a signal between two
+  # processes of the same pod when their UIDs differ: `s6` runs as root and
+  # supervises Sonarr as UID 1100. The kernel audit names every denial with
+  # `peer="cri-containerd.apparmor.d//&unconfined"` — `Sonarr`'s `abrt`/`rtmin`
+  # and `s6-notifyoncheck`'s `term` — and the app then exits with no log line,
+  # so s6 restarts it every few seconds and the exportarr sidecar answers HTTP
+  # 500 (2026-12-12, card #753; the trap is in docs/runbooks/ubuntu-upgrade.md).
+  # Unconfined is the workaround already carried by authentik, Tautulli and
+  # CrowdSec. Seccomp and `allowPrivilegeEscalation: false` stay, and the image's
+  # own init still drops the app to UID 1100 — but the pod spec does not enforce
+  # that, and the root s6 keeps the runtime's default capabilities. Card #750
+  # restores confinement once Ubuntu's profile allows the signal.
+  appArmorProfile:
+    type: Unconfined
 
 securityContext:
   allowPrivilegeEscalation: false
@@ -76,20 +90,20 @@ ingressRoute:
   # -- API group. `traefik.io/v1alpha1` is what the cluster's Traefik
   # 2.x watches today; flip this to `traefik.io/v1alpha1` when Traefik v3 lands.
   apiVersion: traefik.io/v1alpha1
-  # -- Traefik entry points. `web` is plain HTTP on kub.local; `websecure` is TLS.
+  # -- Traefik entry points. `web` is plain HTTP on kub.internal; `websecure` is TLS.
   entryPoints:
     - websecure
   # -- Single host. For a second host, copy the chart.
-  host: sonarr-anime.kub.local
+  host: sonarr-anime.kub.internal
   # -- Path prefix. `/` matches everything.
   pathPrefix: /
   # -- Render the plain-HTTP mirror router that redirects to this one.
   redirectToHttps: true
   # -- Middlewares, rendered as `<namespace>-<name>@kubernetescrd`.
-  # Example: [{ name: authentik, namespace: kube-system }]
+  # Example: [{ name: authentik-forwardauth, namespace: kube-system }]
   # The LAN gate runs first: an outside request is rejected before the
   # forward-auth round trip.
-  # No strip-authentik-header on purpose: Sonarr trusts no X-authentik-* header.
+  # No header stripping on purpose: Sonarr trusts no X-authentik-* header.
   middlewares:
     - name: lan-only
       namespace: kube-system
@@ -111,7 +125,7 @@ ingressRoute:
   labels: {}
   annotations: {}
   tls:
-    # -- Send the router over TLS. On: the cluster serves `*.kub.local` from the
+    # -- Send the router over TLS. On: the cluster serves `*.kub.internal` from the
     # -- default certificate (`kube-system/local-cert`), and the `web` router only
     # -- redirects here. See docs/runbooks/internal-ca.md.
     enabled: true
@@ -199,7 +213,7 @@ exportarr:
     repository: ghcr.io/onedr0p/exportarr
     pullPolicy: IfNotPresent
     # v2.3.0 is the newest release (12 Aug 2025).
-    tag: "v2.3.0"
+    tag: "v2.3.0@sha256:af535d94061cf97a52e1661945ffba78c03f9443eae7c0da1a80a5a4be56b520"
   # -- Port exportarr listens on, and the port named in the scrape annotation.
   port: 9707
   apiKey:

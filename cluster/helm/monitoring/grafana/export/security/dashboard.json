@@ -3,18 +3,31 @@
     "annotations": {
       "list": []
     },
-    "description": "The security posture and the traffic in one screen: the danger state, active bans, who is being refused, sign-in outcomes, the host firewall's blocks, and the counts that should not move. Created 2026-11-25 and exported to cluster/helm/monitoring/grafana/export/security/.",
+    "description": "Is anything happening, and is anything wrong? Danger state, active bans, posture; the CrowdSec detector's own decisions, alerts, hits, LAPI callers, heartbeats and WAF; a world map and city table of where local alerts came from in the last 24 h, the scenarios and countries banned now, and the recent alerts and decisions; the CAPI blocklist guard on the LAN; request volume, rejected share, top refused addresses, sign-in outcomes and the host firewall's blocks. Created 2026-11-25 and exported to cluster/helm/monitoring/grafana/export/security/.",
     "editable": true,
-    "graphTooltip": 0,
+    "graphTooltip": 1,
     "id": 4427143415230464,
     "links": [],
     "panels": [
+      {
+        "collapsed": false,
+        "gridPos": {
+          "h": 1,
+          "w": 24,
+          "x": 0,
+          "y": 0
+        },
+        "id": 500,
+        "panels": [],
+        "title": "Now",
+        "type": "row"
+      },
       {
         "datasource": {
           "type": "prometheus",
           "uid": "PBFA97CFB590B2093"
         },
-        "description": "2 = alerting, 1 = watch, 0 = calm. 2 when more than 20 bans landed in the last hour, when the posture counts moved, when the exporter is stale or a family it publishes is gone, or when refusals are above 85 % of all requests. 1 when any ban is active or more than 20 sign-ins failed in 15 minutes. 85 % is the top of the measured hourly band (0.33-81.13 % over 92 samples) plus a margin; the 20 % this started from sat inside the band, with 42 of 92 hours above it. Nothing here reads Prometheus's ALERTS family: Grafana evaluates every rule in this cluster, so that family is empty and a term on it would never fire.",
+        "description": "2 = alerting, 1 = watch, 0 = calm. 2 when more than 20 bans landed in the last hour, when the posture counts moved, when the exporter is stale or a family it publishes is gone, when an agent pod of the crowdsec-agent DaemonSet is not ready, when a CAPI decision covers the LAN, the homelab-lan allowlist is not 8 entries, or its family is absent, or when refusals are above 85 % of all requests. 1 when a ban this installation created is active or more than 20 sign-ins failed in 15 minutes. The CAPI blocklist's size is not a term: it is about fifteen thousand entries whenever it exists, so reading it here pinned this tile at 1 forever and the panel could never say calm. 85 % is the top of the measured hourly band (0.33-81.13 % over 92 samples) plus a margin; the 20 % this started from sat inside the band, with 42 of 92 hours above it. Nothing here reads Prometheus's ALERTS family: Grafana evaluates every rule in this cluster, so that family is empty and a term on it would never fire.",
         "fieldConfig": {
           "defaults": {
             "color": {
@@ -60,7 +73,7 @@
                 }
               ]
             },
-            "unit": "none"
+            "unit": "short"
           },
           "overrides": []
         },
@@ -68,7 +81,7 @@
           "h": 6,
           "w": 8,
           "x": 0,
-          "y": 0
+          "y": 1
         },
         "id": 1,
         "options": {
@@ -85,7 +98,7 @@
           },
           "text": {
             "titleSize": 12,
-            "valueSize": 28
+            "valueSize": 40
           },
           "textMode": "value"
         },
@@ -95,7 +108,7 @@
               "type": "prometheus",
               "uid": "PBFA97CFB590B2093"
             },
-            "expr": "clamp_max( 2 * (delta(sum(fw_bouncer_banned_ips)[1h:1m]) > bool 20 or vector(0)) + 2 * (count(homelab_security_ungated_routes > 0)        or count(homelab_security_public_hosts != 9)        or count(homelab_security_privileged_workloads != 9) or vector(0)) + 2 * (((time() - homelab_security_exporter_last_success_timestamp_seconds > 600) or absent(homelab_security_exporter_last_success_timestamp_seconds) or absent(fw_bouncer_banned_ips) or absent(cs_active_decisions) or absent(cs_parser_hits_ok_total) or vector(0)) > bool 0) + (sum(fw_bouncer_banned_ips) > bool 0 or vector(0)) + (100 * sum(rate(traefik_router_requests_total{code=~\"4..\"}[15m])) / sum(rate(traefik_router_requests_total[15m])) > bool 85 or vector(0)) + (sum(homelab_authentik_signins_15m{outcome=\"failure\"} > bool 20) or vector(0)), 2)",
+            "expr": "clamp_max( 2 * (delta(sum(cs_active_decisions{origin=\"crowdsec\"})[1h:1m]) > bool 20 or vector(0)) + 2 * (count(homelab_security_ungated_routes > 0)        or count(homelab_security_public_hosts != 9)        or count(homelab_security_privileged_workloads != 7) or vector(0)) + 2 * (((time() - homelab_security_exporter_last_success_timestamp_seconds > 600) or absent(homelab_security_exporter_last_success_timestamp_seconds) or absent(fw_bouncer_banned_ips) or absent(cs_active_decisions) or absent(cs_parser_hits_ok_total) or absent(homelab_crowdsec_allowlist_items) or (sum(kube_daemonset_status_number_ready{namespace=\"security\",daemonset=\"crowdsec-agent\"}) != bool sum(kube_daemonset_status_desired_number_scheduled{namespace=\"security\",daemonset=\"crowdsec-agent\"})) or sum(absent(kube_daemonset_status_number_ready{namespace=\"security\",daemonset=\"crowdsec-agent\"})) or sum(absent(cs_features{feature=\"waf\",type=\"appsec\"})) or vector(0)) > bool 0) + (sum(cs_active_decisions{origin=\"crowdsec\"}) > bool 0 or vector(0)) + (100 * sum(rate(traefik_router_requests_total{code=~\"4..\"}[15m])) / sum(rate(traefik_router_requests_total[15m])) > bool 85 or vector(0)) + (sum(homelab_authentik_signins_15m{outcome=\"failure\"} > bool 20) or vector(0)) + (sum(homelab_crowdsec_capi_guarded_decisions) > bool 0 or vector(0)) + (sum(homelab_crowdsec_allowlist_items) != bool 8 or vector(0)), 2)",
             "instant": true,
             "range": false,
             "refId": "A"
@@ -109,7 +122,7 @@
           "type": "prometheus",
           "uid": "PBFA97CFB590B2093"
         },
-        "description": "What the nftables bouncer is dropping on streaming, from fw_bouncer_banned_ips. The list behind the number is `cscli decisions list`. A dropped request never reaches Traefik, so it has no line in the access log.",
+        "description": "Two numbers that are not the same event. *local bans* is what this installation decided, from cs_active_decisions{origin=\"crowdsec\"}; it is the one to read when the question is whether an address is being refused. *blocklist* is the CAPI blocklist the kernel also holds, from fw_bouncer_banned_ips \u2014 about fifteen thousand entries whenever it exists, and not an incident count. Neither has a line in the access log: a dropped request never reaches Traefik. The list behind each is `cscli decisions list` on the LAPI.",
         "fieldConfig": {
           "defaults": {
             "color": {
@@ -131,13 +144,41 @@
             },
             "unit": "short"
           },
-          "overrides": []
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "blocklist"
+              },
+              "properties": [
+                {
+                  "id": "color",
+                  "value": {
+                    "fixedColor": "text",
+                    "mode": "fixed"
+                  }
+                },
+                {
+                  "id": "thresholds",
+                  "value": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "color": "text",
+                        "value": null
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
         },
         "gridPos": {
           "h": 6,
           "w": 4,
           "x": 8,
-          "y": 0
+          "y": 1
         },
         "id": 2,
         "options": {
@@ -156,7 +197,7 @@
             "titleSize": 12,
             "valueSize": 28
           },
-          "textMode": "value"
+          "textMode": "value_and_name"
         },
         "targets": [
           {
@@ -164,10 +205,22 @@
               "type": "prometheus",
               "uid": "PBFA97CFB590B2093"
             },
-            "expr": "sum(fw_bouncer_banned_ips)",
+            "expr": "sum(cs_active_decisions{origin=\"crowdsec\"}) or vector(0)",
             "instant": true,
+            "legendFormat": "local bans",
             "range": false,
             "refId": "A"
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "PBFA97CFB590B2093"
+            },
+            "expr": "sum(fw_bouncer_banned_ips)",
+            "instant": true,
+            "legendFormat": "blocklist",
+            "range": false,
+            "refId": "B"
           }
         ],
         "title": "Bans active",
@@ -178,7 +231,7 @@
           "type": "prometheus",
           "uid": "PBFA97CFB590B2093"
         },
-        "description": "Counts the exporter reads from the API every 30 seconds. Expected: 73 routes, 0 ungated, 9 public hosts, 9 privileged controllers. The last tile is the age of the last good read; above 300 seconds the exporter is stale, and SecurityStackBlind is the rule that says so.",
+        "description": "Counts the exporter reads from the API every 30 seconds. Expected: 73 routes, 0 ungated, 9 public hosts, 7 privileged controllers. The last tile is the age of the last good read; above 300 seconds the exporter is stale, and SecurityStackBlind is the rule that says so.",
         "fieldConfig": {
           "defaults": {
             "color": {
@@ -188,12 +241,8 @@
               "mode": "absolute",
               "steps": [
                 {
-                  "color": "green",
+                  "color": "super-light-green",
                   "value": null
-                },
-                {
-                  "color": "red",
-                  "value": 1
                 }
               ]
             },
@@ -256,7 +305,7 @@
               "properties": [
                 {
                   "id": "displayName",
-                  "value": "priv"
+                  "value": "privileged"
                 },
                 {
                   "id": "thresholds",
@@ -311,6 +360,18 @@
                   }
                 }
               ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "exporter age"
+              },
+              "properties": [
+                {
+                  "id": "unit",
+                  "value": "s"
+                }
+              ]
             }
           ]
         },
@@ -318,7 +379,7 @@
           "h": 6,
           "w": 12,
           "x": 12,
-          "y": 0
+          "y": 1
         },
         "id": 3,
         "options": {
@@ -400,6 +461,1075 @@
         "type": "stat"
       },
       {
+        "collapsed": false,
+        "gridPos": {
+          "h": 1,
+          "w": 24,
+          "x": 0,
+          "y": 7
+        },
+        "id": 504,
+        "panels": [],
+        "title": "CrowdSec",
+        "type": "row"
+      },
+      {
+        "datasource": {
+          "type": "prometheus",
+          "uid": "PBFA97CFB590B2093"
+        },
+        "description": "Every active decision the LAPI holds, by scenario and by where it came from: crowdsec is a ban this installation decided from its own logs, CAPI the shared blocklist the kernel also enforces. The scan entries are the blocklist, which is thousands of addresses whenever it exists; the local rows are the ones a person acts on.",
+        "fieldConfig": {
+          "defaults": {
+            "custom": {
+              "align": "auto"
+            },
+            "decimals": 0,
+            "unit": "short"
+          },
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Value"
+              },
+              "properties": [
+                {
+                  "id": "displayName",
+                  "value": "decisions"
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "origin"
+              },
+              "properties": [
+                {
+                  "id": "custom.width",
+                  "value": 85
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "scenario"
+              },
+              "properties": [
+                {
+                  "id": "custom.width",
+                  "value": 250
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "decisions"
+              },
+              "properties": [
+                {
+                  "id": "custom.width",
+                  "value": 95
+                }
+              ]
+            }
+          ]
+        },
+        "gridPos": {
+          "h": 8,
+          "w": 8,
+          "x": 0,
+          "y": 8
+        },
+        "id": 10,
+        "options": {
+          "cellHeight": "sm",
+          "showHeader": true,
+          "sortBy": [
+            {
+              "desc": true,
+              "displayName": "origin"
+            },
+            {
+              "desc": true,
+              "displayName": "decisions"
+            }
+          ]
+        },
+        "targets": [
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "PBFA97CFB590B2093"
+            },
+            "expr": "label_replace(sum by (reason, origin) (cs_active_decisions), \"reason\", \"$1\", \"reason\", \"crowdsecurity/(.*)\")",
+            "format": "table",
+            "instant": true,
+            "range": false,
+            "refId": "A"
+          }
+        ],
+        "title": "Active decisions, by scenario and origin",
+        "transformations": [
+          {
+            "id": "organize",
+            "options": {
+              "excludeByName": {
+                "Time": true
+              },
+              "renameByName": {
+                "reason": "scenario"
+              }
+            }
+          }
+        ],
+        "type": "table"
+      },
+      {
+        "datasource": {
+          "type": "prometheus",
+          "uid": "PBFA97CFB590B2093"
+        },
+        "description": "cs_alerts counts the alerts the detection engine raised; a bucket overflow is the engine's event store filling before the scenario's window closed, which is a parse-rate symptom rather than an incident by itself. A steady handful an hour is the normal rate; SecurityBanBurst is the rule that reads decision volume, not this panel.",
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "mode": "palette-classic"
+            },
+            "custom": {
+              "axisPlacement": "auto",
+              "drawStyle": "line",
+              "fillOpacity": 10,
+              "lineInterpolation": "smooth",
+              "lineWidth": 2,
+              "showPoints": "never"
+            },
+            "decimals": 0,
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "color": "green",
+                  "value": null
+                }
+              ]
+            },
+            "unit": "short"
+          },
+          "overrides": []
+        },
+        "gridPos": {
+          "h": 8,
+          "w": 8,
+          "x": 8,
+          "y": 8
+        },
+        "id": 11,
+        "options": {
+          "legend": {
+            "displayMode": "list",
+            "placement": "bottom",
+            "showLegend": true
+          },
+          "tooltip": {
+            "mode": "multi"
+          }
+        },
+        "targets": [
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "PBFA97CFB590B2093"
+            },
+            "expr": "sum(increase(cs_alerts[1h]))",
+            "instant": false,
+            "legendFormat": "alerts",
+            "range": true,
+            "refId": "A"
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "PBFA97CFB590B2093"
+            },
+            "expr": "sum(increase(cs_bucket_overflowed_total[1h]))",
+            "instant": false,
+            "legendFormat": "bucket overflows",
+            "range": true,
+            "refId": "B"
+          }
+        ],
+        "title": "Alerts and bucket overflows, per hour",
+        "type": "timeseries"
+      },
+      {
+        "datasource": {
+          "type": "prometheus",
+          "uid": "PBFA97CFB590B2093"
+        },
+        "description": "What the agents actually read, per pod: parser hits are log lines matched by an acquisition/parser pair, node hits the event buckets the engine filled. An agent whose lines go flat is not reading its source, even while its pod is Ready.",
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "mode": "palette-classic"
+            },
+            "custom": {
+              "axisPlacement": "auto",
+              "drawStyle": "line",
+              "fillOpacity": 10,
+              "lineInterpolation": "smooth",
+              "lineWidth": 2,
+              "showPoints": "never"
+            },
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "color": "green",
+                  "value": null
+                }
+              ]
+            },
+            "unit": "short"
+          },
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "parser hits/min"
+              },
+              "properties": [
+                {
+                  "id": "custom.axisPlacement",
+                  "value": "right"
+                }
+              ]
+            }
+          ]
+        },
+        "gridPos": {
+          "h": 8,
+          "w": 8,
+          "x": 16,
+          "y": 8
+        },
+        "id": 12,
+        "options": {
+          "legend": {
+            "displayMode": "list",
+            "placement": "bottom",
+            "showLegend": true
+          },
+          "tooltip": {
+            "mode": "multi"
+          }
+        },
+        "targets": [
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "PBFA97CFB590B2093"
+            },
+            "expr": "sum(rate(cs_parser_hits_total[5m])) * 60",
+            "instant": false,
+            "legendFormat": "parser hits/min",
+            "range": true,
+            "refId": "A"
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "PBFA97CFB590B2093"
+            },
+            "expr": "sum(rate(cs_node_hits_total[5m])) * 60",
+            "instant": false,
+            "legendFormat": "node hits/min",
+            "range": true,
+            "refId": "B"
+          }
+        ],
+        "title": "Parser and node hits, per minute",
+        "type": "timeseries"
+      },
+      {
+        "datasource": {
+          "type": "prometheus",
+          "uid": "PBFA97CFB590B2093"
+        },
+        "description": "The Local API's callers. The bouncer's heartbeat is here and has no timestamp of its own: it polls /v1/decisions/stream and /v1/heartbeat every 10 seconds, so either route flat for ten minutes is SecurityBouncerStalled's failure. /v1/alerts is the agents reporting what they matched.",
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "mode": "palette-classic"
+            },
+            "custom": {
+              "axisPlacement": "auto",
+              "drawStyle": "line",
+              "fillOpacity": 10,
+              "lineInterpolation": "smooth",
+              "lineWidth": 2,
+              "showPoints": "never"
+            },
+            "decimals": 0,
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "color": "green",
+                  "value": null
+                }
+              ]
+            },
+            "unit": "short"
+          },
+          "overrides": []
+        },
+        "gridPos": {
+          "h": 8,
+          "w": 8,
+          "x": 0,
+          "y": 16
+        },
+        "id": 13,
+        "options": {
+          "legend": {
+            "displayMode": "list",
+            "placement": "bottom",
+            "showLegend": true
+          },
+          "tooltip": {
+            "mode": "multi"
+          }
+        },
+        "targets": [
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "PBFA97CFB590B2093"
+            },
+            "expr": "label_replace(sum by (route) (rate(cs_lapi_route_requests_total[5m])) * 60, \"route\", \"$1\", \"route\", \"/v1/(.*)\")",
+            "instant": false,
+            "legendFormat": "{{route}}",
+            "range": true,
+            "refId": "A"
+          }
+        ],
+        "title": "LAPI requests, by route, per minute",
+        "type": "timeseries"
+      },
+      {
+        "datasource": {
+          "type": "prometheus",
+          "uid": "PBFA97CFB590B2093"
+        },
+        "description": "Age of the last heartbeat of every live agent, AppSec pod and the LAPI, plus how long since the LAPI last pulled the CAPI blocklist. Heartbeats must stay under 300 s; the CAPI pull resets every 7200 s and is a missed pull after 9000 s. A restarted LAPI reports 0 until its next pull, which is hidden here rather than shown as a 57-year age; once the pod is 2.5 h old, SecurityHeartbeatStalled treats a zero as a missed pull. Dead pods are dropped with the pod.",
+        "fieldConfig": {
+          "defaults": {
+            "custom": {
+              "align": "auto"
+            },
+            "decimals": 0,
+            "unit": "s"
+          },
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Value"
+              },
+              "properties": [
+                {
+                  "id": "displayName",
+                  "value": "age"
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "machine"
+              },
+              "properties": [
+                {
+                  "id": "displayName",
+                  "value": "machine"
+                }
+              ]
+            }
+          ]
+        },
+        "gridPos": {
+          "h": 8,
+          "w": 8,
+          "x": 8,
+          "y": 16
+        },
+        "id": 14,
+        "options": {
+          "cellHeight": "sm",
+          "showHeader": true,
+          "sortBy": [
+            {
+              "desc": true,
+              "displayName": "age"
+            }
+          ]
+        },
+        "targets": [
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "PBFA97CFB590B2093"
+            },
+            "expr": "max by (machine) (time() - (cs_machines_last_heartbeat_timestamp and on(machine) label_replace(kube_pod_info{namespace=\"security\", created_by_name=~\"crowdsec-agent|crowdsec-appsec-.*\"}, \"machine\", \"$1\", \"pod\", \"(.*)\"))) or max by (machine) (time() - cs_machines_last_heartbeat_timestamp{machine=~\"crowdsec-lapi-.*\"}) or label_replace((max(time() - cs_capi_last_pull_timestamp{type=\"lapi\"}) and max(cs_capi_last_pull_timestamp{type=\"lapi\"}) > 0), \"machine\", \"CAPI pull\", \"\", \"\")",
+            "format": "table",
+            "instant": true,
+            "range": false,
+            "refId": "A"
+          }
+        ],
+        "title": "Heartbeat and CAPI pull age",
+        "transformations": [
+          {
+            "id": "organize",
+            "options": {
+              "excludeByName": {
+                "Time": true
+              },
+              "renameByName": {
+                "Value": "age"
+              }
+            }
+          }
+        ],
+        "type": "table"
+      },
+      {
+        "datasource": {
+          "type": "prometheus",
+          "uid": "PBFA97CFB590B2093"
+        },
+        "description": "The AppSec component on nas reads every request the Traefik plugin sends it, and phase one points that plugin at the authentik route only, so every number here is authentik sign-in traffic. Out-of-band CRS rules alert and never block; in-band virtual-patching rules also block, which is why the two hit counts are split by type. The WAF-running line is 1 while the component scrapes; the component's disappearance is SecurityStackBlind's job.",
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "mode": "palette-classic"
+            },
+            "custom": {
+              "axisPlacement": "auto",
+              "drawStyle": "line",
+              "fillOpacity": 10,
+              "lineInterpolation": "smooth",
+              "lineWidth": 2,
+              "showPoints": "never"
+            },
+            "decimals": 0,
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "color": "green",
+                  "value": null
+                }
+              ]
+            },
+            "unit": "short"
+          },
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "WAF running"
+              },
+              "properties": [
+                {
+                  "id": "custom.axisPlacement",
+                  "value": "right"
+                },
+                {
+                  "id": "min",
+                  "value": 0
+                },
+                {
+                  "id": "max",
+                  "value": 1
+                }
+              ]
+            }
+          ]
+        },
+        "gridPos": {
+          "h": 8,
+          "w": 8,
+          "x": 16,
+          "y": 16
+        },
+        "id": 15,
+        "options": {
+          "legend": {
+            "displayMode": "list",
+            "placement": "bottom",
+            "showLegend": true
+          },
+          "tooltip": {
+            "mode": "multi"
+          }
+        },
+        "targets": [
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "PBFA97CFB590B2093"
+            },
+            "expr": "sum(rate(cs_appsec_reqs_total[5m])) * 60",
+            "instant": false,
+            "legendFormat": "requests/min",
+            "range": true,
+            "refId": "A"
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "PBFA97CFB590B2093"
+            },
+            "expr": "sum by (type) (rate(cs_appsec_rule_hits[5m])) * 60",
+            "instant": false,
+            "legendFormat": "rule hits/min ({{type}})",
+            "range": true,
+            "refId": "B"
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "PBFA97CFB590B2093"
+            },
+            "expr": "max(cs_features{feature=\"waf\",type=\"appsec\"})",
+            "instant": false,
+            "legendFormat": "WAF running",
+            "range": true,
+            "refId": "C"
+          }
+        ],
+        "title": "AppSec: the authentik host's WAF",
+        "type": "timeseries"
+      },
+      {
+        "collapsed": false,
+        "gridPos": {
+          "h": 1,
+          "w": 24,
+          "x": 0,
+          "y": 24
+        },
+        "id": 506,
+        "panels": [],
+        "title": "CrowdSec detail",
+        "type": "row"
+      },
+      {
+        "datasource": {
+          "type": "prometheus",
+          "uid": "PBFA97CFB590B2093"
+        },
+        "description": "Active local decisions \u2014 a ban this installation made \u2014 split by scenario and the source country GeoLite2 gives the address. The shared CAPI blocklist is the panel above; this one is what a person acts on. Empty means no local ban is in force. The address list and the runbook are in the recent table below and in the CrowdSec runbook (docs/runbooks/crowdsec.md).",
+        "fieldConfig": {
+          "defaults": {
+            "custom": {
+              "align": "auto"
+            },
+            "decimals": 0,
+            "unit": "short"
+          },
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Value"
+              },
+              "properties": [
+                {
+                  "id": "displayName",
+                  "value": "decisions"
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "country"
+              },
+              "properties": [
+                {
+                  "id": "custom.width",
+                  "value": 70
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "scenario"
+              },
+              "properties": [
+                {
+                  "id": "custom.width",
+                  "value": 235
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "decisions"
+              },
+              "properties": [
+                {
+                  "id": "custom.width",
+                  "value": 95
+                }
+              ]
+            }
+          ]
+        },
+        "gridPos": {
+          "h": 8,
+          "w": 8,
+          "x": 0,
+          "y": 25
+        },
+        "id": 17,
+        "options": {
+          "cellHeight": "sm",
+          "showHeader": true,
+          "sortBy": [
+            {
+              "desc": true,
+              "displayName": "decisions"
+            }
+          ]
+        },
+        "targets": [
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "PBFA97CFB590B2093"
+            },
+            "expr": "label_replace(sum by (scenario, country) (homelab_crowdsec_local_decisions_active), \"scenario\", \"$1\", \"scenario\", \"crowdsecurity/(.*)\")",
+            "format": "table",
+            "instant": true,
+            "range": false,
+            "refId": "A"
+          }
+        ],
+        "title": "Which scenarios and countries are banned now?",
+        "transformations": [
+          {
+            "id": "organize",
+            "options": {
+              "excludeByName": {
+                "Time": true,
+                "origin": true
+              },
+              "indexByName": {
+                "Value": 2,
+                "country": 0,
+                "scenario": 1
+              }
+            }
+          }
+        ],
+        "type": "table"
+      },
+      {
+        "datasource": {
+          "type": "prometheus",
+          "uid": "PBFA97CFB590B2093"
+        },
+        "description": "Where the local CrowdSec alerts in the last 24 hours came from, by the source country GeoLite2 gives the address (ISO two-letter code, looked up by Grafana's Countries gazetteer). Marker size and colour both grow with the alert count: green under 10, orange 10-49, red 50 or more. `unknown` addresses cannot be placed and are omitted; CAPI blocklist alerts are not local alerts and are not counted here. Empty map means no local alert in 24 h.",
+        "fieldConfig": {
+          "defaults": {
+            "decimals": 0,
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "color": "green",
+                  "value": null
+                },
+                {
+                  "color": "orange",
+                  "value": 10
+                },
+                {
+                  "color": "red",
+                  "value": 50
+                }
+              ]
+            },
+            "unit": "short"
+          },
+          "overrides": []
+        },
+        "gridPos": {
+          "h": 8,
+          "w": 16,
+          "x": 8,
+          "y": 25
+        },
+        "id": 21,
+        "options": {
+          "basemap": {
+            "config": {},
+            "name": "Basemap",
+            "type": "default"
+          },
+          "controls": {
+            "mouseWheelZoom": true,
+            "showAttribution": true,
+            "showScale": true,
+            "showZoom": true
+          },
+          "footer": {
+            "show": false,
+            "showMode": "none",
+            "staticText": ""
+          },
+          "layers": [
+            {
+              "config": {
+                "showLegend": true,
+                "style": {
+                  "color": {
+                    "field": "alerts",
+                    "fixed": "dark-green",
+                    "mode": "thresholds"
+                  },
+                  "opacity": 0.75,
+                  "size": {
+                    "field": "alerts",
+                    "fixed": 6,
+                    "max": 28,
+                    "min": 6,
+                    "mode": "field"
+                  },
+                  "symbol": {
+                    "fixed": "img",
+                    "mode": "fixed"
+                  },
+                  "text": {
+                    "fixed": "",
+                    "mode": "fixed"
+                  },
+                  "textConfig": {
+                    "fontSize": 12,
+                    "offsetX": 0,
+                    "offsetY": 0,
+                    "textAlign": "center",
+                    "textBaseline": "middle"
+                  }
+                },
+                "tooltip": true
+              },
+              "location": {
+                "lookup": "lookup",
+                "mode": "lookup"
+              },
+              "name": "Alerts per country",
+              "type": "markers"
+            }
+          ],
+          "tooltip": {
+            "mode": "single"
+          },
+          "view": {
+            "id": "fit",
+            "lat": 0,
+            "lon": 0,
+            "zoom": 1
+          }
+        },
+        "targets": [
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "PBFA97CFB590B2093"
+            },
+            "expr": "sum by (country) (homelab_crowdsec_local_alerts_24h)",
+            "format": "table",
+            "instant": true,
+            "range": false,
+            "refId": "A"
+          }
+        ],
+        "title": "Where did local alerts come from in the last 24 h?",
+        "transformations": [
+          {
+            "id": "labelsToFields",
+            "options": {
+              "merge": true,
+              "mode": "columns"
+            }
+          },
+          {
+            "id": "merge",
+            "options": {}
+          },
+          {
+            "id": "organize",
+            "options": {
+              "excludeByName": {
+                "Time": true
+              },
+              "renameByName": {
+                "Value": "alerts",
+                "country": "lookup"
+              }
+            }
+          }
+        ],
+        "type": "geomap"
+      },
+      {
+        "datasource": {
+          "type": "loki",
+          "uid": "P8E80F9AEF21F6940"
+        },
+        "description": "Local alerts in the last 24 hours, by source city, read from the security exporter's JSON lines in the gated Loki store because a city is an unbounded label and must not enter Prometheus. Addresses GeoLite2 could not place are left out here; the table below still names them. Counts are one per alert the exporter logged.",
+        "fieldConfig": {
+          "defaults": {
+            "custom": {
+              "align": "auto"
+            },
+            "decimals": 0,
+            "unit": "short"
+          },
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Value #A"
+              },
+              "properties": [
+                {
+                  "id": "displayName",
+                  "value": "alerts"
+                }
+              ]
+            }
+          ]
+        },
+        "gridPos": {
+          "h": 9,
+          "w": 8,
+          "x": 0,
+          "y": 33
+        },
+        "id": 19,
+        "options": {
+          "cellHeight": "sm",
+          "showHeader": true,
+          "sortBy": [
+            {
+              "desc": true,
+              "displayName": "alerts"
+            }
+          ]
+        },
+        "targets": [
+          {
+            "datasource": {
+              "type": "loki",
+              "uid": "P8E80F9AEF21F6940"
+            },
+            "expr": "topk(10, sum by (city) (count_over_time({namespace=\"security\", container=\"exporter\"} | json | event=\"alert\" | city != \"unknown\" [24h])))",
+            "instant": true,
+            "range": false,
+            "refId": "A"
+          }
+        ],
+        "title": "Which cities sent alerts in the last 24 h?",
+        "transformations": [
+          {
+            "id": "organize",
+            "options": {
+              "excludeByName": {
+                "Time": true
+              },
+              "renameByName": {
+                "Value #A": "alerts"
+              }
+            }
+          }
+        ],
+        "type": "table"
+      },
+      {
+        "datasource": {
+          "type": "loki",
+          "uid": "P8E80F9AEF21F6940"
+        },
+        "description": "Recent local alerts and the decisions they produced, with the source address, scenario, country, city and action. The exporter emits one JSON line per alert and per active decision; the addresses and cities live here rather than in Prometheus labels because Prometheus answers unauthenticated on the LAN and Loki is gated. Read `cscli alerts list` / `cscli decisions list` in the CrowdSec runbook for the same records; an empty table means no local alert or decision was logged yet.",
+        "fieldConfig": {
+          "defaults": {},
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "when"
+              },
+              "properties": [
+                {
+                  "id": "custom.width",
+                  "value": 135
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "scenario"
+              },
+              "properties": [
+                {
+                  "id": "custom.width",
+                  "value": 330
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "action"
+              },
+              "properties": [
+                {
+                  "id": "custom.width",
+                  "value": 270
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "country"
+              },
+              "properties": [
+                {
+                  "id": "custom.width",
+                  "value": 45
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "city"
+              },
+              "properties": [
+                {
+                  "id": "custom.width",
+                  "value": 90
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "address"
+              },
+              "properties": [
+                {
+                  "id": "custom.width",
+                  "value": 100
+                }
+              ]
+            }
+          ]
+        },
+        "gridPos": {
+          "h": 9,
+          "w": 16,
+          "x": 8,
+          "y": 33
+        },
+        "id": 20,
+        "options": {
+          "cellHeight": "sm",
+          "showHeader": true,
+          "sortBy": [
+            {
+              "desc": true,
+              "displayName": "when"
+            }
+          ]
+        },
+        "targets": [
+          {
+            "datasource": {
+              "type": "loki",
+              "uid": "P8E80F9AEF21F6940"
+            },
+            "expr": "{namespace=\"security\", container=\"exporter\"} | json | event=~\"alert|decision\"",
+            "instant": true,
+            "range": false,
+            "refId": "A"
+          }
+        ],
+        "title": "What did local alerts and decisions do recently?",
+        "transformations": [
+          {
+            "id": "extractFields",
+            "options": {
+              "format": "json",
+              "replace": true,
+              "source": "Line"
+            }
+          },
+          {
+            "id": "organize",
+            "options": {
+              "excludeByName": {
+                "Line": true,
+                "Time": true,
+                "event": true,
+                "id": true,
+                "labelTypes": true,
+                "labels": true,
+                "tsNs": true
+              },
+              "indexByName": {
+                "actions": 2,
+                "address": 5,
+                "city": 4,
+                "country": 3,
+                "scenario": 1,
+                "when": 0
+              },
+              "renameByName": {
+                "actions": "action"
+              }
+            }
+          }
+        ],
+        "type": "table"
+      },
+      {
+        "collapsed": false,
+        "gridPos": {
+          "h": 1,
+          "w": 24,
+          "x": 0,
+          "y": 42
+        },
+        "id": 501,
+        "panels": [],
+        "title": "Traffic",
+        "type": "row"
+      },
+      {
         "datasource": {
           "type": "loki",
           "uid": "P8E80F9AEF21F6940"
@@ -431,7 +1561,7 @@
           "h": 8,
           "w": 12,
           "x": 0,
-          "y": 6
+          "y": 43
         },
         "id": 4,
         "options": {
@@ -463,6 +1593,9 @@
             "options": {
               "excludeByName": {
                 "Time": true
+              },
+              "renameByName": {
+                "RequestHost": "host"
               }
             }
           }
@@ -512,7 +1645,7 @@
           "h": 8,
           "w": 12,
           "x": 12,
-          "y": 6
+          "y": 43
         },
         "id": 5,
         "options": {
@@ -539,6 +1672,19 @@
         ],
         "title": "Rejected share",
         "type": "timeseries"
+      },
+      {
+        "collapsed": false,
+        "gridPos": {
+          "h": 1,
+          "w": 24,
+          "x": 0,
+          "y": 51
+        },
+        "id": 502,
+        "panels": [],
+        "title": "Who is being refused",
+        "type": "row"
       },
       {
         "datasource": {
@@ -569,7 +1715,7 @@
           "h": 9,
           "w": 12,
           "x": 0,
-          "y": 14
+          "y": 52
         },
         "id": 6,
         "options": {
@@ -601,11 +1747,98 @@
             "options": {
               "excludeByName": {
                 "Time": true
+              },
+              "renameByName": {
+                "ClientHost": "address"
               }
             }
           }
         ],
         "type": "table"
+      },
+      {
+        "datasource": {
+          "type": "loki",
+          "uid": "P8E80F9AEF21F6940"
+        },
+        "description": "Requests by Host header and downstream status over the last 15 minutes. 403 is the forward-auth gate answering, 404 is a name no route serves, 200 is the site working.",
+        "fieldConfig": {
+          "defaults": {
+            "unit": "short"
+          },
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Value #A"
+              },
+              "properties": [
+                {
+                  "id": "displayName",
+                  "value": "requests"
+                }
+              ]
+            }
+          ]
+        },
+        "gridPos": {
+          "h": 9,
+          "w": 12,
+          "x": 12,
+          "y": 52
+        },
+        "id": 8,
+        "options": {
+          "cellHeight": "sm",
+          "showHeader": true,
+          "sortBy": [
+            {
+              "desc": true,
+              "displayName": "requests"
+            }
+          ]
+        },
+        "targets": [
+          {
+            "datasource": {
+              "type": "loki",
+              "uid": "P8E80F9AEF21F6940"
+            },
+            "expr": "sum by (RequestHost, DownstreamStatus) (count_over_time({job=\"fluent-bit\", source=\"accesslog\"} | json [15m]))",
+            "instant": true,
+            "range": false,
+            "refId": "A"
+          }
+        ],
+        "title": "Requests by host and status, 15 m",
+        "transformations": [
+          {
+            "id": "organize",
+            "options": {
+              "excludeByName": {
+                "Time": true
+              },
+              "renameByName": {
+                "DownstreamStatus": "status",
+                "RequestHost": "host"
+              }
+            }
+          }
+        ],
+        "type": "table"
+      },
+      {
+        "collapsed": false,
+        "gridPos": {
+          "h": 1,
+          "w": 24,
+          "x": 0,
+          "y": 61
+        },
+        "id": 503,
+        "panels": [],
+        "title": "Sign-in and host",
+        "type": "row"
       },
       {
         "datasource": {
@@ -647,8 +1880,8 @@
         "gridPos": {
           "h": 9,
           "w": 12,
-          "x": 12,
-          "y": 14
+          "x": 0,
+          "y": 62
         },
         "id": 7,
         "options": {
@@ -705,73 +1938,6 @@
           "type": "loki",
           "uid": "P8E80F9AEF21F6940"
         },
-        "description": "Requests by Host header and downstream status over the last 15 minutes. 403 is the forward-auth gate answering, 404 is a name no route serves, 200 is the site working.",
-        "fieldConfig": {
-          "defaults": {
-            "unit": "short"
-          },
-          "overrides": [
-            {
-              "matcher": {
-                "id": "byName",
-                "options": "Value #A"
-              },
-              "properties": [
-                {
-                  "id": "displayName",
-                  "value": "requests"
-                }
-              ]
-            }
-          ]
-        },
-        "gridPos": {
-          "h": 9,
-          "w": 12,
-          "x": 0,
-          "y": 23
-        },
-        "id": 8,
-        "options": {
-          "cellHeight": "sm",
-          "showHeader": true,
-          "sortBy": [
-            {
-              "desc": true,
-              "displayName": "requests"
-            }
-          ]
-        },
-        "targets": [
-          {
-            "datasource": {
-              "type": "loki",
-              "uid": "P8E80F9AEF21F6940"
-            },
-            "expr": "sum by (RequestHost, DownstreamStatus) (count_over_time({job=\"fluent-bit\", source=\"accesslog\"} | json [15m]))",
-            "instant": true,
-            "range": false,
-            "refId": "A"
-          }
-        ],
-        "title": "Requests by host and status, 15 m",
-        "transformations": [
-          {
-            "id": "organize",
-            "options": {
-              "excludeByName": {
-                "Time": true
-              }
-            }
-          }
-        ],
-        "type": "table"
-      },
-      {
-        "datasource": {
-          "type": "loki",
-          "uid": "P8E80F9AEF21F6940"
-        },
         "description": "Kernel UFW BLOCK lines from the journal, with the node in _HOSTNAME. The per-unit count is `topk(5, sum by (unit) (count_over_time({source=\"journal\", unit=\"kernel\"} |~ \"UFW BLOCK\" [1h])))`.",
         "fieldConfig": {
           "defaults": {},
@@ -781,7 +1947,7 @@
           "h": 9,
           "w": 12,
           "x": 12,
-          "y": 23
+          "y": 62
         },
         "id": 9,
         "options": {
@@ -796,7 +1962,7 @@
               "type": "loki",
               "uid": "P8E80F9AEF21F6940"
             },
-            "expr": "{source=\"journal\", unit=\"kernel\"} |~ \"UFW BLOCK\"",
+            "expr": "{source=\"journal\", unit=\"kernel\"} |~ \"UFW BLOCK\" | json | line_format \"{{._HOSTNAME}}  {{.MESSAGE}}\"",
             "instant": true,
             "range": false,
             "refId": "A"
@@ -804,6 +1970,169 @@
         ],
         "title": "Host firewall blocks",
         "type": "logs"
+      },
+      {
+        "collapsed": false,
+        "gridPos": {
+          "h": 1,
+          "w": 24,
+          "x": 0,
+          "y": 71
+        },
+        "id": 505,
+        "panels": [],
+        "title": "CAPI blocklist guard",
+        "type": "row"
+      },
+      {
+        "datasource": {
+          "type": "prometheus",
+          "uid": "PBFA97CFB590B2093"
+        },
+        "description": "Two numbers with different expected values. Guarded is CAPI decisions active on an address the homelab-lan allowlist protects: it must be 0, and turns red above 0. Allowlisted is the list's size: it must be 8, and turns red when it leaves 8 (0 means the list is gone, which is the silent failure the rule exists for). The values are read from the LAPI by the security exporter; the ranges compared are the list's own entries.",
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "mode": "thresholds"
+            },
+            "decimals": 0,
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "color": "green",
+                  "value": null
+                }
+              ]
+            },
+            "unit": "short"
+          },
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "guarded"
+              },
+              "properties": [
+                {
+                  "id": "thresholds",
+                  "value": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "color": "green",
+                        "value": null
+                      },
+                      {
+                        "color": "red",
+                        "value": 1
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "allowlisted"
+              },
+              "properties": [
+                {
+                  "id": "thresholds",
+                  "value": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "color": "red",
+                        "value": null
+                      },
+                      {
+                        "color": "green",
+                        "value": 8
+                      },
+                      {
+                        "color": "red",
+                        "value": 9
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "gridPos": {
+          "h": 6,
+          "w": 8,
+          "x": 0,
+          "y": 72
+        },
+        "id": 16,
+        "options": {
+          "colorMode": "background",
+          "graphMode": "none",
+          "justifyMode": "center",
+          "orientation": "auto",
+          "reduceOptions": {
+            "calcs": [
+              "lastNotNull"
+            ],
+            "fields": "",
+            "values": false
+          },
+          "text": {
+            "titleSize": 12,
+            "valueSize": 32
+          },
+          "textMode": "value_and_name"
+        },
+        "targets": [
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "PBFA97CFB590B2093"
+            },
+            "expr": "sum(homelab_crowdsec_capi_guarded_decisions)",
+            "instant": true,
+            "legendFormat": "guarded",
+            "range": false,
+            "refId": "A"
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "PBFA97CFB590B2093"
+            },
+            "expr": "sum(homelab_crowdsec_allowlist_items)",
+            "instant": true,
+            "legendFormat": "allowlisted",
+            "range": false,
+            "refId": "B"
+          }
+        ],
+        "title": "CAPI guard",
+        "type": "stat"
+      },
+      {
+        "gridPos": {
+          "h": 6,
+          "w": 16,
+          "x": 8,
+          "y": 72
+        },
+        "id": 22,
+        "options": {
+          "code": {
+            "language": "plaintext",
+            "showLineNumbers": false
+          },
+          "content": "**Guarded must be 0.** It counts CAPI blocklist entries that cover an address protected by the `homelab-lan` allowlist.\n\n**Allowlisted must be 8.** That is the size of the `homelab-lan` allowlist that filters the blocklist (the LAN ranges and loopback); 0 means the list is gone and the guard is blind.\n\nThe security exporter reads both from the CrowdSec LAPI. A red tile means `SecurityCapiLanBan` is firing; the procedure is in `docs/runbooks/crowdsec.md`.",
+          "mode": "markdown"
+        },
+        "title": "",
+        "transparent": true,
+        "type": "text"
       }
     ],
     "refresh": "1m",
@@ -822,7 +2151,7 @@
     "timezone": "browser",
     "title": "Homelab \u00b7 Security",
     "uid": "homelab-security",
-    "version": 9
+    "version": 31
   },
   "folderUid": "homelab",
   "overwrite": true

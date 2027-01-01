@@ -3,24 +3,45 @@ fluent-bit:
   kind: DaemonSet
   image:
     repository: cr.fluentbit.io/fluent/fluent-bit
-    tag: 5.2.1
+    tag: 5.2.3@sha256:bb2a1f34f7b63458a65b03b24792010d69e20ed50a45188e31dab4eed7e8a6e2
   testFramework:
     enabled: false
   rbac:
     create: true
     nodeAccess: false
     eventsAccess: false
-  # Measured 2026-11-12 over 15 h, per DaemonSet pod: 6-9 MiB average, 11.6 MiB
-  # peak. 64 MiB leaves five times the observed peak for a log burst.
+  # Measured 2026-12-11 over three days, per DaemonSet pod, after the journal
+  # inputs were added: 52.1 MiB peak on `rbp2` and 58.1 MiB on `streaming`. That
+  # is the worst pod at 44 MiB p95 and 28 MiB average, so the observed peak is
+  # 91 % of the old 64 MiB limit and an ordinary burst could OOM-kill the
+  # shipper. The 2026-11-12 sample this comment used to carry (11.6 MiB peak)
+  # predates those inputs. 128 MiB is the upstream chart's own example limit.
   resources:
     requests:
       cpu: 10m
       memory: 32Mi
     limits:
-      memory: 64Mi
+      memory: 128Mi
+  # Both probes GET `/`, which answers with the build information and reads no
+  # delivery state. `/api/v2/health` reports delivery — it answers 500 once the
+  # output error or retry counters pass five in a 60 s window (measured on the
+  # live pod: `error_limit` 5, `retry_failure_limit` 5, `period_limit` 60) — and
+  # a liveness probe reading it restarts the one component that has to stay up
+  # and retry. The incident, its evidence and the rule names are in
+  # docs/observability-conventions.md, "Why the shipper is never killed for its
+  # output". A TCP check was tried first; Argo CD's Helm render kept the chart's
+  # default `httpGet` handler beside it (a probe may not carry two handlers), so
+  # the override names the path instead of swapping the handler.
   livenessProbe:
     httpGet:
-      path: /api/v2/health
+      path: /
+      port: http
+  # Readiness reads the same path for a second reason: a NotReady pod leaves the
+  # Service's endpoints, and `fluent-bit.monitoring.svc` is what Prometheus
+  # scrapes, so the retry counters that explain a failure would stop being read.
+  readinessProbe:
+    httpGet:
+      path: /
       port: http
   config:
     service: |
@@ -34,6 +55,29 @@ fluent-bit:
           HTTP_Listen 0.0.0.0
           HTTP_Port 2020
           Health_Check On
+
+    # `traefik_access` is `Format json` with **no** time settings, on purpose.
+    # Fluent Bit's built-in `json` parser carries an Apache-style
+    # `Time_Format %d/%b/%Y:%H:%M:%S %z`, so pointing the access-log input at it
+    # made every line (Traefik writes RFC3339, e.g. `2026-12-10T01:04:29Z`) log a
+    # `[error] cannot parse` and a `[warn] invalid time format` — ~27k lines a day
+    # once web traffic picked up — while the records still reached Loki with their
+    # fields intact. A parser with no `Time_Key` leaves the record's own `time`
+    # field alone and stamps the stream at ingestion, which is what the comment on
+    # the access-log input below already intends. `docker_no_time` is kept because
+    # the chart ships it by default and overriding this block replaces that default.
+    customParsers: |
+      [PARSER]
+          Name        docker_no_time
+          Format      json
+          Time_Keep   Off
+          Time_Key    time
+          Time_Format %Y-%m-%dT%H:%M:%S.%L
+
+      [PARSER]
+          Name        traefik_access
+          Format      json
+
     inputs: |
       [INPUT]
           Name tail
@@ -44,21 +88,21 @@ fluent-bit:
           Skip_Long_Lines On
 
       # Traefik's access log, written to a file on the host because two readers
-      # disagree about its contents (cluster/helm/platform/traefik). Parser json
-      # splits the line into fields so the next filter can remove two of them;
-      # Line_Format json puts the rest back as one JSON object, which is what
-      # Loki's `| json` panels already expect.
-      #
-      # No `Time_Key`: Traefik writes RFC3339 with nanoseconds and an offset, and
-      # a `Time_Format` that does not match it is a silent fallback to the wrong
-      # timestamp or a rejected line. The record is stamped at ingestion, a
+      # disagree about its contents (cluster/helm/platform/traefik).
+      # `Parser traefik_access` splits the line into fields so the next filter can
+      # remove two of them; `Line_Format json` puts the rest back as one JSON
+      # object, which is what Loki's `| json` panels already expect. That parser is
+      # defined in `customParsers` above, and it deliberately has no `Time_Key`: a
+      # `Time_Format` that does not match Traefik's own `time` is a silent fallback
+      # to the wrong timestamp or a rejected line (the built-in `json` parser's
+      # Apache format did exactly that). The record is stamped at ingestion, a
       # fraction of a second later, and the line's own `time` field stays in the
       # JSON for anything that needs the request's own clock.
       [INPUT]
           Name tail
           Path /var/log/traefik/access.log
           Tag traefik.access
-          Parser json
+          Parser traefik_access
           Mem_Buf_Limit 5MB
           Skip_Long_Lines On
 
@@ -199,18 +243,50 @@ fluent-bit:
   # The two position files (`DB` in the inputs above) need a writable directory.
   # The upstream chart mounts `/var/log`, `/var/lib/docker/containers` and
   # `/etc/machine-id` and nothing else, so this emptyDir is the only pod-owned
-  # writable directory there. It dies with the pod, which is why both inputs carry
-  # `Read_From_Tail On` — and the price of that pair is the lines written between
-  # one pod's death and its replacement's start: they are never shipped. Replaying
-  # the journal instead would ship everything the node still holds on every
-  # restart (since boot where the journal is volatile), so the gap is the
-  # decision, not an oversight.
+  # writable directory there.
+  #
+  # It is a disk-backed emptyDir, not a tmpfs: it lives under
+  # `/var/lib/kubelet/pods/<pod uid>/` on the node's own filesystem, so it
+  # survives a **node reboot**. A reset restarts the container inside the same
+  # pod — the pod object stays in etcd, so its startTime does not change and its
+  # restartCount goes up — and each input resumes from the cursor it saved and
+  # ships the early boot it missed. Measured 2026-12-08 on `streaming`: all 1624
+  # kernel lines of that boot reached Loki, the machine check among them, and
+  # `HostMachineCheck` fired as a result. That is why `Read_From_Tail On` still
+  # catches a reboot.
+  #
+  # What the directory does not survive is a **pod replacement** — a DaemonSet
+  # rollout, an eviction or a reschedule. That pod starts with an empty directory
+  # and `Read_From_Tail On` seeks to the journal's tail, so lines written while no
+  # pod held a cursor are not shipped. `Read_From_Tail Off` would close that
+  # window at a price not worth paying: the journal is persistent here (961 MiB
+  # on `streaming`), and an empty DB would replay all of it into Loki on the
+  # first start.
   #
   # The chart mounts `/var/log` but not `/run`, and journald keeps the volatile
   # journal under `/run/log/journal` on a host without a persistent one, so the
   # runtime directory is mounted too. `DirectoryOrCreate`, not `Directory`: a
   # host with a persistent journal has no `/run/log/journal`, and a plain
   # directory mount would keep the pod from starting on it.
+  #
+  # Every host path is mounted read-only, and upstream's own list is not: its
+  # `daemonSetVolumeMounts` marks `/var/lib/docker/containers` and
+  # `/etc/machine-id` but leaves `/var/log` writable, so a compromised tailer
+  # could rewrite the lines CrowdSec bans from and blank its own evidence
+  # (card #580). Helm replaces a list rather than merging it, so the whole list
+  # is restated here; a chart bump that adds a mount to it needs the same line
+  # added below, and `hack/tests/test_fluent_bit_security.py` fails if `/var/log`
+  # ever becomes writable again.
+  daemonSetVolumeMounts:
+    - name: varlog
+      mountPath: /var/log
+      readOnly: true
+    - name: varlibdockercontainers
+      mountPath: /var/lib/docker/containers
+      readOnly: true
+    - name: etcmachineid
+      mountPath: /etc/machine-id
+      readOnly: true
   extraVolumes:
     - name: fb-journal-db
       emptyDir: {}

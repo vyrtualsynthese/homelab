@@ -1,6 +1,6 @@
 apiVersion: v2
 name: backup
-description: Nightly restic backups of every stateful claim, the PostgreSQL dumps, the etcd snapshots and the NFS exports, into one OVH bucket.
+description: Nightly restic backups of every stateful claim, the PostgreSQL dumps, the etcd snapshots and the NFS exports, into one OVH bucket, plus a second copy of the four cluster repositories at Scaleway.
 type: application
 # Chart version. Renovate bumps this when an image tag moves.
 version: 1.0.0

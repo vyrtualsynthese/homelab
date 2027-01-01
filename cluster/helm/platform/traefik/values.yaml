@@ -45,6 +45,70 @@ traefik:
           # the Phase 0 gate catches.
           path: /var/log/traefik
           type: DirectoryOrCreate
+      # The bouncer key the `crowdsec` plugin presents to AppSec. A Secret cannot
+      # cross namespaces, so this is a copy of `security/crowdsec-bouncer-key`
+      # key `traefik` in `kube-system` (docs/secrets.md). `items` mounts the one
+      # key, named for the file the middleware's `crowdsecLapiKeyFile` reads.
+      - name: crowdsec-appsec-key
+        secret:
+          secretName: crowdsec-bouncer-key
+          items:
+            - key: traefik
+              path: traefik-bouncer-key
+      # The vendored CrowdSec plugin, rendered by templates/plugin-configmap.yaml
+      # with one key per file (`<path with / as ->`). `items` is what restores the
+      # module's directory tree: a ConfigMap volume is flat, and Yaegi needs pkg/
+      # and vendor/ where the Go source expects them. A key named here but absent
+      # from the ConfigMap fails the mount; a file added without a line here is
+      # NOT caught at mount time — hack/tests/test_traefik_crowdsec_plugin.py is
+      # the check for that direction. Regenerate this list with the procedure in
+      # docs/runbooks/traefik-release.md § The CrowdSec plugin.
+      - name: traefik-crowdsec-plugin
+        configMap:
+          name: traefik-crowdsec-plugin
+          items:
+            - key: .traefik.yml
+              path: .traefik.yml
+            - key: LICENSE
+              path: LICENSE
+            - key: ban.html
+              path: ban.html
+            - key: bouncer.go
+              path: bouncer.go
+            - key: captcha.html
+              path: captcha.html
+            - key: go.mod
+              path: go.mod
+            - key: pkg-cache-cache.go
+              path: pkg/cache/cache.go
+            - key: pkg-captcha-captcha.go
+              path: pkg/captcha/captcha.go
+            - key: pkg-configuration-configuration.go
+              path: pkg/configuration/configuration.go
+            - key: pkg-ip-ip.go
+              path: pkg/ip/ip.go
+            - key: pkg-location-location.go
+              path: pkg/location/location.go
+            - key: pkg-logger-logger.go
+              path: pkg/logger/logger.go
+            - key: vendor-github.com-leprosus-golang-ttl-map-.gitignore
+              path: vendor/github.com/leprosus/golang-ttl-map/.gitignore
+            - key: vendor-github.com-leprosus-golang-ttl-map-License.md
+              path: vendor/github.com/leprosus/golang-ttl-map/License.md
+            - key: vendor-github.com-leprosus-golang-ttl-map-Readme.md
+              path: vendor/github.com/leprosus/golang-ttl-map/Readme.md
+            - key: vendor-github.com-leprosus-golang-ttl-map-map.go
+              path: vendor/github.com/leprosus/golang-ttl-map/map.go
+            - key: vendor-github.com-maxlerebourg-simpleredis-LICENSE
+              path: vendor/github.com/maxlerebourg/simpleredis/LICENSE
+            - key: vendor-github.com-maxlerebourg-simpleredis-README.md
+              path: vendor/github.com/maxlerebourg/simpleredis/README.md
+            - key: vendor-github.com-maxlerebourg-simpleredis-simpleredis.go
+              path: vendor/github.com/maxlerebourg/simpleredis/simpleredis.go
+            - key: vendor-modules.txt
+              path: vendor/modules.txt
+            - key: version.go
+              path: version.go
 
   # Recreate, not a rolling update: a rolling one runs both pods together for a
   # few seconds, which is two certificate owners again.
@@ -58,7 +122,7 @@ traefik:
 
   image:
     repository: traefik
-    tag: "v3.8.0"
+    tag: "v3.8.3@sha256:1b619d8d1a5b81c0669c88bb131d09e8fbf578f5105e6d4bc516121ef7db0a09"
 
   priorityClassName: system-cluster-critical
 
@@ -86,6 +150,33 @@ traefik:
     # one, innocuous private headers included. The startup warning disappears for
     # every entry point at once from this one key.
     aliasHeadersStrategy: delete
+
+  # The AppSec bouncer. A Go plugin interpreted by Traefik's Yaegi runtime, not a
+  # separately built image, so the official image is enough.
+  #
+  # The module is vendored in this chart (`files/plugins/`) and mounted as a
+  # local plugin, so a start reads it from a ConfigMap and touches no network.
+  # The alternative was `experimental.plugins` with `version: v1.8.2`, which
+  # downloads an archive from plugins.traefik.io into an emptyDir on every start:
+  # with no egress the middleware cannot be built and the authentik route answers
+  # 500. Provenance and the re-vendor step are in docs/runbooks/traefik-release.md
+  # § The CrowdSec plugin: v1.8.2, commit b0431e2e530c, archive sha256
+  # 1f541b3d…fe82.
+  #
+  # `abortOnPluginFailure` stays false: the router is the house's front door, and
+  # a plugin that cannot be read must cost the WAF, not every route.
+  experimental:
+    abortOnPluginFailure: false
+    localPlugins:
+      crowdsec:
+        type: localPath
+        moduleName: github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin
+        # The volume `deployment.additionalVolumes` below defines; the chart
+        # mounts it itself for this plugin type.
+        volumeName: traefik-crowdsec-plugin
+        # Traefik reads local plugins from ./plugins-local/src/<module>, and the
+        # image's working directory is /: the relative path spelled out.
+        mountPath: /plugins-local/src/github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin
 
   resources:
     requests:
@@ -150,6 +241,9 @@ traefik:
   additionalVolumeMounts:
     - name: traefik-access-log
       mountPath: /var/log/traefik
+    - name: crowdsec-appsec-key
+      mountPath: /etc/crowdsec
+      readOnly: true
 
   # The chart does not expose serversTransport.maxIdleConnsPerHost, and its v3
   # default of 0 means Go's DefaultMaxIdleConnsPerHost, two idle connections per
@@ -182,7 +276,7 @@ traefik:
     dashboard:
       enabled: true
       entryPoints: ["websecure"]
-      matchRule: Host(`traefik.kub.local`) && (PathPrefix(`/dashboard`) || PathPrefix(`/api`))
+      matchRule: Host(`traefik.kub.internal`) && (PathPrefix(`/dashboard`) || PathPrefix(`/api`))
       middlewares:
         - name: lan-only
           namespace: kube-system
@@ -209,10 +303,11 @@ traefik:
       manualRouting: false
 
   # The OVH DNS-01 provider reads its credentials from the environment. The
-  # Secret holds the four values only; the two timeouts are configuration and
-  # stay readable here. Two zones, one key: the consumer key is scoped to
-  # /domain/zone/{ashudev.com,ashuvidz.com}/{record,record/*,refresh}, so a copy
-  # of this pod cannot change delegation, storage or another domain.
+  # Secret holds the three names only; the two timeouts are configuration and
+  # stay readable here. Two zones, one client: the OAuth2 service account
+  # `traefik` is granted the DNS zones ashudev.com and ashuvidz.com by its IAM
+  # policy and nothing else, so a copy of this pod cannot read another zone,
+  # the cloud project or the billing account.
   envFrom:
     - secretRef:
         name: traefik-ovh
@@ -324,3 +419,12 @@ traefik:
       # SingleStack, which is not the object that serves today.
       ipFamilyPolicy: PreferDualStack
       externalTrafficPolicy: Local
+
+# The provider canary (templates/provider-canary.yaml) is the wrapper's own, so
+# its one image sits here rather than under `traefik:` — that key belongs to the
+# subchart, and anything else in it is refused by its values schema.
+providerCanary:
+  image:
+    repository: registry.k8s.io/kubectl
+    # renovate: datasource=docker depName=registry.k8s.io/kubectl
+    tag: v1.38.0@sha256:7e9c684fa950b451d3e0a1a70f58ed5896873280819abdf83987bddbac65e9c5

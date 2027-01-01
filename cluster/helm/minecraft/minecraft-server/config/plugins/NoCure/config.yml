@@ -1,0 +1,22 @@
+# NoCure 1.2.1 configuration.
+#
+# Verified in the pinned NoCure-1.2.1.jar (prevent/curing/NoCure.class): the
+# plugin has no world filter and no spawn setting. It cancels a player using a
+# golden apple on a zombie villager, cancels PotionSplash weakness tracking,
+# and cancels EntityTransformEvent CURED from ZOMBIE_VILLAGER to VILLAGER in
+# every world. Its only configuration is the notifications block below, so it
+# blocks curing in the lobby worlds and in farm_s1 alike; the farm impact is
+# recorded in the chart README and the datapack README.
+#
+# The notification message is hardcoded English in 1.2.1:
+#   "<player> tried to cure a zombie villager at X:.. Y:.. Z:.."
+# Operators are kept off so that line is never sent to players; it still
+# reaches the server console. A French player-facing message is therefore not
+# configurable in this release and is recorded as a gap for the beta review.
+notifications:
+  console: true
+  operators: false
+  discordsrv: false
+  discordsrv-channel: staff-chat
+  # Cure attempts are always blocked; the cooldown only rate-limits the log.
+  cooldown-seconds: 5

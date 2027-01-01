@@ -2,9 +2,9 @@ apiVersion: v2
 name: authentik
 description: Ashuvidz
 type: application
-version: 0.11.1
-appVersion: "2026.8.7"
+version: 0.11.2
+appVersion: "2026.11.1"
 dependencies:
   - name: authentik
-    version: 2026.8.6
+    version: 2026.11.1
     repository: https://charts.goauthentik.io

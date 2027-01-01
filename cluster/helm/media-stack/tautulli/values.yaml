@@ -21,7 +21,7 @@ image:
   # and the lab's image policy prefers it over Docker Hub, so this is the source.
   repository: ghcr.io/tautulli/tautulli
   # -- Pin the tag. Never `latest`. Renovate manages this.
-  tag: "v2.19.1"
+  tag: "v2.19.2@sha256:ace097d989148687f565cf752fb587fba98e2fdda45448667e8ab3f95322b811"
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []
@@ -47,6 +47,12 @@ podLabels: {}
 podSecurityContext:
   seccompProfile:
     type: RuntimeDefault
+  # Ubuntu 26.04's container AppArmor profile denies a signal from one process to
+  # another in the same pod when their UIDs differ, and this image's `start.sh`
+  # signals the `tautulli` processes it dropped to. Without this the container
+  # exits 2 before writing a log line (2026-12-12, card #691).
+  appArmorProfile:
+    type: Unconfined
 
 # Container-level security.
 #
@@ -82,12 +88,12 @@ ingressRoute:
   # -- API group. `traefik.io/v1alpha1` is what the cluster's Traefik
   # 2.x watches today; flip this to `traefik.io/v1alpha1` when Traefik v3 lands.
   apiVersion: traefik.io/v1alpha1
-  # -- Traefik entry points. `web` is plain HTTP on kub.local; `websecure` is TLS.
+  # -- Traefik entry points. `web` is plain HTTP on kub.internal; `websecure` is TLS.
   # Tautulli is LAN-only, so it stays on `web`.
   entryPoints:
     - websecure
   # -- Single host. For a second host, copy the chart.
-  host: tautulli.kub.local
+  host: tautulli.kub.internal
   # -- Path prefix. `/` matches everything.
   pathPrefix: /
   # -- Render the plain-HTTP mirror router that redirects to this one.
@@ -110,7 +116,7 @@ ingressRoute:
   labels: {}
   annotations: {}
   tls:
-    # -- Send the router over TLS. On: the cluster serves `*.kub.local` from the
+    # -- Send the router over TLS. On: the cluster serves `*.kub.internal` from the
     # -- default certificate (`kube-system/local-cert`), and the `web` router only
     # -- redirects here. See docs/runbooks/internal-ca.md.
     enabled: true

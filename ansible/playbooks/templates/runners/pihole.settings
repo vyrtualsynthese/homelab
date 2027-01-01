@@ -7,19 +7,34 @@
 # which stays on the host and is never rendered.
 TZ=Europe/Paris
 
-# Upstream resolvers, DNS4EU — an EU member-state resolver, per the providers
-# decision. The old PIHOLE_DNS_ key was a v5 leftover: a throwaway container on
+# The upstream is Unbound, the recursor in this same stack, on the host's
+# loopback: Pi-hole runs with `network_mode: host`, so 127.0.0.1 is the Pi's own
+# loopback and not a container's. Unbound walks from the root servers and
+# validates DNSSEC, so no query leaves the house for DNS4EU any more; the `#` is
+# v6's port separator, and 5335 is where the recursor listens because Pi-hole
+# owns 53.
+# The old PIHOLE_DNS_ key was a v5 leftover: a throwaway container on
 # 2026-11-25 showed FTL ignores it, so the upstream actually in force was the one
 # written in pihole.toml, and the file said something else.
-FTLCONF_dns_upstreams=86.54.11.100;86.54.11.200
+FTLCONF_dns_upstreams=127.0.0.1#5335
+
+# Pi-hole does not validate on its own: the recursor does, and a second validator
+# in front of it only adds latency and a second place for a broken trust anchor.
+FTLCONF_dns_dnssec=false
 
 # How long a client caches a blocked answer, in seconds. Two, the default: a day
 # means a site unblocked this morning still fails tonight. rbp0 carried 86400.
 FTLCONF_dns_blockTTL=2
 
-# Queries per client per minute. The default; the two hosts carried 1000 and
-# 10000, and the LAN's peak is about 20.
-FTLCONF_dns_rateLimit_count=1000
+# Queries per client per minute. Raised from the 1000 default on 2026-12-10, and
+# rbp0 had carried 10000 before the two hosts were given one file. The limit is
+# not a throttle: the window is fixed and a client that keeps sending while
+# blocked is carried into the next one, so a burst over 1000/min is REFUSED until
+# the client stops asking — 35 minutes on 2026-12-03, and again for 39 s at
+# 00:30 on 2026-12-10. Measured over that day, the busiest minute from any client
+# was 1009 (the one that tripped it); the next was 176. 10000 is 167/s, ten times
+# the demand that deadlocked it, and still a backstop against a runaway host.
+FTLCONF_dns_rateLimit_count=10000
 
 # Answer on every address the host holds, including the moving address the
 # failover design puts in front of the pair, so that change needs nothing here.
@@ -30,12 +45,20 @@ FTLCONF_dns_listeningMode=ALL
 # day to DNS4EU for its own neighbours.
 FTLCONF_dns_revServers=true,192.168.1.0/24,192.168.1.1,local
 
-# API sessions. The default is 16, they last 30 minutes, and nothing releases one
-# early: an app password cannot delete a session, only the panel's own password
-# can. hack/check_pihole_parity.py takes one per host per run, and the third run
-# in half an hour hit `api_seats_exceeded`. 64 leaves room for the panel, the
-# check and whatever else asks.
-FTLCONF_webserver_api_max_sessions=64
+# The container's only LAN interface, and an A record for the host's own name even
+# when only AAAA is asked. Both were set in each panel and in no file — drift a
+# reflash dropped to FTL's defaults ("" and false). `eth0` is measured, not
+# assumed: `docker exec pihole ip -br addr` shows it as the address holder.
+FTLCONF_dns_interface=eth0
+FTLCONF_dns_reply_host_force4=true
+
+# API sessions. 16 is the panel's own default and a seat lasts 30 minutes. It
+# was raised to 64 while hack/check_pihole_parity.py leaked a seat per run, and
+# it is written out rather than deleted because an environment variable sets a
+# key and never unsets one: a host that carried 64 in its pihole.toml would keep
+# it. The check now hands its seat back with `DELETE /api/auth`, so the default
+# is enough.
+FTLCONF_webserver_api_max_sessions=16
 
 # Pi-hole v6 stops loading /etc/dnsmasq.d unless it is told to: the key
 # defaults to false, so the address= overrides in 02-my-wildcard-dns.conf were
@@ -49,6 +72,50 @@ FTLCONF_misc_etc_dnsmasq_d=true
 # source, not two.
 FTLCONF_misc_dnsmasq_lines=
 
-# How long the query database keeps its detail.
-FTLCONF_MAXNETAGE=30
-FTLCONF_MAXDBDAYS=30
+# How long the query database keeps its detail. The two lines here were
+# FTLCONF_MAXNETAGE and FTLCONF_MAXDBDAYS, the v5 names: v6 has no key for
+# either, so they set nothing and each panel kept the 30 its migration had
+# written into `pihole.toml`. These are the names FTL reads.
+FTLCONF_database_maxDBdays=30
+FTLCONF_database_network_expire=30
+
+# The vendor table's path. FTL's default is /etc/pihole/macvendor.db, which this
+# image does not carry; the file is at /macvendor.db (measured 2026-12-10 with
+# `docker exec pihole ls`). A panel edit had set it and no file declared it, so a
+# reflash pointed FTL at a path with no table in it.
+FTLCONF_files_macvendor=/macvendor.db
+
+# The panel and API certificate: one combined PEM (certificate then key) per
+# host, from the internal CA. Pi-hole reads both from `webserver.tls.cert`; the
+# default is the self-signed pair it mints at /etc/pihole/tls.pem, whose only
+# name is pi.hole and which no client can verify against the address it dials.
+# The file is /certs/pihole.pem on both hosts, minted with
+# `hack/internal-cert.sh --host pihole-rbp0.kub.local --alt pi.hole` — both
+# names, because FTL compares the leaf with `webserver.domain` at every start
+# and that setting is still its default, `pi.hole`. The compose mounts
+# ./certs read-only. hosts-pi.sh requires it, so `setup` refuses to run without
+# it rather than start a panel whose certificate is the one it minted itself.
+FTLCONF_webserver_tls_cert=/certs/pihole.pem
+
+# The panel answers on 443 only, over TLS. The image default is
+# `80o,443os,[::]:80o,[::]:443os`: port 80 served the same login and session
+# cookie in clear text, readable by any device on the flat LAN, and ufw opened
+# it so the panel was reachable from every one of them. `s` is secure and the
+# absent `o` is deliberate — without `o`, a certificate the panel cannot read
+# stops the web server instead of falling back to plaintext, which is the
+# failure a 0600 root:root leaf caused on 2026-11-26. `setup` requires the PEM,
+# so this is the fail-closed state, not a panel that can go dark.
+FTLCONF_webserver_port=443s
+
+# Who may open the panel at all. An empty ACL allows every source; a non-empty
+# one denies by default, so each allowed subnet carries a `+`. The LAN covers
+# the operator, the cluster's pihole-exporter pod (it egresses as its node) and
+# hack/check_pihole_parity.py. The tunnel range is the WireGuard clients, and
+# 172.30.0.0/24 is the address wg-easy masquerades a peer's traffic to before
+# it leaves the container — the peer never arrives as 10.8.0.x, so that range
+# alone would lock a remote admin out; the edge firewall opens 443 from the same
+# source, or this ACL would name a source ufw still drops. Loopback is listed so
+# Pi-hole's own CLI and any on-host status call keep working under a
+# deny-by-default ACL. The subnets match `vpn_cidrs` and `panel_cidrs` in
+# ansible/inventory/group_vars/edge.yml; the tests compare.
+FTLCONF_webserver_acl=+192.168.1.0/24,+10.8.0.0/24,+172.30.0.0/24,+127.0.0.1/32

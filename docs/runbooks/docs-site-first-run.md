@@ -1,18 +1,28 @@
 # First run of the docs site
 
-> **In one line.** The first start of `https://docs.kub.local`: the token, the chart, one manual run
+> **In one line.** The first start of `https://docs.kub.internal`: the token, the chart, one manual run
 > of the builder, and what it rendered.
 >
 > **Use it when** the docs site is rebuilt from nothing, or you want the first run as measured ·
-> **Kind:** completed record 2026-11-17
+> **Verified** 2026-11-17 · **Kind:** record
+>
+> **Sources** `cluster/helm/docs-site/`,
+> [`rebuild-the-docs-site.md`](../running-it/rebuild-the-docs-site.md), `hack/gen_docs.py`
 
-Date: 2026-11-16
+Date: 2026-11-16 — the generator was MkDocs Material that day. The builder moved to Zensical on
+2026-12-02 (board card 1159), which changes two things below: the failure line in the log is
+`# zensical exit <code>:` rather than `# mkdocs exit <code>:`, and the page it renders is the same
+theme under the Zensical engine. The measured output is kept as it was produced.
+
+Since 2026-12-10 (board card 845) the whole builder pod runs as uid 65534 with every capability
+dropped, so the steps below no longer start a root process: the `SETUID`/`SETGID`/`DAC_OVERRIDE`
+note under [Measured](#measured) describes the chart as it was on 2026-11-17.
 
 **Changes the cluster:** creates the `docs` namespace, one Secret, one claim and two workloads. See
 [Rollback](#rollback) for how all of it is removed again.
 
-The docs site renders every repository's `docs/` folder as a MkDocs Material site and serves it at
-`https://docs.kub.local`. This procedure is the first start: it creates the GitHub token the builder
+The docs site renders every repository's `docs/` folder as a Zensical site and serves it at
+`https://docs.kub.internal`. This procedure is the first start: it creates the GitHub token the builder
 reads with, deploys the chart, runs the builder by hand once, and proves the result over the route.
 
 Run it once, from the LAN. The builder needs a token before its first pod can start, so Steps 1 to 3
@@ -28,19 +38,20 @@ come before any sync.
 | CronJob, manual Job | `docs-site-build`; `docs-first-1` below |
 | Deployment, Service | `docs-site`, `docs-site` on port `8080` |
 | Claim | `docs-site-site`, 2Gi, `local-path`, on `nuc0` |
-| Address | `https://docs.kub.local` |
+| Address | `https://docs.kub.internal` |
 | Certificate | the default `kube-system/local-cert` (identity `CN=kub.local`) |
 | Gate | `lan-only`, then `authentik-forwardauth` (provider `docs`, `authentik Admins` only) |
 | Secret | `github-docs-ro`, key `token` |
 
 ## Preconditions
 
-- The workstation resolves `docs.kub.local` to the cluster.
+- The workstation resolves `docs.kub.internal` to the cluster.
 - `curl` and `openssl` on the workstation; `kubectl` against the cluster.
 - `~/.config/secrets/kub-local/local-ca.pem` present (the cluster's internal CA, minted by
   [`internal-ca.md`](internal-ca.md)).
-- `~/.config/secrets/keys.env` holds `GITHUB_PERSONAL_ACCESS_TOKEN` on this workstation; Step 1 reads
-  it from there.
+- `~/.config/secrets/keys.env` holds `GITHUB_DOCS_READ_TOKEN` on this workstation; Step 1 reads it from
+  there. It is the docs site's own token, not the machine's: the builder refuses a token that can
+  write, and the machine token can.
 - `nuc0` has room for a 1Gi builder pod and a 64Mi nginx pod: `kubectl top node nuc0`.
 
 ## Step 1 — the token
@@ -57,17 +68,42 @@ rotates it with `--dry-run=client -o yaml | kubectl apply -f -` in place of the 
 It does land in the shell history — start the line with a space if `HISTCONTROL=ignorespace`, or drop
 it afterwards.
 
-**The token itself.** A fine-grained token (Settings → Developer settings → Fine-grained tokens) with
-resource owner `vyrtualsynthese`, repository access **All repositories**, and exactly two permissions:
-`Contents: Read-only` and `Metadata: Read-only`. The repository selection is the real scope of the
-site: a *selected* rather than all-repositories token hides every repository that is not in the list,
-private ones included, and a new repository stays invisible until it is added (measured 2026-11-17).
+**The token itself.** A dedicated fine-grained token (Settings → Developer settings → Fine-grained
+tokens) with resource owner `vyrtualsynthese`, repository access **All repositories**, and exactly two
+permissions: `Contents: Read-only` and `Metadata: Read-only`. The repository selection is the real
+scope of the site: a *selected* rather than all-repositories token hides every repository that is not
+in the list, private ones included, and a new repository stays invisible until it is added (measured
+2026-11-17). Store it as `GITHUB_DOCS_READ_TOKEN` in `~/.config/secrets/keys.env`.
+
+**Prove it is read-only before it goes anywhere.** GitHub reports no permission list for a fine-grained
+token — there is no scopes header, and the `permissions` field on `GET /repos/{owner}/{repo}` is your
+own role on the repository, not the token's grant — so the check is a request only a write-capable
+token completes: delete a git ref that cannot exist. `403` means the token is refused, which is the
+pass; `422 Reference does not exist` means the permission is there and the ref was simply absent.
+
+```bash
+set -a; . ~/.config/secrets/keys.env; set +a
+curl -s -o /dev/null -w '%{http_code}\n' -X DELETE \
+  -H "Authorization: Bearer $GITHUB_DOCS_READ_TOKEN" \
+  https://api.github.com/repos/vyrtualsynthese/homelab/git/refs/heads/docs-site-read-only-probe-manual
+# expect: 403   (422 means the token can write — do not install it)
+```
+
+Nothing is created or deleted by that request: the name is fixed here only so the line can be copied. A
+branch someone had deliberately named `docs-site-read-only-probe-manual` would be the one casualty, so
+leave that name to the probe. The builder appends a random suffix when it runs the same check on every
+build, and never names a ref a person could have made.
 
 **What bounds the risk** rather than the token's rights:
 
-- the build runs as uid 65534, so a repository's `hooks:` code cannot read the token out of the
-  builder's `/proc/1/environ`;
-- the pod mounts no service-account token, so that code cannot reach the API server either;
+- the builder refuses to build with a token that can write, so a mistake in the steps above stops the
+  job instead of publishing with it;
+- the whole pod runs as one unprivileged uid, 65534, with every capability dropped and no root in it,
+  so nothing that parses a repository's files reaches further than `/data`;
+- the token is in that uid's environment, and no repository code runs at all — `hooks:` are refused —
+  so the most a renderer bug can reach is that read-only token, over the repositories the build
+  already downloads, and another repository's published site;
+- the pod mounts no service-account token, so nothing in the build can reach the API server either;
 - the token is never written to the state file, a log line, or the served tree.
 
 ## Step 2 — the namespace and the Secret
@@ -78,11 +114,18 @@ The Secret must exist before the CronJob's first pod starts, so the namespace co
 kubectl create namespace docs
 ```
 
-Then the command from Step 1, and a check that the key holds what was read:
+Then the command from Step 1, and two checks on the key: the prefix says it is a fine-grained token,
+the `403` says it cannot write.
 
 ```bash
 kubectl -n docs get secret github-docs-ro -o jsonpath='{.data.token}' | base64 -d | head -c 11
-# expect: github_pat_ and no error
+# expect: github_pat_
+
+kubectl -n docs get secret github-docs-ro -o jsonpath='{.data.token}' | base64 -d \
+  | xargs -I{} curl -s -o /dev/null -w '%{http_code}\n' -X DELETE \
+      -H "Authorization: Bearer {}" \
+      https://api.github.com/repos/vyrtualsynthese/homelab/git/refs/heads/docs-site-read-only-probe-manual
+# expect: 403   (422 means the Secret holds a write token)
 ```
 
 The builder reads `GITHUB_TOKEN` from that key and never writes it anywhere: not to the state file,
@@ -103,7 +146,7 @@ kubectl -n argocd get application docs-site \
 
 The route is gated by authentik, and the provider it names comes from the `authentik` Application,
 not this one: sync `authentik` too, or wait for its blueprint scan. Until `app-docs.yaml` has been
-applied, `https://docs.kub.local/` answers authentik's 404 instead of a sign-in redirect (Step 6).
+applied, `https://docs.kub.internal/` answers authentik's 404 instead of a sign-in redirect (Step 6).
 
 ## Step 4 — the nginx pod is up
 
@@ -120,7 +163,7 @@ The route is gated, so an unauthenticated request never reaches the placeholder 
 authentik instead. That 302 is Step 6's first check; here it only proves the pod serves something:
 
 ```bash
-curl -sk -o /dev/null -w '%{http_code}\n' https://docs.kub.local/
+curl -sk -o /dev/null -w '%{http_code}\n' https://docs.kub.internal/
 # expect: 302
 ```
 
@@ -157,7 +200,7 @@ First run measured under 2 minutes for ten pairs; the job's own deadline is 900s
 The gate first. Without a session, the route answers a redirect to authentik's sign-in page:
 
 ```bash
-curl -sk -o /dev/null -w '%{http_code} %{redirect_url}\n' https://docs.kub.local/
+curl -sk -o /dev/null -w '%{http_code} %{redirect_url}\n' https://docs.kub.internal/
 # expect: 302 followed by the authentik sign-in address
 ```
 
@@ -168,22 +211,22 @@ answers the same 404. Sync the `authentik` Application (or wait for its next blu
 repeat. A **200** means the gate is missing from the route — the site is then protected by `lan-only`
 alone.
 
-Then sign in. Open `https://docs.kub.local/` in a browser; authentik asks for the operator account,
+Then sign in. Open `https://docs.kub.internal/` in a browser; authentik asks for the operator account,
 returns you to the index, and the site renders:
 
 ```bash
-curl -sk -o /dev/null -w '%{http_code}\n' https://docs.kub.local/
+curl -sk -o /dev/null -w '%{http_code}\n' https://docs.kub.internal/
 # expect: 200 once the browser holds a session (the cookie is what the check needs)
 ```
 
 ```bash
-curl -sk https://docs.kub.local/ | sed -n '1,60p'
+curl -sk https://docs.kub.internal/ | sed -n '1,60p'
 # expect: the documentation hub — one card per repository, a row per branch with
 # its last build, and the brand mark at the top
 ```
 
 ```bash
-curl -sk https://docs.kub.local/homelab/develop/ | head -20
+curl -sk https://docs.kub.internal/homelab/develop/ | head -20
 # expect: the Material page for this repository's docs, with the AshuLab header and
 # the branch bar under it (main | develop, develop marked as current)
 ```
@@ -202,14 +245,17 @@ about what the site answers, not who signed it. The chain is checked once, here.
 
 ```bash
 curl -s -o /dev/null -w '%{http_code}\n' \
-  --cacert ~/.config/secrets/kub-local/local-ca.pem https://docs.kub.local/
+  --cacert ~/.config/secrets/kub-local/local-ca.pem https://docs.kub.internal/
 # expect: 200
 
-openssl s_client -connect docs.kub.local:443 -servername docs.kub.local </dev/null 2>/dev/null \
+openssl s_client -connect docs.kub.internal:443 -servername docs.kub.internal </dev/null 2>/dev/null \
   | openssl x509 -noout -subject -issuer
 # expect: subject=CN = kub.local
 #         issuer=CN = ashulab internal CA
 ```
+
+`subject` stays `kub.local` because the leaf's common name was never changed when the zone moved; its
+SAN carries `*.kub.internal` and `*.kub.local`, so `docs.kub.internal` validates against it.
 
 The TLS router sets `tls.options.name: internal-tls` and deliberately no `secretName` and no
 `certResolver`: `kube-system/local-cert` is the default certificate, and `internal-tls` is the
@@ -217,11 +263,13 @@ kube-system TLSOption every internal app uses.
 
 ## Step 8 — rotation
 
-The token is the machine's, so rotation is the same command as Step 1, replacing the Secret in place:
+The token is the site's own, so rotation is the same command as Step 1, replacing the Secret in place.
+Run the probe from Step 1 against the new value before it replaces the old one — `403` is the pass,
+`422` means the token can write — then replace the Secret:
 
 ```bash
 set -a; . ~/.config/secrets/keys.env; set +a
-printf '%s' "$GITHUB_PERSONAL_ACCESS_TOKEN" \
+printf '%s' "$GITHUB_DOCS_READ_TOKEN" \
   | kubectl -n docs create secret generic github-docs-ro \
       --from-file=token=/dev/stdin --dry-run=client -o yaml | kubectl apply -f -
 ```
@@ -233,19 +281,26 @@ job is in flight, either wait for it or delete it:
 kubectl -n docs delete job -l batch.kubernetes.io/cronjob-name=docs-site-build
 ```
 
-If the machine token is ever replaced by a dedicated read-only one, this is the only place that
-changes.
+The builder runs the same check at the start of every run, so a token installed by a route this
+procedure does not cover — a hand edit of the Secret, a stale value — fails the job within the minute
+with `the GitHub token can write to vyrtualsynthese/<repo>`, and the site it last built keeps serving.
 
 ## Success, in one place
 
-- `Synced Healthy`, one nginx pod `1/1`, and `https://docs.kub.local/` answers `200` after the
+- `Synced Healthy`, one nginx pod `1/1`, and `https://docs.kub.internal/` answers `200` after the
   authentik sign-in.
 - Without a session the same address answers `302` to authentik, and from outside the LAN a `403`.
 - The hub lists every repository with docs, and names the ones without, with each branch's last build.
-- `https://docs.kub.local/homelab/develop/` shows the Material site, and the branch bar under the
-  header switches to `main` without leaving the page being read.
+- `https://docs.kub.internal/homelab/develop/` shows the site in the AshuLab theme, and the branch bar
+  under the header switches to `main` without leaving the page being read.
 - The certificate validates against `local-ca.pem`, `subject CN=kub.local`, `issuer CN=ashulab internal CA`.
 - The first job's log has one line per pair, a closing summary, and no traceback and no token.
+- A run with a write-capable token does not build: the job fails with
+  `the GitHub token can write to vyrtualsynthese/<repo>` and the served site is left alone.
+- After a repository gains its second branch, both `https://docs.kub.internal/<repo>/<branch>/`
+  paths answer and `<repo>/` answers `404`. A page or a `403` at the repository root is the stale
+  root site `/tasks/1040` prunes; a `403` at a branch path is `/tasks/1047`, where the plan was
+  answered against the shape the run started in.
 - `./hack/check-exposure.sh` passes.
 
 ## Rollback

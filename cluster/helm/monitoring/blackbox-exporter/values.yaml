@@ -13,11 +13,13 @@ blackbox:
   # Resolve the public names against the public resolvers, not ClusterFirst:
   # Pi-hole rewrites ashudev.com to its LAN address, so a ClusterFirst prober
   # would check the wrong record and report green for a broken public zone.
+  # The pair is DNS4EU's unfiltered service, never Cloudflare: see
+  # https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-27-public-dns-is-dns4eu-unfiltered.md.
   dnsPolicy: None
   dnsConfig:
     nameservers:
-      - 1.1.1.1
-      - 9.9.9.9
+      - 86.54.11.100
+      - 86.54.11.200
     searches: []
     options:
       - name: ndots
@@ -30,7 +32,7 @@ blackbox:
   image:
     registry: quay.io
     repository: prometheus/blackbox-exporter
-    tag: v0.29.1
+    tag: v0.30.0@sha256:d3ba6493692667093eba46635d7ab4ea31bc462825572990faac0bb824bdbd95
   config:
     modules:
       http_2xx:
@@ -143,3 +145,33 @@ blackbox:
           preferred_ip_protocol: ip4
           query_name: ashuvidz.com
           query_type: NS
+      # Whether an edge Pi-hole answers at all, asked on the path a LAN client
+      # takes. `example.com` is not rewritten by Pi-hole, so a NOERROR answer
+      # proves the resolver and its upstream worked; `validate_answer_rrs` is
+      # left out on purpose, because the address is the upstream's business and
+      # a TTL or CDN change must not fail a healthy Pi. SOA would also do, but
+      # a client asks A records, so ask what a client asks.
+      dns_a_pihole:
+        prober: dns
+        timeout: 5s
+        dns:
+          preferred_ip_protocol: ip4
+          query_name: example.com
+          query_type: A
+      # The other half of the same path: a name Pi-hole answers from its own
+      # `02-my-wildcard-dns.conf`, so the query never reaches the recursor. A
+      # failure here is the local answers being lost (the file unread because
+      # `misc_etc_dnsmasq_d` is off, the mount missing), which takes every
+      # `*.kub.internal` name down while the internet still resolves. The
+      # address is pinned because it is this Pi's own override, not a public
+      # record: an answer of anything else is the wrong zone answering.
+      dns_a_lan_kub_internal:
+        prober: dns
+        timeout: 5s
+        dns:
+          preferred_ip_protocol: ip4
+          query_name: grafana.kub.internal
+          query_type: A
+          validate_answer_rrs:
+            fail_if_none_matches_regexp:
+              - 192\.168\.1\.46

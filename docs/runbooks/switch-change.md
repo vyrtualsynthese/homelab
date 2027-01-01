@@ -10,7 +10,7 @@ SSH on `crs326` and put it back
 > **Use it when** a switch's configuration has to change and a mistake would cut the way in — a
 > bridge port's VLAN, an address, a route, a port that must be disabled and enabled again — and you
 > want the way back to be on the device rather than in your session.
-> · **Verified** 2026-11-26: the undo renderer, the refusals and the run loop are green against
+> · **Verified** 2026-12-15: the undo renderer, the refusals and the run loop are green against
 > `hack/fixtures/switch-change/`, a fake switch that answers `ssh` and `scp` from a state directory;
 > the gate and the installer are green against their own stubs, in `hack/tests/test_switch_apply.py`
 > and `hack/tests/test_switch_install.py`. Four runs then went through the gate onto the two real
@@ -20,7 +20,8 @@ SSH on `crs326` and put it back
 > · **Kind:** how-to
 >
 > **Sources** `ansible/switches/switch-change.sh`, `ansible/switches/switch-apply.sh`,
-> `ansible/switches/install-switch-change.sh`, `hack/tests/test_switch_change.py`,
+> `ansible/switches/install-switch-change.sh`, `ansible/lib/targets.sh`,
+> `hack/tests/test_switch_change.py`,
 > `hack/fixtures/switch-change/`, and the design in
 > [`../superpowers/specs/2026-11-25-switch-change-revert-design.md`](../superpowers/specs/2026-11-25-switch-change-revert-design.md)
 
@@ -444,11 +445,12 @@ evidence is the stdout pasted above, and a person can read the directories with 
 ## Verified
 
 - `uv run --with-requirements hack/tests/requirements.txt python -m pytest -q hack/tests/test_switch_change.py`
-  — 84 tests, the undo renderer on RouterOS 6 and 7, every refusal, and every exit path driven
+  — 85 tests, the undo renderer on RouterOS 6 and 7, every refusal, and every exit path driven
   through the fake switch, whose `/export` carries its scheduler table as a real one does.
-- `hack/tests/test_switch_apply.py` — 21 tests, the gate's target list, its argument set, the pinned
-  descriptor, the staged copy, the digest and the work directory.
-- `hack/tests/test_switch_install.py` — 16 tests, the installer against a temporary `--destdir`.
+- `hack/tests/test_switch_apply.py` — 23 tests, the gate's target list, its argument set, the pinned
+  descriptor, the staged copy, the digest of both installed files and the work directory.
+- `hack/tests/test_switch_install.py` — 18 tests, the installer against a temporary `--destdir`,
+  including the installed script finding the shared parser beside it.
 - `bash hack/check-docs.sh` — this page's banner, links and nav entry.
 - Four runs on the real switches through the gate on 2026-11-26: a dry run on `crs326`, an arm-only
   run and a full apply on `crs309`, and a full run on `crs326` that disabled SSH and came back on its

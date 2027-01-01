@@ -1,8 +1,8 @@
 # sonarr
 
 Sonarr is the PVR for TV series. It watches indexers, grabs releases through qBittorrent and files
-them into the library tree Plex reads. It is internal-only: `sonarr.kub.local` on the `web` entry
-point over TLS since 2026-11-15, authentik stands in front of it (forward-auth gate); its own login is off.
+them into the library tree Plex reads. It is internal-only: `sonarr.kub.internal` on the `web` entry
+point, over TLS from the cluster default certificate, authentik stands in front of it (forward-auth gate); its own login is off.
 
 The chart is built from the reference chart `../prowlarr` and the contract in
 [`docs/charts/README.md`](../../../../docs/charts/README.md). The differences are listed below; each
@@ -83,9 +83,13 @@ The `exportarr` sidecar listens on 9707 and is scraped by pod annotation
 `exportarr` block. The metrics port is deliberately not on the Service: Prometheus scrapes the pod
 IP. Disabling `exportarr.enabled` removes the sidecar and the annotations together.
 
-If the target answers HTTP 500, exportarr is passing Sonarr's 401 through: the `secret` key in the
-`sonarr` Secret is stale, not the chart. Replace it with the API key from Sonarr's settings; a
-missing or wrong key is the one failure this sidecar cannot report any other way.
+A target that answers HTTP 500 is exportarr relaying a failed call to Sonarr, and there are two
+causes. `401` in the log means the `secret` key in the `sonarr` Secret is stale: replace it with the
+API key from Sonarr's settings. `dial tcp …:8989: connect: connection refused` means Sonarr itself is
+not listening, which in this cluster usually means its process is being restarted under `s6`; the
+form that bit here was Ubuntu 26.04's AppArmor denial (see [the upgrade
+runbook](../../../../docs/runbooks/ubuntu-upgrade.md)). Check `/api/v1/targets` for `lastError`, then
+`kubectl -n media-stack logs <pod> -c sonarr`.
 
 ## Upgrading and rolling back
 
@@ -105,3 +109,5 @@ After the sync, confirm the route was adopted in place rather than duplicated:
 kubectl -n media-stack get ingressroute sonarr
 # expect exactly one, named sonarr
 ```
+
+<!-- chart-contract: readiness exempt — readiness shares /ping with liveness because a database failure stops the process and no separate dependency endpoint exists -->

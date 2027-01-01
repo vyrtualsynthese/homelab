@@ -1,37 +1,15 @@
 # Configuration for the docs site the homelab builder renders from this repository.
-# The builder uses this file verbatim, so the navigation below is the site's navigation.
+# The builder uses this file, and adds the shared theme from its own
+# `mkdocs.yml.tpl` because this file declares none: the identity has one home.
 #
-# The nav grows stage by stage. A page is listed here only once it exists, because MkDocs warns on
-# a nav entry that points at a missing file — and on the site that entry is an empty tab.
+# The nav grows stage by stage. A page is listed here only once it exists, because the builder warns
+# on a nav entry that points at a missing file — and on the site that entry is an empty tab.
 #
 # The body of every page also has to render on GitHub: blockquotes, never `!!!` admonitions.
 
 site_name: AshuLab homelab
 docs_dir: docs
 use_directory_urls: true
-
-theme:
-  name: material
-  language: en
-  # The builder serves the identity at /brand/, and injects the link into every
-  # page of a site whose own config it does not control. Declared here as well so
-  # the file says what the site looks like.
-  logo: /brand/ashulab-badge-transparent.svg
-  favicon: /brand/ashulab-badge.svg
-  font: false # no Google Fonts request from an intranet page
-  features:
-    - navigation.tabs
-    - navigation.sections
-    - navigation.indexes
-    - navigation.top
-    - toc.follow
-    - content.code.copy
-    - search.suggest
-    - search.highlight
-  palette:
-    scheme: slate
-    primary: black # /brand/ashulab.css sets the brand navy #0B1220
-    accent: cyan # and the brand cyan #2DD4FF
 
 extra_css:
   - /brand/ashulab.css
@@ -68,17 +46,21 @@ validation:
 nav:
   - Start here:
       - README.md
-      - Documentation rules: documentation-rules.md
+      - Documentation rules: https://github.com/vyrtualsynthese/handbook/blob/main/docs/sessions/documentation-rules.md
   - How it works:
       - how-it-works/README.md
-      - The shape and why: how-it-works/the-shape-and-why.md
+      - The shape and why: https://github.com/vyrtualsynthese/handbook/blob/main/docs/estate/why-it-is-shaped-this-way.md
       - Nodes: how-it-works/nodes.md
+      - The Ansible layer: how-it-works/ansible.md
       - GitOps: how-it-works/gitops.md
       - Storage: how-it-works/storage.md
       - Network: how-it-works/network.md
+      - LAN and host firewalls: how-it-works/lan-and-firewall.md
       - Identity: how-it-works/identity.md
       - Observability: how-it-works/observability.md
       - Media: how-it-works/media.md
+      - Minecraft server: how-it-works/minecraft.md
+      - Rejoindre Minecraft: how-it-works/minecraft-onboarding.md
       - Applications: how-it-works/applications.md
   - Running it:
       - running-it/README.md
@@ -91,9 +73,13 @@ nav:
       - Use the board: running-it/use-the-board.md
       - Rebuild the docs site: running-it/rebuild-the-docs-site.md
       - Every procedure: runbooks/README.md
-      - The GitOps controller: runbooks/argocd.md
+      - Cutting a release: runbooks/release.md
+      - Rebuilding Argo CD: runbooks/argocd.md
       - Moving the Traefik release: runbooks/traefik-release.md
       - Banning an attacking address: runbooks/crowdsec.md
+      - Minecraft access: runbooks/minecraft-access.md
+      - Minecraft moderation: runbooks/minecraft-moderation.md
+      - Minecraft beta exposure: runbooks/minecraft-exposure.md
       - Moving K3s to a new minor: runbooks/k3s-upgrade.md
       - Moving Ubuntu to a new LTS: runbooks/ubuntu-upgrade.md
       - Changing a switch: runbooks/switch-change.md
@@ -101,10 +87,15 @@ nav:
       - Adopting a laptop for Ansible: runbooks/ansible-laptop-onboarding.md
       - An account on the switches: runbooks/switch-access.md
       - Reflashing an edge Pi: runbooks/pi-reflash.md
+      - The edge backup stream: runbooks/pi-backup.md
+      - Failing the edge VPN over: runbooks/edge-vpn-failover.md
       - Renovate: runbooks/renovate.md
       - The GPU stack: runbooks/gpu-operator.md
+      - A host's machine check: runbooks/host-machine-check.md
+      - A client REFUSED by Pi-hole: runbooks/pihole-refused.md
       - Cloud monitoring: runbooks/cloud-monitoring.md
       - The alert relay: runbooks/alert-relay.md
+      - Woodpecker CI: runbooks/woodpecker-ci.md
       - Add a database: runbooks/postgres-add-database.md
       - Move qBittorrent to `nas`: runbooks/qbittorrent-to-nas.md
       - Shape the board: runbooks/vikunja-board-seed.md
@@ -114,6 +105,7 @@ nav:
       - Coverage: backup/coverage.md
       - How backups work: how-it-works/backups.md
       - Restore from a backup: runbooks/restore.md
+      - The second backup copy: runbooks/backup-mirror.md
       - Restore the cluster state from etcd: runbooks/restore-etcd.md
       - A file or a claim: backup/a-file-or-a-claim.md
       - A database: backup/a-database.md
@@ -148,19 +140,11 @@ nav:
       - qBittorrent Web UI stalls: qbittorrent-webui-stalls.md
       - authentik worker deadlocks: authentik-worker-deadlocks.md
   - History:
-      - Decisions: decisions/README.md
-      - nuc0 throttling: decisions/2026-11-13-nuc0-throttling-accepted.md
-      - streaming overheating: decisions/2026-11-13-streaming-overheating-deferred.md
-      - Retiring seven applications: decisions/2026-11-18-retire-seven-applications.md
-      - Retiring Discourse: decisions/2026-11-19-retire-discourse.md
-      - EU-only providers: decisions/2026-11-21-sovereign-eu-providers-only.md
-      - Agent shells are read-only: decisions/2026-11-23-agent-shells-read-only.md
-      - Automation sudo account: decisions/2026-11-24-automation-sudo-account.md
-      - Declared host access: decisions/2026-11-25-declared-host-access.md
-      - No Ubuntu Pro: decisions/2026-11-25-no-ubuntu-pro.md
+      - Decisions: https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/index.md
       - Longhorn leftovers: cleanup/longhorn-disposition.md
       - The board's database: runbooks/vikunja-database.md
       - The board's first start: runbooks/vikunja-first-start.md
+      - Paperless setup: runbooks/paperless-setup.md
       - The books cutover: runbooks/books-cutover.md
       - The docs site's first run: runbooks/docs-site-first-run.md
       - Audits: audit/README.md
@@ -171,7 +155,14 @@ nav:
       - Media stack (2026-11-18): audit/media-stack-2026-11-18.md
       - Traefik (2026-11-21): audit/traefik-2026-11-21.md
       - The Livebox (2026-11-26): audit/livebox-2026-11-26.md
+      - Internal zone pre-flight (2026-11-27): audit/internal-zone-preflight-2026-11-27.md
+      - dashboarding trial (2026-12-19): audit/dashboarding-trial-2026-12-19.md
+      - prometheus-label-strategy trial (2026-12-19): audit/prometheus-label-strategy-trial-2026-12-19.md
+      - promql trial (2026-12-19): audit/promql-trial-2026-12-19.md
+      - alerting-irm trial (2026-12-19): audit/alerting-irm-trial-2026-12-19.md
+      - helm-validator trial (2026-12-19): audit/helm-validator-trial-2026-12-19.md
+      - helm-chart-scaffolding trial (2026-12-19): audit/helm-chart-scaffolding-trial-2026-12-19.md
+      - prometheus-cardinality-troubleshooter trial (2026-12-19): audit/prometheus-cardinality-troubleshooter-trial-2026-12-19.md
   - Agent work:
-      - How to read a plan: agent-work.md
-      - The board protocol: agent-protocol.md
+      - Plans and specs: agent-work.md
       - Reaching the apps: agent-access.md

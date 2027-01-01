@@ -1,0 +1,48 @@
+# filebrowser — one pod and one caller.
+#
+# Measured 2026-11-26: the pod carries app: filebrowser-quantum, its Service is
+# filebrowser-filebrowser-quantum on 8080, and IngressRoute/filebrowser sends
+# filebrowser.kub.home.ashudev.com there. The pod carries no prometheus.io
+# annotation, so Prometheus does not connect to it.
+#
+# Nothing else in the cluster calls FileBrowser: its share links are opened by a
+# browser through Traefik, and the editor signs in the same way.
+defaultDeny: true
+accept:
+  - name: filebrowser
+    podSelector:
+      app: filebrowser-quantum
+    from:
+      - namespace: kube-system
+        podSelector:
+          app.kubernetes.io/name: traefik
+        ports: [8080]
+
+# The egress floor (card #700): the pod reads and writes the NFS export, and it
+# signs users in through authentik — OIDC is the only login, so the provider is
+# as load-bearing as the volume. `authentik.kub.home.ashudev.com` resolves to
+# Traefik's LAN address, the same peer `values/vikunja.yaml` grants.
+egress:
+  defaultDeny: true
+  allow:
+    - name: filebrowser
+      podSelector:
+        app: filebrowser-quantum
+      to:
+        - cidr: 192.168.1.41/32
+          ports: [2049]
+        - cidr: 192.168.1.46/32
+          ports: [443]
+        # The Traefik entry point as the egress policy sees it: K3s's
+        # svclb-traefik hostPort DNATs the LB address to this pod before the
+        # policy runs, so a peer on the node address alone is refused.
+        - namespace: kube-system
+          podSelector:
+            svccontroller.k3s.cattle.io/svcname: traefik
+          ports: [443]
+        # And the Traefik pod itself, the endpoint the Service DNATs to, on the
+        # target ports the pod listens on.
+        - namespace: kube-system
+          podSelector:
+            app.kubernetes.io/name: traefik
+          ports: [8000, 8443]

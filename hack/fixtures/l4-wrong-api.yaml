@@ -1,0 +1,13 @@
+apiVersion: networking.k8s.io/v1
+kind: IngressRouteTCP
+metadata:
+  name: misplaced-l4
+  namespace: media-stack
+spec:
+  entryPoints:
+    - sttcp
+  routes:
+    - match: HostSNI(`*`)
+      services:
+        - name: misplaced-l4
+          port: 443

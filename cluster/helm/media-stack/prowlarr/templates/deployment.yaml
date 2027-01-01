@@ -120,6 +120,9 @@ spec:
             - name: config
               mountPath: {{ .Values.storage.mountPath }}
             {{- end }}
+            - name: definitions
+              mountPath: /config/Definitions/Custom
+              readOnly: true
             {{- with .Values.volumeMounts }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
@@ -143,7 +146,7 @@ spec:
             - name: PORT
               value: {{ .Values.exportarr.port | quote }}
             - name: URL
-              value: "http://{{ include "app.fullname" . }}:{{ .Values.service.port }}"
+              value: "http://localhost:{{ include "app.containerPort" . }}"
             - name: APIKEY
               valueFrom:
                 secretKeyRef:
@@ -165,6 +168,9 @@ spec:
           persistentVolumeClaim:
             claimName: {{ $claimName }}
         {{- end }}
+        - name: definitions
+          configMap:
+            name: {{ include "app.fullname" . }}-definitions
         {{- with .Values.volumes }}
         {{- toYaml . | nindent 8 }}
         {{- end }}

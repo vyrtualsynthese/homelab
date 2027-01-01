@@ -4,15 +4,16 @@
 > — only when the choice is made — restore production, `globals.sql` first.
 >
 > **Use it when** a database on the shared instance is lost, or the drill that proves the dumps
-> restore is due · **Verified** 2026-11-22 · **Kind:** how-to
+> restore is due · **Verified** 2026-12-15 · **Kind:** how-to
 >
 > **Sources** `cluster/helm/backup/values.yaml`, `docs/how-it-works/backups.md`,
 > `docs/backup/postgresql.md`, the drill log in `docs/runbooks/restore.md`
 
-**Destructive.** Restoring replaces the target database: every table, row and index in `<db>` ends
-up as the dump has it, and anything written after the dump is gone. The drill path below restores
-into a throwaway instance and only *reads* production. The same `pg_restore`, pointed at the live
-database, destroys what is in it.
+**Destructive.** A restore decides what the target database holds, and it does not ask. Pointed at
+a rebuilt database it fills it; pointed at one that still has its own data, it stops at the first
+object that already exists and leaves the restored objects mixed into that database. Anything
+written after the dump is gone once the restore completes. The drill path below restores into a
+throwaway instance and only *reads* production.
 
 This runbook has two uses. The first is the **drill**, run before anything goes wrong: it proves the
 dumps restore and that the person doing it knows the steps. The second is the **real restore**, after
@@ -345,8 +346,38 @@ after `nas` survives but the database pod or its claim did not.
    `CREATE DATABASE … OWNER`, `REVOKE ALL ON DATABASE … FROM PUBLIC` and both `GRANT CONNECT`
    statements. The database must exist and be empty; the restore fills it.
 
-4. Get the dump onto the database pod and restore it. The database pod does not mount the dumps
-   claim, so the file is copied over first.
+4. Before step 5 touches it, check whether the target database still holds data, and dump it if it
+   does. Step 5 does not ask twice, and both of its failures are quiet about what they cost:
+   against an empty database it simply fills it — including the wrong one — and against a database
+   that still holds its data it stops at the first object that already exists, leaving the restored
+   objects mixed into the old database with nothing left to separate them.
+
+   Step 3 recreates the database, so a restore that followed it finds nothing here. The listing is
+   what proves that — any table it prints means the database survived with its data:
+
+   ```bash
+   kubectl -n databases exec statefulset/postgres -c postgres -- \
+     psql -U postgres -d "<db>" -c '\dt'
+   ```
+
+   Dump it to the pod's `/tmp`, copy the file off before the pod is recreated — the writable layer
+   goes with it — then delete the copy on the pod, so no export of production data stays there:
+
+   ```bash
+   kubectl -n databases exec -it statefulset/postgres -c postgres -- bash
+   # inside: pg_dump -U postgres -Fc -d "<db>" -f /tmp/<db>-pre-restore-<UTC>.dump
+   kubectl -n databases cp postgres-0:/tmp/<db>-pre-restore-<UTC>.dump ./
+   kubectl -n databases exec postgres-0 -c postgres -- rm /tmp/<db>-pre-restore-<UTC>.dump
+   ```
+
+   The dump is custom-format (`-Fc`), so `pg_restore --list` reads it and `pg_restore` restores it
+   with the flags of step 5. It holds the database only: the roles and their passwords come from the
+   Secrets, not from a dump. Put it back into a database emptied first (step 3), because a dump
+   carries no `DROP` statements; against the database it came from, `pg_restore --clean --if-exists`
+   is what removes the objects it replaces.
+
+5. Get the chosen dump onto the database pod and restore it. The database pod does not mount the
+   dumps claim, so the file is copied over first.
 
    The restore reads `postgres-dumps`. That claim survives losing the pod or the StatefulSet, but
    **not** deleting the claim or the `databases` namespace: `helm.sh/resource-policy: keep` only
@@ -354,8 +385,10 @@ after `nas` survives but the database pod or its claim did not.
    ArgoCD prune — neither intercepts a namespace deletion. Because the class is `Retain`, the bytes
    are still on `nas` after a namespace deletion, but the claim object is gone and nothing here
    rebuilds it, so treat a namespace deletion as "no local copy". If step 1 deleted the claim too,
-   or the disk under it is gone, there is no local copy either, and the offsite one (W4) does not
-   exist yet. Check it before promising a restore:
+   or the disk under it is gone, there is no local copy either: the dumps are in the `nodes-nas`
+   stream in the OVH bucket, mirrored nightly at Scaleway, and
+   [`restore.md`](restore.md) section 1 brings them back. Check the claim before promising a
+   restore:
 
    ```bash
    kubectl -n databases get pvc postgres-dumps
@@ -378,9 +411,7 @@ after `nas` survives but the database pod or its claim did not.
    The restore must finish **before** the application pod starts, otherwise it writes into a
    database that is still being filled and the row counts never match again.
 
-5. If the target database still holds data that matters, dump it before overwriting it — the restore
-   in step 4 does not ask twice.
-
-The case this runbook cannot fix: **`nas`'s disk is lost.** The dumps live on it, the offsite copy
-is W4 and does not exist yet, and there is no other copy. That is stated in the design (§6.8) and it
-is the reason W2 alone is not a backup strategy.
+The case this runbook does not cover alone: **`nas`'s disk is lost.** The dumps are not lost with
+it — they are in the `nodes-nas` stream in the OVH bucket, mirrored at Scaleway, and
+[`restore.md`](restore.md) section 1 brings them back first. Run that, then this procedure against
+the recovered claim.

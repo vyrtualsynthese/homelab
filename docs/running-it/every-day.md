@@ -1,10 +1,10 @@
 # Every day: the five-minute check
 
-> **In one line.** Four shell commands and three dashboards: the whole daily sweep, short enough to
+> **In one line.** Five shell commands and three dashboards: the whole daily sweep, short enough to
 > repeat.
 >
 > **Use it when** you sit down to the cluster and want to know whether tonight needs work ·
-> **Verified** 2026-11-22 · **Kind:** how-to
+> **Verified** 2026-12-15 · **Kind:** how-to
 >
 > **Sources** `AGENTS.md` §7, `docs/reference/alerts.md`, the Grafana dashboards
 
@@ -20,7 +20,7 @@ kubectl get applications -n argocd \
 kubectl get pods -A --no-headers | awk '$4!="Running" && $4!="Completed"'
 
 kubectl get deploy,statefulset,daemonset -A
-kubectl get pvc -A   # one `Pending` minecraft claim is expected
+kubectl get pvc -A   # a Pending claim is a finding unless the accepted faults below name it
 kubectl get pv        # nothing should read `Terminating`
 ```
 
@@ -28,9 +28,9 @@ Then the dashboards, from anything on fire, to whose logs are noisy, to the hard
 
 | Order | Dashboard | What you are looking for |
 |---|---|---|
-| 1 | [Homelab · Health](https://grafana.kub.local/d/homelab-health) | the four counts, then the firing list: only the accepted faults below, and nothing to do |
-| 2 | [Homelab · Logs](https://grafana.kub.local/d/homelab-logs) | errors and warnings by container — an unfamiliar container name is the day's clue |
-| 3 | [Homelab · Disks](https://grafana.kub.local/d/homelab-disks) | life and temperature per drive; one is at its end, and a second going is the day's news |
+| 1 | [Homelab · Health](https://grafana.kub.internal/d/homelab-health) | the three counts, then the firing list: only the accepted faults below, and nothing to do |
+| 2 | [Homelab · Logs](https://grafana.kub.internal/d/homelab-logs) | errors and warnings by container — an unfamiliar container name is the day's clue |
+| 3 | [Homelab · Disks](https://grafana.kub.internal/d/homelab-disks) | life and temperature per drive; one is at its end, and a second going is the day's news |
 
 What the commands print is the whole truth of the moment; there is no written page between you and
 the cluster, and nothing to distrust but your memory of the last look.
@@ -44,8 +44,8 @@ has **changed**:
   question is whether the membership changed.
 - The pod filter prints rows. A row whose application is one of the accepted faults is a fault you
   already own, not one you just found.
-- One Application reads `Progressing` with nothing wrong: `minecraft-server` at 0 replicas has no
-  pod to become healthy. It is switched off in its values file, not broken.
+- A scaled-down Application can read `Progressing` with nothing wrong; the values file says whether
+  it is meant to be at zero replicas, so read it before calling the row a fault.
 - On Health, everything firing is already known — an accepted fault below. On Disks, every other
   drive has life left.
 
@@ -58,10 +58,10 @@ Each is decided, dated and written down. Meeting it again is not a finding; read
 
 - **`streaming` runs hot.** Its CPU sits at its thermal ceiling, the temperature alert fires on
   purpose, and the cooling fix is deferred:
-  [the decision](../decisions/2026-11-13-streaming-overheating-deferred.md).
+  [the decision](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-13-streaming-overheating-deferred.md).
 - **`nuc0` throttles.** The case is too small for its CPU, the condition is accepted, and the rule
   is silenced for `nuc0` on purpose:
-  [the decision](../decisions/2026-11-13-nuc0-throttling-accepted.md).
+  [the decision](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-13-nuc0-throttling-accepted.md).
 - **The `nas` SSD is out of life.** It holds the `nas`-pinned configuration claims, including the
   monitoring stack's, and waits on a replacement:
   [the readings](../reference/metrics.md#current-health-facts-2026-11-13).
@@ -76,7 +76,7 @@ Three steps, in this order:
 1. **The alert.** It arrives in Discord; a critical also opens a card in the board's `alerts`
    project. The rule name and labels name the object, not the cause.
 2. **The dashboard.** Health confirms the state,
-   [Applications](https://grafana.kub.local/d/homelab-applications) narrows to one namespace, Logs
+   [Applications](https://grafana.kub.internal/d/homelab-applications) narrows to one namespace, Logs
    carries the container's own words. A rule is coarser than its fault: `PodPending` covers a claim
    that cannot bind and a container that cannot start.
 3. **The board.** One card for the fault, in the project the work belongs to, in `Backlog`: what the

@@ -18,14 +18,14 @@ replicaCount: 1
 strategy: Recreate
 
 image:
-  # LinuxServer publishes on lscr.io and mirrors on ghcr.io. This chart keeps
-  # the registry the cluster already pulls from. The image starts as root and
+  # LinuxServer publishes on lscr.io and mirrors on ghcr.io. This chart pulls
+  # from the ghcr mirror. The image starts as root and
   # drops to PUID/PGID through s6; that is why the securityContext below cannot
   # use runAsNonRoot (see the chart README).
-  repository: lscr.io/linuxserver/lidarr
+  repository: ghcr.io/linuxserver/lidarr
   # -- Pin the full release tag. `3.1.6` is the series tag and moves; this one
   # does not. Must equal Chart.yaml's appVersion.
-  tag: "3.1.6.5079-ls50"
+  tag: "3.1.6.5079-ls55@sha256:bf97a09d257a9b6545ffd6dc1d14ac9c1d87ad8a59e7ff18cc008ef20de9038a"
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []
@@ -59,6 +59,12 @@ podLabels: {}
 podSecurityContext:
   seccompProfile:
     type: RuntimeDefault
+  # Ubuntu 26.04's container profile refuses s6's stop signal to the service it
+  # dropped to, so a stop waits out the grace period and ends in SIGKILL
+  # (kernel audit, 2026-12-12; card #752). Card #750 removes this when the
+  # profile is fixed.
+  appArmorProfile:
+    type: Unconfined
 
 securityContext:
   allowPrivilegeEscalation: false
@@ -79,11 +85,11 @@ ingressRoute:
   # -- API group. `traefik.io/v1alpha1` is what the cluster's Traefik
   # 2.x watches today; flip this to `traefik.io/v1alpha1` when Traefik v3 lands.
   apiVersion: traefik.io/v1alpha1
-  # -- Traefik entry points. `web` is plain HTTP on kub.local; `websecure` is TLS.
+  # -- Traefik entry points. `web` is plain HTTP on kub.internal; `websecure` is TLS.
   entryPoints:
     - websecure
   # -- Single host. For a second host, copy the chart.
-  host: lidarr.kub.local
+  host: lidarr.kub.internal
   # -- Path prefix. `/` matches everything.
   pathPrefix: /
   # -- Render the plain-HTTP mirror router that redirects to this one.
@@ -92,7 +98,7 @@ ingressRoute:
   # Example: [{ name: lan-only, namespace: kube-system }]
   # The LAN gate runs first: an outside request is rejected before the
   # forward-auth round trip.
-  # No strip-authentik-header on purpose: Lidarr trusts no X-authentik-* header.
+  # No header stripping on purpose: Lidarr trusts no X-authentik-* header.
   middlewares:
     - name: lan-only
       namespace: kube-system
@@ -114,7 +120,7 @@ ingressRoute:
   labels: {}
   annotations: {}
   tls:
-    # -- Send the router over TLS. On: the cluster serves `*.kub.local` from the
+    # -- Send the router over TLS. On: the cluster serves `*.kub.internal` from the
     # -- default certificate (`kube-system/local-cert`), and the `web` router only
     # -- redirects here. See docs/runbooks/internal-ca.md.
     enabled: true
@@ -201,7 +207,7 @@ exportarr:
     repository: ghcr.io/onedr0p/exportarr
     pullPolicy: IfNotPresent
     # v2.3.0 is the newest release (12 Aug 2025).
-    tag: "v2.3.0"
+    tag: "v2.3.0@sha256:af535d94061cf97a52e1661945ffba78c03f9443eae7c0da1a80a5a4be56b520"
   # -- Port exportarr listens on, and the port named in the scrape annotation.
   port: 9707
   apiKey:

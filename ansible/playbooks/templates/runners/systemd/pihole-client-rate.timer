@@ -1,0 +1,12 @@
+[Unit]
+Description=Count Pi-hole's per-client query rate every minute
+
+[Timer]
+# A minute is the window the producer counts: the minute FTL flushed and closed
+# 60 s before the run. Not Persistent: a run missed while the host was down is
+# skipped, not replayed on boot, because it would count a minute the database
+# already holds.
+OnCalendar=*:0/1
+
+[Install]
+WantedBy=timers.target

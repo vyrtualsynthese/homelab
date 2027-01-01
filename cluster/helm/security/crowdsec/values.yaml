@@ -1,18 +1,20 @@
 # The upstream chart's values, all of them under the dependency's name.
 #
-# Two workloads and a separation that is not a preference: the **agent** must
-# run on `streaming`, because the file it reads is a hostPath that only exists
-# there; the **LAPI** lives on `nas` with the rest of the observability stack,
-# because its SQLite is state (decisions and registered bouncer keys) and
-# `nas` is where state is backed up.
+# Two workloads and a separation that is not a preference: the **agent** is a
+# DaemonSet on the two nodes that write the logs it reads — the router's on
+# `streaming`, authentik's on `nuc0`; the **LAPI** lives on `nas` with the rest
+# of the observability stack, because its SQLite is state (decisions and
+# registered bouncer keys) and `nas` is where state is backed up.
 crowdsec:
   image:
     repository: crowdsecurity/crowdsec
-    tag: "v1.8.2"
+    tag: "v1.8.3@sha256:37c8e8120838a18e1e27e1cd175764018143121972f3934ae801129fcc3c3c42"
 
-  # Only the file source below is used. There is no pod-log acquisition, so this
-  # key is inert; it is set to the runtime that writes the container logs anyway,
-  # so a future acquisition does not silently claim the wrong parser.
+  # The chart mounts `/var/lib/docker/containers` when this says `docker` and
+  # nothing when it says `containerd`; the container logs the agent reads are
+  # mounted below as explicit hostPaths, and the acquisition that reads them
+  # carries its own `type: containerd` label. This key therefore only keeps the
+  # chart from mounting a docker directory that does not exist here.
   container_runtime: containerd
 
   config:
@@ -38,8 +40,10 @@ crowdsec:
     # It is a **postoverflow**, so it runs before a decision exists: a
     # whitelisted address is never banned, as opposed to banned-then-excused.
     # The bouncer has no allow-list of its own — its configuration has no such
-    # key — so this is the only enforcement point, which is why it is the one
-    # thing here with a test that names addresses.
+    # key — so this list is the source-side control for a local alert. The CAPI
+    # blocklist is filtered instead by the `homelab-lan` allowlist in the LAPI
+    # database; the two tests below pin this list and the allowlist's git record
+    # together, which is why both name addresses.
     postoverflows:
       s01-whitelist:
         whitelist-lan.yaml: |
@@ -58,9 +62,69 @@ crowdsec:
               - "10.42.0.0/16"
               - "10.43.0.0/16"
 
+    # The blocklist's LAN boundary is the centralized allowlist `homelab-lan`,
+    # held in the LAPI database and created once with `cscli allowlists`. The
+    # eight values are recorded in `docs/runbooks/crowdsec.md`, which is the git
+    # record of what the allowlist must contain; a test fails when that record
+    # and the postoverflow above disagree. It filters blocklist inserts before
+    # they enter the table, and a listed address never gets a decision whatever
+    # its origin; its requests also skip AppSec (the WAF) and bot detection — the
+    # accepted trade, stated in the design record. The postoverflow above stays:
+    # it carries the reason and the address test, and it is the source-side
+    # control a local alert meets before the allowlist.
+
+    # Signals from scenarios that are not the official, unmodified hub set count
+    # for nothing upstream, so they are not sent. The official set still leaves;
+    # that is the price of the list, and §4.3 of the design says so.
+    #
+    # `share_custom` and `share_tainted` are the two upstream defaults to `true`
+    # and they are switched off here. `share_manual_decisions` and `share_context`
+    # default to `false` upstream and are set explicitly anyway, so a later
+    # upstream default cannot turn them on silently; when `console.yaml` exists
+    # but a key is absent, CrowdSec applies its own default for that key.
+    console.yaml: |
+      share_custom: false
+      share_tainted: false
+      share_manual_decisions: false
+      share_context: false
+
     # The chart's default value here holds the auto-registration block that lets
     # the agent register itself with the LAPI. Overriding this key replaces it,
-    # so it is repeated verbatim and the metrics listener is added beside it.
+    # so it is repeated here and the metrics listener is added beside it.
+    #
+    # `allowed_ranges` is the list of addresses that may register a machine, and
+    # a registered machine can push alerts that become decisions — so it names
+    # the pods that register and nothing else. They register from their pod
+    # address rather than from the node's: the LAPI's log shows `10.42.3.x` on
+    # the `watchers` calls (read 2026-11-26). Three pods register today: the
+    # agent on each node whose logs it reads, and the AppSec component beside
+    # the LAPI. The list is those three nodes' pod CIDRs and no more:
+    # `10.42.3.0/24` for `streaming`, `10.42.2.0/24` for `nuc0` and
+    # `10.42.1.0/24` for `nas`.
+    #
+    # AppSec is the third, and it was missed when the component was added: it
+    # runs the same `wait-for-lapi-and-register` init container as an agent, so
+    # without its node's CIDR that container answers `401 IP not in allowed
+    # range`, the component never starts, and the sign-in route keeps going
+    # uninspected because every failure knob is open.
+    #
+    # The first version allowed `192.168.0.0/16` and `10.0.0.0/8` — the whole
+    # LAN, the WireGuard tunnel inside it, and every pod and Service address.
+    # That was the defect (card #570): the registration endpoint answered every
+    # device in the house. Loopback went with them, because nothing registers
+    # from it — the LAPI's own client logs in with the credential it already has.
+    #
+    # Widening by one `/24` is not the same choice as widening to `10.42.0.0/16`:
+    # that would admit every other node, every host-network pod and every
+    # Service address, and three of the four nodes run a component that
+    # registers; `rbp2` runs none.
+    #
+    # Each entry is a snapshot of a node's pod CIDR
+    # (`kubectl get node streaming nuc0 nas -o custom-columns=NAME:.metadata.name,PODCIDR:.spec.podCIDR`;
+    # answered 2026-12-02). It moves only if the CNI renumbers the node, and
+    # that failure is loud rather than quiet: a registering component's
+    # `wait-for-lapi-and-register` init container crash-loops, the pod never
+    # becomes Ready, and the security rules report the stack blind.
     config.yaml.local: |
       api:
         server:
@@ -68,16 +132,44 @@ crowdsec:
             enabled: true
             token: "${REGISTRATION_TOKEN}"
             allowed_ranges:
-              - "127.0.0.1/32"
-              - "192.168.0.0/16"
-              - "10.0.0.0/8"
-              - "172.16.0.0/12"
+              - "10.42.3.0/24"
+              - "10.42.2.0/24"
+              - "10.42.1.0/24"
       prometheus:
         # The default binds 127.0.0.1, which the kubelet's scrape cannot reach.
         # Prometheus here scrapes pods by annotation, so the listener has to be
         # on the pod address.
         listen_addr: 0.0.0.0
         listen_port: 6060
+      # Without WAL the LAPI warns at every 2-hour CAPI pull that it "might
+      # become unresponsive when inserting the community blocklist" (~15,000
+      # entries in one transaction). The SQLite database sits on local-path on
+      # nas, not a network share, so write-ahead logging is safe here.
+      db_config:
+        use_wal: true
+
+  # The two values the chart would otherwise mint — the LAPI's own secret
+  # (`csLapiSecret`) and the registration token the agent registers with — come
+  # from a Secret made by hand, `security/crowdsec-lapi-secrets`.
+  #
+  # Left to itself the chart generates both at render time (`randAscii 64`,
+  # `randAlphaNum 48`) and keeps the live values through `lookup`, a Helm
+  # function that asks the cluster for the object it may already have. ArgoCD
+  # renders with no connection to the cluster, so `lookup` always answered
+  # nothing: every refresh rendered new values, the Application never settled —
+  # `OutOfSync` on the Secret and on the LAPI Deployment, whose
+  # `checksum/lapi-secret` annotation followed it — and every sync rewrote both
+  # secrets. The agent then answered `401` until it signed in again (card #875).
+  #
+  # With this set the chart renders no Secret of its own (it would only do so for
+  # `lapi.extraSecrets`, which this chart does not set), so the keys in the
+  # cluster are nobody's but the operator's. The two key names stay the chart's
+  # defaults, `csLapiSecret` and `registrationToken`, which is why
+  # `csLapiSecretKey` and `registrationTokenKey` are left unset. A rebuild
+  # creates the Secret before the first sync: docs/secrets.md.
+  secrets:
+    externalSecret:
+      name: crowdsec-lapi-secrets
 
   lapi:
     replicas: 1
@@ -97,13 +189,30 @@ crowdsec:
           secretKeyRef:
             name: crowdsec-bouncer-key
             key: api-key
-      # CAPI off. Without this the LAPI registers with CrowdSec's central API on
-      # its first start and subscribes to the shared blocklist, which is a
-      # decision to take after a few weeks of measuring our own traffic — and
-      # the only part of this that sends anything to a company. The agent gets
-      # the same variable from the chart itself.
-      - name: DISABLE_ONLINE_API
-        value: "true"
+      # The bouncer key the Traefik plugin presents to AppSec. AppSec validates
+      # it against the LAPI, so the LAPI has to know it under the bouncer name
+      # `traefik`; the image's entrypoint registers every `BOUNCER_KEY_<name>`
+      # from its environment. The value is the `traefik` key of the same
+      # hand-made Secret as the firewall key, and a copy lives in `kube-system`
+      # because a Secret does not cross namespaces (docs/secrets.md).
+      - name: BOUNCER_KEY_traefik
+        valueFrom:
+          secretKeyRef:
+            name: crowdsec-bouncer-key
+            key: traefik
+      # CAPI is on, and this comment is the record of what that means. The LAPI
+      # registers itself on its next start and writes
+      # `online_api_credentials.yaml` to the config claim below, which is a backup
+      # row, so a rebuild keeps the identity instead of registering again. The
+      # chart renders no registration Job when that claim is persistent; the
+      # start script does it.
+      #
+      # What leaves, per alert: the scenario's name and hash, the timestamp, the
+      # machine id, the offending address and its geolocation; at sign-in, the
+      # list of scenarios this engine runs, and periodically the names and
+      # versions of the bouncers and engines registered to the LAPI. Nothing
+      # else — no URL, no header, no user name. The design states the trade in
+      # §4.3.
     persistentVolume:
       data:
         enabled: true
@@ -113,6 +222,39 @@ crowdsec:
         enabled: true
         storageClassName: local-path
         size: 100Mi
+    # The image ships the parser and postoverflow YAMLs but no data files, and
+    # the LAPI's start script skips the image entrypoint's hub setup. This init
+    # container downloads the official hub data (`GeoLite2-City.mmdb`,
+    # `GeoLite2-ASN.mmdb`, crawler and CDN lists) onto the persistent data claim
+    # before the LAPI starts. The config claim is seeded first so a fresh claim
+    # works on the very first boot. Every command is bounded by a timeout and
+    # ends in `|| true`: a hub outage leaves the LAPI running without the data
+    # instead of blocking startup. The hub downloader refreshes files older than
+    # its 7-day shelf life on later starts.
+    extraInitContainers:
+      - name: hub-data
+        image: crowdsecurity/crowdsec:v1.8.3@sha256:37c8e8120838a18e1e27e1cd175764018143121972f3934ae801129fcc3c3c42
+        imagePullPolicy: IfNotPresent
+        command:
+          - sh
+          - -c
+          - |
+            if [ -z "$(ls -A /etc/crowdsec 2>/dev/null)" ]; then
+              cp -R /staging/etc/crowdsec/. /etc/crowdsec/ || true
+            fi
+            timeout 120 cscli hub update --with-content || true
+            timeout 120 cscli hub upgrade || true
+        volumeMounts:
+          - name: crowdsec-config
+            mountPath: /etc/crowdsec
+          - name: crowdsec-db
+            mountPath: /var/lib/crowdsec/data
+        resources:
+          requests:
+            cpu: 10m
+            memory: 64Mi
+          limits:
+            memory: 256Mi
     podAnnotations:
       prometheus.io/scrape: "true"
       prometheus.io/port: "6060"
@@ -125,22 +267,111 @@ crowdsec:
     metrics:
       enabled: true
 
-  agent:
-    # A DaemonSet would land on rbp2 (ARM64) and on `nas`, where the file does
-    # not exist. One Deployment, one node, the one that owns the file.
-    isDeployment: true
+  # The WAF component, in the same release and on the same node as the LAPI. It
+  # is stateless (its state is the LAPI's decision list), so it needs no claim.
+  # The body of a request is buffered in Traefik and sent here for inspection;
+  # the LAPI is local, so the AppSec component's own authentication call never
+  # leaves the node.
+  appsec:
+    enabled: true
+    # Ubuntu 26.04's container AppArmor profile denies a signal from one process
+    # to another in the same pod when their UIDs differ, and this image's
+    # `docker_start.sh` signals the processes it dropped to: the container hung
+    # in its own rsync for minutes and the 5-minute startup probe killed it, so
+    # the WAF was down and every authentik request waited Traefik's 10 s AppSec
+    # timeout (2026-12-12, card #691). Unconfined is the same workaround the
+    # authentik and Tautulli pods need.
+    podSecurityContext:
+      appArmorProfile:
+        type: Unconfined
     replicas: 1
     nodeSelector:
-      kubernetes.io/hostname: streaming
+      kubernetes.io/hostname: nas
+    strategy:
+      type: Recreate
+    # Upstream asks 500m / 250Mi. This is the design's starting point, to be
+    # replaced by the first night's measurement.
+    resources:
+      requests:
+        cpu: 100m
+        memory: 192Mi
+      limits:
+        # `null` deletes the upstream 500m CPU limit at merge time; the design
+        # sets a memory limit only. A WAF throttled at half a core slows every
+        # sign-in, and the node's own memory pressure is the real bound.
+        cpu: null
+        memory: 768Mi
+    # Phase two: the out-of-band OWASP CRS plus the two in-band rule sets. The
+    # `crowdsecurity/appsec-default` config installed by the virtual-patching
+    # and generic-rules collections is the in-band pass: a known CVE pattern or
+    # a generic attack signature is refused before the request is forwarded.
+    # `crowdsecurity/crs` stays out-of-band, so a CRS rule still raises an alert
+    # through `crowdsec-appsec-outofband` and never blocks on its own.
+    #
+    # Phase two was entered after the week phase one asked for: five CRS alerts
+    # between 2026-12-02 and 2026-12-10, every one from a public scanner address
+    # and none from the operator's own use (design §6.3, card #1229).
+    env:
+      - name: COLLECTIONS
+        value: crowdsecurity/appsec-crs crowdsecurity/appsec-virtual-patching crowdsecurity/appsec-generic-rules
+    acquisitions:
+      # The listener the Traefik plugin calls. `path: /` is the plugin's default
+      # and matches `crowdsecAppsecPath` in the middleware. `appsec_configs` is
+      # upstream's plural key for more than one config
+      # (https://docs.crowdsec.net/docs/appsec/quickstart/general_setup), and the
+      # order is upstream's sample: the in-band config first, CRS second.
+      - source: appsec
+        listen_addr: "0.0.0.0:7422"
+        path: /
+        appsec_configs:
+          - crowdsecurity/appsec-default
+          - crowdsecurity/crs
+        labels:
+          type: appsec
+    # Prometheus scrapes pods by annotation. This pod's `/metrics` is where
+    # `cs_features{feature="waf"}` is published; the LAPI reports `lapi` and
+    # `capi`, never `waf`.
+    podAnnotations:
+      prometheus.io/scrape: "true"
+      prometheus.io/port: "6060"
+
+  agent:
+    # A DaemonSet, restricted to the two nodes that write a log this agent reads:
+    # `streaming` holds the router's access log, `nuc0` runs authentik. The
+    # restriction is an affinity rather than a nodeSelector because a selector
+    # names one hostname. It matters: a DaemonSet with no restriction would land
+    # on `nas` and on `rbp2` (ARM64), where one of the two files does not exist.
+    #
+    # The chart ships this template for exactly this case, and it names each pod
+    # after itself (`USERNAME` is `metadata.name`), so two pods are two machines
+    # and the registration does not collide.
+    isDeployment: false
+    affinity:
+      nodeAffinity:
+        # `requiredDuringScheduling`, not `preferred`: a typo in a hostname should
+        # leave the pods Pending, where `SecurityStackBlind` reports it, rather
+        # than quietly schedule a blind agent on a third node.
+        requiredDuringSchedulingIgnoredDuringExecution:
+          nodeSelectorTerms:
+            - matchExpressions:
+                - key: kubernetes.io/hostname
+                  operator: In
+                  values:
+                    - streaming
+                    - nuc0
     # Helm replaces lists, so this looks like a clobber — but the chart renders its own env
     # first and appends this list, so `LOCAL_API_URL` and the registration token survive it.
     env:
       # `crowdsecurity/traefik` pulls `crowdsecurity/traefik-logs` and
       # `crowdsecurity/base-http-scenarios` (probing, crawl, bad user agent,
-      # generic brute force, path traversal). The image itself only ships
-      # `crowdsecurity/linux` and the whitelists.
+      # generic brute force, path traversal). `firix/authentik` installs
+      # `firix/authentik-logs` and its two leaky scenarios (`firix/authentik-bf`
+      # and `_user-enum`), which is what turns a failed sign-in into a decision.
+      # The image itself only ships `crowdsecurity/linux`, the whitelists and —
+      # unconditionally, at `/docker_start.sh:222` — `crowdsecurity/cri-logs`,
+      # the parser that unpacks the CRI envelope for the second acquisition.
       - name: COLLECTIONS
-        value: crowdsecurity/traefik
+        value: crowdsecurity/traefik firix/authentik
     additionalAcquisition:
       - source: file
         filenames:
@@ -151,26 +382,68 @@ crowdsec:
           # for everything else it does.
           type: traefik
           program: traefik
+      # authentik's own stdout on `nuc0`, as containerd writes it. A failed
+      # sign-in re-renders the form with `200`, so the access log above shows
+      # nothing; the readable evidence is the `Created Event` line, which
+      # `firix/authentik-logs` reads as `action: login_failed` and
+      # `client_ip`. `type: containerd` is the label `crowdsecurity/cri-logs`
+      # filters on; it hands the envelope's `message` on to that parser.
+      # The glob matches the server and the worker pod alike; the worker has no
+      # failed sign-in to report, so its lines are read and dropped.
+      - source: file
+        filenames:
+          - /var/log/pods/authentik_*/*/*.log
+        labels:
+          type: containerd
+          program: authentik-server
     extraVolumes:
+      # `DirectoryOrCreate` because this directory exists on `streaming` only;
+      # on `nuc0` it becomes empty and nothing writes to it.
       - name: traefik-logs
         hostPath:
           path: /var/log/traefik
+          type: DirectoryOrCreate
+      - name: pod-logs
+        hostPath:
+          path: /var/log/pods
           type: Directory
+      # The agent's own writable data directory. The image entrypoint runs
+      # `cscli hub upgrade || true` at start when this directory is a mounted
+      # volume, downloading the GeoIP and crawler/CDN files before the agent
+      # starts; emptyDir is re-populated on each pod start and adds no host
+      # state or claim.
+      - name: crowdsec-data
+        emptyDir: {}
     extraVolumeMounts:
+      # Two paths, not the machine: the image's own /var/log mount stays off, so
+      # the agent reads these two directories and nothing else on the host.
       - name: traefik-logs
         mountPath: /var/log/traefik
         readOnly: true
-    # No mount of the host's whole /var/log: this agent reads one file, and the
-    # default `true` would hand it every log on the machine for nothing.
+      - name: pod-logs
+        mountPath: /var/log/pods
+        readOnly: true
+      - name: crowdsec-data
+        mountPath: /var/lib/crowdsec/data
+    # No mount of the host's whole /var/log: this agent reads two directories,
+    # and the default `true` would hand it every log on the machine for nothing.
     hostVarLog: false
     # The image's entrypoint is not a non-root one: it rsyncs
     # /staging/etc/crowdsec into /etc/crowdsec, runs `cscli hub update` and
-    # installs the collection there, then writes /var/lib/crowdsec. Forcing a
+    # installs the collections there, then writes /var/lib/crowdsec. Forcing a
     # uid would produce a CrashLoop on the first sync. The trade is accepted and
-    # narrow: root inside one pod, no host mount but the one file, read-only.
+    # narrow: root inside the container, and two host directories mounted
+    # read-only — no writable host path, and no mount of the host's /var/log.
     # If a later image supports it, set podSecurityContext here and prove the
-    # collection still installs.
-    podSecurityContext: {}
+    # collection still installs. What is set here is not a uid: it is
+    # appArmorProfile Unconfined, because Ubuntu 26.04's container profile
+    # denies a signal between two UIDs of the same pod and this entrypoint
+    # signals the processes it dropped to. Without it the agent hung in its
+    # startup rsync and was killed by its probe on every start, on streaming,
+    # 39 times (2026-12-12, card #691).
+    podSecurityContext:
+      appArmorProfile:
+        type: Unconfined
     metrics:
       enabled: true
     podAnnotations:
@@ -183,8 +456,21 @@ crowdsec:
       limits:
         memory: 512Mi
 
-  # CAPI is off: the first weeks measure our own traffic, and switching it on is
-  # one setting to review against what it adds. It is also the only part of this
-  # that talks to a company.
   # tls stays disabled: no cert-manager, no mutual TLS between two pods on the
   # same cluster, and a bouncer outside that would need it has a CA to install.
+
+# Our own value, not the upstream chart's: the self-healing guard in
+# templates/agent-guard.yaml. The upstream chart only reads the `crowdsec:`
+# subtree, so it ignores this key. Remove both when the chart pin moves to a
+# release that carries crowdsecurity/helm-charts#266.
+guard:
+  enabled: true
+  # Frequently enough to beat the alerts' `for` (5 m and 15 m) after a reboot,
+  # sparing enough that an idle cluster runs 12 tiny pods an hour.
+  schedule: "*/5 * * * *"
+  image:
+    # renovate: datasource=docker depName=alpine/k8s
+    repository: alpine/k8s
+    # Matches the cluster's K3s (v1.36.6), so the client is not older than the
+    # API server it talks to. The image carries `sh`, `awk` and `kubectl`.
+    tag: "1.38.0@sha256:458c9a0c7d1d2b41405b932f03a55d0564b303d29ef65b6e7fbfdd0c989b47a9"

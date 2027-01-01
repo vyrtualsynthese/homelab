@@ -16,12 +16,13 @@ replicaCount: 1
 strategy: Recreate
 
 image:
-  # LinuxServer publishes on lscr.io. The image starts as root and drops to
+  # LinuxServer publishes on lscr.io and mirrors on ghcr.io; this chart pulls
+  # from the ghcr mirror. The image starts as root and drops to
   # PUID/PGID through s6; that is why the securityContext below cannot use
   # runAsNonRoot (see the chart README).
-  repository: lscr.io/linuxserver/prowlarr
+  repository: ghcr.io/linuxserver/prowlarr
   # -- Pin the tag. Never `latest`. Renovate manages this.
-  tag: "3.1.0.5799-ls170"
+  tag: "3.2.1.5871-ls175@sha256:1e7ebf860496bf38d1fd2886a8589ec13b833f56f41e5a02f2ced826292673ae"
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []
@@ -55,6 +56,12 @@ podLabels: {}
 podSecurityContext:
   seccompProfile:
     type: RuntimeDefault
+  # Ubuntu 26.04's container profile refuses s6's stop signal to the service it
+  # dropped to, so a stop waits out the grace period and ends in SIGKILL
+  # (kernel audit, 2026-12-12; card #752). Card #750 removes this when the
+  # profile is fixed.
+  appArmorProfile:
+    type: Unconfined
 
 securityContext:
   allowPrivilegeEscalation: false
@@ -75,11 +82,11 @@ ingressRoute:
   # -- API group. `traefik.io/v1alpha1` is what the cluster's Traefik
   # 2.x watches today; flip this to `traefik.io/v1alpha1` when Traefik v3 lands.
   apiVersion: traefik.io/v1alpha1
-  # -- Traefik entry points. `web` is plain HTTP on kub.local; `websecure` is TLS.
+  # -- Traefik entry points. `web` is plain HTTP on kub.internal; `websecure` is TLS.
   entryPoints:
     - websecure
   # -- Single host. For a second host, copy the chart.
-  host: prowlarr.kub.local
+  host: prowlarr.kub.internal
   # -- Path prefix. `/` matches everything.
   pathPrefix: /
   # -- Render the plain-HTTP mirror router that redirects to this one.
@@ -88,7 +95,7 @@ ingressRoute:
   # Example: [{ name: lan-only, namespace: kube-system }]
   # The LAN gate runs first: an outside request is rejected before the
   # forward-auth round trip.
-  # No strip-authentik-header on purpose: Prowlarr trusts no X-authentik-* header.
+  # No header stripping on purpose: Prowlarr trusts no X-authentik-* header.
   middlewares:
     - name: lan-only
       namespace: kube-system
@@ -110,7 +117,7 @@ ingressRoute:
   labels: {}
   annotations: {}
   tls:
-    # -- Send the router over TLS. On: the cluster serves `*.kub.local` from the
+    # -- Send the router over TLS. On: the cluster serves `*.kub.internal` from the
     # -- default certificate (`kube-system/local-cert`), and the `web` router only
     # -- redirects here. See docs/runbooks/internal-ca.md.
     enabled: true
@@ -190,7 +197,7 @@ exportarr:
   image:
     repository: ghcr.io/onedr0p/exportarr
     pullPolicy: IfNotPresent
-    tag: "v2.3.0"
+    tag: "v2.3.0@sha256:af535d94061cf97a52e1661945ffba78c03f9443eae7c0da1a80a5a4be56b520"
   # -- Port exportarr listens on, and the port named in the scrape annotation.
   port: 9707
   apiKey:
@@ -261,7 +268,7 @@ probes:
       # once authentication is not `enabled` (see the probes comment above).
       # Presenting the route's own name keeps `/ping` reachable.
       - name: Host
-        value: prowlarr.kub.local
+        value: prowlarr.kub.internal
   liveness:
     enabled: true
     path: /ping
@@ -274,7 +281,7 @@ probes:
       # once authentication is not `enabled` (see the probes comment above).
       # Presenting the route's own name keeps `/ping` reachable.
       - name: Host
-        value: prowlarr.kub.local
+        value: prowlarr.kub.internal
   readiness:
     enabled: true
     path: /ping
@@ -287,4 +294,4 @@ probes:
       # once authentication is not `enabled` (see the probes comment above).
       # Presenting the route's own name keeps `/ping` reachable.
       - name: Host
-        value: prowlarr.kub.local
+        value: prowlarr.kub.internal

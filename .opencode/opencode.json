@@ -1,0 +1,51 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "skills": [
+    "{env:HOME}/projets/config/vendor/agent-stack/skills/chart-rebuild",
+    "{env:HOME}/projets/config/vendor/agent-stack/skills/observability-and-alerting"
+  ],
+  "mcp": {
+    "servers": {
+      "context-mode": {
+        "disabled": false,
+        "type": "local",
+        "command": ["{env:HOME}/.local/bin/context-mode-mcp"]
+      },
+      "context7": {
+        "disabled": false,
+        "type": "remote",
+        "url": "https://mcp.context7.com/mcp"
+      },
+      "github": {
+        "disabled": false,
+        "type": "local",
+        "command": [
+          "{env:HOME}/.local/opt/github-mcp-server/github-mcp-server",
+          "stdio",
+          "--toolsets=default,actions",
+          "--exclude-tools=create_repository,delete_repository,fork_repository,push_files,create_or_update_file,delete_file,assign_copilot_to_issue,request_copilot_review,get_teams,get_team_members,list_repository_collaborators,ui_get"
+        ],
+        "environment": {
+          "GITHUB_PERSONAL_ACCESS_TOKEN": "{env:GITHUB_PERSONAL_ACCESS_TOKEN}"
+        },
+        "pool": true,
+        "protocol": "auto",
+        "cwd": "{env:HOME}"
+      },
+      "grafana": {
+        "disabled": false,
+        "type": "local",
+        "command": [
+          "{env:HOME}/.local/opt/mcp-grafana/mcp-grafana",
+          "--disable-write"
+        ],
+        "environment": {
+          "GRAFANA_SERVICE_ACCOUNT_TOKEN": "{env:GRAFANA_MCP_TOKEN}"
+        },
+        "pool": true,
+        "protocol": "auto",
+        "cwd": "{env:HOME}"
+      }
+    }
+  }
+}

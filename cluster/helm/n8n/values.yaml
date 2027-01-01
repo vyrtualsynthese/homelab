@@ -1,6 +1,4 @@
-# Default values for home.
-# This is a YAML-formatted file.
-# Declare variables to be passed into your templates.
+# Default values for n8n.
 
 replicaCount: 1
 n8n:
@@ -14,7 +12,7 @@ n8n:
     # ones. Renovate's docker lookup for this image is switched off in
     # .github/renovate.json.
     # renovate: datasource=github-releases depName=n8n-io/n8n
-    tag: 2.49.6
+    tag: 3.5.8@sha256:ff6579e7045a8916ea101cc11081ed7a3593d5cab61ad31d07fa48d2e1155f9b
 
   imagePullSecrets: []
   nameOverride: "n8n"
@@ -45,36 +43,32 @@ n8n:
     prometheus.io/scheme: "http"
     prometheus.io/port: "5678"
 
-  podSecurityContext: {}
-    # fsGroup: 2000
+  # Seccomp is enforced at pod level; the container below drops every capability,
+  # cannot gain privileges and runs as the image's own node user (uid 1000), so
+  # the existing local-path claim keeps the owner that already writes it.
+  podSecurityContext:
+    seccompProfile:
+      type: RuntimeDefault
 
-  securityContext: {}
-    # capabilities:
-    #   drop:
-    #   - ALL
-    # readOnlyRootFilesystem: true
-    # runAsNonRoot: true
-    # runAsUser: 1000
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+        - ALL
 
   service:
     type: ClusterIP
     port: 5678
 
+  # The routes are rendered by the Traefik CRD templates: only `enabled`,
+  # `className` and `annotations` are read, so no host or TLS key lives here.
   ingress:
     enabled: true
     className: ""
     annotations: {}
-      # kubernetes.io/ingress.class: nginx
-      # kubernetes.io/tls-acme: "true"
-    hosts:
-      - host: chart-example.local
-        paths:
-          - path: /
-            pathType: ImplementationSpecific
-    tls: []
-    #  - secretName: chart-example-tls
-    #    hosts:
-    #      - chart-example.local
 
   resources:
     # Measured 2026-11-22 over 7 days: p95 385Mi, peak 387Mi. The request was
@@ -86,20 +80,10 @@ n8n:
       cpu: 10m
       memory: 448Mi
 
-    # We usually recommend not to specify default resources and to leave this as a conscious
-    # choice for the user. This also increases chances charts run on environments with little
-    # resources, such as Minikube. If you do want to specify resources, uncomment the following
-    # lines, adjust them as necessary, and remove the curly braces after 'resources:'.
-    # limits:
-    #   cpu: 100m
-    #   memory: 128Mi
-    # requests:
-    #   cpu: 100m
-    #   memory: 128Mi
-
   # n8n answers /healthz once it is up and its database is loaded. The startup
   # probe holds the other two through a first start on an empty claim, when the
-  # database is migrated from scratch.
+  # database is migrated from scratch. Readiness shares the endpoint because the
+  # only dependency is the local SQLite database, which fails with the process.
   probes:
     startup:
       enabled: true

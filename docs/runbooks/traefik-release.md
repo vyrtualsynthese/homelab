@@ -5,16 +5,21 @@ the same day, chart `27.0.2` (Traefik `2.11.63`), revision 10 · **Moved to v3**
 `42.4.1` (Traefik `3.7.19`), revision 11 · **Configuration audited** 2026-11-22, revision 12 ·
 **Adopted by ArgoCD** 2026-11-23: Application `traefik`, manual sync, one sync, no diff left, Helm
 record deleted · **Moved to chart `43.0.0`** (Traefik `3.8.0`) 2026-11-25 through that Application,
-with the certificate store's owner repaired the same day
+with the certificate store's owner repaired the same day · **Auto-sync found on** 2026-12-10: the live
+Application carries `automated` with `prune` and `selfHeal`, set from the interface by 2026-12-02, and
+this page was corrected to say so
 
 > **In one line.** The Traefik release is this repository's, applied by an ArgoCD Application from a
-> wrapper chart in git, and synced by hand. `helm` is the fallback when ArgoCD is the broken thing.
+> wrapper chart in git, and synced by ArgoCD itself — a merge to `develop` is the apply. `helm` is the
+> fallback when ArgoCD is the broken thing.
 >
 > **Use it when** Traefik has to move to a newer chart, its values change, the release has to be
 > inspected or rolled back, or the Application has to be synced by hand or taken back out of ArgoCD ·
-> **Verified** 2026-11-25 on chart `43.0.0`, Traefik `3.8.0`: the render against `42.4.1` was empty,
-> the sync left `Synced`/`Healthy` at revision `3640e9fb`, the pod was replaced once with zero
-> restarts, and both public domains answer with a Let's Encrypt certificate ·
+> **Verified** 2026-12-15 on chart `43.1.0`, Traefik `3.8.1`: the proof on chart `43.0.0`
+> (2026-11-25) left the render against `42.4.1` empty, the sync `Synced`/`Healthy` at revision
+> `3640e9fb`, the pod replaced once with zero restarts, and both public domains answering with a
+> Let's Encrypt certificate; the sync policy was measured 2026-12-10, and these pages were corrected
+> to match it then ·
 > **Kind:** how-to · **Sources** `cluster/helm/platform/traefik/`,
 > `cluster/argocd/projects/platform/traefik.yaml`, `cluster/infrastructure/traefik/`,
 > `docs/how-it-works/network.md`.
@@ -29,13 +34,19 @@ decoration.
 
 | What | Where |
 |---|---|
-| The values the release runs with | `cluster/helm/platform/traefik/values.yaml` (chart `43.0.0`), nested under `traefik:` |
-| The Application that applies them | `cluster/argocd/projects/platform/traefik.yaml`, manual sync, `helm.skipCrds` |
+| The values the release runs with | `cluster/helm/platform/traefik/values.yaml` (chart `43.2.0`), nested under `traefik:` |
+| The Application that applies them | `cluster/argocd/projects/platform/traefik.yaml`, automated sync (`prune`, `selfHeal`), `helm.skipCrds`, `ServerSideApply=true` |
 | The values a rollback to chart `27.0.2` needs | `cluster/infrastructure/traefik/values-2.11.yaml` (flat) |
 | The values a rollback to chart `25.0.3` needs | `cluster/infrastructure/traefik/values-25.0.3.yaml` (flat) |
-| The chart | `traefik` `43.0.0` from the upstream index, pinned in the wrapper's `Chart.yaml`; `25.0.3+up25.0.0` came from K3s's static path (see below) |
+| The chart | `traefik` `43.2.0` from the upstream index, pinned in the wrapper's `Chart.yaml`; `25.0.3+up25.0.0` came from K3s's static path (see below) |
 | The certificate store | claim `pvc-traefik-nfs` mounted at `/data`; PV `pv-traefik-nfs`, NFS, `Retain` |
-| The objects it owns | `Deployment`, `Service`, `IngressClass`, `IngressRoute traefik-dashboard`, `ClusterRole`, `ClusterRoleBinding`, `ServiceAccount` |
+| The objects it owns | ten: `Deployment`, `Service`, `IngressClass`, `IngressRoute traefik-dashboard`, `ClusterRole`, `ClusterRoleBinding`, `Role`, `RoleBinding`, `ServiceAccount`, and the `ConfigMap traefik-crowdsec-plugin` the wrapper renders itself |
+
+Routes name shared middlewares and the `internal-tls` TLSOption in `kube-system`, either as
+`kube-system-<name>@kubernetescrd` or as a plain name with `namespace: kube-system`. The `traefik-gate`
+chart renders its share; the rest live under `cluster/infrastructure/traefik/` and are applied by
+hand. `hack/check-traefik-refs.sh` renders every chart and reads those hand-applied files, failing a
+reference that has no matching `Middleware` or `TLSOption` in the repository.
 
 Until 2026-11-21 it was the K3s addon's release. K3s shipped two `HelmChart` objects, `traefik` and
 `traefik-crd`, plus a `HelmChartConfig` applied from a drop-in file on every server, and its
@@ -90,9 +101,10 @@ unknown keys (`additionalProperties: false`).
 
 1. Bump `dependencies[0].version` in `cluster/helm/platform/traefik/Chart.yaml`, and `appVersion` to
    the application version inside the new chart's image tag.
-2. Apply the new chart's `traefik.io` CRDs from a pulled tarball. The Application renders with
-   `helm.skipCrds`, so a sync never touches a CRD, and a chart whose CRDs are missing fails its first
-   render (the `ServersTransportTCP` lesson, item 9 of `AGENTS.md` §7).
+2. Apply the new chart's `traefik.io` CRDs from a pulled tarball, **before** the pull request
+   merges. The Application renders with `helm.skipCrds`, so a sync never touches a CRD, and a chart
+   whose CRDs are missing fails its first render (the `ServersTransportTCP` lesson, item 9 of
+   `AGENTS.md` §7). The merge is what triggers that render now, so the CRDs cannot wait for it.
 3. Merge the values against the new schema, then render and diff against the live objects:
 
 ```bash
@@ -105,8 +117,9 @@ Diff the two before anything is applied. The only difference a values change sho
 change you meant to make; the fields the API server defaults, the Service's port order and the
 `load-balancer-cleanup` finalizer are expected and nothing else is.
 
-4. Merge the pull request, then sync by hand — see the section below. Nothing reaches the cluster
-   before that sync.
+4. Merge the pull request. That is the apply: the Application is automated, so Argo CD renders the
+   new chart on its next poll and the pod is replaced. Watch it finish with the check in *Running it
+   from ArgoCD* below, then run the *After* checks. Nothing waits for a person — a merge is a sync.
 
 The hand-run command still exists, for the case where ArgoCD is the broken thing:
 
@@ -139,20 +152,44 @@ EOF
 
 ## Running it from ArgoCD
 
-The Application `traefik` applies this chart to `kube-system`. **It never syncs itself:** the
-operator's decision, because a bad sync here takes down every route, the ArgoCD UI included. The
-file records no `automated` block, and adding one is a regression — a root-app sync rewrites the
-Application to match git and the automation silently disappears.
+The Application `traefik` applies this chart to `kube-system`, and it syncs itself: the live object
+carries `syncPolicy.automated` with `prune` and `selfHeal` on. The operator switched that on in the
+Argo CD interface; it is not in the file, because sync policy lives outside git in this repository
+(§7.1 of `AGENTS.md`), so `cluster/argocd/projects/platform/traefik.yaml` records no `automated` block
+and does not gain one.
+
+What that means when you change this chart: **the merge is the apply.** Argo CD polls `develop` and
+the one-replica `Recreate` deployment replaces the router a few minutes later, with nobody in the loop,
+so a merge that carries a broken values file takes down every route, the ArgoCD UI included, until the
+next good merge lands. The render diff in step 3 and the CRD step before the merge are the only checks
+there are. `prune` deletes an object the chart stops rendering too — that removes a retired route by
+itself, and it is also how a bad edit deletes one.
+
+To hold one back, switch auto-sync off for this Application in the interface **before** merging and
+back on when you are ready. The file stays unchanged either way.
+
+The sync is also writable by hand — after an experiment, or when the interface is the thing that is
+broken. The operation is a field on the object, so the CLI is optional; its stored sign-in failed on
+2026-11-25 with `oauth2: "invalid_grant"`, so the patch below is the route known to work:
 
 ```bash
-argocd login argocd.kub.local --sso          # authentik; there is no local admin
-argocd app diff traefik                      # read this before anything else
-argocd app sync traefik
+REV=$(git rev-parse origin/develop)
+kubectl -n argocd patch application traefik --type=merge \
+  -p "{\"operation\":{\"sync\":{\"revision\":\"$REV\"}}}"
+kubectl -n argocd get application traefik \
+  -o jsonpath='{.status.operationState.phase} {.status.sync.status} {.status.health.status}'
 ```
 
+With a signed-in CLI (`argocd login argocd.kub.internal --sso`; authentik, there is no local admin),
+`argocd app diff traefik` reads the change before it and `argocd app sync traefik` applies it.
+
 The first sync ran with `--server-side --force`, because the objects were created by Helm and its
-field manager owns the fields ArgoCD was about to claim. That is a one-time need: later syncs are
-plain applies.
+field manager owned the fields ArgoCD was about to claim. The Application now carries
+`ServerSideApply=true` in `syncOptions`, so **every** sync is server-side: Argo CD runs
+`kubectl apply --server-side --force-conflicts`, and the one-time forced adoption is no longer a
+separate step. Server-side apply records ownership in `managedFields` instead of in the
+`kubectl.kubernetes.io/last-applied-configuration` annotation, and `--force-conflicts` is what lets
+it take fields the Helm release still owns.
 
 **What the adoption measured.** On 2026-11-23, `develop` at `9b7b966e`, the diff read before the sync
 was one line per object — `argocd.argoproj.io/tracking-id` — and nothing else, so the Application
@@ -161,11 +198,43 @@ kept its name, its creation time and its zero restarts across the sync, which is
 certificate was re-requested, and the routes answered as before (`plex` 401, `dashy` 302,
 `ashuvidz.com` 200, the dashboard's `/dashboard/` 401 behind its own login and its port 80 twin 301).
 
-A later plain sync changed no object's spec, but it did client-side-apply the dashboard
-`IngressRoute` and write `kubectl.kubernetes.io/last-applied-configuration` onto it, with a warning,
-because Helm never wrote that annotation on the objects it created. ArgoCD does not report it as a
-diff. Making every sync server-side (`syncOptions: [ServerSideApply=true]`) would stop that
-annotation appearing; it is not set today.
+A later plain (client-side) sync changed no object's spec, but it wrote
+`kubectl.kubernetes.io/last-applied-configuration` onto the dashboard `IngressRoute` — and, once the
+adoption stopped being a special operation, onto every object the Application manages — because
+client-side apply keeps the previous state in that annotation. ArgoCD reports no diff, so nothing
+broke; the cost was a second, stale copy of each object and two field managers (`helm` and
+`argocd-controller`) on the same fields.
+
+**Decided 2026-12-11: every sync is server-side.** `syncOptions: [ServerSideApply=true]` is Argo CD's
+supported answer to exactly this case — patching objects not fully managed by Argo CD. It tracks field
+ownership in `managedFields`, writes no `last-applied-configuration`, and applies with
+`--force-conflicts`, so the fields the Helm release still owns transfer in the same sync.
+
+**What a sync must show afterwards.** Server-side apply never writes the annotation, and the first
+server-side sync removed the value client-side apply had left: measured on 2026-12-11, the
+`argocd-controller` Update manager entry disappeared after the sync, every object came out with no
+`last-applied-configuration`, and each line of the sync result read `serverside-applied`. The other
+annotations — `argocd.argoproj.io/tracking-id` and the `meta.helm.sh` pair among them — stayed, and
+the pod kept its name and its restart count; `argocd app diff traefik` was empty.
+
+A value written by a third-party manager that Argo CD does not migrate can survive a switch
+(`kubectl-client-side-apply` is the default migration target, not every manager, and upstream
+argo-cd #23214 describes fields that stay owned elsewhere), so read the result rather than assume it.
+This loop reports it for every resource the Application reports, using `kubectl` and `jq` only, and
+says `unreadable` for anything the caller's credentials cannot get:
+
+```bash
+kubectl -n argocd get application traefik -o json |
+  jq -r '.status.resources[] | [.kind, (.namespace // "-"), .name] | @tsv' |
+  while IFS=$'\t' read -r kind ns name; do
+    if [ "$ns" = "-" ]; then
+      ann=$(kubectl get "$kind" "$name" -o jsonpath='{.metadata.annotations.kubectl\.kubernetes\.io/last-applied-configuration}' 2>/dev/null) || { echo "unreadable: $kind/$name"; continue; }
+    else
+      ann=$(kubectl -n "$ns" get "$kind" "$name" -o jsonpath='{.metadata.annotations.kubectl\.kubernetes\.io/last-applied-configuration}' 2>/dev/null) || { echo "unreadable: $kind/$name"; continue; }
+    fi
+    [ -n "$ann" ] && echo "still client-side: $kind/$name" || echo "server-side: $kind/$name"
+  done
+```
 
 Two rules this configuration depends on:
 
@@ -368,9 +437,12 @@ means the certificate store was not loaded:
 for h in plex.kub.home.ashudev.com ashudev.com ashuvidz.com dashy.ashudev.com; do
   curl -s -o /dev/null -w "$h %{http_code}\n" --resolve $h:443:192.168.1.46 https://$h/
 done
-curl -s -o /dev/null -w 'dashboard http %{http_code}\n' --resolve traefik.kub.local:80:192.168.1.46 http://traefik.kub.local/dashboard/
-curl -sk -o /dev/null -w 'dashboard https %{http_code}\n' --resolve traefik.kub.local:443:192.168.1.46 https://traefik.kub.local/dashboard/
-curl -sk -o /dev/null -w 'dashboard with password %{http_code}\n' -u 'vronteix:<password>' --resolve traefik.kub.local:443:192.168.1.46 https://traefik.kub.local/dashboard/
+curl -s -o /dev/null -w 'dashboard http %{http_code}\n' --resolve traefik.kub.internal:80:192.168.1.46 http://traefik.kub.internal/dashboard/
+curl -s --cacert ~/.config/secrets/kub-local/local-ca.pem \
+  -o /dev/null -w 'dashboard https %{http_code}\n' --resolve traefik.kub.internal:443:192.168.1.46 https://traefik.kub.internal/dashboard/
+curl -s --cacert ~/.config/secrets/kub-local/local-ca.pem \
+  -o /dev/null -w 'dashboard with password %{http_code}\n' \
+  -u 'vronteix:<password>' --resolve traefik.kub.internal:443:192.168.1.46 https://traefik.kub.internal/dashboard/
 timeout 5 bash -c '</dev/tcp/192.168.1.46/22000' && echo "syncthing tcp open"
 ```
 
@@ -416,6 +488,106 @@ no custom router to replace it: `/metrics` answered 404 at 9100 and no `traefik_
 (task 531). Prometheus scrapes the pod through its annotations on 9100, which the chart writes on the
 pod itself, so the values carry no `podAnnotations`; the failure is one alert and an empty dashboard,
 not a visible outage.
+
+## The CrowdSec plugin
+
+The router's AppSec middleware is a Go plugin, interpreted by Traefik's Yaegi runtime out of a
+directory the router reads at start-up. It lives in this repository, in the wrapper chart:
+`files/plugins/crowdsec-bouncer-traefik-plugin`, mounted as a local plugin at
+`/plugins-local/src/github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin`.
+
+**Why it is vendored** (card #1241). `experimental.plugins` does not read a local module: Traefik
+downloads the plugin's archive from `plugins.traefik.io` on every start and unpacks it into
+`/plugins-storage`, an `emptyDir`. Two things followed. The download has no integrity check unless
+`experimental.plugins.<name>.hash` pins the archive's SHA-256, so the tag alone was the only thing
+behind the code that runs inside the router. And a start with no egress could not build the
+middleware at all: the route referencing it answered `500`, `abortOnPluginFailure` only deciding
+whether the rest of the router survived. A local plugin removes the fetch, so the code is the code
+git reviewed.
+
+**What it is.** Upstream `github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin`, tag `v1.8.2`,
+commit `b0431e2e530cadd629583288909b462c8a6e9669`, Apache-2.0 (the licence ships in the directory).
+The upstream archive for that tag is `sha256 1f541b3dc69366a975eab18ca1b0cfd0d2a2401aaf900d2e9dbac1b55530fe82`;
+the archive already carries the module's `vendor/` tree, which is what makes it loadable offline.
+
+**How it is transported.** `templates/plugin-configmap.yaml` renders one ConfigMap with one
+base64 key per file — a ConfigMap volume is flat, and a Go module needs `pkg/` and `vendor/` where
+its imports expect them — and the `items` list under `deployment.additionalVolumes` in
+`values.yaml` rebuilds the tree from those keys. A key listed in `items` but absent from the
+ConfigMap fails the mount, which is the failure anyone wants: at sync, not at the first sign-in.
+
+### Moving it to a newer plugin release
+
+Nothing updates this: Renovate does not see a vendored module. The steps, run from the repository
+root:
+
+```bash
+V=v1.9.0                                   # the release to vendor
+D="$PWD/cluster/helm/platform/traefik/files/plugins/crowdsec-bouncer-traefik-plugin"
+WORK=/tmp/crowdsec-plugin
+
+curl -sL "https://plugins.traefik.io/public/download/github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin/$V" -o "$WORK.zip"
+sha256sum "$WORK.zip"                      # record it, with the tag and its commit, above localPlugins
+rm -rf "$WORK" && mkdir "$WORK" && unzip -q "$WORK.zip" -d "$WORK"
+S=$(echo "$WORK"/*/)                       # the archive's single top-level directory
+
+rm -rf "$D" && mkdir -p "$D"
+find "$S" -name '*.go' ! -name '*_test.go' ! -path "${S}tests/*" -type f \
+  | while read -r f; do install -D "$f" "$D/${f#"$S"}"; done
+cp -r "$S/vendor" "$D/" && cp "$S/go.mod" "$S/version.go" "$S/LICENSE" "$S/ban.html" "$S/captcha.html" "$D/"
+grep -v '^iconPath:' "$S/.traefik.yml" > "$D/.traefik.yml"   # the icon is not vendored
+```
+
+Then regenerate the `items` list and paste it under the volume in `values.yaml`:
+
+```bash
+cd "$D" && find . -type f | sed 's|^\./||' | sort \
+  | awk '{k=$0; gsub("/","-",k); printf "            - key: %s\n              path: %s\n", k, $0}'
+```
+
+The tag and commit go in `docs/runbooks/crowdsec.md` § Sources and above the `localPlugins` block,
+because the next reader has to know what runs before they can decide whether to move it.
+
+### Checking it loads before the sync
+
+Two checks, and both are mechanical.
+
+**The provenance check.** The committed tree has to be the upstream archive and nothing else. Derive
+it again from the archive whose `sha256` you recorded, and diff:
+
+```bash
+# same V, WORK, S and D as the re-vendor block above
+mkdir -p /tmp/expected && find "$S" -name '*.go' ! -name '*_test.go' ! -path "${S}tests/*" -type f \
+  | while read -r f; do install -D "$f" "/tmp/expected/${f#"$S"}"; done
+cp -r "$S/vendor" "$S/go.mod" "$S/version.go" "$S/LICENSE" "$S/ban.html" "$S/captcha.html" /tmp/expected/
+grep -v '^iconPath:' "$S/.traefik.yml" > /tmp/expected/.traefik.yml
+diff -r /tmp/expected "$D"          # empty, or the directory carries a local edit
+```
+
+**The render.** The image can load it with no network at all:
+
+```bash
+helm dependency build cluster/helm/platform/traefik
+helm template traefik cluster/helm/platform/traefik -n kube-system | grep -A2 'localPlugins'
+```
+
+The decisive check is the module tree the ConfigMap produces. Rebuild it from the render, mount it
+at `/plugins-local`, and start the image under the pod's own security context — `--read-only`,
+`--user 65532`, `--network none` — with a static file carrying the plugin entry. `Plugins loaded.` is
+the pass; `Plugins are disabled because an error has occurred` names the file and line that would
+have stopped it.
+
+After the sync, the pod's own two lines say the same thing, and the sign-in page is the end-to-end
+proof:
+
+```bash
+kubectl -n kube-system logs deploy/traefik | grep -E 'Loading plugins|Plugins loaded'
+curl -s -o /dev/null -w '%{http_code}\n' https://authentik.kub.home.ashudev.com/   # 302
+```
+
+The router runs as uid `65532` on a read-only root filesystem. A local plugin does not need
+`/plugins-storage`: that `emptyDir` stays unmounted once `experimental.plugins` is empty, and the
+start was measured with it absent (2026-12-10) rather than assumed.
 
 ## The 3.7 configuration audit (2026-11-22, revision 12)
 
@@ -559,14 +731,14 @@ line to look for in the pod log is `The ACME resolve is skipped`.
 | every `@kubernetescrd` reference stops resolving after a naming change | `safeNaming: true` renames generated objects and the reference form becomes `namespace_name@kubernetescrd`; rewrite all 85 template references first, or leave it `false` |
 | a `HelmChart` deletion hangs, or runs an uninstall | `wrangler.cattle.io/on-helm-chart-remove`; strip it before anything else deletes the object |
 | the release moves but the dashboard route appears twice | chart 25 renders it on `traefik.io`; the 2023 `traefik.containo.us` copy has to be deleted by hand, once |
-| an object renamed to `traefik.io` leaves its twin behind | an Argo CD sync without `prune` creates the new object and keeps the old one. Delete the `containo.us` copy by hand, after the routes and gates answer on the new one |
+| an object renamed to `traefik.io` leaves its twin behind | an Argo CD sync without `prune` creates the new object and keeps the old one. `prune` is on since the automation was switched on, so a retired object goes by itself now; before that, the `containo.us` copy was deleted by hand after the routes and gates answered on the new one |
 | Syncthing stops between devices after an upgrade | the `sttcp`, `studp` and `stdiscovery` entry points are missing from the values |
 | every gate stops resolving, or routes are rejected | `providers.kubernetesCRD.allowCrossNamespace` is off; every gate is referenced as `kube-system-<name>@kubernetescrd` |
 | a K3s node does not come back after the config edit | a second top-level `disable:` key; K3s refuses the file. Restore `/root/config.yaml.bak-*` |
 | `minecraft-minecraft-server-public … subset not found` | the minecraft Deployment is scaled to `0/0`; the error predates any upgrade |
-| the dashboard answers `404` on `http://traefik.kub.local` | the chart route lives on `websecure` only; `cluster/infrastructure/traefik/dashboard/redirect.yaml` is the `web` twin that sends the browser to TLS with a `301` |
+| the dashboard answers `404` on `http://traefik.kub.internal` | the chart route lives on `websecure` only; `cluster/infrastructure/traefik/dashboard/redirect.yaml` is the `web` twin that sends the browser to TLS with a `301` |
 | the dashboard answers `401` on plain HTTP, no TLS | before 2026-11-21 the route was on `web` with basic auth, so the password crossed the LAN in clear; move it to `websecure` with `tls.options: internal-tls` |
-| `https://traefik.kub.local` fails the certificate | the route has no `tls.options: internal-tls`, so it gets no certificate from `kube-system/local-cert` |
+| `https://traefik.kub.internal` fails the certificate | the route has no `tls.options: internal-tls`, so it gets no certificate from `kube-system/local-cert` |
 | `acme.json` grows with names nothing serves | certificates stay in the store after their route is deleted, and Traefik renews everything it holds; the orphans are listed in `docs/audit/traefik-2026-11-21.md` |
 | every public host serves `CN = kub.local`, and one name fails the handshake with `tlsv1 unrecognized name` | `/data/acme.json` is owned by a uid other than `65532`, so Traefik cannot read its ACME account, skips the resolver and falls back to the default certificate. Fix the owner on `nas`; see *Moving to chart `43.0.0`* |
 | the log says `Unable to create access logger … permission denied`, and no line reaches Loki | hostPath `/var/log/traefik` on `streaming` is root-owned `0755`, so Traefik (`65532`) cannot create the file. Run the `traefik_logs` Ansible role on that host: it sets the directory `2770` `65532:65532` with the setgid bit and installs the rotation rule |

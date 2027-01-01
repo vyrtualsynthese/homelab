@@ -1,0 +1,55 @@
+---
+# unattended-upgrades reads every file in /etc/apt/apt.conf.d/ in lexical
+# order. The distribution's 50unattended-upgrades leaves Package-Blacklist
+# empty, and an apt list option appends across files, so a drop-in after it
+# adds the host's patterns without rewriting a file dpkg owns.
+- name: Install the packages a held driver needs to rebuild
+  ansible.builtin.apt:
+    name: "{{ unattended_upgrades_packages }}"
+    state: present
+  when: unattended_upgrades_packages | length > 0
+
+- name: Write the unattended-upgrades package blacklist
+  ansible.builtin.template:
+    src: unattended-upgrades-local.conf.j2
+    dest: "{{ unattended_upgrades_dropin }}"
+    owner: root
+    group: root
+    mode: "0644"
+  when: unattended_upgrades_blacklist | length > 0
+
+# The role owns the drop-in path: a host that declares no blacklist does not
+# keep a hand-written policy file there either.
+- name: Remove the blacklist drop-in when the host declares none
+  ansible.builtin.file:
+    path: "{{ unattended_upgrades_dropin }}"
+    state: absent
+  when: unattended_upgrades_blacklist | length == 0
+
+# The public VPS takes security updates on its own. The cloud image already
+# carries these settings; writing them here makes the state part of git so a
+# rebuilt or drifted host converges back to it.
+- name: Install unattended-upgrades where the service is managed
+  ansible.builtin.apt:
+    name: unattended-upgrades
+    state: present
+  when: unattended_upgrades_manage_service | bool
+
+- name: Enable periodic update lists and unattended upgrades
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/20auto-upgrades
+    content: |
+      // Written by ansible/roles/unattended_upgrades; edits here are reverted on the next run.
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+    owner: root
+    group: root
+    mode: "0644"
+  when: unattended_upgrades_manage_service | bool
+
+- name: Keep the unattended-upgrades service enabled and running
+  ansible.builtin.systemd_service:
+    name: unattended-upgrades
+    enabled: true
+    state: started
+  when: unattended_upgrades_manage_service | bool

@@ -1,0 +1,47 @@
+# TownyChat 0.122 channels for the Paper stack.
+#
+# Only town and nation chat run through TownyChat. Normal chat, proximity,
+# world/global channels, whispers, moderation and party chat stay in Strings and
+# Donut Teams. The channel commands are remapped to avoid collisions:
+#   /vchat -> town chat    (Donut Teams owns /tc and /tchat)
+#   /nchat -> nation chat  (free; /nc is intentionally not used)
+# TownyChat's hard-coded /channel command overlaps Strings' /channel; players
+# use Strings' /c alias for Strings channels (see README and the in-game guide).
+#
+# Both real channels are non-focusable, so /vchat <message> and /nchat <message>
+# speak into a channel without changing the player's active Strings channel.
+# `general` is only a placeholder default: LuckPerms denies its permission for
+# every group and for default so login never focuses a TownyChat channel and
+# normal chat falls through to Strings proximity chat (modify_chat.enable is
+# false in ChatConfig.yml).
+Channels:
+  general:
+    commands: [general]
+    type: GLOBAL
+    channeltag: '&f[général]'
+    messagecolour: '&f'
+    permission: 'towny.chat.general'
+    default: true
+    focusable: false
+    range: '-1'
+    spam_time: '3'
+  town:
+    commands: [vchat]
+    type: TOWN
+    channeltag: '&f[&3Ville&f]'
+    messagecolour: '&b'
+    permission: 'towny.chat.town'
+    default: false
+    focusable: false
+    range: '-1'
+    spam_time: '3'
+  nation:
+    commands: [nchat]
+    type: NATION
+    channeltag: '&f[&6Nation&f]'
+    messagecolour: '&e'
+    permission: 'towny.chat.nation'
+    default: false
+    focusable: false
+    range: '-1'
+    spam_time: '3'

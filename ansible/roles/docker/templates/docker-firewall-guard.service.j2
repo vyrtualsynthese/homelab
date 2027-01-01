@@ -1,0 +1,14 @@
+[Unit]
+Description=Keep Docker from bypassing the host firewall
+After=docker.service network-online.target
+Requires=docker.service
+PartOf=docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart={{ docker_guard_script }}
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

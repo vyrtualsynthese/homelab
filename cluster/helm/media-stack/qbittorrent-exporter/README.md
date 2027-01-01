@@ -54,3 +54,5 @@ The Java exporter used the same three prefixes but not the same series names or
 label sets, so a dashboard written against it would need checking. No dashboard
 in this cluster referenced any `qbittorrent_*` metric before this change, so
 nothing broke.
+
+<!-- chart-contract: readiness exempt — readiness shares /healthz with liveness because the exporter has no dependency that can fail while the process stays up -->

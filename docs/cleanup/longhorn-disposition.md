@@ -60,9 +60,9 @@ unmount needs the driver that no longer exists — so it was force-deleted, then
 patched and the claim disappeared with it. `thelounge` and `syncthing` followed the same day, and
 `syncthing-conf` went last: no Longhorn claim is left.
 
-AGENTS.md §7.4 said until 2026-11-18 that every application had been rebuilt. It had not: n8n,
-syncthing and thelounge were never migrated, and nothing else mounted a Longhorn claim. §7.4 records
-the resolution now, so the two documents agree.
+Until 2026-11-18 the repository notes said every application had been rebuilt. They had not: n8n,
+syncthing and thelounge were never migrated, and nothing else mounted a Longhorn claim. This record
+is the resolution.
 
 ### The twenty-six volumes
 

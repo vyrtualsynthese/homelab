@@ -1,7 +1,11 @@
+import http.client
 import importlib.util
+import json
 import pathlib
 import sys
+import threading
 import unittest
+from http.server import ThreadingHTTPServer
 
 RELAY = pathlib.Path(__file__).resolve().parents[1] / ".." / "cluster" / "helm" / "monitoring" / "alert-relay" / "files" / "relay.py"
 spec = importlib.util.spec_from_file_location("relay", RELAY.resolve())
@@ -58,10 +62,96 @@ class RenderTests(unittest.TestCase):
         p["alerts"][0]["labels"].update({"host": "nas", "instance": "10.42.1.198:9902"})
         self.assertEqual(relay.render_title(p), "DiskFull on nas")
 
+    def test_a_batch_alert_is_titled_after_its_job(self):
+        """JobFailed's instance is kube-state-metrics, so the Job's name is the only useful one."""
+        p = payload(severity="warning", alerts=[{
+            "status": "firing",
+            "fingerprint": "def456",
+            "startsAt": "2026-11-27T02:36:30Z",
+            "labels": {"alertname": "JobFailed", "severity": "warning", "namespace": "databases",
+                       "job_name": "postgres-dump-29929110", "instance": "10.42.1.226:8080",
+                       "job": "kubernetes-service-endpoints"},
+            "annotations": {"summary": "Job databases/postgres-dump-29929110 failed"},
+        }])
+        self.assertEqual(relay.render_title(p), "JobFailed on databases/postgres-dump-29929110")
+
+    def test_a_batch_alert_without_a_namespace_still_names_the_job(self):
+        p = payload(alerts=[{
+            "status": "firing",
+            "labels": {"alertname": "JobFailed", "job_name": "backup-prune-29922420",
+                       "instance": "10.42.1.226:8080"},
+            "annotations": {},
+        }])
+        self.assertEqual(relay.render_title(p), "JobFailed on backup-prune-29922420")
+
     def test_body_opens_with_the_protocol_block(self):
         body = relay.render_body(payload(), "g1")
         self.assertTrue(body.startswith("repo: vyrtualsynthese/homelab\n"))
         self.assertIn("Alert key: g1", body)
+
+
+def one_alert(address, status, starts_at, summary):
+    return {
+        "status": status,
+        "fingerprint": address,
+        "startsAt": starts_at,
+        "generatorURL": "https://grafana.kub.local/alerting/rule/1",
+        "labels": {"alertname": "SecurityAttackSustained", "severity": "critical",
+                   "instance": address},
+        "annotations": {"summary": summary},
+    }
+
+
+def repeat_group(alerts):
+    return {"status": "firing", "groupKey": "g-repeat", "title": "[FIRING:2] Security",
+            "alerts": alerts}
+
+
+class RepeatGroupTests(unittest.TestCase):
+    """A repeat groups alerts that started at different times, and the first one is
+    often the shortest — card #768 was named after an address refused twice."""
+
+    def group(self):
+        return repeat_group([
+            one_alert("45.138.12.215", "resolved", "2026-11-25T16:32:30Z",
+                      "45.138.12.215 was refused 2 times in 10 minutes"),
+            one_alert("43.130.174.156", "firing", "2026-11-25T17:20:30Z",
+                      "43.130.174.156 was refused 126 times in 10 minutes"),
+            one_alert("72.146.28.43", "firing", "2026-11-25T17:21:30Z",
+                      "72.146.28.43 was refused 122 times in 10 minutes"),
+        ])
+
+    def test_the_title_names_the_latest_firing_alert(self):
+        self.assertEqual(relay.render_title(self.group()),
+                         "SecurityAttackSustained on 72.146.28.43")
+
+    def test_the_body_shows_the_alert_the_title_names(self):
+        body = relay.render_body(self.group(), "g1")
+        self.assertIn("Started: 2026-11-25T17:21:30Z", body)
+        self.assertIn("72.146.28.43 was refused 122 times", body)
+        self.assertNotIn("45.138.12.215 was refused", body)
+
+    def test_the_body_says_more_alerts_carry_the_incident(self):
+        body = relay.render_body(self.group(), "g1")
+        self.assertIn("3 alerts", body)
+        self.assertNotIn("the first is shown", body)
+
+    def test_a_group_with_no_firing_alert_falls_back_to_the_first(self):
+        p = repeat_group([
+            one_alert("45.138.12.215", "resolved", "2026-11-25T16:32:30Z", "first"),
+            one_alert("72.146.28.43", "resolved", "2026-11-25T17:21:30Z", "second"),
+        ])
+        self.assertEqual(relay.render_title(p),
+                         "SecurityAttackSustained on 45.138.12.215")
+
+    def test_a_firing_alert_without_starts_at_does_not_beat_one_with_it(self):
+        p = repeat_group([
+            {"status": "firing", "labels": {"alertname": "SecurityAttackSustained"},
+             "annotations": {"summary": "undated"}},
+            one_alert("72.146.28.43", "firing", "2026-11-25T17:21:30Z", "dated"),
+        ])
+        self.assertEqual(relay.render_title(p),
+                         "SecurityAttackSustained on 72.146.28.43")
 
     def test_body_carries_the_slug_and_the_raw_group(self):
         p = payload(group='{}/{alertname="DiskFull"}:{alertname="DiskFull", instance="nas"}')
@@ -269,6 +359,122 @@ class HandleTests(unittest.TestCase):
         board = FakeBoard()
         relay.handle(p, board)
         self.assertIn("carries 2 alerts", board.calls[0][2])
+
+
+class CredentialTests(unittest.TestCase):
+    """The endpoint answers 202 only to the bearer token both sides hold."""
+
+    def test_the_configured_bearer_is_accepted(self):
+        self.assertTrue(relay.authorized("Bearer s3cret", "s3cret"))
+
+    def test_the_scheme_is_case_insensitive(self):
+        self.assertTrue(relay.authorized("bearer s3cret", "s3cret"))
+
+    def test_no_header_is_refused(self):
+        self.assertFalse(relay.authorized(None, "s3cret"))
+
+    def test_another_scheme_is_refused(self):
+        self.assertFalse(relay.authorized("Basic s3cret", "s3cret"))
+
+    def test_a_wrong_token_is_refused(self):
+        self.assertFalse(relay.authorized("Bearer other", "s3cret"))
+
+    def test_an_empty_presented_value_is_refused(self):
+        self.assertFalse(relay.authorized("Bearer ", "s3cret"))
+
+    def test_a_non_ascii_value_cannot_raise(self):
+        """compare_digest raises on a non-ASCII str, and the header is untrusted."""
+        self.assertFalse(relay.authorized("Bearer café", "s3cret"))
+
+    def test_an_unset_token_refuses_everything(self):
+        """Fail closed: a relay started without its credential accepts nothing."""
+        self.assertFalse(relay.authorized("Bearer ", ""))
+        self.assertFalse(relay.authorized("Bearer anything", ""))
+
+
+class StubBoard:
+    """Enough of Board to count cards, and to fail on a board call that must not happen."""
+
+    def __init__(self):
+        self.opened = []
+
+    def find_card(self, key):
+        return None
+
+    def open_card(self, title, description):
+        self.opened.append(title)
+        return {"id": 42}
+
+    def label(self, task, name):
+        return True
+
+
+class EndpointTests(unittest.TestCase):
+    """The handler, not only the comparison: a refusal never reaches the board."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.server = ThreadingHTTPServer(("127.0.0.1", 0), relay.Handler)
+        relay.Handler.board = StubBoard()
+        relay.Handler.token = "s3cret"
+        cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
+        cls.thread.start()
+        cls.port = cls.server.server_address[1]
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+        cls.thread.join(timeout=5)
+
+    def setUp(self):
+        relay.Handler.board.opened.clear()
+
+    def deliver(self, credential=None, body=None):
+        headers = {"Content-Type": "application/json"}
+        if credential is not None:
+            headers["Authorization"] = credential
+        payload_bytes = body if isinstance(body, bytes) else json.dumps(body or payload()).encode()
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        try:
+            connection.request("POST", "/alert", body=payload_bytes, headers=headers)
+            answer = connection.getresponse()
+            answer.read()
+            return answer.status
+        finally:
+            connection.close()
+
+    def test_no_credential_writes_no_card(self):
+        self.assertEqual(self.deliver(), 401)
+        self.assertEqual(relay.Handler.board.opened, [])
+
+    def test_a_bogus_credential_writes_no_card(self):
+        self.assertEqual(self.deliver(credential="Bearer nope"), 401)
+        self.assertEqual(relay.Handler.board.opened, [])
+
+    def test_another_scheme_writes_no_card(self):
+        """A Basic credential is not a Bearer one, whatever it encodes."""
+        self.assertEqual(self.deliver(credential="Basic dXNlcjpwYXNz"), 401)
+        self.assertEqual(relay.Handler.board.opened, [])
+
+    def test_a_non_json_body_from_an_unauthenticated_caller_is_still_401(self):
+        """The credential is checked first, so the parser never sees the body."""
+        self.assertEqual(self.deliver(body=b"not json"), 401)
+        self.assertEqual(relay.Handler.board.opened, [])
+
+    def test_the_configured_credential_opens_one_card(self):
+        self.assertEqual(self.deliver(credential="Bearer s3cret"), 202)
+        self.assertEqual(len(relay.Handler.board.opened), 1)
+
+    def test_the_probe_needs_no_credential(self):
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        try:
+            connection.request("GET", "/healthz")
+            answer = connection.getresponse()
+            answer.read()
+            self.assertEqual(answer.status, 200)
+        finally:
+            connection.close()
 
 
 if __name__ == "__main__":

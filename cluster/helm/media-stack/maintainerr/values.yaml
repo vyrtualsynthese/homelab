@@ -24,7 +24,7 @@ image:
   # -- Pin the tag; a rolling tag makes every deploy a different app. Upstream
   # tags carry no `v` prefix.
   # Bumps are manual and move this tag, `appVersion` and the chart `version` together.
-  tag: "3.33.0"
+  tag: "3.36.0@sha256:ed961c3beeaffe85a5863f18deee58a73ab9877041f6724770aca10efe054b56"
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []
@@ -86,13 +86,13 @@ ingressRoute:
   # -- API group. `traefik.io/v1alpha1` is what the cluster's Traefik
   # 2.x watches today; flip this to `traefik.io/v1alpha1` when Traefik v3 lands.
   apiVersion: traefik.io/v1alpha1
-  # -- Traefik entry points. `web` is plain HTTP on kub.local and only redirects;
+  # -- Traefik entry points. `web` is plain HTTP on kub.internal and only redirects;
   # `websecure` is TLS, where the real route lives. The app has no login of its own,
   # so it is served over TLS and gated by authentik rather than left on `web`.
   entryPoints:
     - websecure
   # -- Single host. For a second host, copy the chart.
-  host: maintainerr.kub.local
+  host: maintainerr.kub.internal
   # -- Path prefix. `/` matches everything.
   pathPrefix: /
   # -- Render the plain-HTTP mirror router that redirects to this one.
@@ -101,7 +101,7 @@ ingressRoute:
   # Example: [{ name: lan-only, namespace: kube-system }]
   # The LAN gate runs first: an outside request is rejected before the
   # forward-auth round trip.
-  # No strip-authentik-header on purpose: Maintainerr trusts no X-authentik-* header.
+  # No header stripping on purpose: Maintainerr trusts no X-authentik-* header.
   middlewares:
     - name: lan-only
       namespace: kube-system
@@ -125,7 +125,7 @@ ingressRoute:
   labels: {}
   annotations: {}
   tls:
-    # -- Send the router over TLS. On: the cluster serves `*.kub.local` from the
+    # -- Send the router over TLS. On: the cluster serves `*.kub.internal` from the
     # -- default certificate (`kube-system/local-cert`), and the `web` router only
     # -- redirects here. See docs/runbooks/internal-ca.md.
     enabled: true

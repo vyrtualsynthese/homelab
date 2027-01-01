@@ -60,13 +60,28 @@ while IFS='|' read -r tag path exclude; do
   # </dev/null: the loop reads the path list from stdin, and a restic that inherited it would
   # swallow the next export. --host nas: without it restic names every snapshot after the pod,
   # finds no parent and rescans every path from scratch each night.
+  rc=0
   restic backup \
     --retry-lock 2h \
     --host nas \
     --tag "stream=${STREAM}" \
     --tag "path=${tag}" \
     "$@" \
-    "$path" </dev/null
+    "$path" </dev/null || rc=$?
+  # Exit 3 is restic's "the snapshot was saved, and some source could not be read", and on these
+  # exports that is a permission this job cannot fix. Every export carries `root_squash` with the
+  # application's uid as anonuid (ansible/roles/nfs/templates/exports.j2), so the *server* checks
+  # each read with that uid: a file owned by another uid is unreadable no matter how many
+  # capabilities the container holds, and DAC_OVERRIDE cannot reach across NFS. The Syncthing
+  # export is also a live folder, where a file can vanish between restic's scan and its read.
+  # restic names every file it could not read, so the warning is that list plus this line; failing
+  # the night instead would leave the whole stream stale over a file it was never going to carry.
+  # Any other non-zero code is a failed backup and still stops here.
+  case $rc in
+    0) ;;
+    3) echo "unreadable path=$tag (restic exit 3: snapshot saved, the files named above are not in it)" ;;
+    *) exit "$rc" ;;
+  esac
   # The chart mounts the list at /config; the test suite points NFS_PATHS_FILE at a temporary
   # copy, because the match above is the one thing here that can only be tested against a tree.
 done < "${NFS_PATHS_FILE:-/config/nfs-paths.txt}"

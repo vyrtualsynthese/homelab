@@ -231,3 +231,5 @@ the old image starts from the same values.
 
 The chart creates no PersistentVolumeClaim. `helm uninstall` removes the Deployment and the
 ServiceAccount; the download export belongs to qBittorrent and is left untouched.
+
+<!-- chart-contract: readiness exempt — readiness is disabled because no unauthenticated endpoint reports dependency health and there is no Service to gate -->

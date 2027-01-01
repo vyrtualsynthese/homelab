@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "app.fullname" . }}-definitions
+  labels:
+    {{- include "app.labels" . | nindent 4 }}
+data:
+  # Prowlarr reads custom definitions from /config/Definitions/Custom and keeps them
+  # across its own definition updates. The files are mounted there by the Deployment.
+{{- range $path, $_ := .Files.Glob "files/*-raw.yml" }}
+  {{ base $path }}: |
+{{ $.Files.Get $path | indent 4 }}
+{{- end }}

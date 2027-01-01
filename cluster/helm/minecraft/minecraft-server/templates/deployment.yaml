@@ -13,10 +13,12 @@ spec:
       {{- include "app.selectorLabels" . | nindent 6 }}
   template:
     metadata:
-      {{- with .Values.podAnnotations }}
       annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        checksum/plugins: {{ include (print $.Template.BasePath "/plugin-manifest.yaml") . | sha256sum }}
+        {{- with .Values.podAnnotations }}
         {{- toYaml . | nindent 8 }}
-      {{- end }}
+        {{- end }}
       labels:
         {{- include "app.labels" . | nindent 8 }}
         {{- with .Values.podLabels }}
@@ -31,6 +33,45 @@ spec:
       automountServiceAccountToken: false
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      initContainers:
+        - name: config-copy
+          securityContext:
+            {{- toYaml .Values.configCopy.securityContext | nindent 12 }}
+          image: "{{ .Values.configCopy.image.repository }}:{{ .Values.configCopy.image.tag }}"
+          imagePullPolicy: {{ .Values.configCopy.image.pullPolicy }}
+          command:
+            - /bin/sh
+            - -ec
+          args:
+            - |
+              {{- .Files.Get "files/config-copy.sh" | nindent 14 }}
+          resources:
+            {{- toYaml .Values.configCopy.resources | nindent 12 }}
+          volumeMounts:
+            - name: config-template
+              mountPath: /config-template
+              readOnly: true
+            - name: data
+              mountPath: {{ .Values.storage.mountPath }}
+        - name: plugin-bootstrap
+          securityContext:
+            {{- toYaml .Values.configCopy.securityContext | nindent 12 }}
+          image: "{{ .Values.configCopy.image.repository }}:{{ .Values.configCopy.image.tag }}"
+          imagePullPolicy: {{ .Values.configCopy.image.pullPolicy }}
+          command:
+            - /bin/sh
+            - -ec
+          args:
+            - |
+              {{- .Files.Get "files/plugin-bootstrap.sh" | nindent 14 }}
+          resources:
+            {{- toYaml .Values.configCopy.resources | nindent 12 }}
+          volumeMounts:
+            - name: plugin-manifest
+              mountPath: /plugin-manifest
+              readOnly: true
+            - name: data
+              mountPath: {{ .Values.storage.mountPath }}
       containers:
         - name: {{ .Chart.Name }}
           securityContext:
@@ -42,10 +83,31 @@ spec:
             - name: {{ $name }}
               value: {{ $value | toString | quote }}
             {{- end }}
+            {{- if .Values.rcon.enabled }}
+            - name: ENABLE_RCON
+              value: "TRUE"
+            - name: RCON_PORT
+              value: {{ .Values.rcon.port | toString | quote }}
+            - name: BROADCAST_RCON_TO_OPS
+              value: "FALSE"
+            - name: RCON_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.rcon.existingSecret }}
+                  key: {{ .Values.rcon.secretKey }}
+            {{- end }}
           ports:
             - name: mc
               containerPort: {{ .Values.service.port }}
               protocol: TCP
+            - name: tickscope
+              containerPort: 9101
+              protocol: TCP
+            {{- if .Values.rcon.enabled }}
+            - name: rcon
+              containerPort: {{ .Values.rcon.port }}
+              protocol: TCP
+            {{- end }}
           # The game port is the only honest health signal: it opens when the world
           # is loaded, and it stays closed while the server is generating one. The
           # startup budget is ten minutes, which a first load of a pregenerated
@@ -101,6 +163,17 @@ spec:
         - name: data
           persistentVolumeClaim:
             claimName: {{ include "app.dataClaimName" . }}
+        - name: plugin-manifest
+          configMap:
+            name: {{ include "app.fullname" . }}-plugins
+        - name: config-template
+          configMap:
+            name: {{ include "app.fullname" . }}-config
+            items:
+            {{- range $path, $_ := .Files.Glob "config/**" }}
+              - key: {{ trimPrefix "config/" $path | replace "/" "-" | quote }}
+                path: {{ trimPrefix "config/" $path | quote }}
+            {{- end }}
       # The server saves the world on SIGTERM; ten minutes is the budget the old
       # chart already gave it.
       terminationGracePeriodSeconds: 600

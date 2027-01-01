@@ -252,3 +252,5 @@ it does not delete it, and it is not used by v6. Delete it by hand, in this orde
 
 Deleting it after the new pod is healthy means the emptiness check ran against the pod that still
 had it mounted, and that a failed rollout can be rolled back without having destroyed the old state.
+
+<!-- chart-contract: readiness exempt — readiness is disabled because no unauthenticated endpoint reports dependency health and /api/ping would duplicate liveness -->

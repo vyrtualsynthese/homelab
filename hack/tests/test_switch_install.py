@@ -25,10 +25,11 @@ class InstallTests(unittest.TestCase):
     def mode(self, rel):
         return stat.S_IMODE(os.stat(self.dest / rel).st_mode)
 
-    def test_it_installs_the_three_artefacts(self):
+    def test_it_installs_the_artefacts_and_the_shared_parser(self):
         done = install(self.dest)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(self.mode("usr/local/lib/homelab/switch-change.sh"), 0o755)
+        self.assertEqual(self.mode("usr/local/lib/homelab/targets.sh"), 0o644)
         self.assertEqual(self.mode("usr/local/sbin/switch-apply"), 0o755)
         self.assertEqual(self.mode("etc/sudoers.d/50-switch-apply"), 0o440)
 
@@ -46,12 +47,14 @@ class InstallTests(unittest.TestCase):
         last = done.stdout.strip().splitlines()[-1]
         self.assertIn("sudo -u netcfg /usr/local/sbin/switch-apply", last)
 
-    def test_the_digest_names_the_installed_script(self):
+    def test_the_digest_names_the_installed_script_and_the_shared_parser(self):
         done = install(self.dest)
         self.assertEqual(done.returncode, 0, done.stderr)
         script = self.dest / "usr/local/lib/homelab/switch-change.sh"
+        library = self.dest / "usr/local/lib/homelab/targets.sh"
         digest = self.dest / "usr/local/lib/homelab/switch-change.sh.sha256"
-        expected = hashlib.sha256(script.read_bytes()).hexdigest() + "  switch-change.sh\n"
+        expected = (hashlib.sha256(script.read_bytes()).hexdigest() + "  switch-change.sh\n"
+                    + hashlib.sha256(library.read_bytes()).hexdigest() + "  targets.sh\n")
         self.assertEqual(digest.read_text(), expected)
         self.assertEqual(self.mode("usr/local/lib/homelab/switch-change.sh.sha256"), 0o644)
 
@@ -67,12 +70,12 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn("already", done.stdout.lower())
 
-    def test_the_second_run_names_all_six_artefacts(self):
+    def test_the_second_run_names_all_seven_artefacts(self):
         self.assertEqual(install(self.dest).returncode, 0)
         done = install(self.dest)
         self.assertEqual(done.returncode, 0, done.stderr)
         already = [l for l in done.stdout.splitlines() if l.startswith("already ")]
-        self.assertEqual(len(already), 6, done.stdout)
+        self.assertEqual(len(already), 7, done.stdout)
 
     def test_a_group_writable_install_dir_is_refused(self):
         # Only the install directory exists: the refusal has to come from the directory check, not
@@ -128,6 +131,28 @@ class InstallTests(unittest.TestCase):
         self.assertIn(str(stale), done.stderr)
         self.assertIn("is mode", done.stderr)
         self.assertEqual(self.mode("usr/local/lib/homelab/switch-change.sh"), 0o777)
+
+    def test_the_installed_script_finds_the_shared_parser_beside_it(self):
+        done = install(self.dest)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        script = self.dest / "usr/local/lib/homelab/switch-change.sh"
+        env = {k: v for k, v in os.environ.items() if not k.startswith("SWITCH_CHANGE_")}
+        run = subprocess.run(["bash", str(script), "--list-targets"],
+                             text=True, capture_output=True, env=env)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(run.stdout.split(), ["crs326", "192.168.1.11", "crs309", "192.168.1.43"])
+
+    def test_a_loose_shared_parser_is_refused(self):
+        lib = self.dest / "usr/local/lib/homelab"
+        lib.mkdir(parents=True)
+        lib.chmod(0o755)
+        parser = lib / "targets.sh"
+        parser.write_text("# parser\n")
+        parser.chmod(0o666)
+        done = install(self.dest)
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertIn(str(parser), done.stderr)
+        self.assertEqual(self.mode("usr/local/lib/homelab/targets.sh"), 0o666)
 
     def test_a_loose_sudoers_file_is_refused(self):
         drop = self.dest / "etc/sudoers.d"

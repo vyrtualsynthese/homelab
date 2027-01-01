@@ -5,7 +5,7 @@
 > up.
 >
 > **Use it when** you are building or reviewing a chart and want the worked example closest to it ·
-> **Verified** 2026-11-17 · **Kind:** reference
+> **Verified** 2026-12-15 · **Kind:** reference
 >
 > **Sources** `cluster/helm/**/values.yaml`, `docs/charts/README.md`, and each chart's templates
 
@@ -15,6 +15,12 @@
 
 As of 2026-11-11: five objects render, ingress fully driven by values, env inline in the
 Deployment, claim name derived from the release.
+
+2026-11-19: the pod gained all three probes on `/api/healthz/*` — startup and liveness on
+`/api/healthz/liveness`, readiness on `/api/healthz/readiness`, which answers `500` while the
+database is loading — and it runs as `1100:1100` with every capability dropped and no privilege
+escalation. The claim has to be chowned to `1100` first: `local-path` is hostPath-backed, so the
+kubelet does not apply `fsGroup` and a freshly provisioned claim starts root-owned.
 
 ### cross-seed
 
@@ -64,21 +70,36 @@ and an API client cannot complete a sign-in redirect. `sonarr-anime` follows the
 
 ### recyclarr
 
-As of 2026-11-13: the batch-job case. Three objects, no listener, no probes, no metrics.
-The CronJob's schedule, timezone, concurrency policy and deadlines are values; the Secret holding
-`recyclarr.yml` is mounted read-only at `/config/recyclarr.yml` instead of being copied into the claim
-by an init container; the claim is derived from the release and stays on `nuc0`, where its PV lives.
-It runs as UID 1000, the image's own default and the claim's existing owner, so enabling non-root cost
-no node-side `chown` and needs no runbook. Since 2026-11-19 `args` carries `--log warn`: a redirected
-stdout switches recyclarr to log mode at `info` by itself, and a run's progress lines are not worth
-the volume. The Job status and the arr settings the sync changes carry the outcome.
+The batch case until 2026-12-04, when it became a wrapper over the upstream chart and a server.
+Recyclarr 9 runs a long-lived process: API on 7982, `/livez` and `/readyz` plus Prometheus metrics on
+7983, and the syncs on its own cron schedule. The wrapper (pattern D) pins the upstream chart to
+9.1.0 and adds only what upstream does not: the `recyclarr.yml` Secret mounted over
+`/config/recyclarr.yml`, the PVC that keeps the old state claim alive, the node pin on `nuc0`, the
+scrape annotations and the resource ceiling. It is the first wrapper whose dependency shares the
+parent's name, so the dependency repository is written one level up (`oci://ghcr.io/recyclarr/charts`)
+— Helm appends the chart name, and the full path would append it twice.
+
+The schedule moved from a CronJob to `settings.yml`; `TZ=Europe/Paris` makes `0 6 * * *` mean 06:00
+Paris rather than 06:00 UTC. The claim is the v8 one, `recyclarr-config`, mounted at `/state`; v8's
+`state/` subdirectory is now ignored and the server re-adopts the *arr resources by name. Data (guide
+clones, logs) is an `emptyDir`, so it starts empty. It runs as UID 1000, the image's default and the
+claim's owner, so no node-side `chown` was needed. `logging.files: false` stops the server writing a
+second log copy into the data directory; the level has no knob in v9 and is recorded as debt in the
+chart README. `RecyclarrNotSucceeding` moved off the CronJob's KSM series and now reads the server's
+`recyclarr_sync_job_duration_seconds_count`, summed by namespace before `increase` so a `Recreate`
+rollout's counter reset is not read as a missed sync; `allow-recyclarr` opens 7983 to the monitoring
+Prometheus, which the default-deny otherwise blocks.
 
 ### renovate
 
 As of 2026-11-19: the second batch-job case, and the first wrapper chart over a chart whose values
 name their own root. Two objects — ConfigMap `renovate-config` and CronJob `renovate` — no listener,
 no probes, no Service, no ingress; the exit status and the run's log are the health signal. The
-wrapper pins upstream `renovate` 46.443.0 and the image at 44.251.0, which is also its `appVersion`.
+wrapper pins upstream `renovate` 47.27.8 and the image at 45.30.11, which is also its `appVersion`.
+On 2026-12-13 a second defect kept it `OutOfSync`: the token-expiry CronJob's pod labels were emitted
+one indent too shallow, beside `metadata` and `spec`, and the API server pruned them. Requirement 9
+now names `hack/check-pod-labels.sh`, which found it and the missing labels on authentik's
+worker-reload Job.
 The chart version now lives in `Chart.yaml`'s dependency and nowhere else; the Application points at
 the directory, so Renovate's `helmv3` manager owns the chart and its `docker` manager owns the tag.
 
@@ -101,8 +122,8 @@ upstream chart cannot turn that off without an `extraObjects` manifest.
 ### tautulli
 
 As of 2026-11-13: the first chart in the media stack with **no public route at all**. One
-IngressRoute at `tautulli.kub.local`, LAN-only — and since 2026-11-15 that means two of them, a
-`websecure` route and a `web` redirect, like every other `kub.local` route in the namespace. It also carries the second deliberate readiness exception: Tautulli reports Plex
+IngressRoute at `tautulli.kub.internal`, LAN-only — and since 2026-11-15 that means two of them, a
+`websecure` route and a `web` redirect, like every other `kub.internal` route in the namespace. It also carries the second deliberate readiness exception: Tautulli reports Plex
 reachability and SQLite integrity only in a JSON body with HTTP 200, which the kubelet cannot read,
 so readiness is disabled rather than pointed at liveness. Its image starts as root and drops to
 `PUID`/`PGID`, so the capability set is `ALL` dropped plus the three calls that init makes. Since
@@ -139,7 +160,7 @@ and the boilerplate that came with it — `authenticationMethod: none`, `disable
 trusted ranges — are gone: with `Enabled`, the local bypass would let a forwarded request in as the
 admin user without passing authentik at all.
 
-`Allowed Hosts` is set on both, `radarr.kub.local, radarr, radarr.media-stack.svc.cluster.local` and
+`Allowed Hosts` is set on both, `radarr.kub.internal, radarr, radarr.media-stack.svc.cluster.local` and
 the anime equivalent, which is what `AllowedHostsCheck` was warning about while `0.0.0.0` stood in for
 "any host". ASP.NET enforces that list through host filtering, so the probes send a `Host` header of
 their own (`probes.*.httpHeaders`), the way `prowlarr` already did: the kubelet would otherwise send
@@ -227,11 +248,11 @@ on NFS. The same rollout showed the capability set was a second defect of its ow
 `/app` and on `app.db` before any chown could help, and `sqlite3` reports that as `attempt to write a
 readonly database`. Both containers carry them now; nothing else was added and `privileged` stays
 false. Its access control is the LAN allow list plus a sign-in: the UI can delete books and
-rewrite files, and `calibre.kub.local` is only a DNS entry, so the shared `kube-system-lan-only`
+rewrite files, and `calibre.kub.internal` is only a DNS entry, so the shared `kube-system-lan-only`
 Middleware is what stops an outside request with `403` before the app sees it, and Calibre-Web asks
 authentik for a sign-in itself over OIDC (v4.0.8's generic provider, 2026-11-15). There is no proxy gate
 in front of it: `/opds` and Kobo sync use basic auth and cannot follow a redirect. It was the first media
-tool on HTTPS — `https://calibre.kub.local`, because its OAuth login forces a `Secure` session cookie and
+tool on HTTPS — `https://calibre.kub.internal`, because its OAuth login forces a `Secure` session cookie and
 cannot complete a sign-in over plain HTTP — and on 2026-11-15 the whole namespace followed it, one shared
 `redirect-to-https` Middleware and one shared `internal-tls` TLSOption from the `traefik-gate` chart.
 
@@ -368,10 +389,12 @@ second prompt that carries no identity. The app's local passwords stop working a
 password replaces them. The two chart-local Middlewares (`thelounge-security`,
 `thelounge-redirect-https`) are replaced by the shared `kube-system-*` copies; the `TLSOption` stays
 per-app, because it belongs to the `*.kub.home.ashudev.com` certificate, not to the internal
-`*.kub.local` policy.
+`*.kub.internal` policy.
 
-Sizing came from the pod that had run 98 days: p95 76Mi, peak 81Mi working set, CPU peak 2m. Request
-64Mi → 80Mi, limit 128Mi unchanged. There is no log-level knob — console output follows the `debug`
+Sizing was re-measured on 2026-12-15 on the 4.5.2 pods: p95 112.8Mi, peak 114.0Mi working set, CPU
+peak 2m (the 2026-11-19 sample of p95 76Mi and peak 81Mi came from the 98-day 4.4.3 pod). Request
+80Mi → 128Mi, limit 128Mi → 192Mi; the row is in [`chart-sizing.md`](chart-sizing.md). There is no
+log-level knob — console output follows the `debug`
 object in `config.js`, both keys off — so the chart sets nothing and says so next to `env`.
 
 Debt: no metrics exporter in the image, and the outpost listens on plain LDAP inside the pod network
@@ -527,9 +550,16 @@ contract's `-config` and the size is world-sized, both on purpose.
 Two changes there were corrections rather than copies. The exporter inherited the server's `12Gi`
 limit and `1000m` request for a sidecar that polls the server list ping; it now has `32Mi`/`64Mi`.
 And the plugin list was passed as `MODS`; on a plugin-only type the image copies either `MODS` or
-`PLUGINS` into `/data/plugins`, so the jars did install, but the chart now says `PLUGINS` and matches
-the image's own Paper documentation. Whether the previous world ever had Multiverse and LuckPerms is
+`PLUGINS` into `/data/plugins`, so the jars did install, and the chart then switched to `PLUGINS`.
+Card #1704 later replaced that with the chart's own `plugins` manifest and checksum-verified
+`plugin-bootstrap` init container, so the image no longer downloads plugin URLs itself. Whether the
+previous world ever had Multiverse and LuckPerms is
 unverifiable: the server has not started since 2026-08-28.
+
+The server moved to Paper 26.3 (build 277) on 2026-12-17; its managed `paper-global.yml` and
+`paper-world-defaults.yml` were re-diffed against the 26.3 generated defaults, the datapack format
+moved to 121, and Ore-Control (broken on 26.3) was replaced by HiddenOre 1.6.3 for per-world ore
+removal, which leaves the eleven non-ore `minecraft:ore_*` blobs generating in lobby worlds.
 
 The image has no `USER` instruction: the entrypoint starts as root, rewrites its `minecraft` account,
 chowns `/data` and `gosu`s to uid 1000, so the server process itself is not root. The chart keeps
@@ -539,10 +569,11 @@ writable, which the image does not set, and no pod has run to prove it. The clai
 Longhorn claim was abandoned by decision, so a first start is an empty world. Probes are a TCP connect to the game
 port, shared between readiness and liveness because there is no second endpoint to ask. The TCP route
 is preserved verbatim (`mc` entryPoint, `HostSNI(*)`); an HTTP `lan-only` middleware cannot gate a TCP
-router, so the router's port closure is the only thing keeping it off the internet. Paper's log level
-lives in `/data/config/log4j2.xml`, which the image generates and the chart does not own, so `info`
-reaches Loki until a later change takes that file. Heap, memory reservation and the Meowice JVM flags
-are unmeasured.
+router, so the router's port closure is the only thing keeping it off the internet. The chart owns
+`config/log4j2.xml`, copied to `/data/log4j2.xml` with `REGENERATE_LOG4J2=false` so the image does
+not overwrite it: the local rolling file keeps `info`, while console stdout used by Loki is at
+`warn` plus joins/leaves, commands and moderation lines. Heap, memory reservation and the Meowice JVM
+flags are unmeasured.
 ### syncthing
 
 Rebuilt on 2026-11-19 off the dead Longhorn claim. The chart now creates its own config claim,
@@ -574,33 +605,63 @@ was found to render no scheduling field at all. Every object name and the Deploy
 ones that chart rendered, because a Deployment selector is immutable and the config claim holds the
 database with the OIDC users and scopes. `nodeSelector` pins `nuc0`; the claim was provisioned there
 and `local-path` binds on first consumer, so any other node would leave it unschedulable. Liveness
-and readiness share `/health` — the only dependency is the local SQLite database, which fails with
-the process — and `server.logging` keeps `warning|error`. Uploads run as uid 1100 with primary gid
+and readiness share `/health` — their data dependency is the local SQLite database, which fails with
+the process. The one remote dependency is at startup: the app validates its OIDC provider before it
+listens and `logger.Fatalf`s on a 503, so since 2026-12-11 a `wait-for-oidc` init container holds the
+pod in `Init:` until authentik's discovery URL answers `200` (measured 2026-12-10: a `nuc0` reboot
+started both at once and the app crash-looped until it was deleted). `server.logging` keeps
+`warning|error`. Uploads run as uid 1100 with primary gid
 1000; the primary group is the mergerfs requirement, not a preference. Debt: the four startup lines
 the app logs before it reads its config stay at `INFO`; the level applies after that. The 1 Gi
 claims are the ones the previous chart created and a `local-path` claim cannot shrink.
 
-### crowdsec-web-ui
+### litellm
 
-As of 2026-11-25: the reference chart's templates, unchanged, with this image's values (pattern A,
-six objects). It is the second view of the CrowdSec stack: it reads the LAPI over the cluster network
-at `http://crowdsec-service:8080` and needs no Prometheus, Loki or Grafana, which is the point — the
-Grafana dashboard is still the trend view, this one has the button that undoes a wrong ban. It
-authenticates with its own OIDC (blueprint `app-crowdsec-web-ui`), the route is `websecure` +
-`internal-tls` + `lan-only` on `crowdsec.kub.local`, and there is no gate in front, because native
-OIDC comes first here. Two credentials it needs are not issued by authentik: the LAPI machine
-(watcher) it logs in as, and the client secret; both are keys of the `crowdsec-web-ui` Secret, made
-by hand. Liveness and readiness share `/api/health` — it reports the HTTP listener, not the LAPI,
-because restarting the UI during a LAPI outage changes nothing and loses the sync. The server
-documents no log-level variable, so container logs stay at its default and the audit log
-(`[audit]` JSON lines on every decision change) is the record instead; that is written next to `env`
-in the values. It runs as uid 1000, the image's own `node` user, on a fresh claim, so no `chown` on
-the node was needed; the claim is 1Gi rather than 128Mi because it mirrors a 168h alert lookback.
-Sizing is unmeasured until the first night: 20m/128Mi requested, 512Mi limit.
+As of 2026-12-15: a hand-written chart for the LiteLLM gateway, which had run as a systemd user
+service on the workstation out of `~/projets/scripts/litellm`. The image is pinned to
+`v1.113.5@sha256:…`, the user is the image's own uid 65532, capabilities are dropped, the pod has a
+runtime seccomp profile and AppArmor `Unconfined` (Ubuntu 26.04's container profile denies a process
+signalling its own child, which left Prisma's `migrate deploy` schema-engine child alive and the pod
+unready; same exception as `postgres` and `flaresolverr`, removed by card #750). It has no claim: `config.yaml`, the ordered lane groups (with no secret in
+it, only `os.environ/` references), is rendered into a ConfigMap and mounted at `/app/config.yaml`
+through a `subPath`, and the state lives in its own database on the shared PostgreSQL instance. The
+Deployment carries a `checksum/config` annotation, so a config change rolls the pod automatically.
+The `litellm` Secret holds the master key, wallet keys and (now inert) admin UI env credentials;
+`litellm-oidc` holds the authentik OIDC client secret for the Admin UI; `litellm-db` holds the
+database password and feeds the discrete `DATABASE_*` variables the image assembles into
+`DATABASE_URL`. Each OpenCode lane is one model group whose deployments carry `order`; there are
+no `fallbacks` or `context_window_fallbacks` lists and no pacing CronJob. The provider accounts cap
+themselves, and LiteLLM moves to the next order on a refusal and cools a failed deployment for one
+minute. Every lane ends on the two unlimited free fallbacks, `openai/iceman-contributor-free`
+(`free-go`, Go) and `openai/stealth/glyph-cluster:free` (`free-cc`, CommandCode), after its metered
+hop; this includes the reader lanes and `opus` (operator decision on 2026-12-21), and the
+paid-first `summary-paid` lane that the pinned `compaction`/`summary` agents call. The Console free
+twins sit after the metered hop since 2026-12-22 (card #2030), when the exhausted shared free pool
+added a dead `429` first hop to every request; the metered DeepSeek deployments enable thinking
+mode by default (card #2028) so the adapter replays `reasoning_content` on multi-turn tool calls.
+The old `litellm-pace` Secret is no longer read by a workload.
+
+Liveness is LiteLLM's `/health/liveliness` and readiness its `/health/readiness`; they are
+different endpoints because readiness follows PostgreSQL while liveness only proves the process
+serves. The image's Prometheus callback is enabled in `files/config.yaml`, which mounts `/metrics`
+on the gateway port; the chart adds the `kubernetes-pods-slow` scrape annotations and the network
+policy admits Prometheus on 4000. The same block sets `prometheus_exclude_labels` (19 unread caller
+and deployment labels) and `prometheus_exclude_metrics` (41 unread families), leaving 12 families
+for Homelab · LiteLLM and its rules; `docs/reference/metrics.md` lists what stays and why. The route on `litellm.kub.internal` carries `lan-only` alone and no
+forward-auth gate: the Admin UI signs in through LiteLLM's own OIDC provider (blueprint
+`app-litellm`, Admins only, local password form disabled), root and `/ui` send the browser to
+authentik, and `/metrics` and `/openapi.json` are negated from the router. Bearer-key API clients on
+`/v1/*` and `/model/*` stay outside the browser flow, and the host stays off the public list
+because it holds every provider key. Logs are at `WARNING`
+(`LITELLM_LOG`), while the admin UI and spend logs carry the request history. The memory limit is
+2Gi against the 1.21GiB the workstation container measured under live sessions; it is unmeasured on
+the cluster until the first week's Prometheus history lands. No backup row is added: there is no
+claim, and the nightly `postgres-dump` enumerates and dumps the `litellm` database alongside the
+others.
 
 ### backup
 
-As of 2026-11-20: one chart, six CronJobs, no library, and the only chart in the repo whose values
+As of 2026-11-20: one chart, seven CronJobs, no library, and the only chart in the repo whose values
 file is also a document — `values.yaml` is the coverage matrix, so adding a stateful application means
 adding a row in the same change. Three node jobs read their node's `local-path` root as a `hostPath`,
 because the claims they cover live in eleven namespaces and a claim mount per namespace would be
@@ -623,6 +684,44 @@ The prune job renders each repository's retention flags from `values.yaml` — t
 whatever the stream overrides on its own entry — so the schedule and the policy cannot drift apart,
 and the verifier is a script rather than a rule so its line can be the dashboard's input as well as
 the alert's.
+
+### pihole-exporter
+
+As of 2026-11-26: two objects, the Deployment and a ConfigMap carrying the
+internal CA root. The app is stateless and Prometheus discovers the pod by
+annotation, so there is no Service, no claim and no route; the three scrape
+annotations are rendered in the template from `metrics.port`, which is also
+`PORT` and the `containerPort`, because the chart had announced `9902` for a
+listener on `9617`.
+
+One instance reads both edge Pis (`PIHOLE_HOSTNAME` is a list), and the two app
+passwords are mounted as files and named to the exporter through
+`PIHOLE_PASSWORD_FILE`, one path per host in the same order: the Pis mint their own
+passwords, so a single `PIHOLE_PASSWORD` could not carry both, and a file keeps the
+secret out of the process environment. `values.yaml` fails to render when the two
+lists differ in length, because the pairing is positional.
+
+The hop to each Pi is HTTPS on 443 — Pi-hole v6 terminates TLS itself — and each
+Pi presents its own leaf from the ashulab internal CA, for `pihole-rbp0.kub.local`
+and `pihole-rbp1.kub.local`. The exporter dials those names and trusts the root
+through `SSL_CERT_FILE`, pointed at a ConfigMap that carries it: the peer is
+authenticated, and `SKIP_TLS_VERIFICATION` is gone. The names are Pi-hole's own
+records in `02-my-wildcard-dns.conf`, above the `*.kub.internal` wildcard that points
+at the router, and they are also written into the pod's `/etc/hosts` from
+`pihole.addresses`: cluster DNS forwards to the node's `resolv.conf`, and `nuc0`,
+where this pod runs, listed `1.1.1.1` beside the Pi-hole — so roughly one
+`*.kub.local` query in three came back NXDOMAIN from Cloudflare and the series
+flapped once a minute while every certificate check passed. The name is still
+what the leaf is verified against; only the address is pinned, and the chart
+refuses to render a hostname that has no address.
+
+Liveness and readiness share the image's own `-healthcheck`, which asks `/liveness`
+on `PORT`. The only failure that leaves the process up is Pi-hole refusing the
+session, and restarting cannot fix a credential: it shows as a warning in the log
+and as missing `pihole_*` series. The image is `scratch`, so the binary is the probe
+— there is no shell to run one. `privileged: true`, copied from the boilerplate,
+was dropped with `capabilities.drop: [ALL]`, `seccompProfile: RuntimeDefault`, a
+read-only root filesystem and the image's own uid 65532.
 
 ## Charts still to align
 Only non-public apps with hand-maintained charts are in scope for now. Public-facing apps wait,

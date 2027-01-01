@@ -1,0 +1,11 @@
+# LibertyBans 1.1.4 managed configuration.
+# Player-facing punishment messages use LibertyBans' bundled French file
+# (messages_fr.yml is extracted into plugins/LibertyBans/lang on first start);
+# dates use the same Europe/Paris local time as the other server messages.
+# The plugin keeps its punishment records in a local HyperSQL database under
+# /data/plugins/LibertyBans, outside this ConfigMap, so records survive a pod
+# restart and the world claim is what has to be backed up.
+lang-file: fr
+date-formatting:
+  format: dd/MM/yyyy kk:mm
+  timezone: Europe/Paris

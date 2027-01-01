@@ -5,10 +5,11 @@
 > not.
 >
 > **Use it when** you are adding a claim, a pod will not start because of one, or you want to know what
-> a backup would save · **Verified** 2026-11-25 · **Kind:** explanation
+> a backup would save · **Verified** 2026-12-15 · **Kind:** explanation
 >
 > **Sources** `cluster/helm/media-stack/qbittorrent/values.yaml`,
-> `cluster/helm/backup/values.yaml`, `ansible/roles/nfs/templates/exports.j2`, the live
+> `cluster/helm/backup/values.yaml`, `ansible/roles/nfs/templates/exports.j2`,
+> `ansible/roles/disks/defaults/main.yml`, `ansible/roles/union/defaults/main.yml`, the live
 > `StorageClass` and `PersistentVolume` objects
 
 ## Two storage worlds
@@ -20,10 +21,20 @@
 **Shared media** goes on an NFS class: a directory that already exists on a `nas` export, mounted by
 whichever pod reads it, so one library serves them all.
 
+On `nas` those exports are one folder that is really six disks: `/mnt/hdd0` to `/mnt/hdd5`, each an
+ext4 filesystem, presented as a single mergerfs **union** at `/mnt/storage` — each disk in the union
+is a **branch** in mergerfs's words — with a SnapRAID copy — the **parity** — above them. Every one
+of the six mounts carries `nofail`, so a disk that dies no
+longer keeps `nas` from booting. The price is that the union comes up with one branch fewer: the media
+on the missing disk is invisible through `/mnt/storage`, and nothing about the union looks broken,
+it just has less room. `MergerfsBranchMissing` is the rule that says so
+([alerts](../reference/alerts.md#alerting)); it reads the six mounts and the union's own size, so a
+branch that is not mounted and a mounted disk the union left out both reach a person.
+
 A `local-path` directory is a path on one node's filesystem, so a pod elsewhere cannot mount it —
 hence the pinning rule in [nodes.md](nodes.md). NFS serves one copy to many readers; replicated
 storage, the same volume on two machines, was Longhorn, gone for the reason in
-[the-shape-and-why.md](the-shape-and-why.md).
+[Why the estate is shaped this way](https://github.com/vyrtualsynthese/handbook/blob/main/docs/estate/why-it-is-shaped-this-way.md).
 
 There is one third case, and only one: a pod that runs **on the machine exporting the data** can mount
 the export root as a host path, so its writes never go through an NFS client. `qbittorrent` does that
@@ -44,7 +55,7 @@ torrent, which is why it moved off NFS on 2026-11-25 rather than being copied ar
 that evening, to `nas`, because the claim follows the pod and the pod follows the export; its
 WireGuard claim went with it.
 
-![Configuration on local-path per node, the media library on NFS classes from nas, and the Longhorn claims that remain](../assets/diagrams/storage.svg)
+![Configuration on local-path per node, the media library on NFS classes from nas, and the four NFS claims the 2026 rebuild replaced](../assets/diagrams/storage.svg)
 
 The [stabilisation design](../superpowers/specs/2026-11-10-homelab-stabilisation-design.md#82-storage-classes)
 keeps a smaller named set and retires the rest; the NFS tail of that sweep landed on 2026-11-19, and
@@ -60,9 +71,10 @@ the classes below are what remains.
 | `nfs-syncthing` | Immediate | Syncthing's folder |
 | `stash-nfs` | Immediate | assets and documents: koillection's uploads are provisioned into this export, and FileBrowser reads the same directory |
 | `traefik-nfs` | Immediate | Traefik's certificate store |
+| `nfs-paperless` | Immediate | Paperless-ngx's document archive, consume folder and export |
 
 Every NFS class there is a directory on a `nas` export, declared by its own release of the wrapper
-chart at `cluster/helm/nfs/provisioner/`: one chart, seven releases, one values file each. Two more
+chart at `cluster/helm/nfs/provisioner/`: one chart, eight releases, one values file each. Two more
 classes, `nfs-plex` and `nfs-ssd`, belonged to provisioners that existed only in the cluster — no
 chart, no Application, no claim on either. They were uninstalled on 2026-11-19 with
 `helm uninstall nfs-hdd nfs-ssd -n default`.
@@ -112,7 +124,7 @@ every rebuild since:
 
 | Volume | Claim | Mounted by | What it holds |
 |---|---|---|---|
-| `pv-traefik-nfs` | `kube-system/pvc-traefik-nfs` | the `traefik` DaemonSet | the ACME certificate store, `/mnt/storage/traefik` |
+| `pv-traefik-nfs` | `kube-system/pvc-traefik-nfs` | the `traefik` Deployment on `streaming` | the ACME certificate store, `/mnt/storage/traefik` |
 | `pv-plex-media` | `media-stack/pvc-plex-media` | `plex`, `sonarr`, `sonarr-anime`, `radarr`, `radarr-anime`, `bazarr`, `bazarr-anime` | film and television, `/mnt/storage/nfs/plexmedia` |
 | `pv-stash-nfs-nfs-stash` | `media-stack/pvc-stash-nfs-nfs-stash` | the `stash-nfs` provisioner | assets and documents, `/mnt/storage/nfs/stash`, the export FileBrowser reads |
 | `pv-nfs-qbittorrent-download-nfs-subdir-external-provisioner` | `media-stack/pvc-nfs-qbittorrent-download-nfs-subdir-external-provisioner` | `unpackerr`, `sonarr`, `sonarr-anime`, `radarr`, `radarr-anime`, `lidarr` — qBittorrent leaves this list with the 2026-11-25 move and reads the same directory from the host | the downloads queue, `/mnt/ultrafaststorage/nfs` |
@@ -161,8 +173,10 @@ leaves the claim `Lost`; the data survives on the NAS, but nothing is mounted.
 
 Every stateful claim a row names is copied to one OVH bucket nightly, encrypted and deduplicated,
 with the PostgreSQL dumps and their roles, four host `/etc` directories and the books library:
-[Backups](backups.md) is the list and the schedule. What that page does not claim is a proved
-restore — neither has been drilled.
+[Backups](backups.md) is the list and the schedule. The bytes come back: the
+[drill log](../runbooks/restore.md#the-drill-log) records snapshots restored on 2026-11-21, Sonarr's
+claim rebuilt from one on 2026-11-22, and an etcd snapshot restored into a throwaway cluster on
+2026-11-22 and again on 2026-11-26 — the monthly drill is what keeps that true.
 
 The media library, the music and the stash library are **not** backed up: one copy on `nas`, by
 decision, and a fire ends them. The old paths — the K3s script that dumps a SQLite file this etcd

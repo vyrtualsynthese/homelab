@@ -1,0 +1,11 @@
+# Base values, rendered alone by `hack/check-charts.sh` and by nothing else.
+#
+# The chart is applied once per namespace, each time through its own ArgoCD
+# Application and its own file under values/ — the matrix is the table in
+# `README.md`, and this base file stays empty so a render with no values file
+# emits no object at all.
+defaultDeny: false
+accept: []
+egress:
+  defaultDeny: false
+  allow: []

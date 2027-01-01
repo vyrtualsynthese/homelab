@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "app.fullname" . }}-config
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "app.labels" . | nindent 4 }}
+data:
+  # The gateway reads its lanes, fallbacks, timeouts and the Prometheus switch
+  # from this file. It is copied from the workstation's config.yaml, with no
+  # secret in it: keys are `os.environ/` references to the `litellm` Secret.
+  config.yaml: |
+{{ .Files.Get "files/config.yaml" | indent 4 }}

@@ -7,6 +7,8 @@ the card's column decides what a delivery does.
 
 The rules it enforces, in order:
 
+  * a delivery without the bearer token both sides hold is refused before its
+    body is read, and leaves no card;
   * a firing with no card, or with the newest card in Done, opens one;
   * a firing whose newest card is in Backlog or Doing writes nothing;
   * a firing whose newest card is in Validation, or any other open column,
@@ -20,12 +22,14 @@ Deployed from the chart's ConfigMap; see docs/runbooks/alert-relay.md.
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import os
 import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 BOARD_NOTE = "Opened by the alert relay from Grafana. `bot-alertmanager` wrote it."
@@ -68,25 +72,60 @@ def key_slug(payload: dict) -> str:
     return hashlib.sha256(incident_key(payload).encode()).hexdigest()[:16]
 
 
-def render_title(payload: dict) -> str:
-    """What the card is called: the rule, and where it fired."""
+def _starts_at(alert: dict) -> datetime:
+    """When an alert started, in UTC; a body with no parseable time sorts first.
+
+    Grafana writes startsAt as RFC 3339. An undated alert is a hand-made payload,
+    and it must not outrank a dated firing one.
+    """
+    raw = str(alert.get("startsAt") or "")
+    try:
+        moment = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return datetime.min.replace(tzinfo=timezone.utc)
+    return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
+
+
+def primary_alert(payload: dict) -> dict:
+    """The alert the card is named after: the newest one still firing.
+
+    An incident's repeat groups alerts that started at different times, and the
+    first is often the briefest — one address refused twice before a sustained
+    attack. Naming the card after it points the reader at the wrong row, so the
+    title, the body and the annotations all read this alert. A group with nothing
+    firing falls back to its first alert, which is all there is.
+    """
     alerts = payload.get("alerts") or [{}]
-    labels = alerts[0].get("labels") or {}
+    firing = [a for a in alerts if str(a.get("status") or "").lower() == "firing"]
+    return max(firing, key=_starts_at) if firing else alerts[0]
+
+
+def render_title(payload: dict) -> str:
+    """What the card is called: the rule, and where the newest firing alert fired."""
+    labels = primary_alert(payload).get("labels") or {}
     rule = labels.get("alertname") or payload.get("title") or "Grafana alert"
     # host first: a real alert carries instance=10.42.1.198:9902 (the scrape target)
     # and host=nas. The pod IP tells a reader nothing and changes when the pod does.
-    where = labels.get("host") or labels.get("instance") or labels.get("job") or ""
+    where = labels.get("host")
+    # A batch alert is the exception the other way round: JobFailed reads
+    # kube_job_status_failed, whose instance is kube-state-metrics' own address and
+    # whose job label is the scrape job, so the only useful name is the Job's. The
+    # namespace comes with it because a Job name alone does not say which board.
+    if not where and labels.get("job_name"):
+        namespace = labels.get("namespace")
+        where = f"{namespace}/{labels['job_name']}" if namespace else labels["job_name"]
+    where = where or labels.get("instance") or labels.get("job") or ""
     return f"{rule} on {where}" if where else rule
 
 
 def render_body(payload: dict, key: str, grafana_url: str = "") -> str:
     """The description every alert card opens with, protocol block first."""
     alerts = payload.get("alerts") or [{}]
-    first = alerts[0]
-    labels = first.get("labels") or {}
-    annotations = first.get("annotations") or {}
+    alert = primary_alert(payload)
+    labels = alert.get("labels") or {}
+    annotations = alert.get("annotations") or {}
     rule = labels.get("alertname") or "unknown rule"
-    link = first.get("generatorURL") or grafana_url or ""
+    link = alert.get("generatorURL") or grafana_url or ""
 
     lines = [
         "repo: vyrtualsynthese/homelab",
@@ -96,10 +135,10 @@ def render_body(payload: dict, key: str, grafana_url: str = "") -> str:
         "",
         f"Alert key: {key}",
         f"Group: {incident_key(payload)}",
-        f"State: {payload.get('status') or first.get('status') or 'firing'}",
+        f"State: {payload.get('status') or alert.get('status') or 'firing'}",
         f"Rule: {rule}",
         f"Severity: {labels.get('severity', 'unknown')}",
-        f"Started: {first.get('startsAt', 'unknown')}",
+        f"Started: {alert.get('startsAt', 'unknown')}",
         f"Grafana: [open the alert]({link})" if link else "Grafana: none",
         "",
         "Labels",
@@ -111,7 +150,9 @@ def render_body(payload: dict, key: str, grafana_url: str = "") -> str:
         for name in sorted(annotations):
             lines.append(f"- {name}: {annotations[name]}")
     if len(alerts) > 1:
-        lines += ["", f"This incident carries {len(alerts)} alerts; the first is shown above."]
+        shown = ("the newest firing one"
+                 if str(alert.get("status") or "").lower() == "firing" else "the first")
+        lines += ["", f"This incident carries {len(alerts)} alerts; {shown} is shown above."]
     lines += [
         "",
         "## Next step",
@@ -134,6 +175,25 @@ def find_query(key: str) -> str:
     language has no escape.
     """
     return f"description like '{key.replace(chr(39), '')}'"
+
+
+def authorized(header: str | None, token: str) -> bool:
+    """True only for `Bearer <token>`, compared without leaking where they differ.
+
+    Fails closed on an unset token: a relay started without its credential
+    refuses every delivery rather than accepting anything. The header is
+    untrusted bytes, so the comparison is on encoded values — `compare_digest`
+    raises on a non-ASCII str.
+    """
+    if not token or not header:
+        return False
+    scheme, _, presented = header.partition(" ")
+    if scheme.lower() != "bearer":
+        return False
+    presented = presented.strip()
+    if not presented:
+        return False
+    return hmac.compare_digest(presented.encode(), token.encode())
 
 
 def parse_payload(raw: bytes) -> dict:
@@ -237,6 +297,7 @@ def handle(payload: dict, board: Board) -> str:
 
 class Handler(BaseHTTPRequestHandler):
     board: Board
+    token: str
 
     def do_GET(self):  # noqa: N802 — the name is the HTTP method
         if self.path == "/healthz":
@@ -256,6 +317,21 @@ class Handler(BaseHTTPRequestHandler):
         if self.path != "/alert":
             self.send_response(404)
             self.end_headers()
+            return
+        # Before the body is read: an unauthenticated caller never reaches the
+        # JSON parser, the board, or a card. The line names the peer and never
+        # the header it sent, so a wrong token is not copied into the log.
+        if not authorized(self.headers.get("Authorization"), self.token):
+            print(f"refused: no valid bearer token from {self.client_address[0]}",
+                  file=sys.stderr, flush=True)
+            self.send_response(401)
+            self.send_header("WWW-Authenticate", "Bearer")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            # The body was not read. This handler speaks HTTP/1.0 and closes the
+            # connection anyway; saying so keeps a future keep-alive change from
+            # leaving the unread body in front of the next request.
+            self.close_connection = True
             return
         raw = self.rfile.read(int(self.headers.get("Content-Length", "0")))
         try:
@@ -289,6 +365,7 @@ def main() -> int:
         backlog_bucket=int(os.environ.get("ALERTS_BACKLOG_BUCKET", "115")),
     )
     Handler.board = board
+    Handler.token = os.environ["RELAY_TOKEN"]
     port = int(os.environ.get("PORT", "8080"))
     # Threaded on purpose: one slow board call must not stall the probes. A wrong
     # port once made every request hang for fifteen seconds and the health checks

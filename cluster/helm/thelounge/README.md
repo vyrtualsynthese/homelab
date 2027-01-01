@@ -98,3 +98,5 @@ hostPath-backed and the kubelet does not apply it.
 - `storage.size` — `128Mi`. The previous 20 GiB was a guess; this holds `users.json`, logs and
   settings.
 - `nodeSelector` — `nuc0`. The claim binds to the node the pod schedules on, and there is no failover.
+
+<!-- chart-contract: readiness exempt — readiness is disabled because no endpoint reports the state of IRC connections and a TCP check would duplicate liveness -->

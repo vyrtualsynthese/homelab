@@ -1,0 +1,40 @@
+{{- if .Values.appsec.enabled }}
+{{- $appsec := required "appsec.host must name the AppSec Service" .Values.appsec.host }}
+{{- $key := required "appsec.keyFile must name the mounted bouncer key" .Values.appsec.keyFile }}
+apiVersion: {{ .Values.traefik.apiVersion }}
+kind: Middleware
+metadata:
+  name: crowdsec-appsec
+  namespace: kube-system
+  labels:
+    app.kubernetes.io/name: traefik-gate
+    app.kubernetes.io/instance: {{ .Release.Name }}
+spec:
+  plugin:
+    crowdsec:
+      enabled: true
+      # `appsec`, not `live`: the nftables bouncer already drops a banned
+      # address on every port, including the ones Traefik never sees. One
+      # enforcement point, not two.
+      crowdsecMode: appsec
+      crowdsecAppsecEnabled: true
+      crowdsecAppsecHost: {{ $appsec | quote }}
+      crowdsecAppsecPath: "/"
+      # All three false: a WAF that takes the sign-in page down with it is worse
+      # than no WAF. The trade is silent protection loss, which the AppSec
+      # metrics endpoint is where to see.
+      crowdsecAppsecFailureBlock: false
+      crowdsecAppsecUnreachableBlock: false
+      crowdsecAppsecUnreadableBodyBlock: false
+      # 1 MiB, not the plugin's 10 MB default. The plugin buffers the inspected
+      # bytes in the Traefik process before it calls AppSec, and this route is
+      # public: at the default, ~26 concurrent 10 MB posts would exhaust the
+      # router's 256Mi limit and take every route down with it. A sign-in form
+      # is a few kilobytes; the cap only shortens what is inspected, and the
+      # rest of the body is still forwarded to authentik unchanged.
+      crowdsecAppsecBodyLimit: 1048576
+      # The plugin reads the bouncer key from the file the Traefik chart mounts
+      # from `kube-system/crowdsec-bouncer-key`; AppSec validates it against the
+      # LAPI, so the LAPI holds the same value under the bouncer name `traefik`.
+      crowdsecLapiKeyFile: {{ $key | quote }}
+{{- end }}

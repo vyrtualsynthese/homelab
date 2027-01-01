@@ -23,8 +23,15 @@ metadata:
   # identified by, and duplicate YAML keys resolve to the last one written.
   labels:
     app: {{ include "postgres.name" . }}-dump
+    app.kubernetes.io/name: {{ include "postgres.name" . }}
+    app.kubernetes.io/instance: {{ .Release.Name }}
 spec:
   schedule: {{ .Values.dumps.schedule | quote }}
+  # Pinned, because leaving it out made the Kubernetes controller manager's local
+  # time decide: the chart says 03:30, and the Job that failed on 2026-11-27 carried
+  # 02:30Z in its name — the controller read the cron in Paris time. Every other
+  # backup CronJob in this repository pins Europe/Paris; this one was the exception.
+  timeZone: Europe/Paris
   # A sync or a node reboot at 03:30 must not silently drop the night's dump,
   # but an hour late is still the same night; past that, wait for tomorrow.
   startingDeadlineSeconds: 3600
@@ -35,6 +42,8 @@ spec:
     metadata:
       labels:
         app: {{ include "postgres.name" . }}-dump
+        app.kubernetes.io/name: {{ include "postgres.name" . }}
+        app.kubernetes.io/instance: {{ .Release.Name }}
     spec:
       # A hung pg_dump (server gone, network stalled) would otherwise run until
       # the next daytime reboot. Four hours is far beyond a normal run for these
@@ -49,6 +58,8 @@ spec:
           # The NetworkPolicy selector. Not decorative; see the header.
           labels:
             app: {{ include "postgres.name" . }}-dump
+            app.kubernetes.io/name: {{ include "postgres.name" . }}
+            app.kubernetes.io/instance: {{ .Release.Name }}
           annotations:
             # A script change must roll the next run: the pod template is what
             # the controller compares, and the script itself lives in a ConfigMap.

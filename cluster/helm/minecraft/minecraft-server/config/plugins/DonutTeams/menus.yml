@@ -1,0 +1,823 @@
+# Donut Teams 2.0.2 — menus en français, fonctions désactivées masquées.
+menus-version: 2
+filler:
+  material: GRAY_STAINED_GLASS_PANE
+  name: ' '
+common:
+  previous:
+    material: ARROW
+    name: <white>Page précédente
+    lore:
+    - <gray>Page <page>/<pages>
+  next:
+    material: ARROW
+    name: <white>Page suivante
+    lore:
+    - <gray>Page <page>/<pages>
+  back:
+    material: DARK_OAK_DOOR
+    name: <gray>Retour
+  close:
+    material: BARRIER
+    name: <red>Fermer
+  empty:
+    material: GRAY_DYE
+    name: <gray>Rien ici pour le moment
+no-team:
+  title: <dark_gray>Équipes
+  rows: 3
+  items:
+    create:
+      slot: 11
+      material: NETHER_STAR
+      name: <#49d6a0><bold>Créer a équipe
+      lore:
+      - '<gray>Start your own équipe: invite friends,'
+      - <gray>share maisons, a banque and a coffre.
+      - ''
+      - <yellow>Cliquez pour name your équipe
+    invites:
+      slot: 13
+      material: WRITABLE_BOOK
+      name: <gold><bold>Your invitations <gray>(<white><count></white>)
+      lore:
+      - <gray>Équipes that invited you.
+      - ''
+      - <yellow>Cliquez pour view
+    browse:
+      slot: 15
+      material: COMPASS
+      name: <aqua><bold>Browse équipes
+      lore:
+      - <gray>Find a équipe to rejoindre or ask.
+      - <gray>Il y a <white><équipes></white> équipes.
+      - ''
+      - <yellow>Cliquez pour browse
+    top:
+      slot: -1
+      material: GOLD_INGOT
+      name: <gold><bold>Meilleures équipes
+      lore:
+      - <gray>The best équipes on the server.
+      - ''
+      - <yellow>Cliquez pour view
+main:
+  title: <dark_gray>Équipe · <équipe_display>
+  rows: 6
+  items:
+    info:
+      slot: 4
+      material: TEAM_ICON
+      name: <équipe_display> <tag_display>
+      lore:
+      - <gray><italic><description>
+      - ''
+      - <gray>Chef <white><chef>
+      - <gray>Niveau <white><niveau></white>/<white><max_niveau>
+      - <gray>Membres <white><membres></white>/<white><max_membres></white> <dark_gray>(<green><online> online</green>)
+      - <gray>Éliminations <white><kills></white> · KDR <white><kdr>
+      - <gray>Banque <green><balance>
+      - <gray>Rang <white>#<rank_kills></white> by kills
+      - ''
+      - <gray>You are <rôle>
+    members:
+      slot: 19
+      material: PLAYER_HEAD
+      name: <yellow><bold>Membres
+      lore:
+      - <gray><white><membres></white>/<white><max_membres></white> membres, <green><online> online
+      - ''
+      - <yellow>Cliquez pour gérer
+    homes:
+      slot: 21
+      material: RED_BED
+      name: <green><bold>Maisons d'équipe
+      lore:
+      - <gray><white><maisons></white>/<white><max_maisons></white> maisons
+      - ''
+      - <yellow>Cliquez pour teleport or gérer
+    bank:
+      slot: -1
+      material: GOLD_INGOT
+      name: <gold><bold>Banque d'équipe
+      lore:
+      - '<gray>Solde: <green><balance>'
+      - ''
+      - <yellow>Cliquez pour deposit or withdraw
+    chest:
+      slot: -1
+      material: ENDER_CHEST
+      name: <light_purple><bold>Équipe coffre
+      lore:
+      - <gray><white><coffre_rows></white> rows shared by the équipe
+      - ''
+      - <yellow>Cliquez pour ouvrir
+    relations:
+      slot: -1
+      material: SHIELD
+      name: <aqua><bold>Alliés et ennemis
+      lore:
+      - <gray>Alliés <aqua><allies></aqua> · Ennemis <red><enemies>
+      - ''
+      - <yellow>Cliquez pour gérer
+    level:
+      slot: -1
+      material: EXPERIENCE_BOTTLE
+      name: <gold><bold>Niveau d'équipe <white><niveau>
+      lore:
+      - '<gray>Next niveau: <white><next_niveau_cost>'
+      - ''
+      - <yellow>Cliquez pour see the niveaus
+    top:
+      slot: -1
+      material: DIAMOND
+      name: <aqua><bold>Meilleures équipes
+      lore:
+      - <gray>Your équipe is <white>#<rank_kills></white> by kills.
+      - ''
+      - <yellow>Cliquez pour view
+    chat:
+      slot: 47
+      material: OAK_SIGN
+      name: <#49d6a0><bold>Chat d'équipe
+      lore:
+      - '<gray>Mode: <chat_mode>'
+      - ''
+      - <yellow>Cliquez pour basculer
+      - <dark_gray>Or tapez /tc <message>
+    settings:
+      slot: 49
+      material: COMPARATOR
+      name: <white><bold>Réglages
+      lore:
+      - <gray>Dégâts entre équipiers <pvp>
+      - '<gray>Rerejoindredreing: <ouvrir>'
+      - ''
+      - <yellow>Cliquez pour change
+    leave:
+      slot: 51
+      material: OAK_DOOR
+      name: <red><bold>Quitter équipe
+      lore:
+      - <gray>Quitter <équipe>.
+      - ''
+      - <red>Cliquez pour leave
+    disband:
+      slot: 51
+      material: TNT
+      name: <dark_red><bold>Dissoudre équipe
+      lore:
+      - <gray>Supprimer the équipe for good.
+      - <gray>The banque and coffre go to you.
+      - ''
+      - <red>Cliquez pour dissoudre
+members:
+  title: <dark_gray>Membres · <équipe_display>
+  rows: 6
+  content:
+  - 10-16
+  - 19-25
+  - 28-34
+  items:
+    member:
+      material: PLAYER_HEAD
+      name: <white><player> <dark_gray>·</dark_gray> <rôle>
+      lore:
+      - <status>
+      - <gray>Rerejoindredreed <white><rejoindreed></white> ago
+      - <gray>Éliminations <white><kills></white> · Morts <white><deaths>
+      - ''
+      - <gérer>
+    manage-hint:
+      name: <yellow>Cliquez pour gérer
+    invite:
+      slot: 47
+      material: EMERALD
+      name: <green><bold>Inviterr un joueur
+      lore:
+      - <gray>Pick an online player.
+      - ''
+      - <yellow>Cliquez pour choose
+    requests:
+      slot: 49
+      material: WRITABLE_BOOK
+      name: <gold><bold>Demandes d'adhésion <gray>(<white><count></white>)
+      lore:
+      - <gray>Players asking to rejoindre.
+      - ''
+      - <yellow>Cliquez pour answer
+    sent:
+      slot: 51
+      material: PAPER
+      name: <white><bold>Envoyé invitations <gray>(<white><count></white>)
+      lore:
+      - <gray>Right-click an invite to take it back.
+      - ''
+      - <yellow>Cliquez pour view
+    previous:
+      slot: 45
+    next:
+      slot: 53
+    back:
+      slot: 4
+member:
+  title: <dark_gray>Membre · <white><player>
+  rows: 6
+  items:
+    head:
+      slot: 4
+      material: PLAYER_HEAD
+      name: <white><player> <dark_gray>·</dark_gray> <rôle>
+      lore:
+      - <status>
+      - <gray>Rerejoindredreed <white><rejoindreed></white> ago
+      - <gray>Éliminations <white><kills></white> · Morts <white><deaths>
+    promote:
+      slot: 19
+      material: LIME_DYE
+      name: <green><bold>Promote
+      lore:
+      - <gray>Make <white><player></white> <aqua>Officier</aqua>.
+      - <gray>Their permissions reset to the rank's.
+    demote:
+      slot: 20
+      material: ORANGE_DYE
+      name: <gold><bold>Demote
+      lore:
+      - <gray>Make <white><player></white> <gray>Membre</gray>.
+      - <gray>Their permissions reset to the rank's.
+    kick:
+      slot: 24
+      material: IRON_AXE
+      name: <red><bold>Kick
+      lore:
+      - <gray>Remove <white><player></white> from the équipe.
+    transfer:
+      slot: 25
+      material: GOLDEN_HELMET
+      name: <gold><bold>Make chef
+      lore:
+      - <gray>Give the équipe to <white><player></white>.
+      - <gray>You become an officier.
+    permission:
+      slots:
+      - 28-34
+      - 37-41
+      material: TEAM_PERMISSION
+      name: <perm_name>
+      lore:
+      - <gray><perm_description>
+      - ''
+      - '<gray>Now: <state>'
+      - <yellow>Cliquez pour toggle
+    back:
+      slot: 49
+invite-picker:
+  title: <dark_gray>Inviterr un joueur
+  rows: 6
+  content:
+  - 10-16
+  - 19-25
+  - 28-34
+  - 37-43
+  items:
+    player:
+      material: PLAYER_HEAD
+      name: <white><player>
+      lore:
+      - ''
+      - <yellow>Cliquez pour invite
+    previous:
+      slot: 45
+    next:
+      slot: 53
+    back:
+      slot: 49
+invites:
+  title: <dark_gray>Your invitations
+  rows: 4
+  content:
+  - 10-16
+  - 19-25
+  items:
+    invite:
+      material: TEAM_ICON
+      name: <équipe_display> <tag_display>
+      lore:
+      - <gray><italic><description>
+      - <gray>Membres <white><membres></white>/<white><max_membres></white> · Niveau <white><niveau>
+      - <gray>Inviterd by <white><inviter></white> · expires in <white><expires>
+      - ''
+      - <green>Left-click to rejoindre
+      - <red>Right-click to decline
+    previous:
+      slot: 27
+    next:
+      slot: 35
+    back:
+      slot: 31
+sent-invites:
+  title: <dark_gray>Envoyé invitations
+  rows: 4
+  content:
+  - 10-16
+  - 19-25
+  items:
+    invite:
+      material: PLAYER_HEAD
+      name: <white><player>
+      lore:
+      - <gray>Expires in <white><expires>
+      - ''
+      - <red>Right-click to take it back
+    previous:
+      slot: 27
+    next:
+      slot: 35
+    back:
+      slot: 31
+requests:
+  title: <dark_gray>Demandes d'adhésion
+  rows: 4
+  content:
+  - 10-16
+  - 19-25
+  items:
+    request:
+      material: PLAYER_HEAD
+      name: <white><player>
+      lore:
+      - <gray>Expires in <white><expires>
+      - ''
+      - <green>Left-click to accept
+      - <red>Right-click to deny
+    previous:
+      slot: 27
+    next:
+      slot: 35
+    back:
+      slot: 31
+homes:
+  title: <dark_gray>Maisons d'équipe · <white><maisons>/<max_maisons>
+  rows: 1
+  content:
+  - 10-16
+  - 19-25
+  items:
+    home:
+      material: RED_BED
+      name: <green><bold><home>
+      lore:
+      - <gray><world> <dark_gray>·</dark_gray> <white><coords>
+      - <gray>Set by <white><setter>
+      - ''
+      - <yellow>Left-click to teleport
+      - <red>Shift + right-click to delete
+      slot: -1
+    add:
+      slot: -1
+      material: LIME_BED
+      name: <green><bold>Set a home here
+      lore:
+      - <gray>Saves where you stand.
+      - <gray><maisons>/<max_maisons> maisons used.
+      - ''
+      - <yellow>Cliquez pour name it
+    previous:
+      slot: -1
+    next:
+      slot: -1
+    back:
+      slot: -1
+bank:
+  title: <dark_gray>Banque d'équipe · <green><balance>
+  rows: 1
+  items:
+    balance:
+      slot: -1
+      material: GOLD_BLOCK
+      name: <gold><bold><balance>
+      lore:
+      - <gray>Banque d'équipe balance.
+      - '<gray>Your money: <white><wallet>'
+    deposit-1:
+      slot: -1
+      material: LIME_STAINED_GLASS_PANE
+      amount: 100
+      name: <green>Deposit <white><amount>
+      lore:
+      - <yellow>Cliquez pour deposit
+    deposit-2:
+      slot: -1
+      material: LIME_STAINED_GLASS_PANE
+      amount: 1000
+      name: <green>Deposit <white><amount>
+      lore:
+      - <yellow>Cliquez pour deposit
+    deposit-3:
+      slot: -1
+      material: LIME_STAINED_GLASS_PANE
+      amount: 10000
+      name: <green>Deposit <white><amount>
+      lore:
+      - <yellow>Cliquez pour deposit
+    deposit-custom:
+      slot: -1
+      material: EMERALD
+      name: <green><bold>Deposit an amount
+      lore:
+      - <gray>Type any amount (2.5k, 1m...)
+      - ''
+      - <yellow>Cliquez
+    withdraw-1:
+      slot: -1
+      material: ORANGE_STAINED_GLASS_PANE
+      amount: 100
+      name: <gold>Withdraw <white><amount>
+      lore:
+      - <yellow>Cliquez pour withdraw
+    withdraw-2:
+      slot: -1
+      material: ORANGE_STAINED_GLASS_PANE
+      amount: 1000
+      name: <gold>Withdraw <white><amount>
+      lore:
+      - <yellow>Cliquez pour withdraw
+    withdraw-3:
+      slot: -1
+      material: ORANGE_STAINED_GLASS_PANE
+      amount: 10000
+      name: <gold>Withdraw <white><amount>
+      lore:
+      - <yellow>Cliquez pour withdraw
+    withdraw-custom:
+      slot: -1
+      material: GOLD_NUGGET
+      name: <gold><bold>Withdraw an amount
+      lore:
+      - <gray>Type any amount
+      - ''
+      - <yellow>Cliquez
+    history:
+      slot: -1
+      material: BOOK
+      name: <white><bold>History
+      lore-header:
+      - '<gray>Latest banque moves:'
+      entry-deposit: <dark_gray>· <green>+<amount></green> <gray><player> <dark_gray>(<ago> ago)
+      entry-withdraw: <dark_gray>· <red>-<amount></red> <gray><player> <dark_gray>(<ago> ago)
+      entry-level_up: <dark_gray>· <gold>-<amount></gold> <gray>niveau up <dark_gray>(<ago> ago)
+      entry-admin: <dark_gray>· <aqua>=<amount></aqua> <gray>admin <dark_gray>(<ago> ago)
+      lore-empty:
+      - <gray>No deposits yet.
+      loading: <dark_gray>Loading...
+    back:
+      slot: -1
+level:
+  title: <dark_gray>Niveau d'équipe · <white><niveau>/<max_niveau>
+  rows: 1
+  content:
+  - 10-16
+  - 19-25
+  items:
+    level:
+      lore:
+      - <gray>Membres <white><niveau_membres>
+      - <gray>Maisons <white><niveau_maisons>
+      - <gray>Coffre rows <white><niveau_rows>
+      - <gray>Cost <white><niveau_cost>
+      - ''
+      - <state>
+      slot: -1
+    reached:
+      material: EXPERIENCE_BOTTLE
+      name: <green><bold>Niveau <number>
+      state: <green>✔ Reached
+      slot: -1
+    next:
+      material: ENCHANTED_BOOK
+      glow: true
+      name: <yellow><bold>Niveau <number>
+      state: '<yellow>Cliquez pour upgrade <gray>(banque: <white><balance></white>)'
+      slot: -1
+    locked:
+      material: BOOK
+      name: <dark_gray><bold>Niveau <number>
+      state: <dark_gray>Locked
+      slot: -1
+    back:
+      slot: -1
+relations:
+  title: <dark_gray>Alliés et ennemis
+  rows: 1
+  content:
+  - 10-16
+  - 19-25
+  - 28-34
+  items:
+    ally:
+      material: TEAM_ICON
+      name: <aqua><bold>Allié</bold> <équipe_display> <tag_display>
+      lore:
+      - <gray>Membres <white><membres></white> · Niveau <white><niveau>
+      - ''
+      - <yellow>Right-click to end the alliance
+      slot: -1
+    enemy:
+      material: TEAM_ICON
+      name: <red><bold>Ennemi</bold> <équipe_display> <tag_display>
+      lore:
+      - <gray>Membres <white><membres></white> · Niveau <white><niveau>
+      - ''
+      - <yellow>Right-click to make peace
+      slot: -1
+    enemy-of-us:
+      material: TEAM_ICON
+      name: <red><bold>Ennemi</bold> <équipe_display> <tag_display>
+      lore:
+      - <gray>Membres <white><membres></white> · Niveau <white><niveau>
+      - <gray>They declared you an enemy.
+      - ''
+      - <yellow>Cliquez pour see their équipe
+      slot: -1
+    request:
+      material: TEAM_ICON
+      name: <gold><bold>Allié request</bold> <équipe_display>
+      lore:
+      - <gray>They want to be allies.
+      - ''
+      - <green>Cliquez pour accept
+      slot: -1
+    add-ally:
+      slot: -1
+      material: LIGHT_BLUE_BANNER
+      name: <aqua><bold>Make an ally
+      lore:
+      - <gray>Ask another équipe to ally.
+      - <gray>Alliés share ally chat and
+      - <gray>can't hurt each other.
+      - ''
+      - <yellow>Cliquez and tapez a équipe
+    add-enemy:
+      slot: -1
+      material: RED_BANNER
+      name: <red><bold>Declare an enemy
+      lore:
+      - <gray>Mark a équipe as an enemy.
+      - ''
+      - <yellow>Cliquez and tapez a équipe
+    previous:
+      slot: -1
+    next:
+      slot: -1
+    back:
+      slot: -1
+settings:
+  title: <dark_gray>Réglages · <équipe_display>
+  rows: 5
+  items:
+    pvp:
+      slot: 10
+      material: IRON_SWORD
+      name: <red><bold>Dégâts entre équipiers
+      lore:
+      - '<gray>Équipemates can hurt each other: <pvp>'
+      - ''
+      - <yellow>Cliquez pour toggle
+    ally-pvp:
+      slot: 11
+      material: GOLDEN_SWORD
+      name: <aqua><bold>Allié damage
+      lore:
+      - '<gray>Alliés can hurt you: <ally_pvp>'
+      - ''
+      - <yellow>Cliquez pour toggle
+    open:
+      slot: 12
+      material: OAK_FENCE_GATE
+      name: <green><bold>Rerejoindredreing
+      lore:
+      - '<gray>Now: <ouvrir>'
+      - <gray>Ouvrir équipes need no invite.
+      - ''
+      - <yellow>Cliquez pour toggle
+    color:
+      slot: 14
+      material: TEAM_DYE
+      name: <équipe_display> <white><bold>colour
+      lore:
+      - <gray>Colour of your name and tag.
+      - ''
+      - <yellow>Cliquez pour choose
+    icon:
+      slot: 15
+      material: TEAM_ICON
+      name: <white><bold>Équipe icon
+      lore:
+      - <gray>Hold an item (a banner looks
+      - <gray>best) and click to use it.
+      - ''
+      - <yellow>Cliquez pour set
+    tag:
+      slot: 16
+      material: NAME_TAG
+      name: <white><bold>Étiquette <tag_display>
+      lore:
+      - <gray>Shown in chat and placeholders.
+      - ''
+      - <yellow>Cliquez pour change
+    description:
+      slot: 28
+      material: WRITABLE_BOOK
+      name: <white><bold>Description
+      lore:
+      - <gray><italic><description>
+      - ''
+      - <yellow>Cliquez pour change
+    motd:
+      slot: 29
+      material: BELL
+      name: <white><bold>Message du jour
+      lore:
+      - <gray><italic><motd>
+      - <gray>Shown to membres when they rejoindre.
+      - ''
+      - <yellow>Cliquez pour change
+    rename:
+      slot: 30
+      material: ANVIL
+      name: <white><bold>Rename équipe
+      lore:
+      - <gray>Chef only.
+      - ''
+      - <yellow>Cliquez pour rename
+    back:
+      slot: 40
+color:
+  title: <dark_gray>Équipe colour
+  rows: 4
+  content:
+  - 10-17
+  - 19-26
+  items:
+    color:
+      name: <color_display>
+      lore:
+      - ''
+      - <yellow>Cliquez pour choose
+    back:
+      slot: 31
+top:
+  title: <dark_gray>Meilleures équipes · <white><stat_name>
+  rows: 1
+  content:
+  - 19-25
+  - 28-34
+  - 37-43
+  items:
+    team:
+      material: TEAM_ICON
+      name: <gold>#<rank> <équipe_display> <tag_display>
+      lore:
+      - '<gray><stat_name>: <white><value>'
+      - ''
+      - <gray>Membres <white><membres></white>/<white><max_membres></white> · Niveau <white><niveau>
+      - <gray>Éliminations <white><kills></white> · KDR <white><kdr>
+      - <gray>Banque <green><balance>
+      - ''
+      - <yellow>Cliquez for details
+      slot: -1
+    tab-kills:
+      slot: -1
+      material: DIAMOND_SWORD
+      name: <red><bold>Éliminations
+      lore:
+      - <yellow>Cliquez pour sort
+    tab-balance:
+      slot: -1
+      material: GOLD_INGOT
+      name: <gold><bold>Banque
+      lore:
+      - <yellow>Cliquez pour sort
+    tab-level:
+      slot: -1
+      material: EXPERIENCE_BOTTLE
+      name: <green><bold>Niveau
+      lore:
+      - <yellow>Cliquez pour sort
+    tab-members:
+      slot: -1
+      material: PLAYER_HEAD
+      name: <aqua><bold>Membres
+      lore:
+      - <yellow>Cliquez pour sort
+    previous:
+      slot: -1
+    next:
+      slot: -1
+    back:
+      slot: -1
+browse:
+  title: <dark_gray>All équipes · <white><équipes>
+  rows: 6
+  content:
+  - 10-16
+  - 19-25
+  - 28-34
+  - 37-43
+  items:
+    team:
+      material: TEAM_ICON
+      name: <équipe_display> <tag_display>
+      lore:
+      - <gray><italic><description>
+      - <gray>Membres <white><membres></white>/<white><max_membres></white> <dark_gray>(<green><online> online</green>)
+      - <gray>Niveau <white><niveau></white> · <ouvrir>
+      - ''
+      - <yellow>Cliquez for details
+    previous:
+      slot: 45
+    next:
+      slot: 53
+    back:
+      slot: 49
+profile:
+  title: <dark_gray>Équipe · <équipe_display>
+  rows: 5
+  content:
+  - 19-25
+  - 28-34
+  items:
+    info:
+      slot: 4
+      material: TEAM_ICON
+      name: <équipe_display> <tag_display>
+      lore:
+      - <gray><italic><description>
+      - ''
+      - <gray>Chef <white><chef>
+      - <gray>Niveau <white><niveau></white> · <ouvrir>
+      - <gray>Membres <white><membres></white>/<white><max_membres></white> <dark_gray>(<green><online> online</green>)
+      - <gray>Éliminations <white><kills></white> · KDR <white><kdr>
+      - '<gray>Relation: <relation>'
+    member:
+      material: PLAYER_HEAD
+      name: <white><player> <dark_gray>·</dark_gray> <rôle>
+      lore:
+      - <status>
+    join:
+      slot: 10
+      material: EMERALD
+      name: <green><bold>Rerejoindredre</bold>
+      lore:
+      - <gray><ouvrir>
+      - ''
+      - <yellow>Cliquez pour rejoindre or ask
+    ally:
+      slot: 12
+      material: LIGHT_BLUE_BANNER
+      name: <aqua><bold>Allié
+      lore:
+      - <gray>Ask them to become allies.
+      - ''
+      - <yellow>Cliquez
+    enemy:
+      slot: 14
+      material: RED_BANNER
+      name: <red><bold>Ennemi
+      lore:
+      - <gray>Declare them an enemy.
+      - ''
+      - <yellow>Cliquez
+    neutral:
+      slot: 16
+      material: WHITE_BANNER
+      name: <gray><bold>Neutre
+      lore:
+      - <gray>End an alliance or a war.
+      - ''
+      - <yellow>Cliquez
+    back:
+      slot: 40
+confirm:
+  title: <dark_gray><question>
+  rows: 3
+  items:
+    confirm:
+      slots:
+      - 10-12
+      material: LIME_STAINED_GLASS_PANE
+      name: <green><bold>Confirmer
+      lore:
+      - <gray><question>
+    about:
+      slot: 13
+      material: PAPER
+      name: <white><question>
+      lore:
+      - <gray><detail>
+    cancel:
+      slots:
+      - 14-16
+      material: RED_STAINED_GLASS_PANE
+      name: <red><bold>Annuler

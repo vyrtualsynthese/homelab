@@ -94,6 +94,10 @@ in front of the Pis. The security baseline's finding stays open with that pointe
   cannot hand its seat back. Three runs in half an hour answered `api_seats_exceeded`. The shared
   settings now carry `FTLCONF_webserver_api_max_sessions=64`.
 
+  **Corrected by card #865.** An app password cannot use `DELETE /api/auth/session/{sid}` (403), but
+  `DELETE /api/auth` with `X-FTL-SID` answers 204. The check closes its own session that way, so the
+  shared settings carry `FTLCONF_webserver_api_max_sessions=16`, the default, and not 64.
+
 - No change to the blocklist strategy. The 26 lists and 418/418 domains are identical on both hosts,
   so parity does not depend on settling it; the overlap between the hand-added hagezi list and the
   firebog set stays a separate decision.

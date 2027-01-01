@@ -1,6 +1,8 @@
 {
   "dashboard": {
     "description": "The router in front of everything: traffic, latency, errors, the certificate store and the config reloads. Created 2026-11-21 and exported to cluster/helm/monitoring/grafana/export/traefik/.",
+    "editable": true,
+    "graphTooltip": 1,
     "id": 3022991006629888,
     "links": [
       {
@@ -11,7 +13,7 @@
         "title": "Traefik native dashboard",
         "tooltip": "basic auth + LAN only",
         "type": "link",
-        "url": "https://traefik.kub.local/dashboard/"
+        "url": "https://traefik.kub.internal/dashboard/"
       },
       {
         "asDropdown": false,
@@ -21,7 +23,7 @@
         "title": "Alerts: what is monitored",
         "tooltip": "",
         "type": "link",
-        "url": "https://docs.kub.local/homelab/develop/reference/alerts/"
+        "url": "https://docs.kub.internal/homelab/develop/reference/alerts/"
       }
     ],
     "panels": [
@@ -147,7 +149,7 @@
               "type": "prometheus",
               "uid": "PBFA97CFB590B2093"
             },
-            "expr": "sum by (entrypoint) (rate(traefik_entrypoint_requests_total[$__rate_interval]))",
+            "expr": "sum by (entrypoint) (rate(traefik_entrypoint_requests_total[5m]))",
             "legendFormat": "{{entrypoint}}",
             "range": true,
             "refId": "A"
@@ -161,7 +163,7 @@
           "type": "prometheus",
           "uid": "PBFA97CFB590B2093"
         },
-        "description": "Requests per second by status class. 5xx is Traefik answering a broken backend or a broken route; 499 is the client leaving first.",
+        "description": "Requests per second by status class. 5xx is Traefik answering a broken backend or a broken route; 4xx is mostly bots and the forward-auth gate.",
         "fieldConfig": {
           "defaults": {
             "custom": {
@@ -260,7 +262,7 @@
           "type": "prometheus",
           "uid": "PBFA97CFB590B2093"
         },
-        "description": "Computed from the histogram buckets the release now keeps. Before 2026-11-21 Prometheus dropped them, so no percentile existed.",
+        "description": "The 95th and 99th percentile response time per router (the time under which 95 and 99 of 100 requests fall). Red at the 1 s the rule uses.",
         "fieldConfig": {
           "defaults": {
             "custom": {
@@ -271,7 +273,28 @@
               "stacking": {
                 "group": "A",
                 "mode": "none"
+              },
+              "thresholdsStyle": {
+                "lineWidth": 1,
+                "mode": "dashed"
               }
+            },
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "color": "green",
+                  "value": null
+                },
+                {
+                  "color": "orange",
+                  "value": 0.5
+                },
+                {
+                  "color": "red",
+                  "value": 1
+                }
+              ]
             },
             "unit": "s"
           },
@@ -305,7 +328,7 @@
               "type": "prometheus",
               "uid": "PBFA97CFB590B2093"
             },
-            "expr": "histogram_quantile(0.95, sum by (le, router) (rate(traefik_router_request_duration_seconds_bucket[5m])))",
+            "expr": "histogram_quantile(0.95, sum by (le, router) (rate(traefik_router_request_duration_seconds_bucket[5m]))) and on(router) sum by (router) (rate(traefik_router_requests_total[5m])) > 0",
             "legendFormat": "p95 {{router}}",
             "range": true,
             "refId": "A"
@@ -315,7 +338,7 @@
               "type": "prometheus",
               "uid": "PBFA97CFB590B2093"
             },
-            "expr": "histogram_quantile(0.99, sum by (le, router) (rate(traefik_router_request_duration_seconds_bucket[5m])))",
+            "expr": "histogram_quantile(0.99, sum by (le, router) (rate(traefik_router_request_duration_seconds_bucket[5m]))) and on(router) sum by (router) (rate(traefik_router_requests_total[5m])) > 0",
             "legendFormat": "p99 {{router}}",
             "range": true,
             "refId": "B"
@@ -329,7 +352,7 @@
           "type": "prometheus",
           "uid": "PBFA97CFB590B2093"
         },
-        "description": "Broken backend responses as a share of that router's traffic. The panel shows every router; the rule needs the same 10 % and a router above 0.01 req/s, so a single 5xx on an idle router is visible here and stays quiet there.",
+        "description": "Broken backend responses as a share of that router's traffic. Amber at 1 %, red at the 10 % the rule uses.",
         "fieldConfig": {
           "defaults": {
             "custom": {
@@ -340,7 +363,28 @@
               "stacking": {
                 "group": "A",
                 "mode": "none"
+              },
+              "thresholdsStyle": {
+                "lineWidth": 1,
+                "mode": "dashed"
               }
+            },
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "color": "green",
+                  "value": null
+                },
+                {
+                  "color": "orange",
+                  "value": 0.01
+                },
+                {
+                  "color": "red",
+                  "value": 0.1
+                }
+              ]
             },
             "unit": "percentunit"
           },
@@ -391,6 +435,102 @@
           "x": 0,
           "y": 18
         },
+        "id": 16,
+        "panels": [],
+        "title": "Request record",
+        "type": "row"
+      },
+      {
+        "datasource": {
+          "type": "loki",
+          "uid": "P8E80F9AEF21F6940"
+        },
+        "description": "Access-log lines with a 4xx or 5xx status. The URL is not logged: RequestPath is dropped and query parameters with it, because Loki has no authentication and URLs carry Plex tokens and FileBrowser share capabilities. A failure Traefik answers itself shows OriginStatus 0. A line reaches Loki a few seconds after the request, through Fluent Bit's flush interval.",
+        "gridPos": {
+          "h": 8,
+          "w": 12,
+          "x": 0,
+          "y": 19
+        },
+        "id": 17,
+        "options": {
+          "dedupStrategy": "none",
+          "enableLogDetails": true,
+          "prettifyLogMessage": true,
+          "showCommonLabels": false,
+          "showLabels": false,
+          "showTime": true,
+          "sortOrder": "Descending",
+          "wrapLogMessage": false
+        },
+        "targets": [
+          {
+            "datasource": {
+              "type": "loki",
+              "uid": "P8E80F9AEF21F6940"
+            },
+            "expr": "{job=\"fluent-bit\", container=\"traefik\"} | json | DownstreamStatus >= 400 | line_format \"{{.ClientHost}}  {{.RequestHost}}  {{.DownstreamStatus}}\"",
+            "queryType": "range",
+            "refId": "A"
+          }
+        ],
+        "title": "Failed requests (4xx/5xx)",
+        "type": "logs"
+      },
+      {
+        "datasource": {
+          "type": "loki",
+          "uid": "P8E80F9AEF21F6940"
+        },
+        "description": "Count of access-log lines whose Duration passed one second, per router, in the trailing five minutes at each step. Duration is nanoseconds in the JSON format. A Plex stream runs for the length of the film and belongs here; read the router name before treating a bar as a fault. The p95 panel above is the alerting view, this one is per-request. Lines reach Loki a few seconds late, through Fluent Bit.",
+        "fieldConfig": {
+          "defaults": {
+            "decimals": 0,
+            "unit": "short"
+          },
+          "overrides": []
+        },
+        "gridPos": {
+          "h": 8,
+          "w": 12,
+          "x": 12,
+          "y": 19
+        },
+        "id": 18,
+        "options": {
+          "legend": {
+            "displayMode": "list",
+            "placement": "bottom",
+            "showLegend": true
+          },
+          "tooltip": {
+            "mode": "multi",
+            "sort": "desc"
+          }
+        },
+        "targets": [
+          {
+            "datasource": {
+              "type": "loki",
+              "uid": "P8E80F9AEF21F6940"
+            },
+            "expr": "sum by (RouterName) (count_over_time({job=\"fluent-bit\", container=\"traefik\"} | json | Duration > 1000000000 [5m]))",
+            "legendFormat": "{{RouterName}}",
+            "queryType": "range",
+            "refId": "A"
+          }
+        ],
+        "title": "Requests slower than 1 s, by router",
+        "type": "timeseries"
+      },
+      {
+        "collapsed": false,
+        "gridPos": {
+          "h": 1,
+          "w": 24,
+          "x": 0,
+          "y": 27
+        },
         "id": 7,
         "panels": [],
         "title": "Volume",
@@ -422,7 +562,7 @@
           "h": 7,
           "w": 12,
           "x": 0,
-          "y": 19
+          "y": 28
         },
         "id": 8,
         "options": {
@@ -488,7 +628,7 @@
           "h": 7,
           "w": 12,
           "x": 12,
-          "y": 19
+          "y": 28
         },
         "id": 9,
         "options": {
@@ -527,7 +667,7 @@
           "h": 1,
           "w": 24,
           "x": 0,
-          "y": 26
+          "y": 35
         },
         "id": 10,
         "panels": [],
@@ -583,7 +723,7 @@
           "h": 8,
           "w": 12,
           "x": 0,
-          "y": 27
+          "y": 36
         },
         "id": 11,
         "options": {
@@ -624,7 +764,8 @@
               "include": {
                 "names": [
                   "sans",
-                  "Value #A"
+                  "Value #A",
+                  "Value"
                 ]
               }
             }
@@ -638,6 +779,7 @@
                 "sans": 0
               },
               "renameByName": {
+                "Value": "days left",
                 "Value #A": "days left"
               }
             }
@@ -662,7 +804,7 @@
           "type": "prometheus",
           "uid": "PBFA97CFB590B2093"
         },
-        "description": "Age of the newest successful configuration load. Routes change several times an hour here, so a day without a reload means the provider went silent or the router is stuck; the orange line is the rule's 24 h.",
+        "description": "Age of the newest successful configuration load. A quiet cluster reloads nothing, so hours or a day without a reload is normal; it does not mean the router is stuck. A refused object is reported by TraefikConfigReloadFailing from the router's error log, and this age does not show it.",
         "fieldConfig": {
           "defaults": {
             "color": {
@@ -687,9 +829,9 @@
         },
         "gridPos": {
           "h": 4,
-          "w": 4,
+          "w": 6,
           "x": 12,
-          "y": 27
+          "y": 36
         },
         "id": 12,
         "options": {
@@ -727,7 +869,7 @@
           "type": "prometheus",
           "uid": "PBFA97CFB590B2093"
         },
-        "description": "Configuration loads in the last hour. Traefik v3 exports no failure counter: a refused config shows as the last-success age climbing and as a failed reload in the log.",
+        "description": "Configuration loads in the last hour. Traefik v3 exports no failure counter, and it advances traefik_config_last_reload_success on any applied configuration, so a refused object does not show here; TraefikConfigReloadFailing reads the router error log for that.",
         "fieldConfig": {
           "defaults": {
             "color": {
@@ -748,9 +890,9 @@
         },
         "gridPos": {
           "h": 4,
-          "w": 4,
-          "x": 16,
-          "y": 27
+          "w": 6,
+          "x": 18,
+          "y": 36
         },
         "id": 13,
         "options": {
@@ -813,9 +955,9 @@
         },
         "gridPos": {
           "h": 4,
-          "w": 4,
-          "x": 20,
-          "y": 27
+          "w": 6,
+          "x": 12,
+          "y": 40
         },
         "id": 14,
         "options": {
@@ -847,6 +989,75 @@
         ],
         "title": "Scrape target",
         "type": "stat"
+      },
+      {
+        "datasource": {
+          "type": "loki",
+          "uid": "P8E80F9AEF21F6940"
+        },
+        "description": "The router logs 'Plugins are disabled because an error has occurred.' when it cannot build the CrowdSec plugin at start-up. abortOnPluginFailure is false, so the router keeps serving while the WAF (the web application firewall, CrowdSec's AppSec component) is gone, and the authentik route that names the crowdsec-appsec middleware answers 500. Anything above 0 means a start-up in the last day failed; TraefikPluginDisabled alerts on it. The fix is in docs/runbooks/crowdsec.md \u00a7 The WAF.",
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "mode": "thresholds"
+            },
+            "decimals": 0,
+            "noValue": "0",
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "color": "green",
+                  "value": null
+                },
+                {
+                  "color": "red",
+                  "value": 1
+                }
+              ]
+            },
+            "unit": "short"
+          },
+          "overrides": []
+        },
+        "gridPos": {
+          "h": 4,
+          "w": 6,
+          "x": 18,
+          "y": 40
+        },
+        "id": 19,
+        "options": {
+          "colorMode": "value",
+          "graphMode": "none",
+          "justifyMode": "auto",
+          "orientation": "auto",
+          "reduceOptions": {
+            "calcs": [
+              "lastNotNull"
+            ],
+            "fields": "",
+            "values": false
+          },
+          "textMode": "auto",
+          "wideLayout": true
+        },
+        "targets": [
+          {
+            "datasource": {
+              "type": "loki",
+              "uid": "P8E80F9AEF21F6940"
+            },
+            "editorMode": "code",
+            "expr": "sum(count_over_time({job=\"fluent-bit\", container=\"traefik\"} |= \"Plugins are disabled because an error has occurred\" [24h])) or vector(0)",
+            "instant": true,
+            "queryType": "instant",
+            "range": false,
+            "refId": "A"
+          }
+        ],
+        "title": "CrowdSec plugin failures, 24 h",
+        "type": "stat"
       }
     ],
     "refresh": "30s",
@@ -862,7 +1073,7 @@
     "timezone": "browser",
     "title": "Homelab \u00b7 Traefik",
     "uid": "homelab-traefik",
-    "version": 7
+    "version": 18
   },
   "folderUid": "homelab",
   "overwrite": true

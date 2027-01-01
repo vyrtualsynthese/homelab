@@ -1,0 +1,73 @@
+# vikunja — the board. One pod, four callers.
+#
+# Measured 2026-11-26 against the live cluster: the pod carries
+# app.kubernetes.io/name: vikunja, listens on 3456, and IngressRoute/vikunja
+# sends vikunja.kub.internal there. The same port carries the scrape the pod
+# advertises through prometheus.io/port.
+#
+# The reverse direction is the `egress:` block at the end of this file: the pod
+# opens PostgreSQL in `databases` and the OIDC provider on Traefik's LAN
+# address, and nothing else.
+defaultDeny: true
+accept:
+  - name: vikunja
+    podSelector:
+      app.kubernetes.io/name: vikunja
+    from:
+      # Traefik is the only thing that serves this hostname, public or not.
+      - namespace: kube-system
+        podSelector:
+          app.kubernetes.io/name: traefik
+        ports: [3456]
+      # The annotation-driven scrape. Prometheus is one pod; kube-system holds
+      # more than Traefik, monitoring holds a whole stack, which is why the two
+      # infrastructure callers name a pod and the application consumers below
+      # name a namespace only.
+      - namespace: monitoring
+        podSelector:
+          app.kubernetes.io/name: prometheus
+          app.kubernetes.io/component: server
+        ports: [3456]
+      # The alert relay and its lifecycle job, which are the only callers that
+      # reach the board on an event rather than on a request, and the only ones
+      # that talk to the Service directly instead of through Traefik: a card is
+      # opened from a Grafana alert, not from a browser. Both were cut off by the
+      # floor for the seven minutes between the first sync and this line, and the
+      # lifecycle job's error was `Connection refused` — which is what proved
+      # the floor works at all. Two entries because the CronJob runs its own pod
+      # per night with its own label; they are not the same pod as the relay.
+      - namespace: monitoring
+        podSelector:
+          app.kubernetes.io/name: alert-relay
+        ports: [3456]
+      - namespace: monitoring
+        podSelector:
+          app.kubernetes.io/name: alert-relay-lifecycle
+        ports: [3456]
+
+# The egress floor (card #700): the pod opens its database, the OIDC provider,
+# and nothing else. `authentik.kub.home.ashudev.com` resolves to Traefik's LAN
+# address, so the provider is the LAN host, not the in-cluster Service.
+egress:
+  defaultDeny: true
+  allow:
+    - name: vikunja
+      podSelector:
+        app.kubernetes.io/name: vikunja
+      to:
+        - namespace: databases
+          podSelector:
+            app: postgres
+          ports: [5432]
+        - cidr: 192.168.1.46/32
+          ports: [443]
+        # The egress policy sees K3s's svclb-traefik pod, not the node address,
+        # because the hostPort DNAT runs first.
+        - namespace: kube-system
+          podSelector:
+            svccontroller.k3s.cattle.io/svcname: traefik
+          ports: [443]
+        - namespace: kube-system
+          podSelector:
+            app.kubernetes.io/name: traefik
+          ports: [8000, 8443]

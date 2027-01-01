@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Discover repositories, notice which branch heads moved, and publish their docs.
 
-The builder runs in a CronJob every minute inside the `squidfunk/mkdocs-material`
-image: Python and MkDocs, but no `git`, no `jq`, no `curl`. Everything below is
-therefore the standard library, plus the PyYAML that MkDocs itself installs —
-the one dependency already in the image.
+The builder runs in a CronJob every minute inside the `zensical/zensical` image:
+the Zensical binary, Python, and the PyYAML it ships with, but no `git`, no
+`jq`, no `curl`. Everything below is therefore the standard library plus that
+one dependency.
 
 The cost of a poll is the request, so every (repository, ref) pair keeps the ETag
 of the last answer and sends it back as `If-None-Match`. A `304 Not Modified`
@@ -12,7 +12,7 @@ means "nothing moved" and is not counted against the GitHub rate limit; that is
 the whole reason this can run once a minute.
 
 This is the whole builder: discovery, the conditional head check, the tarball
-fetch, and the MkDocs build that turns one checkout into one site. A pair is
+fetch, and the Zensical build that turns one checkout into one site. A pair is
 downloaded, built into a staging directory outside the served tree, and only a
 finished site is moved into `SITE_ROOT`.
 
@@ -44,16 +44,16 @@ tree as well: a state file under it is downloadable, and it names repositories,
 shas and the text of their build errors. All three are refused at startup.
 
 A repository owns its own documentation, so a checkout that carries
-`mkdocs.yml` at its root is built with that file verbatim. **That file is
-trusted to run code in this process**: MkDocs executes `hooks:` as Python, and
-a config can point `docs_dir` at any directory it likes. The trust boundary is
-"repositories under the operator's account" — `REPO_OWNER` and `REFS` decide
-what runs here, and nothing else does. Within that boundary the builder still
-gives the build no network identity: `mkdocs` runs as an unprivileged uid
-(`nobody`) with every credential-shaped variable removed from its environment,
-so a hook cannot read the token out of this process's `/proc/1/environ`; and a
-`docs_dir` that resolves outside the checkout fails the pair before MkDocs
-starts.
+`mkdocs.yml` at its root is built with that file. It is not code any more:
+Zensical does not execute `hooks:`, so the file is data. It still decides where
+pages come from, and a `docs_dir` that resolves outside the checkout fails the
+pair before the build starts. The build runs as an unprivileged uid anyway, and
+its environment is an allowlist (`BUILD_ENV_KEYS`), so a future parser or an
+image that runs code gains nothing from the checkout.
+
+The identity — mark, favicon, palette, no Google Fonts — is declared once in
+`mkdocs.yml.tpl`. A repository whose own `mkdocs.yml` declares no `theme:` gets
+that one, so a repository states its look in one place or not at all.
 
 The token is never printed and never written to a file. Any message that could
 carry it is scrubbed before it reaches a log line or the state file.
@@ -75,6 +75,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -92,26 +93,21 @@ API_VERSION = "2022-11-28"
 # but are not names anybody can fetch, and they are the ones that escape.
 NAME_PATTERN = re.compile(r"^[A-Za-z0-9._-]+$")
 
+# The ref the startup guard tries to delete. It cannot exist — the runbook's
+# manual check uses a fixed name, and this one is followed by a fresh suffix so
+# that no branch a person made can ever be the target.
+READ_ONLY_PROBE_PREFIX = "docs-site-read-only-probe-"
+
 JSON_TIMEOUT = 30  # seconds, one small API answer
 DOWNLOAD_TIMEOUT = 300  # seconds, a whole tarball
 MAX_LIST_PAGES = 50  # 50 pages of 100 repositories; more than this owner has
 DETAIL_LIMIT = 400  # characters kept in the state and the index, so they stay readable
 LOG_DETAIL_LIMIT = 4000  # characters kept in the pod log, where a reader can act on them
 
-# MkDocs-Material prints an end-of-life notice on every run, boxed, coloured and
-# longer than `DETAIL_LIMIT`. Keeping the *end* of the output and dropping those
-# lines is what lets the real error line survive; keeping the first 400
-# characters recorded the banner and nothing else (2026-11-17).
+# Zensical prints its warnings and errors in colour, which costs characters in
+# the state file and reads as noise in a table cell; the escapes are removed
+# before the message is shortened.
 ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
-NOTICE_TEXT = (
-    "Material for MkDocs reaches end of life",
-    "Critical fixes and security updates",
-    "Zensical is its maintained successor",
-    "Try it alongside MkDocs",
-    "zensical.org/docs/compatibility",
-    "To disable this notice",
-    "NO_MKDOCS_MATERIAL_UPDATES",
-)
 
 WORK_DIR_DEFAULT_NAME = "work"  # sibling of the served tree, never inside it
 # The pre-fix layout put checkouts under `SITE_ROOT/.work`, where nginx served
@@ -131,15 +127,6 @@ WORK_SWEEP_SECONDS = 900
 # forever costs a fetch and a build each time; the head moving is the only thing
 # that can change the answer without a human. No schedule, just a counter.
 FAILURE_LIMIT = 5
-
-# Variables a build has no use for and must never inherit. `hooks:` is Python
-# running with this process's environment, so `GITHUB_TOKEN` in reach means a
-# repository can push with the builder's identity. The names are matched, not
-# an allowlist, because an allowlist breaks the image on its next update.
-CREDENTIAL_ENV = re.compile(
-    r"(?:TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|APIKEY|API_KEY|PRIVATE_KEY|ACCESS_KEY|AUTH|_KEY$)",
-    re.IGNORECASE,
-)
 
 ENV_DEFAULTS = {
     "REPO_OWNER": "vyrtualsynthese",
@@ -314,16 +301,19 @@ def _remember_rate_limit(headers: Any) -> None:
             pass
 
 
-def http_get(
-    url: str, headers: dict[str, str], timeout: int = JSON_TIMEOUT
+def http_request(
+    method: str,
+    url: str,
+    headers: dict[str, str],
+    timeout: int = JSON_TIMEOUT,
 ) -> tuple[int, Any, bytes]:
-    """GET a URL and return (status, headers, body) instead of raising on 4xx.
+    """Send one request and return (status, headers, body) instead of raising on 4xx.
 
     A transport failure (DNS, timeout, connection reset — all `OSError`) is
     raised as `GithubError(None, …)` rather than escaping: one unreachable
     moment must cost one (repo, ref) pair, not the whole run.
     """
-    request = urllib.request.Request(url, headers=headers, method="GET")
+    request = urllib.request.Request(url, headers=headers, method=method)
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
             _remember_rate_limit(response.headers)
@@ -336,6 +326,28 @@ def http_get(
         raise GithubError(None, f"{url}: {type(exc).__name__}: {exc}") from None
 
 
+def http_get(
+    url: str, headers: dict[str, str], timeout: int = JSON_TIMEOUT
+) -> tuple[int, Any, bytes]:
+    """GET a URL; the read path every caller used before the token probe existed."""
+    return http_request("GET", url, headers, timeout)
+
+
+def is_github_outage(exc: GithubError) -> bool:
+    """True when GitHub itself could not answer, so the run proved nothing.
+
+    A transport failure (DNS, timeout, connection closed) carries no status, and
+    a 5xx is GitHub saying it is unwell. Neither is this tree's condition, and
+    neither leaves the served site any different, so a run that dies there must
+    not exit non-zero: the CronJob fires every minute and `JobFailed` opens a
+    card for any failed run, which is a card nobody can act on.
+
+    Everything else is an answer — a 401 or 403 on the token, a 404 on the
+    owner — and an answer names a defect a person has to fix.
+    """
+    return exc.status is None or 500 <= exc.status <= 599
+
+
 def api_message(body: bytes, status: int) -> str:
     """Prefer GitHub's own `message` field; fall back to the status code."""
     try:
@@ -345,6 +357,21 @@ def api_message(body: bytes, status: int) -> str:
     if isinstance(payload, dict) and isinstance(payload.get("message"), str):
         return payload["message"]
     return f"HTTP {status}"
+
+
+def answer_is_rate_limited(headers: Any, body: bytes) -> bool:
+    """True when a 403 is GitHub's rate limit rather than a permission refusal.
+
+    GitHub answers 403 both for a token that may not do the thing and for its
+    primary and secondary rate limits, and only the first says anything about
+    the token's permissions. An exhausted budget shows in the response header;
+    the message is the signal that survives a proxy in front of the API.
+    """
+    if headers is not None:
+        remaining = headers.get("X-RateLimit-Remaining")
+        if remaining is not None and str(remaining).strip() == "0":
+            return True
+    return "rate limit" in api_message(body, 403).lower()
 
 
 # --------------------------------------------------------------------------- #
@@ -421,6 +448,48 @@ def list_repos(owner: str) -> list[str]:
         raise GithubError(None, f"repository listing did not end within {MAX_LIST_PAGES} pages")
 
     return sorted(names)
+
+
+def assert_read_only_token(settings: Settings, repo: str) -> None:
+    """Refuse to build when the token can write to the repository it reads.
+
+    GitHub publishes no permission list for a fine-grained token — there is no
+    `X-OAuth-Scopes` header, and `GET /repos/{owner}/{repo}` reports the
+    caller's role, not the token's grant — so the only proof is a request that
+    succeeds only with `Contents: write`. Deleting a git ref that does not exist
+    is such a request and changes nothing: a read-only token is refused by the
+    authorisation check (403), and a write-capable one reaches the ref and finds
+    it absent (422). The suffix is fresh on every call, so the name cannot be a
+    branch somebody made.
+
+    A 403 is not a verdict on its own: GitHub also answers it for its own rate
+    limits. That answer proved nothing, so it is raised as an outage and the next
+    run, a minute later, asks again.
+    """
+    ref = f"refs/heads/{READ_ONLY_PROBE_PREFIX}{uuid.uuid4().hex[:12]}"
+    url = f"{API_ROOT}/repos/{settings.owner}/{repo}/git/{ref}"
+    status, headers, body = http_request("DELETE", url, api_headers(settings.token))
+
+    if status == 403:
+        if answer_is_rate_limited(headers, body):
+            raise GithubError(
+                None,
+                f"token check on {settings.owner}/{repo} hit a GitHub rate limit; "
+                "the next run retries",
+            )
+        return
+    if status == 422:
+        raise ConfigError(
+            f"the GitHub token can write to {settings.owner}/{repo} "
+            f"(DELETE {ref} answered 422, not 403); install a fine-grained token "
+            "with Contents: read and Metadata: read only"
+        )
+    if status in (401, 404):
+        raise ConfigError(
+            f"the GitHub token cannot read {settings.owner}/{repo}: "
+            f"HTTP {status} {api_message(body, status)}"
+        )
+    raise GithubError(status, f"token check on {settings.owner}/{repo}: HTTP {status}")
 
 
 def probe_repo(repo: str) -> str:
@@ -533,10 +602,11 @@ def fetch_tarball(repo: str, ref: str, workdir: Path) -> Path:
     workdir.mkdir(parents=True, exist_ok=True)
     unpack = Path(tempfile.mkdtemp(prefix=f".{repo}__{ref}.", dir=workdir))
     # `mkdtemp` makes the directory 0700 — private to the uid that created it,
-    # which is this process. The build does not run as this process: it drops to
-    # `nobody`, and a directory it cannot enter makes MkDocs report the docs
-    # folder as non-existent. The archive's own modes are left alone; only this
-    # outer directory is opened up, to the same 0755 every other work path has.
+    # which is this process. When a person runs the script as root the render
+    # drops to `nobody`, and a directory it cannot enter makes the build report
+    # the docs folder as non-existent. The archive's own modes are left alone;
+    # only this outer directory is opened up, to the same 0755 every other work
+    # path has.
     os.chmod(unpack, 0o755)
     handle, archive_name = tempfile.mkstemp(prefix=f".{repo}__{ref}.", suffix=".tar.gz", dir=workdir)
     os.close(handle)
@@ -596,13 +666,20 @@ class BuildError(Exception):
 
 TEMPLATE_PATH = Path(__file__).resolve().with_name("mkdocs.yml.tpl")
 
+# Zensical requires `docs_dir` and `site_dir` to be relative to the config file
+# and inside that project root, and it writes its cache there too. The checkout
+# is disposable and nginx never serves it, so the config and the built site live
+# beside the repository files and the finished site is moved out to staging.
+BUILD_CONFIG_NAME = ".docs-site-build.yml"
+BUILD_SITE_DIR_NAME = ".site"
+
 
 def _yaml_escaped(value: str) -> str:
     """`value` as the inside of a double-quoted YAML scalar.
 
-    The template wraps every substitution in quotes, and one of them is a path
-    taken from the environment. A backslash or a quote there would end the
-    scalar early and turn a site build into a parse error nobody can read.
+    The template wraps every substitution in quotes. A backslash or a quote in
+    one of them would end the scalar early and turn a site build into a parse
+    error nobody can read.
     """
     return value.replace("\\", "\\\\").replace('"', '\\"')
 
@@ -611,7 +688,8 @@ def render_config(destination: Path, site_name: str, docs_dir: Path, site_dir: P
     """Render `mkdocs.yml.tpl` to `destination` and return it.
 
     Used only for a repository that carries no `mkdocs.yml` of its own: the
-    common case, where a `docs/` folder is all a repository has to provide.
+    common case, where a `docs/` folder is all a repository has to provide. Both
+    directories are relative to the config, as Zensical requires.
     """
     try:
         body = TEMPLATE_PATH.read_text(encoding="utf-8")
@@ -636,34 +714,64 @@ def render_config(destination: Path, site_name: str, docs_dir: Path, site_dir: P
     return destination
 
 
+# Variables the render may see. This is an allowlist, not a filter of names that
+# look like secrets: a credential called `GITHUB_PAT` or `GH_APP` matches no
+# such pattern, and the render is the one thing a repository's `mkdocs.yml` is
+# parsed by. Since card 845 the whole pod runs as one uid, so a sibling process
+# can read the token out of `/proc/1/environ` whatever environment the child is
+# given; this list is the barrier that remains, and it has to be a list of what
+# the render needs rather than a guess at what it must not have.
+BUILD_ENV_KEYS = (
+    "REPO_OWNER",
+    "REFS",
+    "FULL_REBUILD_AGE",
+    "SCHEDULE",
+    "BUILDER_REVISION",
+    "SITE_ROOT",
+    "STATE",
+    # `zensical` is `/usr/local/bin/zensical` in the image, and `exec` without a
+    # PATH searches only `/bin:/usr/bin`, so dropping this breaks every build.
+    "PATH",
+    # The image sets `C.UTF-8`; the locale decides how filenames and page text
+    # are encoded, so it is part of how the site renders.
+    "LANG",
+)
+
+
 def build_env() -> dict[str, str]:
-    """This process's environment with every credential-shaped variable gone.
+    """The environment the render gets: the variables above, and nothing else.
 
-    A repository's `mkdocs.yml` may declare `hooks:`, which MkDocs imports and
-    runs in the build process; so the checkout is code and the environment it
-    sees is part of the attack surface. The build needs none of these: no
-    network identity, no registry login, no cloud key.
+    Zensical does not execute anything from the checkout, so there is no
+    repository code to hand an environment to. The allowlist stays anyway: the
+    render is fed untrusted files, and a name nobody thought to deny — a PAT, an
+    app key, a cloud key — would otherwise pass through untouched. Everything
+    absent from `BUILD_ENV_KEYS` is dropped, known credential or not.
+
+    `HOME` and `XDG_CACHE_HOME` are set by `_run_zensical` into the disposable
+    checkout, because the image's `HOME` is `/root` and no unprivileged uid can
+    write there.
     """
-    return {name: value for name, value in os.environ.items() if not CREDENTIAL_ENV.search(name)}
+    return {name: os.environ[name] for name in BUILD_ENV_KEYS if name in os.environ}
 
 
-# The uid and gid MkDocs runs as when the builder is root (`nobody`, 65534 in
-# every image that matters). Stripping the token from the child's environment is
-# not enough on its own: a `hooks:` module is arbitrary Python in the same
-# container, and a process of the same uid can read `/proc/1/environ` — the
-# builder's own environment, token included — no matter what the child was
-# given. A different uid cannot open that file, so the token is out of reach
-# from the code the checkout supplies.
+# The uid and gid the render drops to, when the builder is running as root
+# (`nobody`, 65534 in every image that matters). The deployed builder is not
+# root — the chart gives the whole pod this uid — so this only applies to a
+# person running the script by hand as root. A sibling process of the same uid
+# can read `/proc/1/environ` — the builder's own environment, token included —
+# no matter what environment the child was given; a different uid cannot open
+# that file.
 BUILD_UID = 65534
 BUILD_GID = 65534
 
 
 def build_identity() -> tuple[int, int] | None:
-    """The uid/gid to drop to for the MkDocs child, or None when already unprivileged.
+    """The uid/gid to drop to for the render child, or None when the parent is not root.
 
-    Only root can change uid, and only root needs to: a builder that is already
-    running unprivileged has no token worth protecting from a sibling of the
-    same uid.
+    Only root can change uid. The chart runs this script as one unprivileged uid
+    and renders as that same uid, which is the whole point of the pod's
+    security context; a root run keeps the drop so a checkout cannot read the
+    token out of the parent's `/proc/1/environ`.
     """
     if os.geteuid() != 0:
         return None
@@ -673,10 +781,10 @@ def build_identity() -> tuple[int, int] | None:
 class _ConfigLoader(yaml.SafeLoader):
     """`SafeLoader` that keeps the payload of a tag it does not know.
 
-    A MkDocs config may carry a Python object tag (`!!python/name:...`), which
-    `SafeLoader` refuses because plain data does not have such a value. MkDocs
-    itself accepts the file, so the tag is not a reason to stop reading it: the
-    payload is taken as it stands, and only `docs_dir` is ever looked at.
+    A MkDocs-format config may carry a Python object tag (`!!python/name:...`),
+    which `SafeLoader` refuses because plain data does not have such a value.
+    Zensical reads the file, so the tag is not a reason to stop reading it: the
+    payload is taken as it stands, and only a few keys are ever looked at.
     """
 
 
@@ -691,22 +799,33 @@ def _keep_unknown_tag(loader: yaml.SafeLoader, tag: str, node: yaml.Node) -> Any
 _ConfigLoader.add_multi_constructor("", _keep_unknown_tag)
 
 
-def declared_docs_dir(config: Path) -> str | None:
-    """The `docs_dir` in `config`, as MkDocs would read it, or None.
-
-    None covers every case this function has no better answer for than MkDocs
-    does: a file it cannot read, YAML it cannot parse, a document that is not a
-    mapping, and a `docs_dir` that is missing or not a scalar.
-    """
-    try:
-        text = config.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return None
+def _parse_text(text: str) -> dict[str, Any] | None:
+    """`text` as a YAML mapping, or None when it does not parse to one."""
     try:
         parsed = yaml.load(text, Loader=_ConfigLoader)
     except yaml.YAMLError:
         return None
-    if not isinstance(parsed, dict):
+    return parsed if isinstance(parsed, dict) else None
+
+
+def _parse_config(config: Path) -> dict[str, Any] | None:
+    """`config` as a mapping, or None when it cannot be read or is not one."""
+    try:
+        text = config.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    return _parse_text(text)
+
+
+def declared_docs_dir(config: Path) -> str | None:
+    """The `docs_dir` in `config`, as the builder reads it, or None.
+
+    None covers every case this function has no better answer for than the
+    builder does: a file it cannot read, YAML it cannot parse, a document that
+    is not a mapping, and a `docs_dir` that is missing or not a scalar.
+    """
+    parsed = _parse_config(config)
+    if parsed is None:
         return None
     declared = parsed.get("docs_dir")
     if declared is None or isinstance(declared, (dict, list)):
@@ -714,24 +833,130 @@ def declared_docs_dir(config: Path) -> str | None:
     return declared if isinstance(declared, str) else str(declared)
 
 
+def declared_theme(config: Path) -> Any:
+    """The `theme` mapping in `config`, or None when the file declares none."""
+    parsed = _parse_config(config)
+    return parsed.get("theme") if parsed is not None else None
+
+
+def declared_hooks(config: Path) -> bool:
+    """True when `config` declares a non-empty `hooks:` list.
+
+    Zensical has no hook support and ignores the key. A repository that relies
+    on a hook would lose it silently, so the pair fails with a reason instead.
+    """
+    parsed = _parse_config(config)
+    return bool(parsed.get("hooks")) if parsed is not None else False
+
+
+def shared_theme() -> dict[str, Any] | None:
+    """The one theme, read from `mkdocs.yml.tpl`.
+
+    The template is the single home of the identity. A repository that brings
+    its own `mkdocs.yml` keeps it, but a file that declares no `theme:` gets
+    this one, so the look is stated once and a repository does not fall back to
+    the generator's default.
+    """
+    parsed = _parse_config(TEMPLATE_PATH)
+    theme = parsed.get("theme") if parsed is not None else None
+    return theme if isinstance(theme, dict) else None
+
+
+# A top-level `site_dir:` line, so a repository that sets one is overridden
+# rather than given a duplicate key.
+SITE_DIR_LINE = re.compile(r"site_dir[ \t]*:")
+
+
+def _set_site_dir(text: str) -> str:
+    """Point the config's `site_dir` at the builder's own directory.
+
+    A line rewrite, not a parse and re-dump: the file may carry a tag
+    (`!!python/name:...`) that a dump cannot reproduce, and reformatting a
+    repository's config is not this builder's business.
+    """
+    line = f'site_dir: "{BUILD_SITE_DIR_NAME}"'
+    written: list[str] = []
+    replaced = False
+    for old in text.splitlines():
+        if SITE_DIR_LINE.match(old):
+            if not replaced:
+                written.append(line)
+                replaced = True
+            continue  # a second key would not parse as one mapping
+        written.append(old)
+    if not replaced:
+        written.append(line)
+    return "\n".join(written) + "\n"
+
+
+def config_for_build(config: Path, src: Path) -> Path:
+    """Write the config Zensical builds from, beside the repository's own.
+
+    The file has to stay in the checkout: Zensical resolves `docs_dir` and
+    `site_dir` against the config file, requires both to be inside that project
+    root, and writes its cache there. The checkout is disposable and never
+    served, so a generated config and the site directory inside it cost nothing;
+    the finished site is moved out afterwards.
+
+    Three things change from the repository's file, and nothing else: the site
+    directory points at `BUILD_SITE_DIR_NAME`, a non-empty `hooks:` is refused
+    because Zensical ignores it, and the shared theme is appended when the file
+    declares none.
+    """
+    try:
+        text = config.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise BuildError(f"cannot read {config.name}: {exc}") from None
+    if declared_hooks(config):
+        raise BuildError(
+            "this repository's mkdocs.yml declares hooks:, which Zensical does not run; "
+            "remove the hooks before the site can be published"
+        )
+    text = _set_site_dir(text)
+    if declared_theme(config) is None:
+        theme = shared_theme()
+        if theme is not None:
+            text = (
+                text.rstrip("\n")
+                + "\n\n"
+                + yaml.safe_dump({"theme": theme}, sort_keys=False, allow_unicode=True)
+            )
+    # The rewrite above is textual, and Zensical only ever sees the result, so a
+    # config it cannot take has to fail here, with a reason, rather than as a
+    # parse error in the pod log. A root written as a flow mapping (`{...}`) is
+    # the case this catches: keys cannot be added to it line by line.
+    parsed = _parse_text(text)
+    if parsed is None or parsed.get("site_dir") != BUILD_SITE_DIR_NAME:
+        raise BuildError(
+            f"cannot set site_dir: in {config.name}: its top level has to be a "
+            "block mapping, one key per line"
+        )
+    destination = Path(src) / BUILD_CONFIG_NAME
+    try:
+        destination.write_text(text, encoding="utf-8")
+    except OSError as exc:
+        raise BuildError(f"cannot write {destination}: {exc}") from None
+    return destination
+
+
 def check_docs_dir(config: Path, src: Path) -> None:
     """Refuse a repository config whose `docs_dir` leaves the checkout.
 
-    MkDocs reads the key itself, so this only has to answer one question: does
-    the directory it names resolve inside the checkout it came from? An absolute
-    `docs_dir: /etc`, or a relative one that walks out with `..`, would publish
-    whatever this container can read.
+    The builder reads the key itself, so this only has to answer one question:
+    does the directory it names resolve inside the checkout it came from? An
+    absolute `docs_dir: /etc`, or a relative one that walks out with `..`, would
+    publish whatever this container can read.
 
-    The key is read by parsing the file as YAML, because the value MkDocs sees
-    is the parsed one: a quoted key, a flow mapping or a block scalar is written
-    differently and means the same thing, and a line scan sees three forms it
-    does not recognise. A config this function cannot parse is left for MkDocs
-    to report. It is a refusal only, and not the trust boundary: `mkdocs.yml` is
-    code either way (see the module docstring).
+    The key is read by parsing the file as YAML, because the value the builder
+    sees is the parsed one: a quoted key, a flow mapping or a block scalar is
+    written differently and means the same thing, and a line scan sees three
+    forms it does not recognise. A config this function cannot parse is left for
+    the build to report. It is a guardrail, not the boundary: what runs is which
+    repositories are in scope.
     """
     declared = declared_docs_dir(config)
     if not declared:
-        return  # no key, or an empty one: MkDocs' own default, `docs`
+        return  # no key, or an empty one: the builder's own default, `docs`
 
     root = Path(src).resolve()
     try:
@@ -750,8 +975,8 @@ def missing_docs(src: Path) -> str | None:
 
     A repository with its own `mkdocs.yml` decides for itself where its pages
     live — `docs_dir: documentation` is legal and common — so the gate steps
-    aside and lets MkDocs answer. Only a repository without a config is held to
-    the `docs/` convention the shared template uses.
+    aside and lets the build answer. Only a repository without a config is held
+    to the `docs/` convention the shared template uses.
     """
     if (Path(src) / "mkdocs.yml").is_file():
         return None
@@ -764,81 +989,65 @@ def missing_docs(src: Path) -> str | None:
 
 
 def summarize_failure(output: str) -> str:
-    """What MkDocs said, in one readable line for the state file and the index.
+    """What the builder said, in one readable line for the state file and the index.
 
-    The output is captured whole but stored short, and the interesting part is
-    at the end: a traceback's last line is the error, while the box-drawn
-    end-of-life notice MkDocs-Material prints on every run is at the start and
-    longer than the limit. So the notice is dropped and the end is kept — with
-    colour escapes removed, because they cost characters and read as noise in a
-    table cell.
-
-    A failure whose whole output is the notice is real (an exit code is an exit
-    code) but says nothing, so it says that instead of quoting the banner.
+    The output is captured whole but stored short. Zensical puts the diagnosis
+    first (`Error: ...`), so the start is the part worth keeping; colour escapes
+    are removed because they cost characters and read as noise in a table cell.
     """
     clean = ANSI_ESCAPE.sub("", output)
-    lines = [line.strip() for line in clean.splitlines() if line.strip()]
-    kept = [line for line in lines if not _is_notice(line)]
-    if not kept:
-        return "the build failed and printed only the tool's own notices"
-    message = " ".join(" ".join(kept).split())
+    message = " ".join(clean.split())
+    if not message:
+        return "the build failed and printed nothing"
     if len(message) > DETAIL_LIMIT:
-        message = "\u2026 " + message[-(DETAIL_LIMIT - 2):]
+        message = message[: DETAIL_LIMIT - 2] + " \u2026"
     return message
 
 
-def _is_notice(line: str) -> bool:
-    """True for the box-drawn end-of-life banner MkDocs-Material prints."""
-    return line.startswith(("\u2502", "\u256d", "\u2570", "\u2500")) or any(
-        notice in line for notice in NOTICE_TEXT
-    )
+def _run_zensical(config: Path, src: Path) -> None:
+    """Build the site named by `config` inside `src`, or raise `BuildError`.
 
-
-def _run_mkdocs(config: Path, staging: Path, src: Path) -> None:
-    """Build `config` into `staging`, or raise `BuildError` with what MkDocs said.
+    The output lands in `src / BUILD_SITE_DIR_NAME`, because Zensical requires
+    the site directory to sit inside the project root; `build_site` moves it out
+    to staging.
 
     `--strict` is deliberately absent: a repository that wants warnings to fail
-    its build sets `strict: true` in its own `mkdocs.yml`. Putting it here would
-    let one broken link in one repository stop that repository from publishing
-    for good, with no way to opt out.
+    its build sets `strict: true` in its own `mkdocs.yml`. Putting `-s` here
+    would let one broken link in one repository stop that repository from
+    publishing for good, with no way to opt out.
 
-    Two things happen to the child, because the config may run `hooks:` — Python
-    from the checkout, in this container:
-
-    - its environment is `build_env()`, never the inherited one, so no credential
-      is handed to it;
-    - when the builder is root, it runs as `nobody` (see `build_identity`),
-      because a sibling of the same uid would read the token straight out of
-      `/proc/1/environ` whatever its environment says. The staging directory is
-      handed to that uid for the duration of the build, which is the only thing
-      the build writes.
+    The child still gets a stripped environment and, when the builder is root,
+    runs as `nobody` (see `build_identity`): Zensical runs no code from the
+    checkout, but a sibling of the same uid could read the token out of
+    `/proc/1/environ`. The checkout is made writable for the build user because
+    Zensical writes its cache and the site directory there.
     """
-    command = ["mkdocs", "build", "-f", str(config), "-d", str(staging), "--quiet"]
+    command = ["zensical", "build", "-f", str(config)]
     identity = build_identity()
     if identity is not None:
-        # The child has to be able to create its site directory inside the
-        # staging parent. `chown` would be the obvious way to hand it over, and
-        # it is the one that does not work here: the container drops every
-        # capability, `CAP_CHOWN` included, so `chown` answers EPERM however
-        # root the process is. Making the directory writable needs no capability
-        # at all, and the child owns everything it writes inside it.
+        # Only a person running this script as root gets here: the deployed
+        # builder is not root (the chart sets one unprivileged uid for the whole
+        # pod), so its render is already a child of that uid. Handing the
+        # checkout to a different one needs a mode change, not `chown` — the
+        # script's directory may be read-only — and the child owns everything it
+        # creates inside it.
         try:
-            os.chmod(staging.parent, 0o777)
+            os.chmod(src, 0o777)
         except OSError as exc:
-            raise BuildError(f"cannot open {staging.parent} to the build user: {exc}") from None
+            raise BuildError(f"cannot open {src} to the build user: {exc}") from None
     env = build_env()
-    if identity is not None:
-        # `nobody` has no home of its own, and MkDocs (and a hook that writes a
-        # cache) must land somewhere it can write: the staging tree.
-        env["HOME"] = str(staging.parent)
-        env["XDG_CACHE_HOME"] = str(staging.parent / ".cache")
+    # Zensical writes a cache under `$XDG_CACHE_HOME`, and `HOME` in this image
+    # is `/root`, which no unprivileged uid can write. Both point into the
+    # disposable checkout, whatever uid the build runs as.
+    env["HOME"] = str(src)
+    env["XDG_CACHE_HOME"] = str(src / ".cache")
     switch: dict[str, object] = {}
     if identity is not None:
         switch = {"user": identity[0], "group": identity[1], "extra_groups": []}
     try:
         subprocess.run(
             command,
-            cwd=str(src),  # hooks and extra assets resolve as the repository expects
+            cwd=str(src),  # relative paths resolve as the repository expects
             env=env,
             capture_output=True,
             text=True,
@@ -846,34 +1055,32 @@ def _run_mkdocs(config: Path, staging: Path, src: Path) -> None:
             **switch,
         )
     except FileNotFoundError:
-        raise BuildError("mkdocs is not on PATH") from None
+        raise BuildError("zensical is not on PATH") from None
     except subprocess.CalledProcessError as exc:
         text = f"{exc.stderr or ''}\n{exc.stdout or ''}"
         # The state and the index keep one line; the pod log keeps the rest, up
-        # to a bound. Without this, diagnosing a build meant guessing, because
-        # the one-line summary is a summary of the tool's own notice more often
-        # than of its error (2026-11-17).
+        # to a bound, so diagnosing a build does not mean guessing.
         print(
-            f"# mkdocs exit {exc.returncode}: {scrub(text)[:LOG_DETAIL_LIMIT]}",
+            f"# zensical exit {exc.returncode}: {scrub(text)[:LOG_DETAIL_LIMIT]}",
             file=sys.stderr,
         )
-        detail = summarize_failure(text) or f"mkdocs build exited {exc.returncode}"
+        detail = summarize_failure(text) or f"zensical build exited {exc.returncode}"
         raise BuildError(detail) from None
     except OSError as exc:
-        raise BuildError(f"could not run mkdocs: {exc}") from None
+        raise BuildError(f"could not run zensical: {exc}") from None
 
 
 LANDING_MARKER = "docs-site-landing"
 
 
 def _page_links(staging: Path) -> list[str]:
-    """Every page MkDocs produced, as a link relative to the site root.
+    """Every page the build produced, as a link relative to the site root.
 
-    MkDocs writes `use_directory_urls: true` by default (`notes.md` becomes
+    Zensical writes `use_directory_urls: true` by default (`notes.md` becomes
     `notes/index.html`, linked as `notes/`) and a repository's own config may
     turn that off (`notes.html`). Both are read here so the generated landing
-    page works either way. The 404 page is MkDocs' own furniture and is not a
-    document.
+    page works either way. The 404 page is the generator's own furniture and is
+    not a document.
     """
     links: list[str] = []
     for page in staging.rglob("*.html"):
@@ -890,12 +1097,12 @@ def _page_links(staging: Path) -> list[str]:
 
 
 def _ensure_index(staging: Path, repo: str, ref: str) -> None:
-    """Give a finished site a root `index.html`, generating one if MkDocs did not.
+    """Give a finished site a root `index.html`, generating one if the build did not.
 
-    MkDocs only writes `index.html` when the documentation root holds
+    The generator writes `index.html` when the documentation root holds
     `index.md` or `README.md`. Most repositories here have neither: their
     `docs/` opens on `README.md` at best and often on nothing, so the site root
-    has no page. Two things then break at once. The served route `/<repo>/<ref>/`
+    has no page. Two things then break at once. The served route for the pair
     answers 403 instead of a page, and `published_missing` — which asks whether
     that same file exists — reads a perfectly good site as lost and rebuilds it
     on every run.
@@ -912,7 +1119,8 @@ def _ensure_index(staging: Path, repo: str, ref: str) -> None:
     links = _page_links(staging)
     if links:
         body = "\n".join(
-            f'<li><a href="{html.escape(link)}">{html.escape(link)}</a></li>' for link in links
+            f'<li><a href="{html.escape(link)}">{html.escape(link)}</a></li>'
+            for link in links
         )
         content = f"<ul>\n{body}\n</ul>"
     else:
@@ -966,7 +1174,7 @@ def _park_failure(
     the way out. Keeping the wreckage is a convenience; it must never turn into
     a second failure.
 
-    A failure before MkDocs ran — an unrenderable template, a refused
+    A failure before the build ran — an unrenderable template, a refused
     `docs_dir` — has nothing to keep. Saying so is better than creating an empty
     directory and printing that the wreckage was kept.
     """
@@ -974,7 +1182,7 @@ def _park_failure(
     own_config = config is not None and config.is_file()
     has_config = (rendered is not None and rendered.exists()) or own_config
     if not has_site and not has_config:
-        print(f"# nothing to keep for {pair}: the build stopped before MkDocs wrote anything")
+        print(f"# nothing to keep for {pair}: the build stopped before the site was written")
         return
 
     failed = work_root / FAILED_DIR_NAME / pair
@@ -993,29 +1201,46 @@ def _park_failure(
     print(f"# kept the failed build in {failed}", file=sys.stderr)
 
 
-def _publish(repo: str, ref: str, staging: Path, site_root: Path, work_root: Path) -> Path:
+def _publish(
+    repo: str,
+    ref: str,
+    staging: Path,
+    site_root: Path,
+    work_root: Path,
+    published: list[str],
+) -> Path:
     """Move a finished site into the served tree; return where it landed.
 
-    The previous site is renamed aside under `WORK_ROOT` first, so a failed
-    `os.replace` can put it back and the route keeps answering. Renaming a
-    directory is only atomic within one filesystem, which is why the default
-    work root is the site root's sibling.
+    The target follows the repository's layout, not the pair: a repository that
+    publishes one branch is served at `/repo/`, so the path names no branch. A
+    repository that gains or loses one therefore moves its whole tree, and
+    `prune_sites` removes the shape it left behind.
     """
-    target = site_root / repo / ref
+    target = site_dir(site_root, repo, ref, published)
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
-        raise BuildError(f"could not create {target.parent}: {exc}", swap=True) from None
+        raise BuildError(
+            f"could not create {target.parent}: {exc}", swap=True
+        ) from None
 
     aside: Path | None = None
     if target.exists() or target.is_symlink():
-        aside = work_root / REPLACED_DIR_NAME / f"{repo}__{ref}.{run_id()}"
+        aside = (
+            work_root
+            / REPLACED_DIR_NAME
+            / f"{site_path(repo, ref, published)}.{run_id()}"
+        )
+        # A site path may be two levels, so the aside's parent is made the whole
+        # way; a failed run must not lose the previous site to a missing parent.
         try:
             aside.parent.mkdir(parents=True, exist_ok=True)
             shutil.rmtree(aside, ignore_errors=True)
             os.replace(target, aside)
         except OSError as exc:
-            raise BuildError(f"could not move the previous site aside: {exc}", swap=True) from None
+            raise BuildError(
+                f"could not move the previous site aside: {exc}", swap=True
+            ) from None
 
     try:
         os.replace(staging, target)
@@ -1044,19 +1269,30 @@ def _make_dir(path: Path) -> None:
         raise BuildError(f"cannot create {path}: {exc}") from None
 
 
-def build_site(repo: str, ref: str, src: Path, site_root: Path, work_root: Path) -> None:
-    """Render `src` into `<site_root>/<repo>/<ref>/`, atomically.
+def build_site(
+    repo: str,
+    ref: str,
+    src: Path,
+    site_root: Path,
+    work_root: Path,
+    published: list[str],
+) -> None:
+    """Render `src` into the pair's site path, atomically.
 
-    A repository that carries `mkdocs.yml` at its root is built with it, verbatim:
-    it owns its documentation. Everything else gets the shared template, whose
-    only inputs are the checkout's `docs/` directory and the staging path. A
-    repository's config is trusted to run code (MkDocs executes `hooks:`), so it
-    is given an environment without credentials and its `docs_dir` must resolve
-    inside the checkout.
+    The destination follows `site_path`, so a repository that publishes one
+    branch lands at `<site_root>/<repo>/` rather than `<site_root>/<repo>/<ref>/`.
+
+    A repository that carries `mkdocs.yml` at its root is built from that file:
+    it owns its documentation, its navigation and its extensions. The builder
+    adds what the build needs and the file cannot state portably — the site
+    directory — and the shared theme when the file declares none. Everything
+    else gets the shared template. The config is data, not code (Zensical runs
+    no `hooks:`), but its `docs_dir` must still resolve inside the checkout, and
+    a `hooks:` list is refused rather than silently ignored.
 
     The build happens entirely under `work_root`, which nginx never serves. Only
     a complete site is moved into place, so a failure leaves the previous site
-    answering and raises `BuildError` with MkDocs' own first lines.
+    answering and raises `BuildError` with the builder's own words.
     """
     check_name("repository", repo)
     check_name("ref", ref)
@@ -1072,23 +1308,34 @@ def build_site(repo: str, ref: str, src: Path, site_root: Path, work_root: Path)
         _make_dir(staging_parent)
         own_config = src / "mkdocs.yml"
         if own_config.is_file():
-            config = own_config  # the repository's own configuration, used as it stands
-            # A config is code (hooks), but a `docs_dir` is also a filesystem
-            # read, and MkDocs would happily publish /etc. Checked before the
-            # build, so the pair is `failed` and nothing is written.
+            config = own_config  # the repository's own configuration
+            # A `docs_dir` is a filesystem read, and the build would happily
+            # publish /etc. Checked before the build, so the pair is `failed`
+            # and nothing is written.
             check_docs_dir(config, src)
+            build_config = config_for_build(config, src)
         else:
             rendered = render_config(
-                staging_parent / f"{pair}.yml",
+                src / BUILD_CONFIG_NAME,
                 site_name=f"{repo} {ref}",
-                docs_dir=src / "docs",
-                site_dir=staging,
+                docs_dir=Path("docs"),
+                site_dir=Path(BUILD_SITE_DIR_NAME),
             )
             config = rendered
+            build_config = rendered
 
-        _run_mkdocs(config, staging, src)
+        _run_zensical(build_config, src)
+        built = src / BUILD_SITE_DIR_NAME
+        if not built.is_dir():
+            raise BuildError(
+                f"zensical reported success but wrote no site to {built}"
+            )
+        try:
+            shutil.move(str(built), str(staging))
+        except OSError as exc:
+            raise BuildError(f"cannot move the built site into {staging}: {exc}") from None
         _ensure_index(staging, repo, ref)
-        _publish(repo, ref, staging, site_root, work_root)
+        _publish(repo, ref, staging, site_root, work_root, published)
     except BuildError as exc:
         _park_failure(work_root, pair, staging, config, rendered)
         raise
@@ -1106,7 +1353,7 @@ def build_site(repo: str, ref: str, src: Path, site_root: Path, work_root: Path)
 # --------------------------------------------------------------------------- #
 
 # The stylesheet and the mark are published once at /brand/, not once per site: a
-# site is served under /<repo>/<ref>/, and the same files answer for all of them.
+# site is served under /<repo>/ or /<repo>/<ref>/, and the same files answer for all of them.
 # The chart renders them out of `files/` into the builder ConfigMap, and a
 # ConfigMap mounts every key as a file in one directory — so at run time they sit
 # next to this script, exactly as they do in the chart.
@@ -1124,6 +1371,123 @@ REFBAR_REFS_ATTR = "data-ashulab-refs"
 REFBAR_START = "<!-- ashulab-refbar:start -->"
 REFBAR_END = "<!-- ashulab-refbar:end -->"
 REFBAR_SCAN = 16384
+
+
+# --------------------------------------------------------------------------- #
+# The served layout
+# --------------------------------------------------------------------------- #
+#
+# A site's path carries the branch only when the repository has more than one.
+# `handbook` publishes `main` alone, so its pages answer at `/handbook/` and a URL
+# says nothing about branches; `homelab` publishes both, so it keeps
+# `/homelab/main/` and `/homelab/develop/`. The two shapes have to be applied in
+# five places — the publish, the stamp, the chips, the landing page and the
+# presence check — so they are computed once, by `layout_of`, and passed down.
+#
+# The rule must be *stable*: the URL of a repository may not change shape because
+# a single build is having a bad day. A branch counts when a site is there, or was
+# there and is being rebuilt over (`failed` with a `built_at`), or when the served
+# tree holds one. `absent` never counts: a branch that holds no documentation, and
+# a branch that no longer exists, have no site to name.
+#
+# Three functions answer "which branches does this repository publish", and they
+# answer two different questions. The map matters because reading the wrong one is
+# a real defect, not a style choice:
+#
+# - `layout_of` answers *now*: the branches that have a site on the served tree at
+#   this moment. `write_index` wants it, because a page links what answers.
+# - `planned_layout` answers *when this run is done*: the same list, plus every
+#   branch the plan is about to publish for the first time. `execute` wants it,
+#   because that is where the run has to put the tree.
+# - `plan_run` is the plan itself, and it is answered against `planned_layout` —
+#   never `layout_of`. Asking a pair whether it lost its site means asking under
+#   the shape the run ends in; under today's shape, the run that gives a
+#   repository its second branch finds its first branch's site at the old
+#   one-branch path, skips it, and lets `prune_sites` move it aside. That was
+#   card `/tasks/1047` (2026-12-01), and the two layouts had been disagreeing in
+#   `main` since the collapse landed.
+
+
+def site_path(repo: str, ref: str, published: list[str]) -> str:
+    """Where a pair is served, relative to the site root.
+
+    One published branch takes no segment: `/repo/`. Two or more keep the branch:
+    `/repo/ref/`. `published` is the repository's whole list, so a pair missing
+    from it has no site of its own and yields the repository's path.
+    """
+    return repo if len(published) <= 1 else f"{repo}/{ref}"
+
+
+def site_dir(site_root: Path, repo: str, ref: str, published: list[str]) -> Path:
+    """Where a pair's site lives on disk; the served tree mirrors the URL."""
+    return Path(site_root) / site_path(repo, ref, published)
+
+
+def open_ref(published: list[str]) -> str | None:
+    """The branch a reader wants first.
+
+    `develop` is the integration branch and the one the documentation is written
+    against, so it opens when it has a site, then `main`. A repository that
+    publishes neither opens on whatever it has.
+    """
+    for preferred in ("develop", "main"):
+        if preferred in published:
+            return preferred
+    return sorted(published)[0] if published else None
+
+
+def layout_of(
+    state: dict[str, Any], refs: tuple[str, ...], site_root: Path | None = None
+) -> dict[str, list[str]]:
+    """Every repository's published branches, in `REFS` order.
+
+    A branch is published when the state says a site is there (`ok`), when one is
+    being rebuilt over a previous one (`failed` with a `built_at`), or when the
+    served tree holds a site the state has not caught up with — a run killed
+    between its two renames leaves exactly that, and the shape must not move
+    until the rebuild restores it. `absent` never counts, with or without a
+    `built_at`: that branch holds no documentation at all, and a branch that has
+    gone is recorded as gone before the tree it left is removed (`execute`). The
+    `built_at` half of the old rule kept a vanished branch's URL — and every row
+    and link that followed it — in the layout for ever.
+
+    The tree is read in both shapes, because either can be the current one: a
+    branch directory, or the repository root for a repository that publishes one
+    branch.
+    """
+    if site_root is None:
+        site_root = load_settings().site_root
+    site_root = Path(site_root)
+    order = {ref: index for index, ref in enumerate(refs)}
+    published: dict[str, set[str]] = {}
+    recorded: dict[str, set[str]] = {}
+    for key, entry in (state.get("refs") or {}).items():
+        repo, _, ref = key.partition("/")
+        if ref not in order or not isinstance(entry, dict):
+            continue
+        recorded.setdefault(repo, set()).add(ref)
+        if entry.get("status") == "ok" or (
+            entry.get("status") == "failed" and entry.get("built_at")
+        ):
+            published.setdefault(repo, set()).add(ref)
+
+    for repo, candidates in recorded.items():
+        repo_dir = site_root / repo
+        for ref in candidates:
+            if (repo_dir / ref / "index.html").is_file():
+                published.setdefault(repo, set()).add(ref)
+        # The one-branch shape keeps the site at the repository root. It can only
+        # be attributed to a branch when the state names exactly one, otherwise
+        # the root index is a leftover of a layout that has already moved.
+        only = [ref for ref in candidates if ref in order]
+        if len(only) == 1 and (repo_dir / "index.html").is_file():
+            published.setdefault(repo, set()).add(only[0])
+
+    return {
+        repo: sorted(branches, key=order.__getitem__)
+        for repo, branches in sorted(published.items())
+        if branches
+    }
 
 
 def brand_stamp() -> str:
@@ -1176,7 +1540,13 @@ def publish_brand(site_root: Path) -> None:
 
 
 def _refbar(
-    repo: str, ref: str, published: list[str], page_path: str, site_root: Path, stamp: str
+    repo: str,
+    ref: str,
+    published: list[str],
+    page_path: str,
+    site_root: Path,
+    stamp: str,
+    layout: dict[str, list[str]],
 ) -> str:
     """The bar's markup for one page, linking to the same page on the other branch.
 
@@ -1184,6 +1554,10 @@ def _refbar(
     that page exists on the other branch the chip opens it; when it does not
     — the two branches document different things — the chip opens that branch's
     start page instead of a 404.
+
+    A repository that publishes one branch has nothing to switch between, so the
+    nav is left out whole: one chip naming the only branch is furniture, and the
+    bar's other job — the way home and the repository's name — stays.
     """
     chips: list[str] = []
     for name in published:
@@ -1192,15 +1566,31 @@ def _refbar(
                 f'<span class="ashulab-refbar__ref" aria-current="true">{html.escape(name)}</span>'
             )
             continue
-        same_page = not page_path or (
-            site_root / repo / name / page_path / "index.html"
-        ).is_file()
+        same_page = (
+            not page_path
+            or (
+                site_dir(site_root, repo, name, layout.get(repo, published))
+                / page_path
+                / "index.html"
+            ).is_file()
+        )
         target = page_path if same_page else ""
-        href = f"/{repo}/{name}/" + (f"{target}/" if target else "")
+        href = f"/{site_path(repo, name, layout.get(repo, published))}/" + (
+            f"{target}/" if target else ""
+        )
         hint = "this page" if same_page else "its start page"
         chips.append(
             f'<a class="ashulab-refbar__ref" href="{html.escape(href)}"'
             f' title="{html.escape(hint)} on {html.escape(name)}">{html.escape(name)}</a>'
+        )
+
+    nav = ""
+    if len(published) > 1:
+        nav = (
+            '<nav class="ashulab-refbar__refs" aria-label="Documentation branch">'
+            '<span class="ashulab-refbar__label">branch</span>'
+            + "".join(chips)
+            + "</nav>\n"
         )
 
     return (
@@ -1211,8 +1601,7 @@ def _refbar(
         '<a class="ashulab-refbar__home" href="/">'
         '<span class="ashulab-refbar__word">AshuLab </span>docs</a>\n'
         f'<span class="ashulab-refbar__repo">{html.escape(repo)}</span>\n'
-        '<nav class="ashulab-refbar__refs" aria-label="Documentation branch">'
-        '<span class="ashulab-refbar__label">branch</span>' + "".join(chips) + "</nav>\n"
+        f"{nav}"
         "</div>\n"
         "</div>\n"
         f"{REFBAR_END}\n"
@@ -1228,6 +1617,7 @@ def _stamp_page(
     site_root: Path,
     stamp: str,
     force: bool,
+    layout: dict[str, list[str]],
 ) -> bool:
     """Put the identity link and the branch bar on one page; True when it was rewritten.
 
@@ -1255,7 +1645,7 @@ def _stamp_page(
     try:
         text = raw.decode("utf-8")
     except UnicodeDecodeError:
-        # A page that is not UTF-8 is not something MkDocs produced; rewriting it
+        # A page that is not UTF-8 is not something the build produced; rewriting it
         # would replace its bytes with replacement characters.
         print(f"warning: {page} is not UTF-8; left as it is", file=sys.stderr)
         return False
@@ -1274,9 +1664,13 @@ def _stamp_page(
     if BRAND_URL not in text.split("</head>", 1)[0]:
         head_end = text.find("</head>")
         if head_end != -1:
-            text = text[:head_end] + f'<link rel="stylesheet" href="{BRAND_URL}">\n' + text[head_end:]
+            text = (
+                text[:head_end]
+                + f'<link rel="stylesheet" href="{BRAND_URL}">\n'
+                + text[head_end:]
+            )
 
-    bar = _refbar(repo, ref, published, page_path, site_root, stamp)
+    bar = _refbar(repo, ref, published, page_path, site_root, stamp, layout)
     header_end = text.find("</header>")
     if header_end != -1:
         cut = header_end + len("</header>")
@@ -1284,9 +1678,12 @@ def _stamp_page(
     else:
         body = re.search(r"<body[^>]*>", text)
         if body is None:
-            print(f"warning: no header or body to carry the branch bar in {page}", file=sys.stderr)
+            print(
+                f"warning: no header or body to carry the branch bar in {page}",
+                file=sys.stderr,
+            )
             return False
-        text = text[: body.end()] + "\n" + bar + text[body.end():]
+        text = text[: body.end()] + "\n" + bar + text[body.end() :]
 
     if text == original:
         return False
@@ -1304,8 +1701,226 @@ def _stamp_page(
     return True
 
 
+def planned_layout(
+    state: dict[str, Any],
+    refs: tuple[str, ...],
+    decisions: list["Decision"],
+    site_root: Path | None = None,
+) -> dict[str, list[str]]:
+    """Every repository's published branches once this run is done.
+
+    The shape has to be the run's *end* state, not the one it starts in: a
+    repository whose `develop` is about to publish for the first time moves its
+    whole tree in this very run, and deciding the path branch by branch would
+    leave `main` at the old place. So a branch counts when it already has a site,
+    or when this run is about to build one — `absent` never counts, since that
+    branch holds no documentation at all.
+    """
+    layout = layout_of(state, refs, site_root)
+    for decision in decisions:
+        if decision.action != "build":
+            continue
+        grouped = layout.setdefault(decision.repo, [])
+        if decision.ref not in grouped:
+            grouped.append(decision.ref)
+    order = {ref: index for index, ref in enumerate(refs)}
+    return {
+        repo: sorted(branches, key=order.__getitem__)
+        for repo, branches in sorted(layout.items())
+    }
+
+
+def prune_sites(
+    site_root: Path,
+    state: dict[str, Any],
+    layout: dict[str, list[str]],
+    rebuilt: set[str],
+    aside_root: Path,
+) -> list[tuple[str, Path]]:
+    """Move a repository's whole tree aside when its published shape has changed.
+
+    A layout is one question with one answer, so a repository that publishes one
+    branch answers at `<repo>/` and one that publishes several at `<repo>/<ref>/`.
+    The other shape is what a previous run left behind, and it is the trap this
+    card exists to remove: `/handbook/main/` must stop answering once `/handbook/`
+    is the site, and `/handbook/` must stop answering once `main` and `develop`
+    both publish.
+
+    The old path cannot be told from a page's own directory by looking at the
+    tree — a page in a directory called `main` renders to `<repo>/main/index.html`,
+    exactly like a leftover branch directory. So the shape each pair was
+    published at is recorded in the state (`path`), and the comparison is against
+    that record. When it moves, the repository's tree goes aside whole, because
+    a partial removal is what leaves the stale page behind.
+
+    That record is new, and every state on the cluster predates it, so a pair
+    with no `path` has to be answered another way — or the first layout move
+    after deploy is never pruned. The one thing the tree *can* be asked is
+    whether the repository answers at its own root: only the one-branch shape
+    writes `<repo>/index.html`, so a planned layout with two branches and an
+    index at the root is a leftover of the one-branch shape, and the tree has
+    moved. The other direction is deliberately not guessed at, because there
+    `_publish` already renames the whole old tree and guessing would be the
+    removal of a live site rather than of a stale one.
+
+    It is *moved*, not deleted, and before the builds: the tree must be gone
+    before anything is published into it, but a build that then fails would
+    leave the repository answering nothing at all. The caller puts the aside
+    back when the run published nothing for that repository, which is the same
+    bargain `_publish` strikes with its own aside.
+
+    `layout` is the shape the run is *going* to have, and `rebuilt` the
+    repositories it is publishing: a repository nothing is rebuilding keeps
+    serving what it has, so its tree is left alone. Returns `(repo, aside)`
+    pairs for the caller to finish with.
+    """
+    site_root = Path(site_root)
+    aside_root = Path(aside_root)
+    pruned: list[tuple[str, Path]] = []
+    for repo, published in sorted(layout.items()):
+        try:
+            check_name("repository", repo)
+        except ConfigError:
+            continue
+        if repo not in rebuilt:
+            continue
+        # Compare per pair: where it was published, against where it belongs now.
+        # A state written before `path` was recorded has no record to compare, so
+        # that case falls through to the one question the tree does answer.
+        stale = False
+        known = False
+        for ref in published:
+            entry = (state.get("refs") or {}).get(f"{repo}/{ref}") or {}
+            recorded = _safe_site_path(entry.get("path"))
+            if recorded:
+                known = True
+                if recorded != site_path(repo, ref, published):
+                    stale = True
+                    break
+        if not known and len(published) > 1:
+            # No record to compare, so ask the tree the one question it answers:
+            # an index at the repository root belongs to the one-branch shape,
+            # and a two-branch layout has no use for it. `_publish` renames only
+            # the branch tree, so without this the root index outlives the move
+            # and nginx serves a page the landing page does not link.
+            stale = (site_root / repo / "index.html").is_file()
+        if not stale:
+            continue
+        repo_dir = site_root / repo
+        if not repo_dir.is_dir():
+            continue
+        aside = aside_root / f"{repo}.{run_id()}"
+        try:
+            aside.parent.mkdir(parents=True, exist_ok=True)
+            shutil.rmtree(aside, ignore_errors=True)
+            os.replace(repo_dir, aside)
+        except OSError as exc:
+            print(f"warning: could not move {repo_dir} aside ({exc})", file=sys.stderr)
+            continue
+        pruned.append((repo, aside))
+        print(
+            f"# moved {repo} aside: its shape changed to "
+            f"{sorted(site_path(repo, ref, published) for ref in published)}"
+        )
+    return pruned
+
+
+def remove_pair_site(
+    site_root: Path,
+    repo: str,
+    ref: str,
+    entry: dict[str, Any],
+    layout: dict[str, list[str]],
+) -> bool:
+    """Remove the tree one absent pair published; True when none of it remains.
+
+    A branch that goes away, and a branch that drops its `docs/`, must stop
+    answering: a site left in the served tree is a page nobody maintains, and
+    `layout_of` counts a tree it finds whatever the state says, so it would also
+    keep the branch in every URL shape. The tree is where the pair was last
+    published, which is the recorded `path`; a state written before that field
+    existed is answered from the run's layout when the pair is in it — the
+    repository root for a one-branch shape, `<repo>/<ref>` when it has more.
+
+    A pair with neither a record nor a place in the layout owns no tree this run
+    can identify, so nothing is touched: a directory named after a branch may be
+    a page's own directory, and deleting a page because a branch shares its name
+    is worse than leaving a stale tree for `prune_sites` to move.
+
+    A recorded path at the repository root is only removed when no other branch
+    of that repository is published: otherwise the root is also the directory
+    the surviving branch's tree lives under, and removing it would take every
+    page of that branch at once, before its own build has published. Leaving it
+    means the collapsed URL serves the vanished pair's old tree until the
+    survivor is rebuilt — on its head moving, or on the daily full rebuild —
+    because a stale root sitting at the shape path reads as present to
+    `published_missing`. That is the better trade of the two. Returns False when
+    a removal failed, so the caller keeps the entry; True otherwise, including
+    when the pair has no tree at the served shape.
+    """
+    site_root = Path(site_root)
+    try:
+        check_name("repository", repo)
+        check_name("ref", ref)
+    except ConfigError:
+        # A name this builder would never publish cannot name a tree of its own.
+        return True
+    published = layout.get(repo) or []
+    recorded = _safe_site_path(entry.get("path"))
+    if recorded:
+        parts = recorded.split("/")
+        if parts[0] != repo or (len(parts) == 2 and parts[1] != ref):
+            # The state names another pair's tree, which no run publishes for
+            # this one: a hand-edited or corrupt entry may not steer a removal
+            # into a neighbour's site. Fall back to the run's layout instead.
+            recorded = ""
+    if recorded:
+        if "/" not in recorded and any(other != ref for other in published):
+            return True
+        target = site_root / recorded
+    elif ref in published:
+        target = site_dir(site_root, repo, ref, published)
+    else:
+        return True
+    return _remove_tree(target, f"{repo}/{ref}")
+
+
+def _remove_tree(target: Path, label: str) -> bool:
+    """Remove a tree, or a symlink standing where one belongs; True when gone.
+
+    `rmtree` refuses a symlink, so a link is unlinked instead of retried for
+    ever. A target that is neither is already gone. False is a removal that
+    failed, which the caller answers by keeping the state entry so the next run
+    tries again.
+    """
+    if target.is_symlink():
+        try:
+            target.unlink()
+        except OSError as exc:
+            print(
+                f"warning: could not remove {target} ({scrub(str(exc))})",
+                file=sys.stderr,
+            )
+            return False
+        print(f"# removed {label} -> {target} (symlink)")
+        return True
+    if not target.is_dir():
+        return True
+    try:
+        shutil.rmtree(target)
+    except OSError as exc:
+        print(f"warning: could not remove {target} ({scrub(str(exc))})", file=sys.stderr)
+        return False
+    print(f"# removed {label} -> {target}")
+    return True
+
+
 def stamp_sites(
-    site_root: Path, refs: tuple[str, ...], stamp: str, touched: set[str] | None = None
+    site_root: Path,
+    refs: tuple[str, ...],
+    stamp: str,
+    touched: set[str] | None = None,
+    layout: dict[str, list[str]] | None = None,
 ) -> int:
     """Put the identity and the branch bar on every published page; returns how many.
 
@@ -1317,11 +1932,18 @@ def stamp_sites(
     A repository is `touched` when this run rebuilt one of its branches: the
     other branch's chips then point into a tree whose page list may have
     changed, so its pages are rewritten even though their stamp still matches.
+
+    `layout` is the state's answer for which branches have a site, and it is what
+    makes a single-branch repository sit one level up. Without it the tree is
+    read for the directories that hold an index, which is the same answer for a
+    site that is actually there.
     """
     touched = touched or set()
+    site_root = Path(site_root)
+    known = layout or {}
     written = 0
     try:
-        candidates = sorted(Path(site_root).iterdir())
+        candidates = sorted(site_root.iterdir())
     except OSError as exc:
         print(f"warning: cannot list {site_root} ({exc})", file=sys.stderr)
         return 0
@@ -1333,11 +1955,17 @@ def stamp_sites(
             repo = check_name("repository", repo_dir.name)
         except ConfigError:
             continue
-        published = [ref for ref in refs if (repo_dir / ref / "index.html").is_file()]
+        published = (
+            [ref for ref in known[repo]]
+            if repo in known
+            else [ref for ref in refs if (repo_dir / ref / "index.html").is_file()]
+        )
         if not published:
             continue
         for ref in published:
-            base = repo_dir / ref
+            base = site_dir(site_root, repo, ref, published)
+            if not (base / "index.html").is_file():
+                continue
             for page in sorted(base.rglob("index.html")):
                 page_path = page.parent.relative_to(base).as_posix()
                 if page_path == ".":
@@ -1348,9 +1976,10 @@ def stamp_sites(
                     ref,
                     published,
                     page_path,
-                    Path(site_root),
+                    site_root,
                     stamp,
                     repo in touched,
+                    known,
                 ):
                     written += 1
     return written
@@ -1359,6 +1988,7 @@ def stamp_sites(
 # --------------------------------------------------------------------------- #
 # State
 # --------------------------------------------------------------------------- #
+
 
 def entry_digest(sha: str | None, etag: str | None) -> str:
     """A short fingerprint binding a stored sha to the ETag it came with.
@@ -1405,13 +2035,66 @@ def empty_state() -> dict[str, Any]:
     return {"refs": {}, "last_full": None, "invisible": [], "builder": None}
 
 
-
 def failure_count(entry: dict[str, Any]) -> int:
     """How many runs in a row have failed on this pair, as the entry records it."""
     value = entry.get("failures")
     if isinstance(value, bool) or not isinstance(value, int) or value < 0:
         return 0
     return value
+
+
+def _safe_site_path(value: Any) -> str:
+    """A recorded publish path, or `""` when it is not one this builder wrote.
+
+    The path is `<repo>` or `<repo>/<ref>`, both names already checked when they
+    are used. Anything else — a third segment, a `..`, a non-string — is dropped:
+    the value is compared against the live layout and a match is what permits a
+    repository's tree to be removed.
+    """
+    if not isinstance(value, str) or not value:
+        return ""
+    parts = value.split("/")
+    if len(parts) > 2:
+        return ""
+    for part in parts:
+        try:
+            check_name("segment", part)
+        except ConfigError:
+            return ""
+    return value
+
+
+def state_entry(
+    *,
+    sha: Any = None,
+    etag: Any = None,
+    digest: Any = None,
+    built_at: Any = None,
+    status: Any = "failed",
+    detail: Any = "",
+    path: Any = "",
+    failures: Any = 0,
+) -> dict[str, Any]:
+    """One `refs` entry, built in one place so every branch writes the same keys.
+
+    The values are accepted raw because the state file is not trusted on load:
+    a non-string becomes `None` or `""`, an unknown status becomes `failed`, and
+    the failure count is normalised. The path is forced through `_safe_site_path`
+    for the same reason — it feeds the comparison that decides what gets
+    removed, so `../` must never arrive here from a hand-edited state file.
+    """
+    return {
+        "sha": sha if isinstance(sha, str) else None,
+        "etag": etag if isinstance(etag, str) else None,
+        "digest": digest if isinstance(digest, str) else None,
+        "built_at": built_at if isinstance(built_at, str) else None,
+        "status": status
+        if isinstance(status, str) and status in {"ok", "absent", "failed"}
+        else "failed",
+        "detail": detail if isinstance(detail, str) else "",
+        "path": _safe_site_path(path),
+        "failures": failure_count({"failures": failures}),
+    }
 
 
 def clean_state(raw: Any) -> dict[str, Any]:
@@ -1439,15 +2122,16 @@ def clean_state(raw: Any) -> dict[str, Any]:
             except ConfigError as exc:
                 print(f"warning: dropping state entry {key!r} ({exc})", file=sys.stderr)
                 continue
-            state["refs"][key] = {
-                "sha": entry.get("sha") if isinstance(entry.get("sha"), str) else None,
-                "etag": entry.get("etag") if isinstance(entry.get("etag"), str) else None,
-                "digest": entry.get("digest") if isinstance(entry.get("digest"), str) else None,
-                "built_at": entry.get("built_at") if isinstance(entry.get("built_at"), str) else None,
-                "status": entry.get("status") if entry.get("status") in {"ok", "absent", "failed"} else "failed",
-                "detail": entry.get("detail") if isinstance(entry.get("detail"), str) else "",
-                "failures": failure_count(entry),
-            }
+            state["refs"][key] = state_entry(
+                sha=entry.get("sha"),
+                etag=entry.get("etag"),
+                digest=entry.get("digest"),
+                built_at=entry.get("built_at"),
+                status=entry.get("status"),
+                detail=entry.get("detail"),
+                path=entry.get("path"),
+                failures=entry.get("failures"),
+            )
 
     if isinstance(raw.get("last_full"), str):
         state["last_full"] = raw["last_full"]
@@ -1464,7 +2148,10 @@ def clean_state(raw: Any) -> dict[str, Any]:
             try:
                 check_name("repository", name)
             except ConfigError as exc:
-                print(f"warning: dropping invisible entry {name!r} ({exc})", file=sys.stderr)
+                print(
+                    f"warning: dropping invisible entry {name!r} ({exc})",
+                    file=sys.stderr,
+                )
                 continue
             kept.add(name)
         state["invisible"] = sorted(kept)
@@ -1616,7 +2303,9 @@ class Decision:
         return f"{self.action} {self.key}"
 
 
-def published_missing(repo: str, ref: str) -> bool:
+def published_missing(
+    repo: str, ref: str, layout: dict[str, list[str]] | None = None
+) -> bool:
     """True when the pair's published index page is not in the served tree.
 
     A swap renames the old site aside and then moves the new one in. A process
@@ -1632,6 +2321,15 @@ def published_missing(repo: str, ref: str) -> bool:
     documentation has no index page of its own gets a generated one before it is
     published. Looking for any other file would make the answer depend on the
     repository's documentation layout.
+
+    The site path depends on how many branches the repository publishes, so a
+    repository that gains or loses one has its site in the other shape. `layout`
+    is the answer the run already has, which is what makes a collapsed layout
+    read as a lost site and rebuild it. Without a layout, the answer is "missing
+    only when neither shape holds an index": the two shapes are the only places a
+    site is ever published, so looking in both can report a present site but can
+    never invent a lost one — and rebuilding is the safe direction to be wrong in,
+    while skipping a lost site leaves it missing for good.
     """
     try:
         settings = load_settings()
@@ -1639,13 +2337,34 @@ def published_missing(repo: str, ref: str) -> bool:
         check_name("ref", ref)
     except ConfigError:
         return False
-    return not (settings.site_root / repo / ref / "index.html").is_file()
+    published = (layout or {}).get(repo)
+    shapes = [published] if published is not None else [[], [ref]]
+    for shape in shapes:
+        if (site_dir(settings.site_root, repo, ref, shape) / "index.html").is_file():
+            return False
+    return True
 
 
-def decide(
-    repo: str, ref: str, stored: dict[str, Any], full: bool, retry_failed: bool = False
-) -> Decision:
-    """One conditional head check, turned into one action."""
+@dataclass(frozen=True)
+class Head:
+    """What one conditional head check answered, before any layout is applied.
+
+    The probe is the expensive half (a request, subject to a rate limit), and its
+    answer does not depend on the served layout. Splitting it out is what lets the
+    plan be answered more than once without asking GitHub again — see `plan_run`.
+    """
+
+    repo: str
+    ref: str
+    action: str  # "fetch" | "absent" | "failed"
+    sha: str | None = None
+    etag: str | None = None
+    detail: str = ""
+    trusted: bool = False  # the stored sha and etag were recorded together
+
+
+def probe_head(repo: str, ref: str, stored: dict[str, Any]) -> Head:
+    """Ask GitHub once for the head of `ref`; never applies a layout."""
     # `If-None-Match` is only worth sending for an entry whose sha and etag were
     # recorded together: a 304 answers with nothing but "still the same", so a
     # sha that lost its etag would be handed straight back without ever being
@@ -1657,15 +2376,32 @@ def decide(
     try:
         sha, etag, status = head_sha(repo, ref, stored.get("etag") if trusted else None)
     except GithubError as exc:
-        return Decision(repo, ref, "failed", detail=scrub(exc.message)[:DETAIL_LIMIT])
+        return Head(repo, ref, "failed", detail=scrub(exc.message)[:DETAIL_LIMIT])
 
     if status == "absent":
-        return Decision(repo, ref, "absent")
+        return Head(repo, ref, "absent")
 
     if status == "unchanged":
         # 304: the head is the one already recorded, so the recorded sha stands.
         sha = stored.get("sha")
+    return Head(repo, ref, "fetch", sha=sha, etag=etag, trusted=trusted)
 
+
+def classify(
+    head: Head,
+    stored: dict[str, Any],
+    full: bool,
+    retry_failed: bool = False,
+    layout: dict[str, list[str]] | None = None,
+) -> Decision:
+    """Turn one probed head into one action, against the served layout given."""
+    repo, ref = head.repo, head.ref
+    if head.action == "failed":
+        return Decision(repo, ref, "failed", detail=head.detail)
+    if head.action == "absent":
+        return Decision(repo, ref, "absent")
+
+    sha, etag = head.sha, head.etag
     # `absent` no longer means only "no such branch": a branch that carries no
     # `docs/` is absent too, with its head recorded. Forcing a rebuild on every
     # `absent` entry would therefore re-download every repository without docs
@@ -1675,7 +2411,7 @@ def decide(
     #
     # `failed` is retried at once — a network blip heals on the next run — but
     # only for the first `FAILURE_LIMIT` attempts. Past that the failure is the
-    # repository's (a config MkDocs cannot parse, a docs_dir that was refused),
+    # repository's (a config the build cannot parse, a docs_dir that was refused),
     # and nothing but the head moving can change the answer. `retry_failed` is
     # the exception: a new build of this script retries them once, because the
     # failure may have been the script's (see `builder_stamp`).
@@ -1687,17 +2423,20 @@ def decide(
     # A pair that has published before and whose published index is now missing
     # lost its site to something other than its own build: a swap killed between
     # its two renames, a failed swap whose restore failed, a site deleted by
-    # hand. `built_at` is the marker that a site was there — a `failed` entry
-    # keeps it — so a pair that never published is not caught here and keeps its
-    # backoff. Without the `failed` half, a swap failure that recorded `failed`
-    # would walk the counter to the limit and then wait forever for a head that
-    # nothing in this repository will move.
-    lost = (stored.get("status") == "ok" or bool(stored.get("built_at"))) and published_missing(
-        repo, ref
-    )
+    # hand. The guard names the two entries that keep a site — `ok`, and `failed`
+    # over a previous build — which is `layout_of`'s own membership rule, so the
+    # answer cannot vary with a layout the pair is not already in. A branch that
+    # holds no documentation is not rebuilt: `absent` never keeps a site, and
+    # its own head check drives it. Without the `failed` half, a swap failure
+    # that recorded `failed` would walk the counter to the limit and then wait
+    # forever for a head that nothing in the repository will move.
+    lost = (
+        stored.get("status") == "ok"
+        or (stored.get("status") == "failed" and stored.get("built_at"))
+    ) and published_missing(repo, ref, layout)
     rebuild = (
         full
-        or not trusted
+        or not head.trusted
         or not isinstance(sha, str)
         or stored.get("sha") != sha
         or (stored.get("status") == "failed" and not stuck)
@@ -1706,35 +2445,156 @@ def decide(
     return Decision(repo, ref, "build" if rebuild else "skip", sha=sha, etag=etag)
 
 
-def collect_plan(
+def plan_run(
     repos: list[str],
     refs: tuple[str, ...],
     state: dict[str, Any],
     full: bool,
     retry_failed: bool = False,
+    site_root: Path | None = None,
 ) -> list[Decision]:
+    """The plan, answered against the layout the run ends in.
+
+    The layout decides where a pair's site lives, and `classify` reads it for one
+    question — whether a pair that published before has lost its site. So the
+    plan has to be answered against the layout the run is *going* to have:
+    `layout_of` is the shape the tree is in now, and on the run that gives a
+    repository its second branch, `main` is still at `<repo>/index.html`. Asked
+    against today's shape it reads as present, is skipped, and `prune_sites` —
+    which correctly uses the end shape — moves its tree aside for `develop` to
+    be published into. The site is then missing until the next run (card
+    `/tasks/1047`).
+
+    The layout is derived from the plan, and the plan from the layout, so this is
+    a fixed point rather than a lookup. Two facts make it cheap to compute:
+
+    - the head check does not depend on the layout, so every head is asked for
+      exactly once (`probe_head`) and only the classification is repeated;
+    - the layout-varying decisions are exactly the pairs already in `layout_of`,
+      so the layout cannot move once they are classified. `classify` asks the
+      layout only for the `lost` check, and that check is guarded by "`ok`, or
+      `failed` over a previous build" — which is `layout_of`'s own membership
+      rule. A pair outside the layout therefore reaches `lost` as false whatever
+      the layout is, so its decision cannot vary. Membership moves only by the
+      `build` decisions of those non-members, and those are fixed, so the second
+      pass computes the same *planned layout* and returns under it.
+
+    Its decisions may differ from the first pass's, which is why the loop must not
+    return the first pass: a pair the plan pulls into two branches reads `lost`
+    under `[main]` and present under `[main, develop]`, and the second answer is
+    the one `execute` publishes against.
+
+    Note the weaker claim is *false*: a branch the plan adds can turn a pair that
+    looked present into one that does not, not only the other way. A repository
+    serving `<repo>/main/index.html` with no root index — a collapsed one-branch
+    tree left by an interrupted run — reads `lost` while the layout is `[main]`
+    and present once it becomes `[main, develop]`. That is the right answer both
+    times (the site is there, under the new shape), and it changes no decision's
+    membership, which is why the argument above holds and that one does not.
+
+    `execute` computes `planned_layout` itself from the decisions it is handed,
+    and that is the same function and the same state this used — so the publish
+    follows the shape the plan was answered against.
+    """
+    heads = {
+        (repo, ref): probe_head(repo, ref, state["refs"].get(f"{repo}/{ref}") or {})
+        for repo in repos
+        for ref in refs
+    }
+    layout = layout_of(state, refs, site_root)
     decisions: list[Decision] = []
-    for repo in repos:
-        for ref in refs:
-            stored = state["refs"].get(f"{repo}/{ref}") or {}
-            decisions.append(decide(repo, ref, stored, full, retry_failed))
-    return decisions
+    # Two passes suffice (see above); the cap is the branch count so a future
+    # change to `lost` or `planned_layout` cannot spin if the invariant breaks.
+    for _ in range(len(refs) + 1):
+        decisions = [
+            classify(
+                head,
+                state["refs"].get(f"{head.repo}/{head.ref}") or {},
+                full,
+                retry_failed,
+                layout,
+            )
+            for head in heads.values()
+        ]
+        planned = planned_layout(state, refs, decisions, site_root)
+        if planned == layout:
+            return decisions
+        layout = planned
+    # Only reachable if the invariant above stops holding: answer against the
+    # layout the last pass computed, so the plan still matches what `execute`
+    # publishes rather than the shape before it.
+    return [
+        classify(
+            head,
+            state["refs"].get(f"{head.repo}/{head.ref}") or {},
+            full,
+            retry_failed,
+            layout,
+        )
+        for head in heads.values()
+    ]
 
 
-def forget_repo(state: dict[str, Any], name: str) -> None:
+def forget_repo(
+    state: dict[str, Any], name: str, site_root: Path | None = None
+) -> bool:
     """Drop every trace of a repository GitHub says is gone.
 
     A 404 means nothing is left to serve under that name, so its branches and
     its entry on the index would both be a claim about a repository that no
-    longer exists. Removing the refs also keeps the plan from asking GitHub for
-    their heads on every run from now on.
+    longer exists, and its tree would keep answering at `/<repo>/`: no decision
+    ever names it, because it is forgotten before the plan, so `execute` never
+    reaches the removal it performs for a branch. The whole tree goes, whatever
+    shape it was published in and whatever branches it held.
+
+    The rows are dropped only once the tree is gone. A removal that failed keeps
+    them, so the next run probes the name again, gets its 404 again and retries;
+    dropping them first would leave the state with no memory of a tree that is
+    still being served.
+
+    `site_root` is `None` for a caller that may not write — a dry run — which
+    still forgets the rows in memory so the plan it prints is the real one.
     """
-    for key in [key for key in state["refs"] if repo_of(key) == name]:
+    keys = [key for key in state["refs"] if repo_of(key) == name]
+    if site_root is not None and not remove_repo_site(Path(site_root), name):
+        return False
+    for key in keys:
         del state["refs"][key]
     print(f"# forgot {name}: GitHub answers 404, so the repository is gone")
+    return True
 
 
-def resolve_invisible(state: dict[str, Any], listed: list[str]) -> list[str]:
+def remove_repo_site(site_root: Path, repo: str) -> bool:
+    """Remove everything served under `<repo>/`; True when none of it remains.
+
+    A repository that has gone has no branch left to publish, so the whole
+    directory goes rather than one pair's tree. The name is checked first: it
+    comes from the state file, and a name this builder would never publish
+    cannot name a tree of its own. A symlink where a tree belongs is unlinked,
+    as for a pair's tree, because `rmtree` refuses it and the entry would retry
+    for ever. Returns False when a removal failed, so the caller keeps the rows
+    and the next run retries.
+    """
+    try:
+        check_name("repository", repo)
+    except ConfigError:
+        return True
+    if repo in (BRAND_DIR_NAME, SITES_DIR_NAME):
+        # Two fixed names at the top of the served tree belong to the builder,
+        # not to a repository. A repository really named either shares the
+        # directory (`publish_brand`, `write_index`); taking it away because a
+        # state row names it would delete the stylesheet or the catalogue.
+        return True
+    target = Path(site_root) / repo
+    return _remove_tree(target, repo)
+
+
+def resolve_invisible(
+    state: dict[str, Any],
+    listed: list[str],
+    site_root: Path | None = None,
+    remove_sites: bool = True,
+) -> list[str]:
     """Repos we used to know that the listing no longer returns.
 
     The listing is filtered by the token's own visibility, so a repository the
@@ -1743,13 +2603,24 @@ def resolve_invisible(state: dict[str, Any], listed: list[str]) -> list[str]:
     it is put back in the plan, `refused` means it goes in `invisible` so the
     index can say why its site is frozen, and `gone` means it is forgotten —
     404 is a deletion or a rename, and repeating "not readable by the token"
-    about a repository that no longer exists is worse than saying nothing.
+    about a repository that no longer exists is worse than saying nothing. A
+    forgotten repository loses the tree it published, unless the caller may not
+    write (`remove_sites=False`, a dry run).
+
+    One 404 is enough to forget, and that is a decision rather than an oversight.
+    A fine-grained token answers the same 404 for a repository outside its
+    selection as for a repository that is gone, so no guard can tell the two
+    apart: a second 404 a run later says the same thing, and an unauthenticated
+    lookup proves only that a *public* repository still exists. Several in one
+    run is the shape a narrowed token takes, so that case says so on one line
+    instead of one line per repository.
     """
     known = {repo_of(key) for key in state["refs"] if isinstance(key, str)}
     known.update(state.get("invisible") or [])
     vanished = sorted(known - set(listed))
     invisible: list[str] = []
     readable_again: list[str] = []
+    forgotten: list[str] = []
 
     for name in vanished:
         try:
@@ -1767,18 +2638,39 @@ def resolve_invisible(state: dict[str, Any], listed: list[str]) -> list[str]:
         if answer == "readable":
             readable_again.append(name)
         elif answer == "gone":
-            forget_repo(state, name)
+            if forget_repo(state, name, site_root if remove_sites else None):
+                forgotten.append(name)
+            elif name in (state.get("invisible") or []):
+                # The tree could not be removed. A name with no `refs` rows has
+                # this list as its only trace, so dropping it would leave a
+                # served tree nothing remembers and no run retries.
+                invisible.append(name)
         else:
             invisible.append(name)
+
+    if len(forgotten) > 1:
+        # The line names the action, because an alert reads it rather than a person:
+        # one repository gone is a deletion, several in one run is a narrowed token.
+        names = ", ".join(forgotten)
+        print(
+            f"# removal burst: {len(forgotten)} repositories forgotten in one run"
+            f" ({names}); check that the token still selects them"
+        )
 
     state["invisible"] = sorted(invisible)
     return readable_again
 
 
-
 # --------------------------------------------------------------------------- #
 # The catalogue page
 # --------------------------------------------------------------------------- #
+
+# The catalogue lives at `/sites/`, not at the served tree's root. `/` is the
+# front door and the server answers it with a redirect to the handbook, so a
+# root `index.html` would shadow that redirect with a page nobody links. The
+# catalogue is still the only place a failed build says what broke; it is just
+# no longer what a reader meets first.
+SITES_DIR_NAME = "sites"
 
 LANDING_PAGE = """<!doctype html>
 <html lang="en">
@@ -1873,9 +2765,9 @@ footer { margin-top: 2.6rem; padding: 1rem 0 0; border-top: 1px solid var(--ashu
     </svg>
     <h1 class="hub__title">AshuLab <span>documentation</span></h1>
   </a>
-  <p class="hub__lede">Every repository under the account that carries a <code>docs/</code> folder,
-  rendered as a site on its <code>main</code> and <code>develop</code> branches. A failed build keeps
-  the previous site answering.</p>
+  <p class="hub__lede">The build catalogue: every repository under the account that carries a
+  <code>docs/</code> folder, rendered as a site on its <code>main</code> and <code>develop</code>
+  branches. A failed build keeps the previous site answering, and this page is where it says so.</p>
   <p class="meta">@@META@@</p>
 </header>
 <main class="wrap">
@@ -1959,58 +2851,94 @@ def _catalogue(
     ]
 
 
-def _ref_item(repo: str, ref: str, entry: dict[str, Any], published: bool) -> str:
+def _row_state(entry: dict[str, Any], published: bool) -> tuple[str, str]:
+    """The words one pair gets and the mark they carry: `""`, `failed` or `absent`.
+
+    The build's verdict says what the last run did; `published` says whether a
+    site is on disk now. A pair recorded `ok` with no site behind it is a swap
+    that was killed, and the row says the next run rebuilds it rather than
+    offering a link that would 404.
+    """
+    status = entry.get("status")
+    detail = " ".join(str(entry.get("detail") or "").split())
+    if status == "ok" and published:
+        return "", f"built {_ago(entry.get('built_at'))}"
+    if status == "ok":
+        return "failed", "site missing — the next run rebuilds it"
+    if status == "failed":
+        return "failed", "build failed" + (f" — {_short(detail)}" if detail else "")
+    if status == "absent":
+        return "absent", _short(detail) if detail else "no documentation on this branch"
+    if entry:
+        return "absent", _short(str(status))
+    return "absent", "not built yet"
+
+
+def _ref_item(
+    repo: str,
+    ref: str,
+    entry: dict[str, Any],
+    published: bool,
+    shape: list[str],
+) -> str:
     """One branch row inside a repository card.
 
     `published` is the served tree's answer, not the state's: a swap killed
     between its two renames leaves the state saying `ok` with no site behind it,
     and the page must not offer a link that answers 404.
+
+    `shape` is the repository's published branches, which is what decides the
+    URL: one takes no segment, more than one keeps it. Passing the whole layout
+    with a fallback would render a repository missing from it as the one-branch
+    shape, which is the wrong guess for a repository that has two.
     """
     status = entry.get("status")
     detail = " ".join(str(entry.get("detail") or "").split())
-    url = f"/{repo}/{ref}/"
-    css = ""
+    url = f"/{site_path(repo, ref, shape)}/"
+    mark, state = _row_state(entry, published)
+    css = f" ref--{mark}" if mark else ""
     link = ""
     title = ""
     if status == "ok" and published:
-        state = f"built {_ago(entry.get('built_at'))}"
         link = f'<a class="ref__open" href="{url}">Open</a>'
-    elif status == "ok":
-        css = " ref--failed"
-        state = "site missing — the next run rebuilds it"
     elif status == "failed":
-        css = " ref--failed"
-        state = "build failed" + (f" — {_short(detail)}" if detail else "")
         title = f' title="{html.escape(detail, quote=True)}"' if detail else ""
         if published:
             link = f'<a class="ref__open" href="{url}">Open last good</a>'
-    elif status == "absent":
-        css = " ref--absent"
-        state = _short(detail) if detail else "no documentation on this branch"
-    elif entry:
-        css = " ref--absent"
-        state = _short(str(status))
-    else:
-        css = " ref--absent"
-        state = "not built yet"
     return (
         f'<li class="ref{css}"><span class="ref__name">{html.escape(ref)}</span>'
         f'<span class="ref__state"{title}>{html.escape(state)}</span>{link}</li>'
     )
 
 
-def _card(repo: str, pairs: list[tuple[str, dict[str, Any]]], published: set[str]) -> str:
+def _card(
+    repo: str,
+    pairs: list[tuple[str, dict[str, Any]]],
+    published: set[str],
+    layout: dict[str, list[str]],
+) -> str:
     """One repository, its branches, and a link to the branch a reader wants first.
 
     `develop` is the integration branch and the one the documentation is written
-    against, so the card's title opens it when it exists, then `main`.
+    against, so the card's title opens it when it exists, then `main`. The URL
+    drops the branch segment when the repository publishes only one.
+
+    The path shape comes from `layout`, never from `published`: `published` says
+    which rows have an index on disk this minute, and a pair between builds can
+    lag it. Sizing the title's URL from that would link `/repo/` above rows that
+    link `/repo/ref/`, so the two would disagree about the same repository.
     """
-    preferred = next((ref for ref in ("develop", "main") if ref in published), None)
-    if preferred is None and published:
-        preferred = sorted(published)[0]
+    shape = layout.get(repo) or sorted(published)
+    preferred = open_ref(sorted(published))
     name = html.escape(repo)
-    title = f'<a href="/{repo}/{preferred}/">{name}</a>' if preferred else name
-    items = "".join(_ref_item(repo, ref, entry, ref in published) for ref, entry in pairs)
+    title = (
+        f'<a href="/{site_path(repo, preferred, shape)}/">{name}</a>'
+        if preferred
+        else name
+    )
+    items = "".join(
+        _ref_item(repo, ref, entry, ref in published, shape) for ref, entry in pairs
+    )
     count = len(published)
     sites = f"{count} site" + ("" if count == 1 else "s")
     return (
@@ -2021,13 +2949,18 @@ def _card(repo: str, pairs: list[tuple[str, dict[str, Any]]], published: set[str
 
 
 def write_index(site_root: Path, state: dict[str, Any]) -> None:
-    """Regenerate `<site_root>/index.html`, the page every repository appears on.
+    """Regenerate `<site_root>/sites/index.html`, the catalogue page every repository appears on.
 
     The page is the only place a reader learns that a repository exists but has
     no documentation, that its last build failed, or that the token cannot see
     it — the three cases where nothing else on the site would say anything. It
     carries no JavaScript and draws the mark inline, so it renders even when no
     build has ever succeeded.
+
+    It is not the front door: `/` redirects to the handbook and this page answers
+    at `/sites/`, so it is written one directory down and any catalogue left at
+    the root by an older deployment is removed. nginx serves `index.html` for a
+    directory, so a page at the root would answer `/` and replace the redirect.
 
     It is written through a temporary and `os.replace`, so a reader never gets
     half a page, and it is written at the end of a run only: a run that dies
@@ -2040,18 +2973,25 @@ def write_index(site_root: Path, state: dict[str, Any]) -> None:
     except ConfigError:
         schedule, refs = ENV_DEFAULTS["SCHEDULE"], ("main", "develop")
 
+    served = layout_of(state, refs, Path(site_root))
     catalogue = _catalogue(state, refs)
     cards: list[str] = []
     published_total = 0
     for repo, pairs in catalogue:
         published = {
-            ref for ref, _ in pairs if (site_root / repo / ref / "index.html").is_file()
+            ref
+            for ref, _ in pairs
+            if (
+                site_dir(site_root, repo, ref, served.get(repo, [ref])) / "index.html"
+            ).is_file()
         }
         published_total += len(published)
-        cards.append(_card(repo, pairs, published))
+        cards.append(_card(repo, pairs, published, served))
 
     if cards:
-        body = '<h2>Repositories</h2>\n<ul class="cards">\n' + "\n".join(cards) + "\n</ul>"
+        body = (
+            '<h2>Repositories</h2>\n<ul class="cards">\n' + "\n".join(cards) + "\n</ul>"
+        )
     else:
         body = (
             '<h2>Repositories</h2>\n<p class="empty">No build has been recorded yet. '
@@ -2082,17 +3022,31 @@ def write_index(site_root: Path, state: dict[str, Any]) -> None:
         .replace("@@SCHEDULE@@", html.escape(schedule))
     )
 
-    target = site_root / "index.html"
+    target = Path(site_root) / SITES_DIR_NAME / "index.html"
     temporary = target.with_name(f"{target.name}.{run_id()}.tmp")
     try:
-        site_root.mkdir(parents=True, exist_ok=True)
+        target.parent.mkdir(parents=True, exist_ok=True)
         temporary.write_text(page, encoding="utf-8")
         os.chmod(temporary, 0o644)  # nginx serves as uid 101, not as this process
         os.replace(temporary, target)
     except OSError as exc:
-        print(f"warning: could not write the index page ({scrub(str(exc))})", file=sys.stderr)
+        print(
+            f"warning: could not write the catalogue page ({scrub(str(exc))})",
+            file=sys.stderr,
+        )
     finally:
         temporary.unlink(missing_ok=True)
+
+    # A deployment from before the front door wrote its catalogue here. No page
+    # links it now and the server answers `/` before it would ever be read, so it
+    # is a page a reader could only find by guessing: remove it.
+    try:
+        (Path(site_root) / "index.html").unlink(missing_ok=True)
+    except OSError as exc:
+        print(
+            f"warning: could not remove the old root catalogue ({scrub(str(exc))})",
+            file=sys.stderr,
+        )
 
 
 # --------------------------------------------------------------------------- #
@@ -2100,7 +3054,9 @@ def write_index(site_root: Path, state: dict[str, Any]) -> None:
 # --------------------------------------------------------------------------- #
 
 
-def execute(decisions: list[Decision], state: dict[str, Any], settings: Settings) -> int:
+def execute(
+    decisions: list[Decision], state: dict[str, Any], settings: Settings
+) -> int:
     """Carry out the plan: fetch and build what was selected, then persist the state.
 
     One repository's breakage never stops the run, and a build that fails is not
@@ -2114,20 +3070,42 @@ def execute(decisions: list[Decision], state: dict[str, Any], settings: Settings
     run_root = settings.work_root / run_id()
     swap_failed = False
 
+    # The layout is decided once, for the run's end state, and every publish
+    # below follows it. A repository whose second branch is publishing for the
+    # first time in this run therefore moves its tree *once*, rather than one
+    # branch landing at `<repo>/` and the other at `<repo>/<ref>/`.
+    layout = planned_layout(state, settings.refs, decisions, settings.site_root)
+    rebuilt = {decision.repo for decision in decisions if decision.action == "build"}
+    set_aside = prune_sites(
+        settings.site_root,
+        state,
+        layout,
+        rebuilt,
+        settings.work_root / REPLACED_DIR_NAME,
+    )
+    put_back: dict[str, Path] = dict(set_aside)
+    published_here: set[str] = set()
+
     for decision in decisions:
         key = decision.key
         stored = state["refs"].get(key) or {}
 
         if decision.action == "absent":
-            state["refs"][key] = {
-                "sha": None,
-                "etag": None,
-                "digest": entry_digest(None, None),
-                "built_at": stored.get("built_at"),
-                "status": "absent",
-                "detail": "no such branch",
-                "failures": 0,
-            }
+            # A branch that no longer exists has no site and no row. Its tree is
+            # removed first: the layout counts a tree it finds, so an entry left
+            # behind would keep the pair published even with its `built_at` gone,
+            # and a failed removal keeps the entry so the next run retries it.
+            if remove_pair_site(
+                settings.site_root, decision.repo, decision.ref, stored, layout
+            ):
+                state["refs"].pop(key, None)
+            else:
+                state["refs"][key] = state_entry(
+                    digest=entry_digest(None, None),
+                    status="absent",
+                    detail="no such branch",
+                    path=stored.get("path"),
+                )
             continue
 
         if decision.action != "build":
@@ -2140,62 +3118,108 @@ def execute(decisions: list[Decision], state: dict[str, Any], settings: Settings
             absent = missing_docs(fetched)
             if absent is not None:
                 # The ref exists, so its head is recorded: the pair is skipped
-                # until it moves, and the index can say why there is no site.
-                state["refs"][key] = {
-                    "sha": decision.sha,
-                    "etag": decision.etag,
-                    "digest": entry_digest(decision.sha, decision.etag),
-                    "built_at": stored.get("built_at"),
-                    "status": "absent",
-                    "detail": absent,
-                    "failures": 0,
-                }
+                # until it moves, and the index can say why there is no site. The
+                # tree it published before the folder went away is removed. The
+                # entry stays so the row keeps naming the reason, and it keeps the
+                # recorded `path`: when a removal fails the retry comes with the
+                # next rebuild of this pair — a moved head, or the daily full run
+                # — because nothing else asks an `absent` pair to build.
+                remove_pair_site(
+                    settings.site_root, decision.repo, decision.ref, stored, layout
+                )
+                state["refs"][key] = state_entry(
+                    sha=decision.sha,
+                    etag=decision.etag,
+                    digest=entry_digest(decision.sha, decision.etag),
+                    status="absent",
+                    detail=absent,
+                    path=stored.get("path"),
+                )
                 print(f"# absent {key}: {absent}")
                 continue
 
+            published = layout.get(decision.repo, [decision.ref])
             build_site(
-                decision.repo, decision.ref, fetched, settings.site_root, settings.work_root
+                decision.repo,
+                decision.ref,
+                fetched,
+                settings.site_root,
+                settings.work_root,
+                published,
             )
-            state["refs"][key] = {
-                "sha": decision.sha,
-                "etag": decision.etag,
-                "digest": entry_digest(decision.sha, decision.etag),
-                "built_at": now_iso(),
-                "status": "ok",
-                "detail": f"built {decision.repo}/{decision.ref}",
-                "failures": 0,
-            }
-            print(f"# built {key} -> {settings.site_root / decision.repo / decision.ref}")
+            state["refs"][key] = state_entry(
+                sha=decision.sha,
+                etag=decision.etag,
+                digest=entry_digest(decision.sha, decision.etag),
+                built_at=now_iso(),
+                status="ok",
+                detail=f"built {decision.repo}/{decision.ref}",
+                path=site_path(decision.repo, decision.ref, published),
+            )
+            print(
+                f"# built {key} -> "
+                f"{site_dir(settings.site_root, decision.repo, decision.ref, published)}"
+            )
+            published_here.add(decision.repo)
         except Exception as exc:  # noqa: BLE001 - one repository never stops the run
             # The head that was attempted is recorded, not the one before it:
             # the failure counter can only bound the retries if the comparison
-            # it feeds converges. `decide` still retries a `failed` entry at
+            # it feeds converges. `classify` still retries a `failed` entry at
             # once for the first `FAILURE_LIMIT` runs, because the status says
             # so; the sha is what lets the sixth run wait for the head to move.
             sha = decision.sha if isinstance(decision.sha, str) else stored.get("sha")
-            etag = decision.etag if isinstance(decision.etag, str) else stored.get("etag")
-            state["refs"][key] = {
-                "sha": sha,
-                "etag": etag,
-                "digest": entry_digest(sha if isinstance(sha, str) else None, etag),
-                "built_at": stored.get("built_at"),
-                "status": "failed",
-                "detail": scrub(_failure_detail(exc))[:DETAIL_LIMIT],
-                "failures": failure_count(stored) + 1,
-            }
+            etag = (
+                decision.etag if isinstance(decision.etag, str) else stored.get("etag")
+            )
+            state["refs"][key] = state_entry(
+                sha=sha,
+                etag=etag,
+                digest=entry_digest(sha if isinstance(sha, str) else None, etag),
+                built_at=stored.get("built_at"),
+                status="failed",
+                detail=scrub(_failure_detail(exc))[:DETAIL_LIMIT],
+                # Keep the path the pair was last published at, as the absent
+                # branches do: the removal logic reads it to find the tree.
+                path=stored.get("path"),
+                failures=failure_count(stored) + 1,
+            )
             swap_failed = swap_failed or bool(getattr(exc, "swap", False))
             print(f"# failed {key}: {scrub(_failure_detail(exc))}", file=sys.stderr)
             # A 403 or 404 from codeload is the repository talking, not the ref:
             # the head check already ruled the ref out. The index says so
             # instead of showing a hole.
             if isinstance(exc, GithubError) and exc.status in (403, 404):
-                state["invisible"] = sorted(set(state.get("invisible") or []) | {decision.repo})
+                state["invisible"] = sorted(
+                    set(state.get("invisible") or []) | {decision.repo}
+                )
         finally:
             shutil.rmtree(pair_work, ignore_errors=True)
             try:
                 run_root.rmdir()
             except OSError:
                 pass  # another pair in this same run still has work under it
+
+    # A repository whose tree was moved aside and then published nothing this run
+    # has no site at all right now: the build failed, or the branch turned out to
+    # hold no `docs/`. Putting the old tree back is what keeps the file's promise
+    # that a failed build leaves the previous site serving. A repository that
+    # published *any* branch keeps the new shape: restoring the old tree as well
+    # would answer on both paths at once, which is the state this change removes.
+    for repo, aside in sorted(put_back.items()):
+        if repo in published_here:
+            shutil.rmtree(aside, ignore_errors=True)
+            continue
+        target = settings.site_root / repo
+        try:
+            if target.is_dir():
+                shutil.rmtree(target, ignore_errors=True)
+            os.replace(aside, target)
+            print(f"# restored {repo}: this run published nothing for it")
+        except OSError as exc:
+            print(
+                f"warning: could not restore {repo} ({exc}); it stays under {aside}",
+                file=sys.stderr,
+            )
 
     try:
         save_state(settings.state_path, state)
@@ -2209,7 +3233,7 @@ def execute(decisions: list[Decision], state: dict[str, Any], settings: Settings
 def _failure_detail(exc: BaseException) -> str:
     """What the state records for one failed pair.
 
-    A `BuildError` already carries MkDocs' own words, cut to length; anything
+    A `BuildError` already carries the builder's own words, cut to length; anything
     else gets its type, which is the part that says where to look.
     """
     if isinstance(exc, BuildError):
@@ -2245,21 +3269,42 @@ def main(argv: list[str] | None = None) -> int:
             repos = list_repos(settings.owner)
         except GithubError as exc:
             print(f"error: repository listing failed: {scrub(exc.message)}", file=sys.stderr)
-            return 1
+            # An unreachable GitHub is not a failed build: nothing was built,
+            # nothing changed, and the next run a minute from now is the retry.
+            # Exiting non-zero here let `JobFailed` open a card for every blip —
+            # six failed runs on 2026-11-26 and 2026-11-30, both at :39–:42,
+            # all of them a network that came back on its own.
+            return 0 if is_github_outage(exc) else 1
         whole_catalogue = True
+
+    # The token is the site's whole reach: it reads every repository the account
+    # holds. GitHub cannot say what a fine-grained token may do, so the guard is
+    # a request that only a write-capable one can answer the other way. It sits
+    # before the first build, so a wrong token publishes nothing.
+    if repos:
+        try:
+            assert_read_only_token(settings, repos[0])
+        except ConfigError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        except GithubError as exc:
+            print(f"error: token check failed: {scrub(exc.message)}", file=sys.stderr)
+            return 0 if is_github_outage(exc) else 1
 
     if not args.dry_run:
         # A dry run writes nothing, so it does not sweep either. A real run
         # clears what a killed predecessor left behind before unpacking anything.
         sweep_stale(settings)
-        # Before the builds: the landing page and the bars link the brand at an
+        # Before the builds: the catalogue page and the bars link the brand at an
         # absolute path, and a run that builds nothing must still serve it.
         publish_brand(settings.site_root)
 
     state = load_state(settings.state_path)
 
     if not args.repo:
-        readable_again = resolve_invisible(state, repos)
+        readable_again = resolve_invisible(
+            state, repos, settings.site_root, remove_sites=not args.dry_run
+        )
         if readable_again:
             repos = sorted(set(repos) | set(readable_again))
 
@@ -2269,12 +3314,16 @@ def main(argv: list[str] | None = None) -> int:
     retry_failed = state.get("builder") != stamp
 
     if full:
-        reason = "--full" if forced else "FULL_REBUILD_AGE elapsed or no previous full run"
+        reason = (
+            "--full" if forced else "FULL_REBUILD_AGE elapsed or no previous full run"
+        )
         print(f"# full rebuild: {reason}")
     if retry_failed:
         print(f"# new builder ({stamp}): failed pairs are retried once")
 
-    decisions = collect_plan(repos, settings.refs, state, full, retry_failed)
+    decisions = plan_run(
+        repos, settings.refs, state, full, retry_failed, settings.site_root
+    )
     for decision in decisions:
         print(decision.line())
 
@@ -2299,12 +3348,15 @@ def main(argv: list[str] | None = None) -> int:
 
     # After the builds and before the index: the bar links the served tree, so a
     # repository rebuilt in this run has both of its branches restamped — the
-    # page list on one side may have changed what the other side can offer.
+    # page list on one side may have changed what the other side can offer. The
+    # layout is the one `execute` published with, which is the run's end state.
+    layout = planned_layout(state, settings.refs, decisions, settings.site_root)
     stamped = stamp_sites(
         settings.site_root,
         settings.refs,
         brand_stamp(),
         {decision.repo for decision in decisions if decision.action == "build"},
+        layout,
     )
     if stamped:
         print(f"# stamped {stamped} pages with the branch bar")
@@ -2314,10 +3366,16 @@ def main(argv: list[str] | None = None) -> int:
     counts: dict[str, int] = {}
     for decision in decisions:
         counts[decision.action] = counts.get(decision.action, 0) + 1
-    summary = ", ".join(f"{name} {counts[name]}" for name in ("build", "skip", "absent", "failed") if name in counts)
+    summary = ", ".join(
+        f"{name} {counts[name]}"
+        for name in ("build", "skip", "absent", "failed")
+        if name in counts
+    )
     spent = ""
     if "remaining" in RATE_LIMIT:
-        spent = f", API calls left {RATE_LIMIT['remaining']}/{RATE_LIMIT.get('limit', '?')}"
+        spent = (
+            f", API calls left {RATE_LIMIT['remaining']}/{RATE_LIMIT.get('limit', '?')}"
+        )
     print(f"# {summary or 'nothing to do'}{spent}")
     return code
 

@@ -1,0 +1,131 @@
+# Woodpecker CI
+
+Date: 2027-01-01 · **Verified** — server and agent deployed on `ovh-box-1` (v3.21.0), healthy
+
+> **In one line.** Woodpecker runs on the public VPS `ovh-box-1`, reached at `https://ci.ashudev.com`
+> through Caddy on 80/443, and runs this repository's own `hack/check-all.sh` for pull requests.
+>
+> **Use it when** the CI host must be rebuilt, the GitHub sign-in or a webhook needs its credentials
+> re-entered, or the server and agent need to be redeployed ·
+> **Verified** 2027-01-01 · **Kind:** how-to
+>
+> **Sources** cards #2251, #2252 and #2273, `ansible/roles/docker/`, `ansible/roles/caddy/`,
+> `ansible/roles/firewall/vars/main.yml`, `ansible/roles/woodpecker/`, `.woodpecker.yml`,
+> `docs/secrets.md`
+
+## What is in place
+
+Ansible owns everything below; nothing here is clicked out in the OVHcloud console.
+
+- `docker`: Docker Engine and the Compose plugin from Docker's apt repository, pinned to the same
+  release bands as `ansible/pi/hosts-pi.sh`. `daemon.json` publishes container ports on loopback by
+  default and leaves IPv6 off for the bridge.
+- `DOCKER-USER` guard: a oneshot systemd unit re-applies the guard on boot, after every Ansible
+  run, before `dockerd` starts (drop-in `ExecStartPre`), when Docker restarts (`PartOf`), and when
+  the `ufw` unit starts or stops. It lets containers reach the internet, drops any route from a
+  container to the house LAN or the reserved tunnel range (`10.200.0.0/24` until card #2273 owns
+  the tunnel), and drops forwarded traffic that entered from outside. A published port bound to
+  `0.0.0.0` cannot bypass `ufw`. A direct `ufw reload` or `ufw reset` flushes user chains, so run
+  `systemctl restart docker-firewall-guard` afterwards. Never publish a container on `0.0.0.0:80`
+  or `0.0.0.0:443`: Docker's DNAT would take those ports from Caddy.
+- `firewall`: on `external`, `ufw` allows only rate-limited SSH and 80/443 from anywhere, denies
+  routed traffic, and has no 51820/udp rule. That port belongs to the tunnel card #2273.
+- `caddy`: terminates TLS for `ci.ashudev.com` on 80/443 and proxies to `127.0.0.1:8000`, where the
+  Woodpecker server publishes its port.
+- `woodpecker`: a compose project in `/opt/woodpecker` with the server and one Docker-backend agent,
+  `restart: unless-stopped`. The server publishes only `127.0.0.1:8000` and keeps its SQLite
+  database in the `woodpecker-server-data` volume. The agent shares the compose network, mounts the
+  Docker socket for pipeline steps, and caps each step at 1280 MiB and 0.9 CPU (`defaults/main.yml`).
+  Both images are pinned by tag and digest; Renovate keeps them in step through the custom regex
+  manager in `.github/renovate.json`. The env files live in `/etc/woodpecker/` (root, `0600`) and are
+  templated from `~/.config/secrets/homelab.env` on the operator machine by the role.
+
+DNS for `ci.ashudev.com` and the repository's branch protection are infrastructure-repository
+changes, not this repository's.
+
+## Credentials
+
+No value is in this repository; the inventory is [Secrets](../secrets.md), under
+"Host-held secrets on ovh-box-1". The vault note `homelab-host-ovh-box-1-woodpecker` (and the
+`homelab-env` note that mirrors `homelab.env`) holds all four keys:
+
+- `WOODPECKER_GITHUB_CLIENT` — the GitHub OAuth app's Client ID. The app's callback URL is
+  `https://ci.ashudev.com/authorize`.
+- `WOODPECKER_GITHUB_SECRET` — the OAuth app's Client Secret.
+- `WOODPECKER_AGENT_SECRET` — the shared token the server and agent authenticate with.
+- `WOODPECKER_GRPC_SECRET` — the server's gRPC signing secret, persisted so agent sessions survive a
+  server restart. Without it the server logs a warning and generates a temporary one each boot.
+
+Woodpecker generates a per-repository webhook secret itself when the repository is activated; there
+is no `WOODPECKER_WEBHOOK_SECRET`.
+
+## Deploy or rebuild
+
+From a worktree on `develop`:
+
+```bash
+cd ansible
+make check --limit ovh-box-1
+make apply --limit ovh-box-1
+```
+
+The role refuses to run if any of the four secrets is missing from
+`~/.config/secrets/homelab.env`. Verify on the host and from outside:
+
+```bash
+ssh ansible@178.32.235.143 'cd /opt/woodpecker && sudo docker compose ps'
+curl -fsS https://ci.ashudev.com/api/healthz -o /dev/null -w '%{http_code}\n'   # 204
+curl -fsS https://ci.ashudev.com/api/version                                    # 3.21.0
+```
+
+Both containers should report `healthy`, and `https://ci.ashudev.com` should serve the Woodpecker
+sign-in page with a valid certificate. If the certificate is still pending, check
+`journalctl -u caddy` and that DNS already points at `ovh-box-1`.
+
+## Sign in and activate repositories
+
+The operator does this once in a browser; agents cannot complete the GitHub OAuth round trip.
+
+1. Open `https://ci.ashudev.com` and sign in with GitHub as `vyrtualsynthese`. Registration is
+   closed (`WOODPECKER_OPEN=false`); only the login in `WOODPECKER_ADMIN` is admitted.
+2. Add the `vyrtualsynthese/homelab` repository. Woodpecker creates its webhook in GitHub and shows
+   the pipeline on the next push or pull request.
+3. Leave the approval mode at `forks` (`WOODPECKER_DEFAULT_APPROVAL_MODE=forks`): pull requests
+   from forks wait for a maintainer's approval before a pipeline runs.
+
+The same calls can be made with the operator's user API token (`WOODPECKER_API_KEY` in
+`~/.config/secrets/homelab.env`): `POST /api/repos?forge_remote_id=<id>` activates the repository and
+creates the GitHub webhook, and `PATCH /api/repos/<id>` updates its settings. Note for
+`.woodpecker.yml`: Woodpecker runs compile-time `${VAR}` substitution from metadata and the server's
+environment before the shell sees the file, and the top-level `variables:` key is only for YAML
+anchors, not environment variables. A command that needs a fixed value should carry it directly.
+Step containers start as root, so the gate drops to `nobody` with `setpriv`: the switch installer
+refuses `--destdir` as root, and the tests build a fake root tree through it. The job installs the
+checker requirements into `/opt/ci-venv` and puts it on `PATH`, because the checks call `python3`
+directly and the image carries no PyYAML. CI has no kubeconfig, so `CHECK_API_REMOVALS_MANIFESTS_ONLY=1`
+makes `check-api-removals` scan the manifests alone and skip the live cluster read.
+
+## Prove the host rules
+
+On `ovh-box-1`, with the Docker engine running:
+
+```bash
+sudo ufw status verbose
+# expects: 22/tcp LIMIT IN, 80/tcp ALLOW IN, 443/tcp ALLOW IN (v4 and v6), routed deny
+sudo iptables -S DOCKER-USER
+# expects: conntrack RETURN, DROP to 192.168.1.0/24 and 10.200.0.0/24, RETURN on docker0/br-+, final DROP
+docker run --rm -p 0.0.0.0:18080:80 nginx:alpine
+curl --max-time 3 http://127.0.0.1:18080/   # succeeds
+curl --max-time 3 http://178.32.235.143:18080/   # times out or is refused, never serves nginx
+```
+
+The second curl proves a published port bound to the public address does not bypass the firewall.
+Stop the container afterwards.
+
+## Rollback
+
+The host roles are plain Ansible: revert the commit that added `woodpecker` to
+`ansible/playbooks/site.yml` (or the whole role), then run `make apply --limit ovh-box-1` from that
+commit. Removing the role stops and removes the containers; the `woodpecker-server-data` volume is
+left behind. Caddy, Docker and the guard are removed by their package removal only if the role's
+tasks are changed too, so do not hand-delete them while the roles still declare them.

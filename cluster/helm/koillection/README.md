@@ -53,11 +53,13 @@ hardening.
 
 ## What the Secret must contain
 
-The chart reads four keys from the `koillection` Secret in its own namespace and creates none of
+The chart reads six keys from the `koillection` Secret in its own namespace and creates none of
 them:
 
 | Key | Value |
 |---|---|
+| `APP_SECRET` | `openssl rand -hex 32`. Mandatory since 1.9.0; the entrypoint refuses to start without it |
+| `JWT_PASSPHRASE` | `openssl rand -base64 24`. Mandatory since 1.9.0; it protects the keypair the entrypoint regenerates into `/app/public/config/jwt` at every start, so changing it only signs everyone out |
 | `DB_NAME` | `koillection` |
 | `DB_HOST` | `postgres.databases.svc.cluster.local` — **not** `postgres-postgresql…`, the Bitnami Service that was retired on 2026-11-13. A stale value here fails at step 4 of the entrypoint with `could not translate host name`, which looks like a chart fault and is not |
 | `DB_USER` | `koillection` |
@@ -84,10 +86,10 @@ FrankenPHP's Caddy side and the spike from resizing an uploaded image. Run it th
 ## What the first start looks like
 
 **The old data is gone and this starts empty.** The previous claims went with Longhorn, and the
-shared PostgreSQL instance was rebuilt empty on 2026-11-13 — its database log
-([`docs/runbooks/postgres-add-database.md`](../../../docs/runbooks/postgres-add-database.md#step-5--record-it))
-lists only `acceptance` and `authentik`, so no koillection database and no koillection dump exists.
-Contents were abandoned by decision.
+shared PostgreSQL instance was rebuilt empty on 2026-11-13. The koillection database was created by
+hand on 2026-11-19 and is the only content there is — no earlier koillection dump exists. Contents
+were abandoned by decision. The row is in the database log
+([`docs/runbooks/postgres-add-database.md`](../../../docs/runbooks/postgres-add-database.md#step-5--record-it)).
 
 After the sync:
 
@@ -118,3 +120,5 @@ SQL Doctrine emits.
   nothing.
 - **No exporter.** The image ships no Prometheus endpoint, and there is no maintained sidecar for
   this app, so the chart renders no scrape annotations.
+
+<!-- chart-contract: readiness exempt — readiness is disabled because no unauthenticated endpoint reports whether the database is reachable; sharing / would duplicate liveness -->

@@ -2,7 +2,7 @@ argo-cd:
   global:
     # -- Default domain used by all components
     ## Used for ingresses, certificates, SSO, notifications, etc.
-    domain: argocd.kub.local
+    domain: argocd.kub.internal
     # Every metrics Service the chart renders carries prometheus.io/scrape and
     # prometheus.io/port, which is how this cluster finds an exporter: there is
     # no Prometheus Operator and no ServiceMonitor. The three Services are the
@@ -12,9 +12,11 @@ argo-cd:
     image:
       # -- If defined, a repository applied to all Argo CD deployments
       repository: quay.io/argoproj/argocd
-      # -- The image tag is the chart's appVersion. Argo CD upgrades itself with
-      # the dependency in Chart.yaml; a tag here would be a second version lever
-      # that can move apart from the chart (card 344, PR #966).
+      # -- The image tag is the chart's appVersion plus the manifest-list digest.
+      # Argo CD upgrades itself with the dependency in Chart.yaml, and Renovate's
+      # `argocd` group rule moves this pin with that dependency so the two stay
+      # together (card 344, PR #966; digest card 1634).
+      tag: "v3.6.7@sha256:a7a33ec4006a976e962585ba7333777e5c065ba92e7860b4d5f8a91f6e826910"
       # -- If defined, a imagePullPolicy applied to all Argo CD deployments
       imagePullPolicy: IfNotPresent
 
@@ -93,19 +95,41 @@ argo-cd:
       # `http` value on a browser that reaches the host over TLS rejects every
       # sign-in before authentik is even contacted. Traefik terminates the TLS;
       # the server itself stays plain HTTP behind it (`server.insecure`).
-      url: https://argocd.kub.local
-      # No local account: the built-in `admin` user is the only password login Argo
-      # CD offers, and authentik is the only identity source. Break-glass, if SSO is
+      url: https://argocd.kub.internal
+      # No password login for a person: the built-in `admin` user stays off and
+      # authentik is the only identity source. The one local account is `agent`,
+      # below, and it is token-only. Break-glass, if SSO is
       # ever broken: kubectl -n argocd patch configmap argocd-cm --type merge -p
       #   '{"data":{"admin.enabled":"true"}}' && kubectl -n argocd rollout restart
       #   deploy/argocd-server, then sign in with the password in argocd-secret.
       admin.enabled: "false"
+      # A local account for agents, not a person: `apiKey` lets it hold an API
+      # token and nothing else — no `login`, so it has no password and cannot
+      # sign in to the UI. The token is minted by an admin (an SSO admin session)
+      # and stored as `ARGOCD_AGENT_TOKEN` in `~/.config/secrets/homelab.env`.
+      # The SSO session it replaces lasted 24 h and nothing renewed it; the
+      # recipe, the role and the rotation are in `docs/agent-access.md`.
+      accounts.agent: apiKey
       # Dex trusts authentik as the only identity source. The client secret is
       # not here: it comes from argocd-secret's dex.authentik.clientSecret, which
       # carries the same value as ARGOCD_CLIENT_SECRET in the authentik-sso
       # secret. `insecureEnableGroups` is required because Dex only forwards the
       # groups claim for a non-TLS issuer otherwise.
       dex.config: |
+        # Dex keeps its state — the signing key, auth codes, refresh tokens — in
+        # `dex.coreos.com` custom resources instead of in memory. In memory, every
+        # restart of the pod minted a new signing key and every stored SSO session
+        # stopped verifying (`failed to verify id token signature`), so every
+        # argocd pod restart logged the operator out. Measured 2026-12-10: the log
+        # read `config storage storage_type=memory` and then `rotating signing
+        # keys reason="missing signing key"`.
+        # The chart reacts to this block: it adds the `dex.coreos.com` rules to
+        # the dex Role and a ClusterRole letting Dex `list`/`create` the twelve
+        # CRDs at first start. Nothing else in the cluster manages them.
+        storage:
+          type: kubernetes
+          config:
+            inCluster: true
         connectors:
           - config:
               issuer: https://authentik.kub.home.ashudev.com/application/o/argocd/
@@ -121,6 +145,15 @@ argo-cd:
       policy.csv: |
         g, authentik Admins, role:admin
         g, homelab-users, role:readonly
+        # The `agent` account reads the Applications and the project they live
+        # in. Not the built-in `role:readonly`: that also grants `logs` (pod logs
+        # from every namespace), `clusters`, `repositories`, `certificates` and
+        # `gpgkeys`, which an agent listing Applications does not need and which
+        # are a second path to whatever those answers carry. Measured with
+        # `argocd admin settings rbac can agent <action> <resource>`.
+        p, role:agent, applications, get, default/*, allow
+        p, role:agent, projects, get, default, allow
+        g, agent, role:agent
   ## Server
   server:
     metrics:
@@ -146,7 +179,7 @@ argo-cd:
   # Traefik IngressRoutes for the server, replacing the chart's core Ingress. The
   # TLS router sets neither `secretName` nor `certResolver` on purpose: Traefik then
   # serves it the cluster default certificate `kube-system/local-cert`, the
-  # `*.kub.local` leaf signed by the ashulab internal CA. See
+  # `*.kub.internal` leaf signed by the ashulab internal CA. See
   # docs/runbooks/internal-ca.md.
   extraObjects:
     - apiVersion: traefik.io/v1alpha1
@@ -225,17 +258,28 @@ argo-cd:
   dex:
     image:
       repository: ghcr.io/dexidp/dex
-      tag: v2.46.1
+      tag: v2.46.1@sha256:65b72ca0f4b0bf6d4ada84ec21da8851782563404ac7b8f926923d27ceced9ab
     resources:
       requests:
         cpu: 10m
         memory: 80Mi
       limits:
         memory: 128Mi
+    # The chart ships these disabled. When authentik is unavailable at startup
+    # Dex stops listening on 5556 while the container still reports Running, so
+    # argocd-server answers 502 on /api/dex. The probes make kubelet fail the
+    # pod instead of leaving an unlistening Dex in service; probes hit the
+    # metrics listener on 5558 (/healthz/live and /healthz/ready).
+    livenessProbe:
+      enabled: true
+    readinessProbe:
+      enabled: true
+    startupProbe:
+      enabled: true
   redis:
     image:
       repository: docker.io/library/redis
-      tag: 8.12.0-alpine
+      tag: 8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
     resources:
       requests:
         cpu: 10m

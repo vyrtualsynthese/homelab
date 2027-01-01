@@ -1,6 +1,4 @@
 # Default values for mktxp.
-# This is a YAML-formatted file.
-# Declare variables to be passed into your templates.
 
 replicaCount: 1
 
@@ -14,7 +12,7 @@ image:
   # when digest pinning was dropped repo-wide: this image can change under the
   # cluster and nothing here will notice.
   pullPolicy: Always
-  tag: latest
+  tag: latest@sha256:b849bb3cd25dd29bc7a07f8fe03169af6ec33d8172d5741f07e9478a0fc5102e
 
 imagePullSecrets: []
 nameOverride: ""
@@ -36,16 +34,16 @@ podAnnotations:
 
 podSecurityContext: {}
 
-  # fsGroup: 2000
-
+# mktxp speaks the RouterOS API over TCP and mounts only a Secret and an
+# emptyDir: it reads no device, touches no host path and binds no port below
+# 1024. `privileged: true` was a `helm create` leftover from another chart, so
+# it is gone and the capabilities go with it. The image still starts as root;
+# this narrows what that root can reach rather than changing the user.
 securityContext:
-  privileged: true
-  # capabilities:
-  #   drop:
-  #   - ALL
-  # readOnlyRootFilesystem: true
-  # runAsNonRoot: true
-  # runAsUser: 1000
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop:
+      - ALL
 
 ingress:
   enabled: false
@@ -60,16 +58,6 @@ resources:
     memory: 64Mi
   limits:
     memory: 256Mi
-  # We usually recommend not to specify default resources and to leave this as a conscious
-  # choice for the user. This also increases chances charts run on environments with little
-  # resources, such as Minikube. If you do want to specify resources, uncomment the following
-  # lines, adjust them as necessary, and remove the curly braces after 'resources:'.
-  # limits:
-  #   cpu: 100m
-  #   memory: 128Mi
-  # requests:
-  #   cpu: 100m
-  #   memory: 128Mi
 
 # Pinned the way every other workload is. The old affinity required
 # `node-type=general`, a label the repo retired and a new node would not carry;

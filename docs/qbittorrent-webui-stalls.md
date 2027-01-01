@@ -696,7 +696,7 @@ and `/downloads` a local path, the NFS client is out of the picture and what is 
 itself — which is the answer the next catch would be worth having.
 
 **The two complaints, answered separately.** "Unreachable from outside" was the stall, not a routing
-change: `qbittorrent.kub.local` is `lan-only` behind the authentik gate by design, and it answered
+change: `qbittorrent.kub.internal` is `lan-only` behind the authentik gate by design, and it answered
 `302` to the sign-in page throughout. "Downloads are slow" was the app, not the line: over the six
 hours before the last wedge the reported download rate had a median of 28 MB/s with 800 peer
 connections open, and no rate limit set. One `firewalled` sample appeared in that window beside
@@ -719,11 +719,13 @@ would fail a healthy move. Both queries:
 ```bash
 set -a; . ~/.config/secrets/homelab.env; set +a
 # the ceiling over the last day
-curl -sG -u "ops:$PROMETHEUS_AUTH_PASSWORD" http://prometheus.kub.local/api/v1/query --data-urlencode \
+curl -sG --cacert ~/.config/secrets/kub-local/local-ca.pem \
+  -u "ops:$PROMETHEUS_AUTH_PASSWORD" https://prometheus.kub.internal/api/v1/query --data-urlencode \
   'query=max_over_time(scrape_duration_seconds{app_kubernetes_io_instance="qbittorrent-exporter"}[24h])'
 
 # failed scrapes in the same window
-curl -sG -u "ops:$PROMETHEUS_AUTH_PASSWORD" http://prometheus.kub.local/api/v1/query --data-urlencode \
+curl -sG --cacert ~/.config/secrets/kub-local/local-ca.pem \
+  -u "ops:$PROMETHEUS_AUTH_PASSWORD" https://prometheus.kub.internal/api/v1/query --data-urlencode \
   'query=count_over_time(up{app_kubernetes_io_instance="qbittorrent-exporter"}==0[24h])'
 ```
 
@@ -769,28 +771,36 @@ empty and used by nothing, and it is gone from the chart (board #540).
   session is stuck, so it passes and nothing restarts. A different stall would bring the same gamble
   back.
 
-The stopgap that went in on 2026-11-25 is a **silence**, not a rule change: `ScrapeTargetDown`
-matched on `app_kubernetes_io_instance="qbittorrent-exporter"` until 2026-12-09. The rule is
+The stopgap that went in on 2026-11-25 was a **silence**, not a rule change: `ScrapeTargetDown`
+matched on `app_kubernetes_io_instance="qbittorrent-exporter"` until 2026-12-09. The rule was
 correct; silencing it is what stopped the flap reaching Discord while card 758 scheduled the
-migration. Remove the silence when the card closes, or renew it with a new end date — do not widen
-`ScrapeTargetDown`, because that would hide a media exporter that has really died.
+migration. It was deleted on 2026-12-08, after the gate below held: the slowest scrape of the last
+24 hours was 0.16 s and none failed. Do not widen `ScrapeTargetDown`, because that would hide a
+media exporter that has really died.
 
 ## How to confirm it is happening again
+
+Both Grafana calls pass `--cacert ~/.config/secrets/kub-local/local-ca.pem`, because
+`grafana.kub.internal` is served by the cluster's internal CA; `-k` would accept whatever answered and
+hand it the token.
 
 ```bash
 set -a; . ~/.config/secrets/homelab.env; set +a
 # is the API slow right now? (value > 4 means at least one call crossed 5s)
-curl -sG -u "ops:$PROMETHEUS_AUTH_PASSWORD" http://prometheus.kub.local/api/v1/query \
+curl -sG --cacert ~/.config/secrets/kub-local/local-ca.pem \
+  -u "ops:$PROMETHEUS_AUTH_PASSWORD" https://prometheus.kub.internal/api/v1/query \
   --data-urlencode 'query=max(scrape_duration_seconds{app_kubernetes_io_instance="qbittorrent-exporter"})'
 
 # how many timeouts in the last 30 minutes (Loki is gated; ask through Grafana's datasource proxy)
-curl -skG -H "Authorization: Bearer $GRAFANA_TOKEN" \
-  "https://grafana.kub.local/api/datasources/proxy/uid/P8E80F9AEF21F6940/loki/api/v1/query_range" \
+curl -sG --cacert ~/.config/secrets/kub-local/local-ca.pem \
+  -H "Authorization: Bearer $GRAFANA_TOKEN" \
+  "https://grafana.kub.internal/api/datasources/proxy/uid/P8E80F9AEF21F6940/loki/api/v1/query_range" \
   --data-urlencode 'query=sum(count_over_time({namespace="media-stack",container="qbittorrent-exporter"} |= "timing out" [30m]))'
 
 # the same symptom seen from another consumer
-curl -skG -H "Authorization: Bearer $GRAFANA_TOKEN" \
-  "https://grafana.kub.local/api/datasources/proxy/uid/P8E80F9AEF21F6940/loki/api/v1/query_range" \
+curl -sG --cacert ~/.config/secrets/kub-local/local-ca.pem \
+  -H "Authorization: Bearer $GRAFANA_TOKEN" \
+  "https://grafana.kub.internal/api/datasources/proxy/uid/P8E80F9AEF21F6940/loki/api/v1/query_range" \
   --data-urlencode 'query={namespace="media-stack",container="cross-seed"} |= "fetch failed"'
 ```
 
@@ -800,10 +810,12 @@ concluding the app itself is at fault.
 
 ## A related defect, already fixed
 
-The qBittorrent pod runs `dnsPolicy: None` with public resolvers (1.1.1.1, 1.0.0.1), so it cannot
-resolve in-cluster Service names at all. Its "run external program on torrent finished" hook calls
-`curl http://cross-seed:2468`, which failed either immediately (`Could not resolve host`) or after
-134 seconds — the time Linux waits for a TCP SYN to be answered — once per finished torrent.
+The qBittorrent pod runs `dnsPolicy: None` with its tunnel's resolver (AirVPN's `10.4.0.1`;
+DNS4EU's unfiltered `86.54.11.100` and `86.54.11.200` until 2026-11-27, and Cloudflare's
+`1.1.1.1` and `1.0.0.1` before that), so it cannot resolve in-cluster Service names at all. Its
+"run external program on torrent finished" hook calls `curl http://cross-seed:2468`, which failed
+either immediately (`Could not resolve host`) or after 134 seconds — the time Linux waits for a TCP
+SYN to be answered — once per finished torrent.
 
 That was fixed on 2026-11-13 by the commit that adds `hostAliases` to the pod
 (`🐛 fix(qbittorrent): let the completion hook resolve cross-seed`). The alias points at a literal

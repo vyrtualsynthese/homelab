@@ -4,6 +4,7 @@ metadata:
   name: {{ .Release.Name }}-lifecycle
   labels:
     app.kubernetes.io/name: {{ .Release.Name }}-lifecycle
+    app.kubernetes.io/instance: {{ .Release.Name }}
 spec:
   schedule: {{ .Values.lifecycle.schedule | quote }}
   # A run that overlaps the previous one would read the board twice and could move
@@ -19,6 +20,7 @@ spec:
         metadata:
           labels:
             app.kubernetes.io/name: {{ .Release.Name }}-lifecycle
+            app.kubernetes.io/instance: {{ .Release.Name }}
         spec:
           restartPolicy: OnFailure
           securityContext:

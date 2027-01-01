@@ -5,6 +5,12 @@ The internet reaches every Traefik route by hostname: the router forwards 80 and
 The only thing that keeps an internal app internal is the `lan-only` middleware,
 so a route that forgets it is a door left open.
 
+Layer 4 is the other half: a TCP or UDP route carries no HTTP, and `lan-only` is
+an HTTP middleware, so such a route cannot be gated at all. The ports the house
+router forwards are the gate there, and the four routes on them are named by
+entry point in `PUBLIC_L4_ENTRY_POINTS`; anything else on a layer-4 router is a
+violation rather than a pass.
+
 Input is a list of parsed YAML documents (from `helm template`, or read from a
 file). Output is a list of human-readable violations; empty means clean.
 """
@@ -41,7 +47,44 @@ GATE_NAME = "lan-only"
 GATE_NAMESPACE = "kube-system"
 MIDDLEWARE_ANNOTATION = "traefik.ingress.kubernetes.io/router.middlewares"
 
+# TCP and UDP routers. `lan-only` is an HTTP `Middleware`, so there is no way to
+# put it on one of these; what keeps them closed is the house router not
+# forwarding their ports.
+#
+# The values are the two sets the checker and the routes page both count, and
+# `route_kind` is the one place a document is assigned to one of them.
+ROUTE_KINDS = {"IngressRoute": "http", "IngressRouteTCP": "l4", "IngressRouteUDP": "l4"}
+
+# The entry points the house router does forward, and which therefore answer the
+# internet on purpose: `mc` is Minecraft on 25565/TCP, `sttcp`/`studp` are
+# Syncthing's transfer port 22000 (TCP and UDP) and `stdiscovery` its local
+# discovery on 21027/UDP (docs/how-it-works/network.md). The entry point is the
+# identity used here because it is the one that is stable: an object's name
+# follows its Helm release, and a rendered manifest carries no namespace.
+PUBLIC_L4_ENTRY_POINTS = frozenset({"mc", "sttcp", "studp", "stdiscovery"})
+
 HOST_RE = re.compile(r"Host\(`([^`]+)`\)")
+
+
+def route_kind(doc):
+    """Dispatch one parsed document: `"http"`, `"l4"`, or `None`.
+
+    A route is counted exactly when this function routes it to a checker, so the
+    count cannot include an object the check never reads. A Traefik route kind under
+    another apiVersion is a violation of its own, not silence.
+    """
+    kind = doc.get("kind")
+    if kind not in ROUTE_KINDS:
+        return None
+    if not str(doc.get("apiVersion") or "").startswith("traefik."):
+        return None
+    return ROUTE_KINDS[kind]
+
+
+def route_counts(documents):
+    """(HTTP routes, layer-4 routes) over parsed documents, by `route_kind`."""
+    kinds = [route_kind(doc) for doc in documents if isinstance(doc, dict)]
+    return kinds.count("http"), kinds.count("l4")
 
 
 def _where(doc):
@@ -87,6 +130,37 @@ def _check_ingress_route(doc, violations):
     where = _where(doc)
     for route in (doc.get("spec") or {}).get("routes") or []:
         _check_route(where, route.get("match"), _route_has_gate(route), violations)
+
+
+def _check_l4_route(doc, violations):
+    """A TCP or UDP router passes only by decision, never by silence.
+
+    There is no middleware to look for: `lan-only` is HTTP, and Traefik binds a
+    layer-4 router straight to the port. So the entry point is what decides, and
+    only the forwarded ones are allowed.
+    """
+    where = _where(doc)
+    declared = (doc.get("spec") or {}).get("entryPoints") or []
+    if isinstance(declared, str):
+        # A string where the CRD wants a list would report one entry point per
+        # character, which reads like a bug in this check rather than in the chart.
+        declared = [declared]
+    entry_points = [name for name in declared if name]
+    if not entry_points:
+        # Traefik binds a router with no entry points to every one of them, which is
+        # how a layer-4 route reaches the forwarded ports without naming one.
+        violations.append(
+            f"{where}: no entryPoints: a TCP/UDP route with none answers on every entry "
+            f"point, including the forwarded ones; name one"
+        )
+        return
+    undeclared = [name for name in entry_points if name not in PUBLIC_L4_ENTRY_POINTS]
+    if undeclared:
+        violations.append(
+            f"{where}: entryPoints {', '.join(undeclared)}: a TCP/UDP route cannot carry "
+            f"{GATE}, because it is an HTTP middleware; move it off that entry point, or add "
+            f"the entry point to PUBLIC_L4_ENTRY_POINTS if the router forwards its port"
+        )
 
 
 def _check_core_ingress(doc, violations):
@@ -174,8 +248,18 @@ def check_documents(docs):
             continue
         api_version = doc.get("apiVersion", "")
         kind = doc.get("kind")
-        if kind == "IngressRoute" and api_version.startswith("traefik."):
+        dispatched = route_kind(doc)
+        if dispatched == "http":
             _check_ingress_route(doc, violations)
+        elif dispatched == "l4":
+            _check_l4_route(doc, violations)
+        elif kind in ROUTE_KINDS:
+            # A kind-only reader counts this and this reader never sees it, which hid
+            # the object behind a coverage number. The wrong group is the defect.
+            violations.append(
+                f"{_where(doc)}: {kind} carries apiVersion {api_version!r}, which is not a "
+                "traefik.* group; no checker reads it, so it does not count as coverage"
+            )
         elif kind == "Ingress" and api_version.startswith("networking.k8s.io/"):
             _check_core_ingress(doc, violations)
         elif kind == "Middleware" and api_version.startswith("traefik."):
@@ -196,17 +280,31 @@ def main(argv):
 
     import yaml
 
+    counts_only = False
+    if argv and argv[0] == "--counts":
+        counts_only = True
+        argv = argv[1:]
     if not argv:
-        print("usage: check_exposure.py <file> [<file>...]  ('-' reads stdin)", file=sys.stderr)
+        print(
+            "usage: check_exposure.py [--counts] <file> [<file>...]  ('-' reads stdin)",
+            file=sys.stderr,
+        )
         return 2
-    violations = []
+    documents = []
     for path in argv:
         stream = sys.stdin if path == "-" else open(path, encoding="utf-8")
         try:
-            violations.extend(check_documents(list(yaml.safe_load_all(stream))))
+            documents.extend(
+                doc for doc in yaml.safe_load_all(stream) if isinstance(doc, dict)
+            )
         finally:
             if path != "-":
                 stream.close()
+    if counts_only:
+        http, l4 = route_counts(documents)
+        print(f"{http} {l4}")
+        return 0
+    violations = check_documents(documents)
     for violation in violations:
         print(violation)
     return 1 if violations else 0

@@ -3,8 +3,8 @@ name: traefik
 description: Traefik - the cluster's ingress router
 type: application
 version: 0.1.0
-appVersion: "3.8.0"
+appVersion: "3.8.3"
 dependencies:
   - name: traefik
-    version: 43.0.0
+    version: 43.4.0
     repository: https://traefik.github.io/charts

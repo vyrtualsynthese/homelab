@@ -149,7 +149,7 @@ spec:
             - name: PORT
               value: {{ .Values.exportarr.port | quote }}
             - name: URL
-              value: "http://{{ include "app.fullname" . }}:{{ .Values.service.port }}"
+              value: "http://localhost:{{ include "app.containerPort" . }}"
             - name: APIKEY
               valueFrom:
                 secretKeyRef:

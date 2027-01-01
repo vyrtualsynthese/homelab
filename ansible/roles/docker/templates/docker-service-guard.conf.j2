@@ -1,0 +1,5 @@
+# Written by ansible/roles/docker; edits here are reverted on the next run.
+[Service]
+# Seed the guard before dockerd starts, so containers with restart=always
+# cannot start before the DOCKER-USER rules exist on boot or a Docker restart.
+ExecStartPre=-{{ docker_guard_script }}

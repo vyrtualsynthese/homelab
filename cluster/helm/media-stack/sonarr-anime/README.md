@@ -2,7 +2,7 @@
 
 A second Sonarr instance, dedicated to the anime library. It runs the same image and the same chart
 shape as [`../sonarr`](../sonarr), with its own config claim, host, API key and memory size. It is
-internal-only: `sonarr-anime.kub.local`, over TLS since 2026-11-15, behind the authentik
+internal-only: `sonarr-anime.kub.internal`, over TLS from the cluster default certificate, behind the authentik
 forward-auth gate, with the instance's own login off and `/api` carrying `lan-only` alone (the API
 checks `X-Api-Key` itself).
 
@@ -30,7 +30,7 @@ PersistentVolumeClaim (`sonarr-anime-config`) and one IngressRoute (`sonarr-anim
 | sonarr | Here | Why |
 |---|---|---|
 | `sonarr-config` | **`sonarr-anime-config`** | Derived from the release name, so the two instances never share a database |
-| `sonarr.kub.local` | **`sonarr-anime.kub.local`** | One host per instance |
+| `sonarr.kub.internal` | **`sonarr-anime.kub.internal`** | One host per instance |
 | request `256Mi`, limit `768Mi` | **request `1.125Gi`, limit `3Gi`** | This library is larger: p95 1109Mi, peak 1911Mi over the five days Prometheus retains |
 | Secret `sonarr` | **Secret `sonarr-anime`** | Separate API key, separate exporter identity |
 
@@ -76,9 +76,13 @@ The `exportarr` sidecar listens on 9707 and is scraped by pod annotation
 drift from the port Sonarr listens on. The metrics port is deliberately not on the Service:
 Prometheus scrapes the pod IP.
 
-If the target answers HTTP 500, exportarr is passing Sonarr's 401 through: the `secret` key in the
-`sonarr-anime` Secret is stale, not the chart. Replace it with the API key from Sonarr's settings; a
-missing or wrong key is the one failure this sidecar cannot report any other way.
+A target that answers HTTP 500 is exportarr relaying a failed call to Sonarr, and there are two
+causes. `401` in the log means the `secret` key in the `sonarr-anime` Secret is stale: replace it with the
+API key from Sonarr's settings. `dial tcp …:8989: connect: connection refused` means Sonarr itself is
+not listening, which in this cluster usually means its process is being restarted under `s6`; the
+form that bit here was Ubuntu 26.04's AppArmor denial (see [the upgrade
+runbook](../../../../docs/runbooks/ubuntu-upgrade.md)). Check `/api/v1/targets` for `lastError`, then
+`kubectl -n media-stack logs <pod> -c sonarr`.
 
 ## Upgrading and rolling back
 
@@ -98,3 +102,5 @@ After the sync, confirm the route was adopted in place rather than duplicated:
 kubectl -n media-stack get ingressroute sonarr-anime
 # expect exactly one, named sonarr-anime
 ```
+
+<!-- chart-contract: readiness exempt — readiness shares /ping with liveness because a database failure stops the process and no separate dependency endpoint exists -->

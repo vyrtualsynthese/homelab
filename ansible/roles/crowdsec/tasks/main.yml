@@ -7,13 +7,17 @@
 - name: Refuse to run without the bouncer key
   ansible.builtin.assert:
     that:
-      - lookup('env', 'CROWDSEC_BOUNCER_KEY') | length >= 32
+      - crowdsec_bouncer_key | length >= 32
     fail_msg: >-
-      CROWDSEC_BOUNCER_KEY is empty or too short: it must be exactly the value the
-      `api-key` holds in the crowdsec-bouncer-key Secret. That key is not issued by
-      any command in this repo — the LAPI registers it at start-up from the chart's
-      BOUNCER_KEY_firewall environment variable. Mint a new one with
-      `openssl rand -hex 32` and set the same value in both places.
+      crowdsec_bouncer_key is empty or too short: set CROWDSEC_BOUNCER_KEY in
+      {{ crowdsec_secrets_file }} to exactly the value the `api-key` holds in the
+      crowdsec-bouncer-key Secret. That key is not issued by any command in this
+      repo — the LAPI registers it at start-up from the chart's BOUNCER_KEY_firewall
+      environment variable. Minting a new one is not only writing it in both
+      places: the LAPI keeps the registration it already has, so the old key
+      stays valid and this bouncer is refused. Delete that registration and
+      restart the LAPI first — docs/runbooks/crowdsec.md, "Rotate a bouncer key".
+      For one run, `-e crowdsec_bouncer_key=...` still wins.
 
 # `deb822_repository` is a thin wrapper over python3-debian. Under `--check` this
 # task installs nothing, so the module still fails its import; the first `--check`
@@ -47,6 +51,21 @@
     name: "{{ crowdsec_package }}"
     state: present
     update_cache: true
+
+# The address is the one literal in this role that can be wrong with nothing
+# else noticing, so the play stops here instead of writing a bouncer that polls
+# a dead address and leaves the bans frozen. `/health` is the endpoint the
+# kubelet probes: it needs no credential and proves the ClusterIP and its
+# endpoints, not the key. This runs before the configuration is templated, so a
+# wrong address leaves the previous file and the running service untouched.
+- name: Prove the LAPI answers at the address the bouncer will poll
+  ansible.builtin.uri:
+    url: "{{ crowdsec_lapi_url }}health"
+    status_code: 200
+  register: crowdsec_lapi_health
+  retries: 6
+  delay: 5
+  until: crowdsec_lapi_health.status == 200
 
 - name: Configure it
   ansible.builtin.template:

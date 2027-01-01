@@ -7,7 +7,7 @@ replicaCount: 1
 image:
   repository: quay.io/prometheus/node-exporter
   pullPolicy: IfNotPresent
-  tag: v1.13.1
+  tag: v1.13.1@sha256:011e2d12c5bff759b90804bda642664775d7b4b127bf5148539bb82d3f590bb7
 
 # What the existing pod-annotation job looks for. No Service and no scrape
 # config: mktxp and blackbox-exporter are found the same way.

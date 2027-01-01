@@ -18,7 +18,7 @@
         "datasourceUid": "PBFA97CFB590B2093",
         "model": {
           "editorMode": "code",
-          "expr": "delta(sum(fw_bouncer_banned_ips)[10m:1m])",
+          "expr": "delta(sum(cs_active_decisions{origin=\"crowdsec\"})[10m:1m])",
           "instant": true,
           "intervalMs": 1000,
           "maxDataPoints": 43200,
@@ -69,12 +69,12 @@
         }
       }
     ],
-    "updated": "2026-11-25T16:30:45Z",
+    "updated": "2026-11-27T03:53:26Z",
     "noDataState": "OK",
     "execErrState": "OK",
     "annotations": {
-      "description": "The nftables bouncer on streaming added {{ $value }} addresses in ten minutes. A few is routine; this many means a CrowdSec scenario matched a lot of traffic. `cscli decisions list` names them, and the dashboard's *Bans active* tile shows the total.",
-      "summary": "{{ $value }} new firewall bans in 10 minutes"
+      "description": "The Local API created {{ $value }} decisions in ten minutes from this installation's own alerts; a blocklist pull is not counted. A few is routine; this many means a CrowdSec scenario matched a lot of traffic. `cscli decisions list` names them, and the dashboard's *Bans active* tile shows the total.",
+      "summary": "{{ $value }} new CrowdSec decisions in 10 minutes"
     },
     "labels": {
       "severity": "warning"
@@ -368,7 +368,7 @@
         "datasourceUid": "PBFA97CFB590B2093",
         "model": {
           "editorMode": "code",
-          "expr": "sum(abs(homelab_security_ungated_routes)) + sum(abs(homelab_security_public_hosts - 9)) + sum(abs(homelab_security_privileged_workloads - 9))",
+          "expr": "sum(abs(homelab_security_ungated_routes)) + sum(abs(homelab_security_public_hosts - 9)) + sum(abs(homelab_security_privileged_workloads - 7))",
           "instant": true,
           "intervalMs": 1000,
           "maxDataPoints": 43200,
@@ -419,11 +419,11 @@
         }
       }
     ],
-    "updated": "2026-11-25T16:35:01Z",
+    "updated": "2026-11-26T19:46:58Z",
     "noDataState": "OK",
     "execErrState": "OK",
     "annotations": {
-      "description": "The exposure the cluster publishes moved. Expected: 0 routes without a gate, 9 public hosts, 9 privileged controllers. A route without `lan-only` answers the internet whether or not its name resolves publicly, so the first number is the one to check first: `hack/check-exposure.sh` names the route. A new privileged controller is usually a chart that needs `securityContext`.",
+      "description": "The exposure the cluster publishes moved. Expected: 0 routes without a gate, 9 public hosts, 7 privileged controllers. A route without `lan-only` answers the internet whether or not its name resolves publicly, so the first number is the one to check first: `hack/check-exposure.sh` names the route. A new privileged controller is usually a chart that needs `securityContext`.",
       "summary": "The exposure counts moved by {{ $value }}"
     },
     "labels": {
@@ -455,7 +455,7 @@
         "datasourceUid": "PBFA97CFB590B2093",
         "model": {
           "editorMode": "code",
-          "expr": "(time() - homelab_security_exporter_last_success_timestamp_seconds > 600) or absent(homelab_security_exporter_last_success_timestamp_seconds) or absent(fw_bouncer_banned_ips) or absent(cs_active_decisions) or absent(cs_parser_hits_ok_total) or vector(0)",
+          "expr": "(time() - homelab_security_exporter_last_success_timestamp_seconds > 600) or absent(homelab_security_exporter_last_success_timestamp_seconds) or absent(fw_bouncer_banned_ips) or absent(cs_active_decisions) or absent(cs_parser_hits_ok_total) or absent(homelab_crowdsec_allowlist_items) or (sum(kube_daemonset_status_number_ready{namespace=\"security\",daemonset=\"crowdsec-agent\"}) != bool sum(kube_daemonset_status_desired_number_scheduled{namespace=\"security\",daemonset=\"crowdsec-agent\"})) or absent(kube_daemonset_status_number_ready{namespace=\"security\",daemonset=\"crowdsec-agent\"}) or absent(cs_features{feature=\"waf\",type=\"appsec\"}) or vector(0)",
           "instant": true,
           "intervalMs": 1000,
           "maxDataPoints": 43200,
@@ -547,11 +547,11 @@
         }
       }
     ],
-    "updated": "2026-11-25T16:30:45Z",
+    "updated": "2026-12-12T00:24:44Z",
     "noDataState": "Alerting",
     "execErrState": "Alerting",
     "annotations": {
-      "description": "One of the three inputs stopped: the exporter has not read the API for ten minutes or a family it publishes is gone, or no line reached the access log for ten minutes. The traffic never pauses that long on this cluster \u2014 the quietest ten-minute window held 50 lines \u2014 so silence is a dead tail, not a quiet night. Check `kubectl -n security get pods` and the fluent-bit DaemonSet; the dashboard's *Posture* tile carries the exporter's age.",
+      "description": "One of the inputs stopped: the exporter has not read the API for ten minutes, a family it publishes is gone (the CAPI guard family included, so a missing machine credential is loud rather than a quiet guard), the crowdsec-appsec component's scrape is gone, an agent pod of the crowdsec-agent DaemonSet is not ready, or no line reached the access log for ten minutes. The traffic never pauses that long on this cluster \u2014 the quietest ten-minute window held 50 lines \u2014 so silence is a dead tail, not a quiet night. Check `kubectl -n security get pods`: a missing crowdsec-appsec pod is the silent one \u2014 the WAF is fail-open, so the sign-in page keeps answering without being inspected; an agent stuck at `Init:0/1` whose init log ends in `403 ... user already exist` is the registration trap, and its recovery is in docs/runbooks/crowdsec.md. Also check the fluent-bit DaemonSet; the dashboard's *Posture* tile carries the exporter's age.",
       "summary": "The security pipeline is blind"
     },
     "labels": {
@@ -732,6 +732,180 @@
     "labels": {
       "severity": "critical"
     },
+    "isPaused": false,
+    "notification_settings": null,
+    "record": null,
+    "for": "5m",
+    "keep_firing_for": "0s"
+  },
+  {
+    "id": 103,
+    "uid": "cg6z7rl0126tcb",
+    "orgID": 1,
+    "folderUID": "homelab",
+    "ruleGroup": "homelab-core-fast",
+    "title": "SecurityHeartbeatStalled",
+    "condition": "C",
+    "data": [
+      {
+        "refId": "A",
+        "queryType": "",
+        "relativeTimeRange": {
+          "from": 600,
+          "to": 0
+        },
+        "datasourceUid": "PBFA97CFB590B2093",
+        "model": {
+          "editorMode": "code",
+          "expr": "(\n  time() - (\n    cs_machines_last_heartbeat_timestamp\n    and on(machine) label_replace(\n      kube_pod_info{namespace=\"security\", created_by_name=~\"crowdsec-agent|crowdsec-appsec-.*\"},\n      \"machine\", \"$1\", \"pod\", \"(.*)\")\n  ) > 300\n)\nor\nlabel_replace(\n  (\n    (time() - cs_capi_last_pull_timestamp{type=\"lapi\"} > 9000)\n    and on(pod) (\n      (cs_capi_last_pull_timestamp{type=\"lapi\"} > 0)\n      or (time() - kube_pod_start_time{pod=~\"crowdsec-lapi.*\"}) > 9000\n    )\n  ),\n  \"machine\", \"CAPI pull\", \"\", \"\")",
+          "instant": true,
+          "intervalMs": 1000,
+          "maxDataPoints": 43200,
+          "range": false,
+          "refId": "A"
+        }
+      },
+      {
+        "refId": "C",
+        "queryType": "",
+        "relativeTimeRange": {
+          "from": 0,
+          "to": 0
+        },
+        "datasourceUid": "__expr__",
+        "model": {
+          "conditions": [
+            {
+              "evaluator": {
+                "params": [
+                  0
+                ],
+                "type": "gt"
+              },
+              "operator": {
+                "type": "and"
+              },
+              "query": {
+                "params": [
+                  "A"
+                ]
+              },
+              "reducer": {
+                "type": "last"
+              },
+              "type": "query"
+            }
+          ],
+          "datasource": {
+            "type": "__expr__",
+            "uid": "__expr__"
+          },
+          "expression": "A",
+          "intervalMs": 1000,
+          "maxDataPoints": 43200,
+          "refId": "C",
+          "type": "threshold"
+        }
+      }
+    ],
+    "updated": "2026-12-12T23:36:37Z",
+    "noDataState": "OK",
+    "execErrState": "OK",
+    "annotations": {
+      "description": "Nothing has been heard from {{ $labels.machine }} beyond its heartbeat window: agents and the AppSec component heartbeat every few seconds, and the CAPI blocklist pulls every 2 hours. The CAPI half ignores the 0 a restarted LAPI reports until its first pull, and only counts it once the pod is 2.5 h old. Run `kubectl -n security get pods`, then `cscli machines list` and `cscli capi status` on the LAPI; the recovery steps are in docs/runbooks/crowdsec.md. A machine that was simply removed from the LAPI list does not fire this rule: the query only counts machines whose pod is running, plus the LAPI's own entry and the CAPI pull.",
+      "summary": "{{ $labels.machine }} has not reported to CrowdSec for over 5 minutes, or the CAPI pull is over 2.5 h old"
+    },
+    "labels": {
+      "severity": "critical"
+    },
+    "provenance": "api",
+    "isPaused": false,
+    "notification_settings": null,
+    "record": null,
+    "for": "5m",
+    "keep_firing_for": "0s"
+  },
+  {
+    "id": 107,
+    "uid": "ag6z8capi1lan",
+    "orgID": 1,
+    "folderUID": "homelab",
+    "ruleGroup": "homelab-core-fast",
+    "title": "SecurityCapiLanBan",
+    "condition": "C",
+    "data": [
+      {
+        "refId": "A",
+        "queryType": "",
+        "relativeTimeRange": {
+          "from": 600,
+          "to": 0
+        },
+        "datasourceUid": "PBFA97CFB590B2093",
+        "model": {
+          "editorMode": "code",
+          "expr": "((sum(homelab_crowdsec_capi_guarded_decisions) > bool 0) + (sum(homelab_crowdsec_allowlist_items) != bool 8)) > bool 0",
+          "instant": true,
+          "intervalMs": 1000,
+          "maxDataPoints": 43200,
+          "range": false,
+          "refId": "A"
+        }
+      },
+      {
+        "refId": "C",
+        "queryType": "",
+        "relativeTimeRange": {
+          "from": 0,
+          "to": 0
+        },
+        "datasourceUid": "__expr__",
+        "model": {
+          "conditions": [
+            {
+              "evaluator": {
+                "params": [
+                  0
+                ],
+                "type": "gt"
+              },
+              "operator": {
+                "type": "and"
+              },
+              "query": {
+                "params": [
+                  "A"
+                ]
+              },
+              "reducer": {
+                "type": "last"
+              },
+              "type": "query"
+            }
+          ],
+          "datasource": {
+            "type": "__expr__",
+            "uid": "__expr__"
+          },
+          "expression": "A",
+          "intervalMs": 1000,
+          "maxDataPoints": 43200,
+          "refId": "C",
+          "type": "threshold"
+        }
+      }
+    ],
+    "updated": "2026-12-12T00:22:15Z",
+    "noDataState": "OK",
+    "execErrState": "OK",
+    "annotations": {
+      "description": "A CAPI decision is active on an address the `homelab-lan` allowlist protects, or the allowlist no longer holds its 8 entries. A guarded ban refuses the operator's own network, and a missing or renamed allowlist lets the next blocklist pull insert one unfiltered while nothing in git can see the database. `cscli decisions list --origin CAPI` names a ban; `cscli allowlists inspect homelab-lan` names the list, and docs/runbooks/crowdsec.md has the undo for both.",
+      "summary": "A CAPI decision or a missing allowlist is guarding the LAN"
+    },
+    "labels": {
+      "severity": "critical"
+    },
+    "provenance": "api",
     "isPaused": false,
     "notification_settings": null,
     "record": null,

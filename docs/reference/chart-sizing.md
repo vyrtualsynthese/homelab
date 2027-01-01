@@ -4,7 +4,11 @@
 > confirmed adequate; anything absent sets a request and a limit nobody has checked.
 >
 > **Use it when** you are setting a memory request or limit, or an audit asks which numbers are
-> evidence and which are guesses · **Verified** 2026-11-22 · **Kind:** living page
+> evidence and which are guesses · **Verified** 2026-12-15 · **Kind:** reference
+>
+> **Sources** the Prometheus samples named under each table, read from the cluster
+> `container_memory_working_set_bytes` on the dates in the headings, and the values file of each
+> chart under `cluster/helm/`
 
 Requirement 14 is a floor, not a target. This table is the record of which charts have actually been
 measured against Prometheus, so a later audit can tell a settled number from an unexamined one
@@ -19,8 +23,8 @@ Source for the 2026-11-18 pass: the **6 days of history Prometheus retained then
 leave margin), `container_memory_working_set_bytes` (working set — file cache included — not RSS),
 p95 and max per container. The card that asked for this pass said 14 days; the retention is the
 limit, and the window is written into every chart's `values.yaml` so the next reader knows what the
-number covers. The 2026-11-18 drop left the TSDB with **7.7 days** of history by 2026-11-19, so the
-next pass can use a full week. Method: **request = p95**, **limit = peak × 1.5**, CPU request 10–100m
+number covers. The TSDB keeps **90 days** now, so the window a pass uses is what the app has lived,
+bounded by that retention. Method: **request = p95**, **limit = peak × 1.5**, CPU request 10–100m
 and no CPU limit.
 
 The monitoring stack is sized in the same way but recorded with the rest of its facts, in
@@ -63,16 +67,21 @@ protection ceiling only, with the reason next to the values.
 
 | Chart | Request / limit | Why it did not move |
 |---|---|---|
-| `media-stack/plex` | 2Gi / 4Gi | A 30-day sample on the same workload is better evidence than this 5-day window: p95 2.19GiB, peak 2.37GiB. The recent window reads lower because the current pod's file cache is still filling |
 | `media-stack/qbittorrent` | 6Gi / 12Gi | 9.5Gi p95 is download page cache; RSS was 0.24Gi on 2026-11-13. The request stays at RSS, the limit at 12Gi |
 | `media-stack/qbittorrent-exporter` | 32Mi / 128Mi | 86Mi peak sits inside the 128Mi limit; re-measure after the next image bump |
-| `media-stack/recyclarr` | 128Mi / 1Gi | A CronJob run is shorter than the scrape interval, so it has no steady state to measure |
+| `media-stack/recyclarr` | 256Mi / 512Mi | Recyclarr 9 is a resident server, so the old 128Mi request no longer fits. Upstream measured one server syncing a Sonarr and a Radarr at ~280Mi peak (~150Mi reclaimable file cache); this is its starting point, not a cluster measurement yet. Re-measure from Prometheus after the first week |
 
-## Measured on 2026-11-19
+## Adjusted on 2026-12-15
 
 | Chart | p95 / peak | Request was → now | Limit was → now | Why |
 |---|---|---|---|---|
-| `thelounge` | 76Mi / 81Mi | 64Mi → **80Mi** | 128Mi (unchanged) | The request sat below the working set; the limit already covered 1.5× the peak. Measured on the pod that had run 98 days on `nuc0`, before its rebuild on a new claim |
+| `thelounge` | 112.8Mi / 114.0Mi | 80Mi → **128Mi** | 128Mi → **192Mi** | The 2026-11-19 sample came from the 98-day 4.4.3 pod; the 4.5.2 pods reached 106.6–114.0Mi over 30 days, 89 % of the old 128Mi limit and below the 1.5× rule. The new limit is peak × 1.5 (171.0Mi) rounded up |
+
+## Adjusted on 2026-12-14
+
+| Chart | p95 / peak | Request was → now | Limit was → now | Why |
+|---|---|---|---|---|
+| `media-stack/plex` | 2.19GiB / 3.90GiB | 2Gi (unchanged) | 4Gi → **6Gi** | Three pods reached 3.71–3.90GiB in 30 days, and on 2026-12-14 a replacement pod's cgroup hit the 4GiB limit and the kernel killed its transcoder processes. 6Gi is the peak × 1.5 rule; the request stays at the measured steady state. The transcode emptyDir moved 10Gi → 20Gi in the same change after its old limit evicted a pod on the same night. |
 
 ## Carried over on 2026-11-20
 

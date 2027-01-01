@@ -4,14 +4,16 @@
 > grants, then the database's dump — and `globals.sql` goes first because a dump does not carry them.
 >
 > **Use it when** a database on the shared instance is damaged, or the whole instance is being rebuilt
-> after `nas` lost its disk · **Verified** 2026-11-22 · **Kind:** how-to
+> after `nas` lost its disk · **Verified** 2026-12-15 · **Kind:** how-to
 >
 > **Sources** `docs/runbooks/postgres-restore.md`, `docs/runbooks/restore.md` §1,
 > `cluster/helm/backup/values.yaml`
 
-**Destructive.** A restore replaces the target database: every table, row and index in it ends up as
-the dump has it, and anything written since the dump is gone. Read the whole page before the first
-command.
+**Destructive.** A restore decides what the target database holds, and it does not ask. Pointed at
+an empty database it fills it, including the wrong one; pointed at one that still holds its data,
+`pg_restore` stops at the first object that already exists and leaves the restored objects mixed into
+it. Anything written since the dump is gone once the restore completes. Read the whole page before
+the first command.
 
 ## Preconditions
 
@@ -40,10 +42,11 @@ already running.
 3. **The check.** Row counts against the numbers in the drill log, and the application's own page
    listing what the database should hold.
 
-**Rollback.** There is none for the target database: once `pg_restore` runs against it, what it held
-is gone. That is why the drill restores into a scratch instance and reads production without writing
-to it. On a rebuilt instance the rollback is the claim itself — the old data directory, still on
-`nas` until something deletes it.
+**Rollback.** There is none unless you take one: a restore aimed at a database that still holds its
+data leaves the old objects mixed with the restored ones, so the runbook's step 4 takes a
+pre-restore `pg_dump` first, and that dump is the only way back. That is why the drill restores into
+a scratch instance and reads production without writing to it. On a rebuilt instance the rollback is
+the claim itself — the old data directory, still on `nas` until something deletes it.
 
 The commands for each step, the scratch instance and its teardown are
 [postgres-restore.md](../runbooks/postgres-restore.md). This page is the order and the reasoning; that

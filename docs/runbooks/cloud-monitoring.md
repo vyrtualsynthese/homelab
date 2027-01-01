@@ -6,8 +6,7 @@
 > else in the cluster.
 >
 > **Use it when** `CloudEndpointDown`, `CloudDnsCheckFailing` or `CloudTlsCertificateExpiring` fires,
-> a public name or DNS record changes, or `ashuvidz.com`'s delegation moves to OVHcloud · **Verified**
-> 2026-11-20 · **Kind:** how-to
+> a public name or DNS record changes, or `ashuvidz.com`'s delegation moves to OVHcloud · **Verified** 2026-12-15 · **Kind:** how-to
 >
 > **Sources** `cluster/helm/monitoring/blackbox-exporter/` (the prober and its modules),
 > `cluster/helm/monitoring/prometheus/values.yaml` (the query API the counts are read from) and
@@ -50,10 +49,11 @@ column.
 
 Each DNS module is asked of **every authoritative server that zone publishes** — an authoritative
 server being the one that holds the zone's real records. Today that is `dns13.ovh.net` and
-`ns13.ovh.net` for `ashudev.com` (8 checks × 2 servers = 16 probes) and the four Route 53 servers
-`ns-1029.awsdns-00.org`, `ns-1714.awsdns-22.co.uk`, `ns-339.awsdns-42.com` and
-`ns-901.awsdns-48.net` for `ashuvidz.com` (3 × 4 = 12), so **28 DNS probes every five minutes**, plus
-3 HTTP probes every minute. Asking all of them is the point: a dead secondary is invisible to a probe
+`ns13.ovh.net` for `ashudev.com` (8 checks × 2 servers = 16 probes) and `ns17.ovh.net` and
+`dns17.ovh.net` for `ashuvidz.com` (3 × 2 = 6), so **22 DNS probes every five minutes**, plus
+3 HTTP probes every minute and, since 2026-12-10, **4 resolver probes** on the two edge Pis every
+minute — a public name and a `*.kub.internal` name on each, so a Pi whose recursor or whose local
+answers fail is named. Asking all of them is the point: a dead secondary is invisible to a probe
 that only asks the primary.
 
 The DNS job carries no `params:` block on purpose. The module comes from each target's `module`
@@ -66,7 +66,7 @@ Pi-hole answers `ashudev.com` with the LAN address `192.168.1.46`, and since 202
 served by this homelab's Traefik. A pod resolving through cluster DNS would land on Traefik, whose
 certificate does not cover `ashudev.com`, and report a TLS failure that has nothing to do with the
 public site — or, worse, report green for a public zone that is broken. The pod therefore runs with
-`dnsPolicy: None` and its own resolvers, `1.1.1.1` and `9.9.9.9`:
+`dnsPolicy: None` and its own resolvers, DNS4EU's unfiltered `86.54.11.100` and `86.54.11.200`:
 
 ```bash
 grep -A8 'dnsPolicy' cluster/helm/monitoring/blackbox-exporter/values.yaml
@@ -92,14 +92,17 @@ part has one consequence worth knowing before you debug: a rule whose selector m
 identical to a healthy rule. The proof that the selectors still match is two counts. Every block
 below wants `~/.config/secrets/homelab.env` loaded first — the Grafana token and, since
 2026-11-26, the Prometheus password, which the calls pass as `-u "ops:$PROMETHEUS_AUTH_PASSWORD"`.
-`-k` is there because `grafana.kub.local` is served by the internal CA, so a machine without that CA
-in its trust store still answers:
+Every Grafana call below passes `--cacert ~/.config/secrets/kub-local/local-ca.pem`, because
+`grafana.kub.internal` is served by the cluster's internal CA; `-k` would accept whatever answered and
+hand it the token:
 
 ```bash
 set -a; . ~/.config/secrets/homelab.env; set +a
-curl -sG -u "ops:$PROMETHEUS_AUTH_PASSWORD" http://prometheus.kub.local/api/v1/query \
+curl -sG --cacert ~/.config/secrets/kub-local/local-ca.pem \
+  -u "ops:$PROMETHEUS_AUTH_PASSWORD" https://prometheus.kub.internal/api/v1/query \
   --data-urlencode 'query=count(probe_success{job="blackbox-http"})'    # 3
-curl -sG -u "ops:$PROMETHEUS_AUTH_PASSWORD" http://prometheus.kub.local/api/v1/query \
+curl -sG --cacert ~/.config/secrets/kub-local/local-ca.pem \
+  -u "ops:$PROMETHEUS_AUTH_PASSWORD" https://prometheus.kub.internal/api/v1/query \
   --data-urlencode 'query=count(probe_success{job="blackbox-dns"})'     # 28
 ```
 
@@ -124,19 +127,22 @@ name's route, certificate or DNS.
 **Check:** which `instance` the alert names, then the series and the certificate clock:
 
 ```bash
-curl -sG -u "ops:$PROMETHEUS_AUTH_PASSWORD" http://prometheus.kub.local/api/v1/query \
+curl -sG --cacert ~/.config/secrets/kub-local/local-ca.pem \
+  -u "ops:$PROMETHEUS_AUTH_PASSWORD" https://prometheus.kub.internal/api/v1/query \
   --data-urlencode 'query=probe_success{job="blackbox-http"}'
-curl -sG -u "ops:$PROMETHEUS_AUTH_PASSWORD" http://prometheus.kub.local/api/v1/query \
+curl -sG --cacert ~/.config/secrets/kub-local/local-ca.pem \
+  -u "ops:$PROMETHEUS_AUTH_PASSWORD" https://prometheus.kub.internal/api/v1/query \
   --data-urlencode 'query=(probe_ssl_earliest_cert_expiry{job="blackbox-http"} - time()) / 86400'
-curl -sG -u "ops:$PROMETHEUS_AUTH_PASSWORD" http://prometheus.kub.local/api/v1/query \
+curl -sG --cacert ~/.config/secrets/kub-local/local-ca.pem \
+  -u "ops:$PROMETHEUS_AUTH_PASSWORD" https://prometheus.kub.internal/api/v1/query \
   --data-urlencode 'query=probe_duration_seconds{job="blackbox-http"}'
 ```
 
 `probe_success` at `0` is the failure; a duration near the 10 s module timeout means the request hung
 rather than was refused. Confirm from outside the LAN with `curl -sSI https://ashudev.com | head -1`
-and, for a resolution problem, `dig +short ashudev.com @1.1.1.1`. Then follow
+and, for a resolution problem, `dig +short ashudev.com @86.54.11.100`. Then follow
 [`routes.md`](../reference/routes.md) for the Traefik router and
-[`internal-ca.md`](internal-ca.md) only if the failure is a `*.kub.local` name, which this rule does
+[`internal-ca.md`](internal-ca.md) only if the failure is a `*.kub.internal` name, which this rule does
 not cover.
 
 ### `CloudDnsCheckFailing`
@@ -151,21 +157,20 @@ answered with a record that does not match the assertion. The alert names three 
 whose `ovhcloud` CLI credentials are set out in [§6](#6-the-money-alerts):
 
 ```bash
-curl -sG -u "ops:$PROMETHEUS_AUTH_PASSWORD" http://prometheus.kub.local/api/v1/query \
+curl -sG --cacert ~/.config/secrets/kub-local/local-ca.pem \
+  -u "ops:$PROMETHEUS_AUTH_PASSWORD" https://prometheus.kub.internal/api/v1/query \
   --data-urlencode 'query=probe_success{job="blackbox-dns"} == 0'
 ovhcloud domain-zone record list ashudev.com
 dig +short MX ashudev.com @ns13.ovh.net
 ```
 
 One server failing and its sibling passing is a provider problem on that server. Both failing for
-one check is a record problem. `ashuvidz.com` is still delegated to Route 53, so `ovhcloud domain-zone`
-will not answer for it until the zone moves: read it through `dig` at one of the four AWS servers, or
-in the Route 53 console.
+one check is a record problem. Both zones are now on OVHcloud, so `ovhcloud domain-zone` answers for
+`ashuvidz.com` too.
 
-`dns_ns_ashuvidz` asserts liveness only, on purpose: the zone is mid-transfer, so asserting AWS would
-be throwaway work and asserting OVH would fail until the flip. It catches a delegation that stops
-answering, not one that answers from the wrong provider — the flip in [§5](#5-the-ashuvidzcom-delegation-flip)
-is what changes that, if you decide it should.
+`dns_ns_ashuvidz` asserts liveness only, on purpose: it catches a delegation that stops answering,
+not one that answers from the wrong provider. Asserting the provider is a separate decision, taken
+deliberately rather than as a side effect of [§5](#5-the-ashuvidzcom-delegation-flip).
 
 A missing `MX`, `SPF`, `DKIM` or `DMARC` record breaks mail silently — `MX` says where a domain's
 mail goes, and `SPF`, `DKIM` and `DMARC` say what is allowed to send as that domain. That is the
@@ -184,7 +189,8 @@ cluster's own Traefik certificates; this one watches what a stranger is served f
 **Check:** which `instance`, then the day count per endpoint:
 
 ```bash
-curl -sG -u "ops:$PROMETHEUS_AUTH_PASSWORD" http://prometheus.kub.local/api/v1/query \
+curl -sG --cacert ~/.config/secrets/kub-local/local-ca.pem \
+  -u "ops:$PROMETHEUS_AUTH_PASSWORD" https://prometheus.kub.internal/api/v1/query \
   --data-urlencode 'query=(probe_ssl_earliest_cert_expiry{job="blackbox-http"} - time()) / 86400'
 ```
 
@@ -195,8 +201,9 @@ therefore means the issuer is failing, not the site: check `CertificateExpiring`
 certificate store. The read-only rule object:
 
 ```bash
-curl -sk -H "Authorization: Bearer $GRAFANA_TOKEN" \
-  https://grafana.kub.local/api/v1/provisioning/alert-rules/b8e24b82-fbe6-4dbb-a2da-897c61673cbb
+curl -s --cacert ~/.config/secrets/kub-local/local-ca.pem \
+  -H "Authorization: Bearer $GRAFANA_TOKEN" \
+  https://grafana.kub.internal/api/v1/provisioning/alert-rules/b8e24b82-fbe6-4dbb-a2da-897c61673cbb
 ```
 
 ## 4. Adding a target
@@ -213,14 +220,15 @@ way: the rules select by job, so a new target is covered the moment its first sa
    per authoritative server in `blackbox-dns`, each with `labels: {module: <module>, check: <short
    name>, zone: <zone>}`. Keep the DNS job free of `params:`.
 3. **Two numbers in Grafana**, which are literals in panel titles, not queries: `Endpoints answering
-   (of 3)` and `DNS checks passing (of 28)` on the `Cloud` dashboard. Edit the titles through
+   (of 3)` and `DNS checks passing (of 22)` on the `Cloud` dashboard. Edit the titles through
    `POST /api/dashboards/db`, or the panel will claim the wrong denominator.
 
 Then commit, let ArgoCD sync, and confirm within one interval (a minute for HTTP, five for DNS) that
 the new series exists at all:
 
 ```bash
-curl -sG -u "ops:$PROMETHEUS_AUTH_PASSWORD" http://prometheus.kub.local/api/v1/query \
+curl -sG --cacert ~/.config/secrets/kub-local/local-ca.pem \
+  -u "ops:$PROMETHEUS_AUTH_PASSWORD" https://prometheus.kub.internal/api/v1/query \
   --data-urlencode 'query=probe_success{job="blackbox-http",instance="https://example.com"}'
 ```
 
@@ -231,21 +239,23 @@ check` table on the `Cloud` dashboard shows what Prometheus actually holds, fail
 ## 5. The `ashuvidz.com` delegation flip
 
 **Delegation** is which servers the registry points the domain at, published as the zone's `NS`
-records. `ashuvidz.com` is delegated to four AWS Route 53 servers and is moving to OVHcloud
-(`ashudev.com`'s zone is already there, on `dns13.ovh.net` and `ns13.ovh.net`). Twelve of the 28 DNS
-probes are `ashuvidz.com` checks run against those four AWS servers.
+records. `ashuvidz.com` was delegated to four AWS Route 53 servers; on 2026-11-21 it moved to
+OVHcloud (`ns17.ovh.net` and `dns17.ovh.net`), and on 2026-11-27 the probes followed (board card
+917). `ashudev.com`'s zone was already on OVHcloud, on `dns13.ovh.net` and `ns13.ovh.net`. Six of
+the 22 DNS probes are `ashuvidz.com` checks run against its two OVH servers.
 
-When the delegation moves:
+When a delegation moves:
 
-1. Read the new servers from the answer, not from memory: `dig +short NS ashuvidz.com @1.1.1.1`.
-2. In `cluster/helm/monitoring/prometheus/values.yaml`, replace the four `ashuvidz.com` server blocks
-   (12 entries) with the two OVH servers (6 entries), keeping `module`, `check` and `zone` labels
-   unchanged. The job goes from 28 targets to **22**.
-3. Edit the `DNS checks passing (of 28)` title to `(of 22)`.
-4. The same count appears in three other pages, edit them: the `28` in the "How metrics get in"
-   section of [`observability-conventions.md`](../observability-conventions.md#how-metrics-get-in),
-   the `count(probe_success{job="blackbox-dns"})` = 28 in
-   [`reference/alerts.md`](../reference/alerts.md#alerting), and the "DNS checks passing of 28" in
+1. Read the new servers from the answer, not from memory: `dig +short NS ashuvidz.com @86.54.11.100`.
+2. In `cluster/helm/monitoring/prometheus/values.yaml`, replace the zone's old server blocks with the
+   new servers, one block per check per server, keeping `module`, `check` and `zone` labels
+   unchanged. The `ashuvidz.com` move took the job from 28 targets to **22**.
+3. Move the denominator in the `DNS checks passing` title on the `Cloud` dashboard — it reads
+   `(of 22)` after the 2026 move.
+4. The same count appears in three other pages, edit them: the target count in the "How metrics get
+   in" section of [`observability-conventions.md`](../observability-conventions.md#how-metrics-get-in),
+   the `count(probe_success{job="blackbox-dns"})` value in
+   [`reference/alerts.md`](../reference/alerts.md#alerting), and the "DNS checks passing" number in
    [`reference/dashboards.md`](../reference/dashboards.md).
 5. Nothing beyond that: no module changes, no rule changes, no dashboard query changes, because the
    rules select `job="blackbox-dns"` and name the target from its labels.
@@ -255,7 +265,7 @@ it", which is what makes the flip a target-list edit rather than a module edit. 
 provider afterwards is a separate decision, taken deliberately, not as a side effect of the move.
 
 Expect one page if the steps are not close together: between the delegation change and the target
-commit, the twelve AWS probes fail **if the old servers stop answering the zone**, and
+commit, the old probes fail **if the old servers stop answering the zone**, and
 `CloudDnsCheckFailing` fires after ten minutes. Check that the new servers answer the zone *before*
 committing (`dig +short SOA ashuvidz.com @<new server>`), then commit — the remaining window is the
 commit-to-sync delay, inside one scrape interval if the sync is quick.
@@ -290,9 +300,10 @@ ovhcloud cloud alerting delete 07f35b7f-f559-472b-8852-93b140034720 \
   --cloud-project a93a624a514243a6a557863c90a5379e
 ```
 
-Credentials are the legacy application-key trio in `~/ovh.conf` (mode 600, section `[ovh-eu]`),
-mirrored as `OVH_APPLICATION_KEY`, `OVH_APPLICATION_SECRET` and `OVH_CONSUMER_KEY` in
-`~/.config/secrets/keys.env`.
+Credentials are the OVH OAuth2 service account `infra-main`, stored as `OVH_CLIENT_ID` and
+`OVH_CLIENT_SECRET` in `~/.config/secrets/keys.env` (mode 600) with `OVH_ENDPOINT=ovh-eu`; the
+`ovhcloud` CLI reads the same pair from `~/.ovh.conf`. Its IAM policy `infra-main` grants the Public
+Cloud project AshuLab and the two DNS zones.
 
 **The API keeps one configuration per service, so a second global threshold cannot exist.** This was
 retried on 2026-11-22 and the earlier reading is now explained, not merely repeated. With `all-20` in
@@ -326,9 +337,10 @@ leave a rule that can no longer fire behind:
    for uid in ad5e038b-89d5-45e6-b90f-67445151890c \
               161a17b1-d862-4d0d-9410-7c102d1c15de \
               b8e24b82-fbe6-4dbb-a2da-897c61673cbb; do
-     curl -sk -o /dev/null -w '%{http_code}\n' -X DELETE \
+     curl -s --cacert ~/.config/secrets/kub-local/local-ca.pem \
+       -o /dev/null -w '%{http_code}\n' -X DELETE \
        -H "Authorization: Bearer $GRAFANA_TOKEN" \
-       "https://grafana.kub.local/api/v1/provisioning/alert-rules/$uid"
+       "https://grafana.kub.internal/api/v1/provisioning/alert-rules/$uid"
    done
    ```
 
@@ -368,5 +380,5 @@ restore there.
 - **The `Cloud` dashboard is the only place these series are drawn**, and it lives in Grafana's
   database like every other dashboard: not in git, and reachable only through a restore of the
   `nodes-nas` stream ([how-it-works/backups.md](../how-it-works/backups.md)).
-- **Three names and these records only.** No other port, no other hostname, no internal `*.kub.local`
+- **Three names and these records only.** No other port, no other hostname, no internal `*.kub.internal`
   name — Traefik's own `CertificateExpiring` covers those.

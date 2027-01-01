@@ -1,0 +1,78 @@
+# MailboxGUI 6.1.0 configuration for the beta server.
+# Player-facing text is French through locale `fr`; command roots register the
+# French aliases alongside the English ones. `/mb open` is command-enabled only
+# for lobby worlds and `/mb send package` only for the farm worlds.
+#
+# Physical mailbox access points (verified in the 6.1.0 jar): public access
+# mailboxes are guarded by `public-mailbox.enabled` and
+# `public-mailbox.mailboxes.enabled`, public mailboxes by
+# `mailboxgui.player.postoffice.pobox`, and Post Office NPCs by
+# `mailboxgui.player.postoffice.npc` (denied in bootstrap/luckperms.txt). The
+# starter mailbox kit is disabled. MailboxGUI 6.1.0 has no world whitelist or
+# granular permission for player-registered physical mailboxes: `/mb register`
+# checks only `mailboxgui.player.use` (default true in plugin.yml for every
+# player, and shared with farm `/mb send package`, so it cannot be denied in
+# farm without breaking the required send command) and right-click open checks
+# only ownership/registration. The farm worlds are
+# therefore enforced by WorldGuard's global `blocked-cmds` flag in
+# `bootstrap/worlds.txt`, which blocks every MailboxGUI register/admin-register
+# form in `@@FARM_WORLD@@`, `@@FARM_WORLD_NETHER@@` and `@@FARM_WORLD_END@@`, including the
+# French roots and labels registered here (`boîteauxlettres`/`bal`/`bala`,
+# `inscrire`, `administration`); lobby worlds stay unrestricted, so physical
+# mailboxes remain lobby-only while `/mb send package` and its French
+# `envoyer colis` form work in farm and `/mb open` works in lobby. The beta
+# check in Task 7 confirms `/rg flags -w @@FARM_WORLD@@ __global__` and that
+# `/mb register` and `/boîteauxlettres inscrire` fail in farm worlds.
+#
+# Money mail and Cash On Delivery are off (no Vault/economy on this server),
+# and MailboxGUI sends or requires no resource pack (`gui-customization` stays
+# off; built-in icons only).
+config-version: 13
+
+gui-customization:
+  enabled: false
+
+locale:
+  default: fr
+  auto-detect-player-locale: false
+  command-syntax:
+    default: fr
+    auto-detect-player-locale: false
+
+mailbox:
+  # 6.1.0 clamps this to at least 1; cap registered player mailboxes and disable
+  # the starter mailbox kit so physical mailboxes are not handed out.
+  max-mailboxes-per-player: 1
+  kit:
+    enabled: false
+  allow-player-self-send: true
+  command-open:
+    enabled: true
+    worlds:
+      enabled: true
+      whitelist:
+@@LOBBY_WORLDS@@
+
+package:
+  enabled: true
+  player-command-send:
+    enabled: true
+    worlds:
+      enabled: true
+      whitelist:
+@@FARM_WORLDS@@
+  cash-on-demand:
+    enabled: false
+    vault-economy-currency: false
+    item-currency: false
+
+money:
+  enabled: false
+  player-command-send:
+    enabled: false
+
+public-mailbox:
+  enabled: false
+  mailboxes:
+    enabled: false
+    allow-any-player-open: false

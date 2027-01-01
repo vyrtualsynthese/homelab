@@ -16,7 +16,7 @@ image:
   # qBittorrent 5.2's `204 No Content` login reply and its `QBT_SID_<port>`
   # session cookie. The abandoned caseyscarborough image (v1.3.5) cannot log in
   # to qBittorrent 5.2 at all; the chart README records why.
-  tag: "v2.0.4"
+  tag: "v2.0.4@sha256:9289fc5ad5cef7af6af5af5ab5ed7b8d609827490ba374df858905d66da7ec5f"
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []

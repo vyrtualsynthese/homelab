@@ -10,8 +10,9 @@
 # start, and there is no setting that drops the two imports.
 #
 # Two comment-only files satisfy the globs and change no resolution. A `.server`
-# file is a server block and a `.override` file replaces a directive from the
-# default block; both are valid when they contain only a comment.
+# file is a server block and a `.override` file is imported into the default
+# block, ahead of the packaged `forward .`; a stanza for a zone more specific
+# than `.` wins there, and a comment on its own satisfies the glob.
 #
 # Applied by hand, like everything else under cluster/infrastructure:
 #
@@ -32,3 +33,39 @@ data:
     # Intentionally empty: this file exists so `import .../*.server` matches.
   empty.override: |
     # Intentionally empty: this file exists so `import .../*.override` matches.
+  home.override: |
+    # The nodes' DHCP search domain is `home`, and the kubelet copies it into
+    # every pod's resolv.conf beside `options ndots:5`. A pod asking for
+    # `postgres.databases.svc.cluster.local` therefore tries
+    # `postgres.databases.svc.cluster.local.home` first; the packaged
+    # `forward .` sends that to a Pi-hole, which logs the cluster's service
+    # names and answers NXDOMAIN. The 24 h to 2026-12-10 held 32,899 such
+    # queries, 15,175 of them naming a cluster service.
+    #
+    # The resolver role stops the domain at the node; this answers the whole
+    # suffix inside the cluster, so a search domain that comes back still never
+    # reaches the edge. Nothing the cluster uses lives under `.home`: services
+    # are under `.cluster.local`, routes under `.kub.internal`.
+    template IN ANY home {
+        rcode NXDOMAIN
+        authority "home. 60 IN SOA ns.home. hostmaster.home. 1 7200 3600 1209600 60"
+    }
+  kub-local.override: |
+    # The CoreDNS pod runs with `dnsPolicy: Default`, so it inherits its node's
+    # `/etc/resolv.conf` and `forward .` treats every
+    # nameserver in it as a peer. That file held `1.1.1.1` beside the Pi-hole on
+    # 2026-11-26; `1.1.1.1` answers `*.kub.local` with NXDOMAIN, so one query in
+    # three failed and `cache 30` kept the answer.
+    #
+    # The wildcard is answered by the two edge Pis and by nothing else. A
+    # `forward` for the zone, imported ahead of the packaged `forward .`, sends
+    # those queries to them and leaves every other name on the node's list.
+    # CoreDNS chains `forward` stanzas in file order, so this one is consulted
+    # before the catch-all — which is why the fix lives here: the Corefile is
+    # K3s's and is rewritten at every start.
+    #
+    # `kub.internal` is the zone every route serves from 2026-11-27, and a
+    # public resolver in the node's list answers it with NXDOMAIN just as it did
+    # for `kub.local`.
+    forward kub.local 192.168.1.22 192.168.1.38
+    forward kub.internal 192.168.1.22 192.168.1.38

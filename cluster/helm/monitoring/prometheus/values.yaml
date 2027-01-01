@@ -2,7 +2,7 @@ traefik:
   apiVersion: traefik.io/v1alpha1
 
 ingress:
-  host: prometheus.kub.local
+  host: prometheus.kub.internal
   service: prometheus-server
   port: 80
 
@@ -43,6 +43,18 @@ restoreDrills:
   - stream: nodes-streaming
     drill: etcd-snapshot-restore
     at: 1795651200
+  - stream: edge-rbp0
+    drill: edge-state
+    at: 1795651200
+  - stream: edge-rbp1
+    drill: edge-state
+    at: 1795651200
+  - stream: nodes-streaming
+    drill: minecraft-world
+    at: 1797465600
+  - stream: nfs
+    drill: paperless-document
+    at: 1797984000
 
 prometheus:
   fullnameOverride: prometheus
@@ -78,7 +90,7 @@ prometheus:
         memory: 2Gi
     image:
       repository: quay.io/prometheus/prometheus
-      tag: v3.16.0
+      tag: v3.17.0@sha256:6f3b8b7ead4fb2d146b89503b5d244ee51dfa58316badee0fabbbca78c141438
     # The query API authenticates callers itself, through Prometheus's own
     # `--web.config.file`. A Traefik gate would not do: `lan-only` admits the
     # pod network, so a credential on the route leaves `/api/v1/*` open to every
@@ -119,7 +131,7 @@ prometheus:
     prometheus:
       image:
         repository: quay.io/prometheus-operator/prometheus-config-reloader
-        tag: v0.95.2
+        tag: v0.96.0@sha256:02d6d5a3370df886addab82bc6c117c7b103899964e886d919a12bdd3a775a2d
       # Measured 9.9 MiB peak over 15 h.
       resources:
         requests:
@@ -134,7 +146,7 @@ prometheus:
     image:
       registry: registry.k8s.io
       repository: kube-state-metrics/kube-state-metrics
-      tag: v2.20.0
+      tag: v2.21.0@sha256:f087de8d12aa88c73469aaec9e72371c299bab95ee662144ba7a31ce848b0b47
     resources:
       requests:
         cpu: 10m
@@ -161,7 +173,7 @@ prometheus:
     image:
       registry: quay.io
       repository: prometheus/node-exporter
-      tag: v1.13.1
+      tag: v1.13.1@sha256:011e2d12c5bff759b90804bda642664775d7b4b127bf5148539bb82d3f590bb7
     resources:
       requests:
         cpu: 10m
@@ -360,6 +372,45 @@ prometheus:
     # 2026-11-18 (their numbers move in minutes, and no rule reads them), which
     # makes the media rules below load-bearing rather than a guard: the same
     # five are repeated here so a target moving between jobs keeps its trim.
+    # The Minecraft pod runs two exporters on two ports. The four
+    # `prometheus.io/*` annotations can only name one of them (mc-monitor on
+    # 8080), so the Paper TickScope plugin on 9101 has its own small job that
+    # selects the minecraft namespace and label directly. The endpoint is
+    # pod-only: no Service or Ingress, and the NetworkPolicy admits Prometheus
+    # alone on 9101. Keep the port in step with
+    # cluster/helm/minecraft/minecraft-server/config/plugins/TickScope/config.yml.
+    minecraft-tickscope:
+      enabled: true
+      metrics_path: /metrics
+      scheme: http
+      kubernetes_sd_configs:
+        - role: pod
+          namespaces:
+            names:
+              - minecraft
+      relabel_configs:
+        - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+          regex: minecraft-server
+          action: keep
+        - source_labels: [__meta_kubernetes_pod_phase]
+          regex: Pending|Succeeded|Failed|Completed|Unknown
+          action: drop
+        - source_labels: [__meta_kubernetes_pod_ip]
+          target_label: __address__
+          replacement: $1:9101
+          action: replace
+        - regex: __meta_kubernetes_pod_label_(.+)
+          replacement: $1
+          action: labelmap
+        - source_labels: [__meta_kubernetes_namespace]
+          target_label: namespace
+          action: replace
+        - source_labels: [__meta_kubernetes_pod_name]
+          target_label: pod
+          action: replace
+        - source_labels: [__meta_kubernetes_pod_node_name]
+          target_label: node
+          action: replace
     kubernetes-pods-slow:
       metric_relabel_configs:
         - action: drop
@@ -408,6 +459,21 @@ prometheus:
             - __name__
           separator: ";"
           regex: "media-stack;autobrr_(feed_(last_run|next_run)_timestamp_seconds|irc_channel_.*)"
+        # LiteLLM trims its own metrics and labels at the source
+        # (prometheus_exclude_metrics / prometheus_exclude_labels in
+        # cluster/helm/llm/litellm/files/config.yaml). The families below are
+        # outside that setting: the client library adds `_created` metadata to
+        # every counter and histogram, three gauges are not in LiteLLM's
+        # exclusion list, and the kept histograms' `_count` and `_sum` have no
+        # reader — histogram_quantile needs only `_bucket`. Measured 2026-12-16:
+        # the target exposed 1,080 series across 77 families; the 12 kept
+        # families and their labels are in docs/reference/metrics.md.
+        - action: drop
+          source_labels:
+            - namespace
+            - __name__
+          separator: ";"
+          regex: "litellm;(litellm_.*_created|litellm_active_users|litellm_teams_count|litellm_total_users|litellm_request_total_latency_metric_(count|sum)|litellm_llm_api_time_to_first_token_metric_(count|sum))"
     rbp0:
       enabled: true
       static_configs:
@@ -500,7 +566,7 @@ prometheus:
     #
     # blackbox-dns carries no params block on purpose: it copies each target's
     # module label into __param_module, and a params block in the same job would
-    # take precedence, asking all 28 servers one question.
+    # take precedence, asking all 22 servers one question.
     blackbox-http:
       enabled: true
       metrics_path: /probe
@@ -524,10 +590,10 @@ prometheus:
           target_label: instance
         - target_label: __address__
           replacement: blackbox-exporter.monitoring.svc:9115
-    # Every authoritative server of both zones: OVH holds ashudev.com and Route
-    # 53 holds ashuvidz.com, and a zone that answers from one server only hides
-    # a broken secondary until the primary drops. One target per question, since
-    # the module label is what differs.
+    # Every authoritative server of both zones: OVH holds ashudev.com and
+    # ashuvidz.com, and a zone that answers from one server only hides a broken
+    # secondary until the primary drops. One target per question, since the
+    # module label is what differs.
     blackbox-dns:
       enabled: true
       metrics_path: /probe
@@ -582,41 +648,62 @@ prometheus:
             - ns13.ovh.net:53
           labels: {module: dns_ns_ashudev, check: ns, zone: ashudev.com}
         - targets:
-            - ns-1029.awsdns-00.org:53
+            - ns17.ovh.net:53
           labels: {module: dns_soa_ashuvidz, check: soa, zone: ashuvidz.com}
         - targets:
-            - ns-1029.awsdns-00.org:53
+            - ns17.ovh.net:53
           labels: {module: dns_a_ashuvidz, check: a, zone: ashuvidz.com}
         - targets:
-            - ns-1029.awsdns-00.org:53
+            - ns17.ovh.net:53
           labels: {module: dns_ns_ashuvidz, check: ns, zone: ashuvidz.com}
         - targets:
-            - ns-1714.awsdns-22.co.uk:53
+            - dns17.ovh.net:53
           labels: {module: dns_soa_ashuvidz, check: soa, zone: ashuvidz.com}
         - targets:
-            - ns-1714.awsdns-22.co.uk:53
+            - dns17.ovh.net:53
           labels: {module: dns_a_ashuvidz, check: a, zone: ashuvidz.com}
         - targets:
-            - ns-1714.awsdns-22.co.uk:53
+            - dns17.ovh.net:53
           labels: {module: dns_ns_ashuvidz, check: ns, zone: ashuvidz.com}
+      relabel_configs:
+        - source_labels: [__address__]
+          target_label: __param_target
+        - source_labels: [__param_target]
+          target_label: instance
+        - source_labels: [module]
+          target_label: __param_module
+        - target_label: __address__
+          replacement: blackbox-exporter.monitoring.svc:9115
+    # The two edge resolvers, asked directly. Every other DNS job here asks a
+    # public authoritative server about a zone; this one asks the Pi-holes the
+    # LAN actually resolves through, so a Pi that stops answering is seen even
+    # though its exporter still reports (the exporter keeps its last values when
+    # a fetch fails, and `up` stays 1 because the scrape itself succeeded).
+    # Two questions per Pi, because the path has two halves: `public` asks
+    # example.com, which Pi forwards to its own recursor, and `lan` asks
+    # grafana.kub.internal, which Pi answers from its dnsmasq overrides. A
+    # public-only failure is the recursor, a LAN-only failure is the overrides
+    # (every `*.kub.internal` name breaks while the internet works), and both
+    # failing is the Pi. `host` is the label an alert names the Pi by;
+    # `instance` stays address:port, so both checks on one Pi collapse into one
+    # message. One minute, like the other liveness probes.
+    blackbox-pihole:
+      enabled: true
+      metrics_path: /probe
+      scrape_interval: 1m
+      static_configs:
         - targets:
-            - ns-339.awsdns-42.com:53
-          labels: {module: dns_soa_ashuvidz, check: soa, zone: ashuvidz.com}
+            - 192.168.1.22:53
+          labels: {module: dns_a_pihole, check: public, host: rbp0}
         - targets:
-            - ns-339.awsdns-42.com:53
-          labels: {module: dns_a_ashuvidz, check: a, zone: ashuvidz.com}
+            - 192.168.1.22:53
+          labels: {module: dns_a_lan_kub_internal, check: lan, host: rbp0}
         - targets:
-            - ns-339.awsdns-42.com:53
-          labels: {module: dns_ns_ashuvidz, check: ns, zone: ashuvidz.com}
+            - 192.168.1.38:53
+          labels: {module: dns_a_pihole, check: public, host: rbp1}
         - targets:
-            - ns-901.awsdns-48.net:53
-          labels: {module: dns_soa_ashuvidz, check: soa, zone: ashuvidz.com}
-        - targets:
-            - ns-901.awsdns-48.net:53
-          labels: {module: dns_a_ashuvidz, check: a, zone: ashuvidz.com}
-        - targets:
-            - ns-901.awsdns-48.net:53
-          labels: {module: dns_ns_ashuvidz, check: ns, zone: ashuvidz.com}
+            - 192.168.1.38:53
+          labels: {module: dns_a_lan_kub_internal, check: lan, host: rbp1}
       relabel_configs:
         - source_labels: [__address__]
           target_label: __param_target

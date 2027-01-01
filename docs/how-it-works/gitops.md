@@ -5,7 +5,7 @@
 > auto-sync switch — leave that path.
 >
 > **Use it when** you are changing an application, adding one, or wondering why a sync did not happen
-> · **Verified** 2026-11-17, paths re-checked 2026-11-23, branch gates 2026-11-26 · **Kind:** explanation · **Sources**
+> · **Verified** 2026-12-15, paths re-checked 2026-11-23, branch gates and release method 2026-11-26 · **Kind:** explanation · **Sources**
 > `cluster/argocd/`, `cluster/helm/`, `cluster/infrastructure/`, `docs/charts/README.md`.
 
 ## A commit's journey
@@ -17,8 +17,11 @@ Both permanent branches are protected on GitHub. Since 2026-11-26 a change reach
 through a pull request: a direct push, a force push and a deletion are refused even for an
 administrator. `main` already refused a force push and a deletion. The post-release sync is therefore
 a pull request from `main` into `develop`, merged with a merge commit; a rebase merge would replay the
-release commits a second time. The release itself stays `develop` into `main`, merged by rebase, so
-`main` remains a straight line.
+release commits a second time. The release itself is `develop` into `main`, merged with a merge commit
+as well: GitHub's rebase merge refuses a branch that has merge commits in it, and `develop` now holds
+the sync ones, so the release uses the same method — settled on 2026-11-26 when `v1.1.0` went out. One
+merge commit per release on `main` is the accepted cost. [Cutting a release](../runbooks/release.md) is
+the procedure.
 
 ```mermaid
 flowchart LR
@@ -57,19 +60,24 @@ develop` and points at one chart, or at a values file for a remote chart.
   new external charts are D.
 - **D — wrapper chart.** A small chart here pins the official chart as a dependency at an exact
   version and pins every image it renders. The way new external charts are consumed: `monitoring/`,
-  `authentik`, `dashy`, `filebrowser`, and `nfs/provisioner`, whose one chart serves all eight NFS
+  `authentik`, `dashy`, `filebrowser`, and `nfs/provisioner`, whose one chart serves all seven NFS
   exports with a values file each.
 
 An Application that points at a path with no chart renders nothing and still reports `Synced`, which
-is how the NFS provisioners sat broken until 2026-11-19. `AGENTS.md` §7 keeps the resolved list.
+is how the NFS provisioners sat broken until 2026-11-19. `docs/cleanup/` and `docs/superpowers/` keep
+the resolved records.
 
 ## Why auto-sync is not in git
 
 Auto-sync is a switch per Application in the ArgoCD interface, and no Application file records it —
 the root Application is the exception, because its job is to keep `cluster/argocd` itself in step.
 
-A pull request that adds `syncPolicy.automated` is therefore a regression: the next root-app sync
-rewrites the Application to match git and automation quietly turns off.
+A pull request that adds `syncPolicy.automated` is therefore a regression, though not for the reason
+it reads like: a root-app sync does not rewrite the field, because Argo CD does not report it as a
+difference. On 2026-12-10 the root app's last sync left every Application `Synced`, most of them
+automated in the live object while git records the field for none. A file that writes it is a claim
+git cannot keep true, and a reader who trusts it is wrong about which switch is on. Leave it out and
+set the switch in the interface.
 
 What to do when a sync stops:
 
@@ -79,7 +87,9 @@ What to do when a sync stops:
 3. `Unknown` or `Missing` usually means the chart or values path is wrong.
 
 Never `kubectl edit` or `apply` a resource ArgoCD manages: `selfHeal` reverts it at the next
-comparison.
+comparison. An Application's own `syncPolicy` is the exception, for the reason above — the root app
+does not track it — which is why [restore.md](../runbooks/restore.md) pauses an Application's
+automation with a `kubectl patch` and it holds.
 
 ## What to edit for a change
 
@@ -90,7 +100,7 @@ comparison.
 | a hostname, route or access gate | the chart's IngressRoute and its middleware list | merge, sync, open the URL |
 | a secret | nothing in git — create or update the Secret in the cluster | restart the pod; see [secrets.md](../secrets.md) |
 | add an application | a chart under `cluster/helm/` and an Application file under `cluster/argocd/projects/` | the catalogue is [applications.md](applications.md) |
-| a cluster-wide Traefik rule or storage class | `cluster/infrastructure/` | applied by hand, outside GitOps. The router itself is not here: its release is `cluster/helm/platform/traefik`, synced by hand from the `traefik` Application |
+| a cluster-wide Traefik rule or storage class | `cluster/infrastructure/` | applied by hand, outside GitOps. The router itself is not here: its release is `cluster/helm/platform/traefik`, applied by the `traefik` Application, which syncs itself |
 
 ## Validate before merging
 
@@ -106,4 +116,4 @@ Then `hack/check-exposure.sh`, which fails if a non-public route lost the LAN ga
 
 The branch, pull request and merge steps are in the workstation contract
 (`~/.config/opencode/AGENTS.md`) §Git workflow; the board steps are in its §Task board, with the long
-form on [The board and worktrees](https://docs.kub.local/config/develop/agent/board-and-worktrees/).
+form on [The board and worktrees](https://docs.kub.internal/handbook/sessions/board-and-worktrees/).

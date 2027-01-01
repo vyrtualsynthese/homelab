@@ -1,20 +1,21 @@
 # Ship a change
 
-> **In one line.** Find where the value lives, run the checks, branch from `develop`, open the pull
-> request — then watch the Application pick the commit up and prove it with a status and a pod age.
+> **In one line.** Find where the value lives, branch from `develop`, rebase, run the checks on the
+> rebased tree, open the pull request — then watch the Application pick the commit up and prove it
+> with a status and a pod age.
 >
 > **Use it when** you are changing a chart, a value, a route or a secret and want it on the cluster ·
-> **Verified** 2026-11-17 · **Kind:** how-to
+> **Verified** 2026-12-15 · **Kind:** how-to
 >
-> **Sources** `AGENTS.md` §2 and §6, `hack/check-charts.sh`, `cluster/argocd/projects/`
+> **Sources** `AGENTS.md` §2 and §6, `hack/check-all.sh`, `hack/check-charts.sh`, `cluster/argocd/projects/`
 
 The commit's journey is [gitops.md](../how-it-works/gitops.md); this page is the doing.
 
 ```mermaid
 flowchart LR
-    E[Edit the chart or values] --> C[Local checks]
-    C --> B[Branch, commit, push]
-    B --> P[Pull request]
+    E[Edit the chart or values] --> B[Branch, rebase onto develop]
+    B --> C[Local checks on the rebased tree]
+    C --> P[Commit, push, pull request]
     P --> M[Merge to develop]
     M --> S[ArgoCD sync]
     S --> V[Verify]
@@ -41,7 +42,21 @@ Four patterns decide where the version lives:
 - **D, wrapper chart** — pins the upstream `version:` in `Chart.yaml` and the image in `values.yaml`;
   both are yours to bump.
 
-## The local checks
+## Branch, then the local checks
+
+`develop` is integration, `main` is production. Neither takes a direct commit: branch from `develop`
+and let the pull request be the record.
+
+Rebase before you check, because a rebase can delete a page this branch still links to:
+
+```bash
+git fetch origin && git rebase origin/develop
+```
+
+When `docs/decisions/` moved to the handbook, a branch that still cited `decisions/README.md` passed
+both `check-docs.sh` and `mkdocs build --strict`; the rebase then landed the deletion, and nothing
+ran again before the handover. Both runs had passed on a tree the pull request never carried. Run the
+checks below on the rebased tree, not before it.
 
 From the chart directory:
 
@@ -56,34 +71,45 @@ treat `lint` and `template` as the gate, or fetch it from
 `github.com/yannh/kubeconform/releases`. A chart with `dependencies:` and no `charts/` needs
 `helm dependency build` first.
 
-Then, from the repo root:
+Then, from the repo root, run the gate. It is one command, and the steps run side by side:
 
 ```bash
-hack/check-charts.sh            # helm lint and helm template on every chart
-hack/check-exposure.sh          # a non-public route must keep its LAN gate
-hack/check-config-keys.sh       # a config key must exist in the pinned chart's schema
-python3 hack/check_docs_links.py   # when docs change
-uv run --with-requirements hack/tests/requirements.txt python -m pytest -q hack/tests
+hack/check-all.sh               # every step, concurrently
+hack/check-all.sh --help        # the authoritative list of steps
 ```
 
+`check-all.sh` prints one line per step and quotes the log of any that failed; a run costs its
+slowest step rather than their sum. The individual commands are in `hack/check-all.sh` (charts,
+pod-labels, chart-contract, docs, exposure, traefik-refs, app-version, config-keys,
+host-addresses, private-keys, api-removals, pytest) because each is also run alone while working on
+its own subject, and `--only <step>` limits `check-all.sh` to one of them. A new checker is added
+to that script's `STEPS` array in the same change that creates it.
+
+Two things make the steps cheap. The chart renderers share one cache
+(`~/.cache/homelab/chart-render`, keyed by a digest of the chart and the Helm version, disabled with
+`HOMELAB_RENDER_CACHE=off`), so a dependency build and a render are done once per change rather than
+once per check. The checker suite runs on every core (`hack/tests/pytest.ini`, through
+`pytest-xdist`); its dependencies are declared beside it in `hack/tests/requirements.txt`.
+
 The exposure check is the gate. The last command runs the checker suite against the fixtures under
-`hack/tests/`; its dependencies are declared in `hack/tests/requirements.txt`.
+`hack/tests/`.
 
-The link checker exits 1 on the known `reference/` forward links until stage 3. The chart contract is
-[charts/README.md](../charts/README.md#checking-a-chart-against-this-list).
+The chart contract is [charts/README.md](../charts/README.md#checking-a-chart-against-this-list).
 
-## Branch, commit, pull request
+## Commit and pull request
 
-`develop` is integration, `main` is production. Neither takes a direct commit: branch from `develop`
-and let the pull request be the record.
+With the checks green on the rebased tree, commit and push:
 
 - One logical change per commit, squashed before review, with an emoji prefix: `🚀` feature, `🐛` fix,
   `⬆️` upgrade, `♻️` refactor, `📝` docs.
-- `git fetch origin && git rebase origin/develop`, then `git push origin <branch>`. Rebase, never
-  merge.
+- `git push origin <branch>`. Rebase, never merge.
 - Open the pull request against `develop`.
 
-The long form — worktrees, handover, review — is [`AGENTS.md`](../../AGENTS.md), §Git workflow.
+A release of `main` is a different pair of merges — `develop` into `main` and then `main` back into
+`develop` — and [Cutting a release](../runbooks/release.md) is that procedure.
+
+The long form — worktrees, handover, review — lives in the board rules (the instance's
+`board-rules.md`) and the `vikunja-board` skill; `AGENTS.md` §6 is the local validation gate above.
 
 ## Merge and sync
 
@@ -113,9 +139,9 @@ kubectl -n <ns> logs deploy/<name> --tail=50
 `Synced` and `Healthy` with `REV` at the merge commit is the proof. A pod older than that commit
 means no rollout — but only when the change altered the pod template; a route, hostname or gate
 change rolls nothing, so open the URL and read the IngressRoute.
-[Homelab · Applications](https://grafana.kub.local/d/homelab-applications) shows the app's row over
+[Homelab · Applications](https://grafana.kub.internal/d/homelab-applications) shows the app's row over
 time — replicas ready, restarts, memory — and
-[Homelab · Health](https://grafana.kub.local/d/homelab-health) whether anything fired.
+[Homelab · Health](https://grafana.kub.internal/d/homelab-health) whether anything fired.
 
 ## If the sync stops
 
@@ -124,6 +150,12 @@ time — replicas ready, restarts, memory — and
 - `Unknown` or `Missing`: the chart path or the values file the Application names does not exist.
   [applications.md](../how-it-works/applications.md) is the catalogue of what each one points at.
 
-The trap is `syncPolicy.automated` in an Application file. It reads like the honest fix and is the
-opposite: the next root-app sync rewrites the Application from git and automation turns off —
-quietly, because it stays `Synced`. Remove the field, merge, then set the switch in the interface.
+The switch you set in the interface is the one that keeps working, and `syncPolicy.automated` in an
+Application file is the trap. The root app does not reconcile the field, so git and the cluster can
+say different things and every Application still reports `Synced`: on 2026-12-10 the root app synced
+at 00:19Z with every Application `Synced`, most automated in the live object, while
+`cluster/argocd/projects/**` records the field for none. A file that writes it is a claim git cannot
+keep true.
+
+Leave the field out. Set the switch in the interface, and turn automation off there rather than in a
+commit.

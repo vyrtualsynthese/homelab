@@ -1,0 +1,16 @@
+{{- /*
+  The plugin-bootstrap init container reads this manifest: one pinned jar per
+  line as `<sha256> <url>`. The script downloads each jar into /data/plugins,
+  verifies the hash and refuses to start the pod on a mismatch.
+*/ -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "app.fullname" . }}-plugins
+  labels:
+    {{- include "app.labels" . | nindent 4 }}
+data:
+  manifest: |
+{{- range .Values.plugins }}
+    {{ .sha256 }} {{ .url }}
+{{- end }}

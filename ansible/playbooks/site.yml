@@ -13,12 +13,38 @@
     - accounts
     - packages
     - system
+    # Per-host unattended-upgrades policy. Today only `streaming` declares one:
+    # its GPU driver is hand-owned, so unattended-upgrades must leave the
+    # NVIDIA packages alone and a driver upgrade is deliberate, with a reboot.
+    # `external` declares the service handled, so the public VPS keeps taking
+    # security updates.
+    - unattended_upgrades
     - firewall
+    # The container runtime on the public VPS, with DOCKER-USER guard rules that
+    # stop a published port from bypassing ufw and keep containers away from the
+    # house LAN and the future tunnel. The edge Pis run their own compose stack
+    # through `pi/hosts-pi.sh`, not this role.
+    - role: docker
+      when: "'external' in group_names"
+    # Caddy terminates TLS for ci.ashudev.com on 80/443 and proxies to the
+    # loopback address Woodpecker publishes on.
+    - role: caddy
+      when: "'external' in group_names"
+    # Woodpecker's server and its one containerised agent, with SQLite on a
+    # Docker volume and the agent on the host's Docker socket. Secrets come
+    # from ~/.config/secrets/homelab.env; the role refuses to run without them.
+    - role: woodpecker
+      when: "'external' in group_names"
     # The units the nodes are not supposed to carry: no swap, no leftover
     # `rc.local`, `wait-online` told which interface it has, and the failed state
     # of a unit that is gone cleared. The four cluster nodes are the scope; the
     # edge Pis are not.
     - role: units
+      when: "'cluster' in group_names"
+    # The node's resolver: the two edge Pi-holes and nothing else. CoreDNS
+    # inherits this file (`dnsPolicy: Default`), so a nameserver that is not a
+    # Pi is an NXDOMAIN for `*.kub.local` that `cache 30` keeps.
+    - role: resolver
       when: "'cluster' in group_names"
     # The roles that are not for every host: the data lines, the union, the
     # export table and the parity all belong to the node that holds the disks,
@@ -38,9 +64,10 @@
     # bouncer's role, which is also streaming-only.
     - role: traefik_logs
       when: "inventory_hostname == 'streaming'"
-    # The ban layer. It needs the LAPI's NodePort, so it is applied after
-    # ArgoCD has synced the chart and `cscli bouncers list` shows `firewall`.
+    # The ban layer. It needs the LAPI's address, so it is applied after ArgoCD
+    # has synced the chart: the ClusterIP the role polls is created by it.
+    # Its key comes from `~/.config/secrets/homelab.env` through the role's
+    # defaults, so `make check` needs no exported variable; see
+    # `docs/how-it-works/ansible.md`, "What the layer deliberately does not do".
     - role: crowdsec
       when: "inventory_hostname == 'streaming'"
-      vars:
-        crowdsec_bouncer_key: "{{ lookup('env', 'CROWDSEC_BOUNCER_KEY') }}"

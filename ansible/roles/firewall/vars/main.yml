@@ -4,11 +4,13 @@
 # is one rule per address, not one rule per subnet of four.
 #
 # What is deliberately absent: every port a container publishes. Docker and the
-# CNI put those in NAT and FORWARD, where ufw's INPUT rules never look — 5000
-# (the wg-easy admin) and 9902 (the exporter) on both Pis are reachable today and
-# stay reachable after ufw is on. Binding them to loopback, or putting them
-# behind the cluster's router, is a later task; filtering them is a DOCKER-USER
-# rule. A ufw rule for either would filter nothing and read as if it filtered.
+# CNI put those in NAT and FORWARD, where ufw's INPUT rules never look — caddy's
+# 8443 is reachable today and stays reachable after ufw is on. Filtering it is a
+# DOCKER-USER rule; a ufw rule would filter nothing and read as if it filtered.
+# The wg-easy panel's 5000 used to be the other one: it is no longer published at
+# all, and the only port the LAN can open there is caddy's 8443 (2026-11-26).
+# The SMART exporter's 9902 was the third until 2026-12-10, when it moved to the
+# host network and its rule below took effect.
 #
 # The other half of that split is easy to get wrong in the opposite direction: an
 # exporter with `network_mode: host` is not DNAT'd, so it *does* hit INPUT and a
@@ -45,17 +47,22 @@ firewall_rules_cluster:
     source: nodes
     comment: node-exporter, scraped by a pod that egresses as its node
 
-# No 443: nothing terminates TLS on these two, and the cluster's router answers
-# every name that resolves here on `streaming` instead.
+# 443 is Pi-hole's own web interface: it serves HTTPS-only with a leaf from the
+# internal CA, and `hack/check_pihole_parity.py` dials it. Pi-hole runs with
+# network_mode: host, so that port reaches ufw's INPUT and a default deny takes
+# both the panel and the check off the LAN. Port 80 is no longer opened: the
+# panel answers on 443 alone, so an 80 rule would filter nothing and read as
+# protection the host does not have. The wg-easy panel is the opposite case:
+# caddy publishes its 8443, so Docker's DNAT keeps it out of INPUT.
 firewall_rules_edge:
   - port: 22
     proto: tcp
     source: lan
     comment: ssh from the LAN, key-only
-  - port: 80
+  - port: 443
     proto: tcp
     source: lan
-    comment: the Pi-hole web interface
+    comment: Pi-hole HTTPS web interface
   - port: 53
     proto: tcp
     source: lan
@@ -66,10 +73,9 @@ firewall_rules_edge:
     comment: LAN DNS
   # A VPN client that resolves through this Pi arrives on the tunnel, not on the
   # LAN, and ufw drops it at INPUT unless the tunnel is named. `vpn_cidrs` is
-  # empty until someone reads the wg-easy panel's default DNS: if a client's DNS
-  # names this host's address, put the tunnel subnet (wg-easy's default is
-  # 10.8.0.0/24) there before enabling ufw, or every remote client loses name
-  # resolution.
+  # 10.8.0.0/24 on both Pis, measured inside each wg-easy container's wg0 on
+  # 2026-11-26; the panel's own DNS setting is in its database, not in git, and
+  # these rules stand whether or not a client resolves through this host.
   - port: 53
     proto: tcp
     source: vpn
@@ -78,14 +84,34 @@ firewall_rules_edge:
     proto: udp
     source: vpn
     comment: DNS for clients on the WireGuard tunnel
-  - port: 80
+  - port: 443
     proto: tcp
     source: vpn
-    comment: the Pi-hole web interface from the tunnel
+    comment: Pi-hole HTTPS web interface from the tunnel
+  # The tunnel does not arrive as `vpn_cidrs`. wg-easy's PostUp masquerades a
+  # peer's traffic to its own address on the compose network before it leaves,
+  # so ufw sees `172.30.0.2` and the `vpn` rules above match nothing. Measured on
+  # rbp0 on 2026-11-27: a peer's query was dropped with `SRC=172.30.0.2 DPT=53`
+  # in `/var/log/ufw.log`. DNS is what every peer needs, and the panel is what a
+  # remote admin opens, so the panel network is admitted for both; without the
+  # DNS pair a remote client has no resolver, and without the 443 rule the
+  # webserver ACL that names this source would read complete while ufw dropped it.
+  - port: 53
+    proto: tcp
+    source: panel
+    comment: DNS for peers, from the wg-easy container after masquerade
+  - port: 53
+    proto: udp
+    source: panel
+    comment: DNS for peers, from the wg-easy container after masquerade
+  - port: 443
+    proto: tcp
+    source: panel
+    comment: Pi-hole HTTPS panel for a peer, after masquerade
   # Host-network exporters: not DNAT'd, so they reach INPUT. Prometheus on `nas`
-  # scrapes both of these on both Pis (the third target there, 9902, is a
-  # published container port and needs nothing), and a missing rule shows up only
-  # as a target that stops answering.
+  # scrapes all three on both Pis — 9902 joined them on 2026-12-10, when a
+  # published port kept it outside ufw entirely — and a missing rule shows up
+  # only as a target that stops answering.
   - port: 9100
     proto: tcp
     source: nodes
@@ -94,6 +120,39 @@ firewall_rules_edge:
     proto: tcp
     source: nodes
     comment: the Docker metrics endpoint daemon.json opens on 0.0.0.0
+  - port: 9902
+    proto: tcp
+    source: nodes
+    comment: the SMART exporter, scraped by a pod that egresses as its node
+  # VRRP is IP protocol 112, not a port: `port 112 proto udp` matches nothing,
+  # because a port only exists inside TCP or UDP. keepalived on the two Pis
+  # advertises the one address they share, so the rule names the protocol and
+  # carries no port at all. The source is the *other* Pi — an advertisement from
+  # this host's own address would be a second master on the same link.
+  - proto: vrrp
+    source: peer
+    comment: VRRP advertisements from the other edge host
+
+# The OVHcloud VPS is outside the LAN and is not a gateway or bastion. SSH and
+# the CI web endpoints (80 for the ACME challenge and redirect, 443 for Caddy)
+# reach it from anywhere because the operator and the automation laptop roam and
+# GitHub sends webhooks from its own addresses. Port 51820/udp arrives with the
+# dedicated tunnel (card #2273), not here. It has no LAN, cluster or edge rule:
+# the LAN addresses are not even reachable from that host without the tunnel.
+firewall_rules_external:
+  - port: 22
+    proto: tcp
+    source: world
+    rule: limit
+    comment: ssh from the internet, key-only and rate-limited
+  - port: 80
+    proto: tcp
+    source: world
+    comment: http for the ACME challenge and the https redirect
+  - port: 443
+    proto: tcp
+    source: world
+    comment: https for the CI reverse proxy
 
 # The exports the cluster mounts. NFSv4 puts everything on 2049; 111 and 20048
 # are the v3 path the provisioner does not use. They stay for the nodes, the

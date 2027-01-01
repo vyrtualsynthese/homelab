@@ -9,13 +9,13 @@ behind on `streaming`. Read the rollback before starting.
 > claims across with it.
 >
 > **Use it when** the Web UI stall fix ships: the chart now pins the pod to `nas` and mounts the
-> export from the host, and the claims are still bound to `streaming` · **Verified** 2026-11-25, one
+> export from the host, and the claims are still bound to `streaming` · **Verified** 2026-12-15, one
 > run: 5,935 files and 361 torrents copied and restored, 86 seconds from stop to running, and the
 > exporter back at 0.086 s from a pinned 5.00 · **Kind:** how-to
 >
 > **Sources** `cluster/helm/media-stack/qbittorrent/values.yaml`,
 > `cluster/helm/media-stack/qbittorrent/templates/persistentvolumeclaim.yaml`,
-> `cluster/helm/backup/values.yaml`, [`../qbittorrent-webui-stalls.md`](../qbittorrent-webui-stalls.md)
+> `cluster/helm/backup/values.yaml`, [`docs/qbittorrent-webui-stalls.md`](../qbittorrent-webui-stalls.md)
 
 ## Why the app moves
 
@@ -348,9 +348,11 @@ kubectl -n media-stack exec deploy/qbittorrent -c qbittorrent -- \
   sh -c 'curl -s --max-time 10 "http://$(hostname -i):8080/api/v2/torrents/info" | grep -o "\"hash\"" | wc -l'
 
 # the exporter is scraping again: 1, and the scrape well under a second (0.086 s on the first run)
-curl -sG -u "ops:$PROMETHEUS_AUTH_PASSWORD" http://prometheus.kub.local/api/v1/query --data-urlencode \
+curl -sG --cacert ~/.config/secrets/kub-local/local-ca.pem \
+  -u "ops:$PROMETHEUS_AUTH_PASSWORD" https://prometheus.kub.internal/api/v1/query --data-urlencode \
   'query=up{app_kubernetes_io_instance="qbittorrent-exporter"}'
-curl -sG -u "ops:$PROMETHEUS_AUTH_PASSWORD" http://prometheus.kub.local/api/v1/query --data-urlencode \
+curl -sG --cacert ~/.config/secrets/kub-local/local-ca.pem \
+  -u "ops:$PROMETHEUS_AUTH_PASSWORD" https://prometheus.kub.internal/api/v1/query --data-urlencode \
   'query=max(scrape_duration_seconds{app_kubernetes_io_instance="qbittorrent-exporter"})'
 
 # the tunnel is up: a handshake, and bytes moving
@@ -379,8 +381,9 @@ authority.
   `/mnt/ssd0/pvc-46192a70-1727-468a-9b2a-d21a30984e16_media-stack_qbittorrent-vpn-config`. They are
   root-owned on the node; they are the last copy of the config, so removing them is the end of the
   rollback.
-- The `ScrapeTargetDown` silence on the qBittorrent exporter runs to 2026-12-09. It comes off when
-  this is observed, not before: see [`../qbittorrent-webui-stalls.md`](../qbittorrent-webui-stalls.md).
+- The `ScrapeTargetDown` silence on the qBittorrent exporter ran to 2026-12-09 and was removed on
+  2026-12-08, once the 24-hour gate held (slowest scrape 0.16 s, none failed): see
+  [`../qbittorrent-webui-stalls.md`](../qbittorrent-webui-stalls.md).
 - Card 769 retires the `nfs-qbittorrent-config` export, its Application and its row in
   `ansible/roles/nfs/templates/exports.j2`.
 

@@ -16,8 +16,9 @@ spec:
   jobTemplate:
     spec:
       backoffLimit: 0
-      # Eight hours for four repositories. A prune that outlives this is repacking a stream
-      # far larger than the budget, which is itself the alarm.
+      # Eight hours for four repositories, each pruned twice: the primary, then its mirror
+      # through rclone, which is slower per byte. A prune that outlives this is repacking a
+      # stream far larger than the budget, which is itself the alarm.
       activeDeadlineSeconds: 28800
       template:
         metadata:
@@ -35,6 +36,12 @@ spec:
               configMap:
                 name: backup-scripts
                 defaultMode: 0555
+            # The mirror half of the prune writes through rclone, which the restic image does
+            # not carry: the binary is copied out of the pinned rclone image.
+            - name: bin
+              emptyDir: {}
+          initContainers:
+            {{- include "backup.rcloneInit" (dict "root" $) | nindent 12 }}
           containers:
             - name: restic
               image: {{ include "backup.image" (dict "root" . "name" "restic") }}
@@ -43,6 +50,17 @@ spec:
                 - secretRef:
                     name: {{ .Values.repository.secretName }}
               env:
+                # prune.sh sets this on the mirror command only; the primary's prune uses the
+                # RESTIC_PASSWORD that comes from envFrom.
+                - name: MIRROR_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ .Values.mirror.secretName }}
+                      key: MIRROR_PASSWORD
+                {{- include "backup.rcloneEnv" (dict "root" $) | nindent 16 }}
+                # The rclone binary lives in the shared volume: restic finds it there.
+                - name: PATH
+                  value: /shared:/usr/local/bin:/usr/bin:/bin
                 - name: RESTIC_CACHE_DIR
                   value: /tmp/restic-cache
                 - name: TZ
@@ -56,3 +74,4 @@ spec:
                   drop: ["ALL"]
               volumeMounts:
                 - {name: scripts, mountPath: /scripts, readOnly: true}
+                - {name: bin, mountPath: /shared, readOnly: true}

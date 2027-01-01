@@ -15,11 +15,13 @@ def load(path):
     return yaml.safe_load((ANSIBLE / path).read_text())
 
 
-def test_inventory_has_six_hosts_in_three_groups():
+def test_inventory_has_seven_hosts_in_five_groups():
     inv = load("inventory/hosts.yml")["all"]["children"]
     assert sorted(inv["cluster"]["hosts"]) == ["nas", "nuc0", "rbp2", "streaming"]
     assert sorted(inv["servers"]["hosts"]) == ["nuc0", "rbp2", "streaming"]
     assert sorted(inv["edge"]["hosts"]) == ["rbp0", "rbp1"]
+    assert sorted(inv["storage"]["hosts"]) == ["nas"]
+    assert sorted(inv["external"]["hosts"]) == ["ovh-box-1"]
 
 
 def test_every_host_has_an_address_from_the_record():
@@ -36,6 +38,7 @@ def test_every_host_has_an_address_from_the_record():
         "rbp2": "192.168.1.48",
         "rbp0": "192.168.1.22",
         "rbp1": "192.168.1.38",
+        "ovh-box-1": "178.32.235.143",
     }
 
 
@@ -143,8 +146,10 @@ def test_the_automation_role_can_be_applied_alone_and_runs_before_the_removal():
     assert untagged == [], f"{untagged} would not run under --tags automation"
 
 
-def test_the_readme_documents_the_two_step_bootstrap():
-    text = (ANSIBLE / "README.MD").read_text()
+def test_the_page_documents_the_two_step_bootstrap():
+    """The bootstrap moved to the docs site with the layer's own page; a file
+    outside `docs/` is invisible to the documentation checks."""
+    text = (REPO / "docs/how-it-works/ansible.md").read_text()
     assert "--tags automation" in text
     assert "ansible_user" in text
 
@@ -268,12 +273,14 @@ def test_the_kernel_list_refuses_to_run_without_a_running_kernel():
     assert "exit 1" in script
 
 
-def test_system_removes_the_kernels_autoremove_is_forbidden_to_touch():
-    """Ubuntu's /etc/apt/apt.conf.d/01autoremove lists `^linux-image-[a-z0-9]*-[a-z0-9]*$`
-    under NeverAutoRemove, so `apt-mark auto` plus `autoremove` keeps every kernel:
-    on 2026-11-24 `nas` still held four and `rbp2` eighteen after two clean runs,
-    while the role reported `changed=0`. The removal therefore names the versions,
-    computed on the host, with the running one and the newest kept excluded."""
+def test_system_removes_the_kernels_autoremove_cannot_be_trusted_with():
+    """The static `01autoremove` pattern `^linux-image-[a-z0-9]*-[a-z0-9]*$` stops at
+    the first dot of `linux-image-5.15.0-204-generic`, and the dynamic
+    `01autoremove-kernels` is absent on these hosts, so only `linux-image-generic`'s
+    dependency holds the newest image. Marking the rest auto and running `autoremove`
+    left kernels behind anyway: on 2026-11-24 `nas` still held four and `rbp2`
+    eighteen. The removal therefore names the versions, computed on the host, with
+    the running one and the newest kept excluded."""
     text = (ANSIBLE / "roles/system/tasks/main.yml").read_text()
     tasks = yaml.safe_load(text)
     lister = next(t for t in tasks if t.get("register") == "system_kernel_remove")
@@ -288,11 +295,75 @@ def test_system_removes_the_kernels_autoremove_is_forbidden_to_touch():
     assert "{{ kernel_keep | int }}" in script
     assert "{{ system_running_kernel.stdout }}" in script, "the running kernel must never be listed"
     assert "tail -n" in script, "the newest kept kernel is chosen, not written down"
-    assert "linux-modules-extra" in script, "the module tree is what holds the image"
+    assert "system_kernel_package_families" in script, "one list, shared with the mark below"
+    assert "kept_bases" in script, (
+        "a headers package carries the version without the flavour; it must follow its image"
+    )
+    assert "s/^({{ system_kernel_package_families_regex }})-//" in script, (
+        "the alternation holds full family names, so the sed must not add a second `linux-`"
+    )
     assert remover["ansible.builtin.apt"]["purge"] is True
     assert lister["changed_when"] is False and lister["check_mode"] is False
     assert "01autoremove" in text, "the next reader has to know why autoremove is not enough"
     assert "linux-image-{{" not in text, "a version is never written into the role"
+
+
+def test_the_kernel_families_are_declared_once():
+    """The trim and the manual mark have to agree on what makes up a kernel. A family
+    in one list and not the other leaves that package autoremovable again — the bug
+    card #1523 fixed — so there is one list, in the role's defaults. The sed that
+    strips the prefix is rendered from that same list, and is applied here so a
+    doubled `linux-` prefix cannot pass as a string match."""
+    defaults = yaml.safe_load((ANSIBLE / "roles/system/defaults/main.yml").read_text())
+    families = defaults["system_kernel_package_families"]
+    assert families == [
+        "linux-image",
+        "linux-modules-extra",
+        "linux-modules",
+        "linux-headers",
+        "linux-buildinfo",
+    ]
+    text = (ANSIBLE / "roles/system/tasks/main.yml").read_text()
+    tasks = yaml.safe_load(text)
+    for register in ("system_kernel_remove", "system_kernel_mark"):
+        task = next(t for t in tasks if t.get("register") == register)
+        assert "{% for family in system_kernel_package_families %}" in task["ansible.builtin.shell"]
+    regex = "|".join(families)
+    for package, version in (
+        ("linux-image-6.8.0-149-generic", "6.8.0-149-generic"),
+        ("linux-modules-extra-6.8.0-149-generic", "6.8.0-149-generic"),
+        ("linux-headers-6.8.0-149", "6.8.0-149"),
+    ):
+        assert re.sub(rf"^({regex})-", "", package) == version
+    for family in families[1:]:
+        assert f"'{family}-[0-9]*'" not in text, "the glob comes from the shared list"
+
+
+def test_system_marks_the_kernels_it_keeps_manual_before_the_autoremove():
+    """The newest image is held by `linux-image-generic`'s dependency; once the host
+    has booted into it, that is the running kernel and nothing holds the rollback.
+    So the rollback kernel is auto and referenced by nothing: `nas` and `nuc0` each
+    lost it to the role's own `autoremove` on 2026-12-10, down to a single image and
+    one GRUB entry. Everything that survived the trim is what the role keeps, so it
+    is marked manual before the autoremove, and a later trim still purges it by name."""
+    text = (ANSIBLE / "roles/system/tasks/main.yml").read_text()
+    tasks = yaml.safe_load(text)
+    names = [t.get("name") for t in tasks if isinstance(t, dict)]
+    trim = names.index("Drop the kernels that are neither running nor the newest kept")
+    mark = names.index(
+        "Mark the kernels that survived the trim manual, so the autoremove cannot collect them"
+    )
+    autoremove = names.index("Remove what nothing references any more, configuration files included")
+    assert trim < mark < autoremove, "the mark has to come after the trim and before autoremove"
+    task = tasks[mark]
+    script = task["ansible.builtin.shell"]
+    assert "apt-mark manual" in script, "a manual mark is what autoremove leaves alone"
+    assert "apt-mark showmanual" in script, "an already-manual package is not rewritten every run"
+    assert "dpkg-query" in script, "the versions are read from the host, never written down"
+    assert "db:Status-Abbrev" in script, "a package known but not installed (`un`) has no mark to set"
+    assert "/^ii/" in script
+    assert "system_kernel_package_families" in script, "the mark covers what the trim covers"
+    assert task["register"] in task["changed_when"], "a run that changes nothing reports nothing"
 
 
 def test_system_pins_the_running_kernel_before_any_removal():
@@ -363,7 +434,7 @@ def test_firewall_covers_every_port_k3s_needs():
 
 def test_firewall_leaves_the_container_ports_alone():
     rules = yaml.safe_load((ANSIBLE / "roles/firewall/vars/main.yml").read_text())
-    edge = {(r["port"], r["proto"]) for r in rules["firewall_rules_edge"]}
+    edge = {(r.get("port"), r["proto"]) for r in rules["firewall_rules_edge"]}
     assert (22, "tcp") in edge and (53, "udp") in edge
     assert (5000, "tcp") not in edge, "5000 is DNAT, not INPUT: a rule for it filters nothing"
     assert (51821, "udp") not in edge, "the tunnel is a published container port, so ufw never sees it"
@@ -399,7 +470,7 @@ def test_exports_drop_mnt_and_squash_root():
     assert "insecure" not in tpl
     assert "root_squash" in tpl
     lines = export_lines()
-    assert len(lines) == 7, f"expected the seven the cluster mounts, got {len(lines)}"
+    assert len(lines) == 8, f"expected the eight the cluster mounts, got {len(lines)}"
     assert not any(line.split()[0] == "/mnt" for line in lines), "/mnt must not be exported"
 
 
@@ -508,32 +579,321 @@ def test_snapraid_role_does_not_claim_the_journal_reaches_loki():
         assert "already reaches Loki" not in text
 
 
-def test_readme_no_longer_claims_the_layer_does_not_work():
-    text = (REPO / "ansible/README.MD").read_text()
+def test_the_page_no_longer_claims_the_layer_does_not_work():
+    text = (REPO / "docs/how-it-works/ansible.md").read_text()
     assert "does not currently work" not in text
     assert "make check" in text
 
 
+def test_the_readme_signposts_the_layer_page():
+    text = (ANSIBLE / "README.MD").read_text()
+    assert "docs/how-it-works/ansible.md" in text
+
+
+def test_the_page_names_every_role():
+    """The page's table is the hand-written catalogue of `roles/`: a role added
+    without a row is the drift that made this card's own count stale."""
+    text = (REPO / "docs/how-it-works/ansible.md").read_text()
+    roles = sorted(p.name for p in (ANSIBLE / "roles").iterdir() if p.is_dir())
+    missing = [role for role in roles if f"| `{role}` |" not in text]
+    assert missing == [], f"no row for {missing}"
+
+
 def test_the_edge_firewall_keeps_the_host_exporters_reachable():
-    """9100 and 9323 are `network_mode: host`, so unlike a published container
-    port they reach INPUT. Prometheus scrapes both on both Pis; default deny
-    without a rule takes them off the monitoring silently."""
+    """9100, 9323 and 9902 are `network_mode: host`, so unlike a published
+    container port they reach INPUT. Prometheus scrapes all three on both Pis;
+    default deny without a rule takes them off the monitoring silently."""
     rules = yaml.safe_load((ANSIBLE / "roles/firewall/vars/main.yml").read_text())
-    edge = {(r["port"], r["proto"]): r["source"] for r in rules["firewall_rules_edge"]}
+    edge = {(r.get("port"), r["proto"]): r["source"] for r in rules["firewall_rules_edge"]}
     assert edge[(9100, "tcp")] == "nodes"
     assert edge[(9323, "tcp")] == "nodes"
+    assert edge[(9902, "tcp")] == "nodes"
+
+
+def test_no_firewall_comment_carries_a_quote_ufw_would_read():
+    """ufw parses the whole rule as one command line, so a quote inside the
+    comment closes the one around it and the rule is refused as "Invalid
+    syntax". `hosts-pi.sh` then exits on that failure before applying anything:
+    a comment containing "the tunnel's source" cost a run on `rbp1` on
+    2026-11-27, with both DNS rules still missing afterwards."""
+    rules = yaml.safe_load((ANSIBLE / "roles/firewall/vars/main.yml").read_text())
+    for key, entries in rules.items():
+        if not key.startswith("firewall_rules"):
+            continue
+        for rule in entries:
+            assert "'" not in rule["comment"], f"{key}: a quote in {rule['comment']!r}"
+            assert '"' not in rule["comment"], f"{key}: a quote in {rule['comment']!r}"
 
 
 def test_every_firewall_rule_names_a_source_set_that_resolves():
     rules = yaml.safe_load((ANSIBLE / "roles/firewall/vars/main.yml").read_text())
     defined = set()
     resolve = (ANSIBLE / "roles/firewall/tasks/resolve.yml").read_text()
-    for name in ("lan", "nodes", "servers", "vpn"):
+    for name in ("lan", "nodes", "servers", "vpn", "panel", "peer", "world"):
         assert f"'{name}':" in resolve, f"resolve.yml defines no source set {name!r}"
         defined.add(name)
-    for key in ("firewall_rules_cluster", "firewall_rules_edge", "firewall_rules_nas"):
+    for key in ("firewall_rules_cluster", "firewall_rules_edge", "firewall_rules_nas", "firewall_rules_external"):
         for rule in rules[key]:
             assert rule["source"] in defined, f"{key}: unknown source {rule['source']!r}"
+
+
+def test_the_external_firewall_opens_ssh_and_ci_web_only_and_never_forwards():
+    """The OVHcloud VPS is outside the LAN and is not a gateway: SSH and the two
+    CI web ports reach it from anywhere, nothing else does. The tunnel port
+    arrives with card #2273, and the ROUTED policy is deny there instead of the
+    cluster's allow."""
+    rules = yaml.safe_load((ANSIBLE / "roles/firewall/vars/main.yml").read_text())
+    assert [(r["port"], r["proto"], r["source"], r.get("rule", "allow"))
+            for r in rules["firewall_rules_external"]] == [
+        (22, "tcp", "world", "limit"),
+        (80, "tcp", "world", "allow"),
+        (443, "tcp", "world", "allow"),
+    ]
+    assert not any(r["proto"] == "udp" for r in rules["firewall_rules_external"]), (
+        "51820/udp belongs to the tunnel card #2273, not here"
+    )
+    resolve = (ANSIBLE / "roles/firewall/tasks/resolve.yml").read_text()
+    assert "firewall_rules_external if 'external' in group_names else []" in resolve
+    assert "'rule': rule.rule | default('allow')" in resolve, (
+        "resolve.yml drops the rule action, so limit becomes allow"
+    )
+    main = (ANSIBLE / "roles/firewall/tasks/main.yml").read_text()
+    assert "default: deny\n    direction: routed" in main
+    assert "'external' not in group_names" in main
+
+
+def test_docker_publishes_on_loopback_and_guards_the_forward_chain():
+    """Published container ports are DNATed in FORWARD, where ufw's INPUT never
+    looks. The daemon config makes loopback the default publish address, and the
+    DOCKER-USER guard drops any traffic that arrives from outside while letting
+    containers reach the internet. A container must not reach the LAN or the
+    future tunnel range."""
+    defaults = load("roles/docker/defaults/main.yml")
+    assert defaults["docker_publish_ip"] == "127.0.0.1"
+    daemon = (ANSIBLE / "roles/docker/templates/daemon.json.j2").read_text()
+    assert '"ip": "{{ docker_publish_ip }}"' in daemon
+    assert '"iptables": true' in daemon
+    assert '"ip6tables": false' in daemon and '"ipv6": false' in daemon, (
+        "the house has no IPv6 prefix; any v6 container would bypass the v4 "
+        "LAN and tunnel drops, so the bridge stays IPv4-only"
+    )
+
+    all_vars = load("inventory/group_vars/all.yml")
+    tunnel = all_vars["wireguard_tunnel_cidr"]
+    assert tunnel == "10.200.0.0/24", (
+        "the guard blocks this reserved range now; card #2273 must change the "
+        "guard's variable if it picks another"
+    )
+
+    guard = (ANSIBLE / "roles/docker/templates/docker-firewall-guard.sh.j2").read_text()
+    assert "DOCKER-USER" in guard
+    assert 'LAN_CIDR="{{ lan_cidr }}"' in guard
+    assert 'TUNNEL_CIDR="{{ wireguard_tunnel_cidr }}"' in guard
+    assert '"-d" "$LAN_CIDR" -j DROP' in guard or '-d "$LAN_CIDR" -j DROP' in guard
+    assert '-d "$TUNNEL_CIDR" -j DROP' in guard
+    assert "-i docker0 -j RETURN" in guard
+    assert "-i br-+ -j RETURN" in guard
+    assert "apply_family" not in guard
+    v4, v6 = guard.split("ip6tables -w -N DOCKER-USER", 1)
+    ordered = ["-d \"$LAN_CIDR\" -j DROP", "-i docker0 -j RETURN", "-j DROP"]
+    positions = [v4.rindex(needle) for needle in ordered]
+    assert positions == sorted(positions), (
+        "the LAN and tunnel drops must run before the bridge returns and the final drop"
+    )
+    assert "-i docker0 -j RETURN" not in v6, "IPv6 is off; v6 must not follow the v4 bridge return"
+    assert v6.rstrip().endswith('-j DROP'), "the v6 half must drop every new forwarded packet"
+    unit = (ANSIBLE / "roles/docker/templates/docker-firewall-guard.service.j2").read_text()
+    assert "After=docker.service" in unit and "Requires=docker.service" in unit
+    assert "PartOf=docker.service" in unit, "a Docker restart must restart the guard unit"
+    docker_pre = (
+        ANSIBLE / "roles/docker/templates/docker-service-guard.conf.j2"
+    ).read_text()
+    assert "ExecStartPre=-{{ docker_guard_script }}" in docker_pre, (
+        "the guard must be seeded before dockerd starts containers"
+    )
+    ufw_dropin = (
+        ANSIBLE / "roles/docker/templates/ufw-service-guard.conf.j2"
+    ).read_text()
+    assert "ExecStartPost=-{{ docker_guard_script }}" in ufw_dropin
+    assert "ExecStopPost=-{{ docker_guard_script }}" in ufw_dropin
+    tasks = (ANSIBLE / "roles/docker/tasks/main.yml").read_text()
+    assert "docker-service-guard.conf.j2" in tasks and "ufw-service-guard.conf.j2" in tasks
+    site = (ANSIBLE / "playbooks/site.yml").read_text()
+    docker_role = site.index("- role: docker")
+    assert "when: \"'external' in group_names\"" in site[docker_role:docker_role + 80]
+
+
+def test_caddy_terminates_tls_for_the_ci_host_only():
+    defaults = load("roles/caddy/defaults/main.yml")
+    assert defaults["caddy_site"] == "ci.ashudev.com"
+    assert defaults["caddy_upstream"] == "127.0.0.1:8000"
+    tpl = (ANSIBLE / "roles/caddy/templates/Caddyfile.j2").read_text()
+    assert "{{ caddy_site }} {" in tpl
+    assert "reverse_proxy {{ caddy_upstream }}" in tpl
+    assert "admin off" in tpl
+    site = (ANSIBLE / "playbooks/site.yml").read_text()
+    caddy_role = site.index("- role: caddy")
+    assert "when: \"'external' in group_names\"" in site[caddy_role:caddy_role + 80]
+    guard = (ANSIBLE / "roles/docker/templates/daemon.json.j2").read_text()
+    assert "127.0.0.1" not in guard, "the publish address comes from docker_publish_ip"
+
+
+def test_the_woodpecker_pipeline_runs_the_local_gate_without_github_actions():
+    pipeline_path = REPO / ".woodpecker.yml"
+    assert pipeline_path.is_file()
+    pipeline = yaml.safe_load(pipeline_path.read_text())
+    assert isinstance(pipeline, dict) and pipeline.get("steps")
+    commands = []
+    for step in pipeline["steps"].values():
+        raw = step.get("commands", step.get("command", ""))
+        commands.extend(raw if isinstance(raw, list) else [raw])
+    assert any("hack/check-all.sh" in command for command in commands), (
+        "the pull-request status must run the same gate sessions run"
+    )
+    assert "variables" not in pipeline, (
+        "Woodpecker top-level variables are YAML anchors, not environment variables"
+    )
+    assert not any("${" in command for command in commands), (
+        "commands must not rely on compile-time environment substitution"
+    )
+    assert any("setpriv" in command and "check-all.sh" in command for command in commands), (
+        "the gate must run unprivileged: the switch installer tests refuse --destdir as root"
+    )
+    assert any("CHECK_API_REMOVALS_MANIFESTS_ONLY=1" in command for command in commands), (
+        "CI has no kubeconfig, so api-removals must scan the manifests alone"
+    )
+    for workflow in (REPO / ".github/workflows").glob("*.yml"):
+        assert "check-all" not in workflow.read_text(), (
+            "CodeQL stays on GitHub; check-all runs in Woodpecker, not Actions"
+        )
+
+
+def test_the_ci_host_is_documented_and_its_secrets_are_inventoried():
+    page = (REPO / "docs/how-it-works/ansible.md").read_text()
+    assert "ci.ashudev.com" in page
+    secrets = (REPO / "docs/secrets.md").read_text()
+    for name in (
+        "WOODPECKER_GITHUB_CLIENT",
+        "WOODPECKER_GITHUB_SECRET",
+        "WOODPECKER_AGENT_SECRET",
+        "WOODPECKER_GRPC_SECRET",
+        "webhook",
+    ):
+        assert name in secrets, f"docs/secrets.md does not inventory {name}"
+    assert "WOODPECKER_WEBHOOK_SECRET` |" not in secrets
+    runbook = REPO / "docs/runbooks/woodpecker-ci.md"
+    assert runbook.is_file()
+    body = runbook.read_text()
+    assert "https://ci.ashudev.com/authorize" in body
+    assert "WOODPECKER_GITHUB_CLIENT" in body and "WOODPECKER_GITHUB_SECRET" in body
+    assert "WOODPECKER_WEBHOOK_SECRET" not in body.replace("no `WOODPECKER_WEBHOOK_SECRET`", "")
+
+
+def test_the_woodpecker_role_pins_the_server_and_agent_and_keeps_the_server_on_loopback():
+    defaults = load("roles/woodpecker/defaults/main.yml")
+    for key in ("woodpecker_server_image", "woodpecker_agent_image"):
+        assert re.search(r":v\d+\.\d+\.\d+@sha256:[a-f0-9]{64}$", defaults[key]), key
+    assert defaults["woodpecker_host"] == "https://ci.ashudev.com"
+    assert defaults["woodpecker_default_approval_mode"] == "forks"
+    compose = (ANSIBLE / "roles/woodpecker/templates/compose.yaml.j2").read_text()
+    assert '"127.0.0.1:8000:8000"' in compose
+    assert '"0.0.0.0:' not in compose
+    assert "ports:" in compose and compose.count("ports:") == 1
+    assert "restart: unless-stopped" in compose
+    assert "WOODPECKER_OPEN: \"false\"" in compose
+    server_env = (ANSIBLE / "roles/woodpecker/templates/server.env.j2").read_text()
+    for key in ("WOODPECKER_GITHUB_CLIENT", "WOODPECKER_GITHUB_SECRET",
+                "WOODPECKER_AGENT_SECRET", "WOODPECKER_GRPC_SECRET"):
+        assert f"{key}={{{{ woodpecker_" in server_env
+    tasks = (ANSIBLE / "roles/woodpecker/tasks/main.yml").read_text()
+    assert "'external' in group_names" in tasks
+    assert "mode: \"0600\"" in tasks and "no_log: true" in tasks
+    site = (ANSIBLE / "playbooks/site.yml").read_text()
+    role = site.index("- role: woodpecker")
+    assert "when: \"'external' in group_names\"" in site[role:role + 80]
+    renovate = (REPO / ".github/renovate.json").read_text()
+    assert "woodpecker_server_image" in renovate and "ansible/roles/woodpecker" in renovate.replace("\\/", "/")
+
+
+def ansible_extract(key, container, *morekeys):
+    """`ansible.builtin.extract`, which `map('extract', hostvars, 'ansible_host')`
+    calls. Jinja does not ship it, so an expression read out of a task file needs
+    it registered before it will evaluate outside Ansible."""
+    value = container[key]
+    for morekey in morekeys:
+        value = value[morekey]
+    return value
+
+
+def test_the_peer_source_set_is_the_other_pi():
+    """`peer` is what makes the VRRP rule one host's advertisement reaching the
+    other and not itself. Compiling the expression instead of restating it is
+    the point: a Python re-implementation of the resolution agrees with a broken
+    `resolve.yml`, and the rule then either admits nothing or admits both hosts
+    as masters of one address."""
+    tasks = load("roles/firewall/tasks/resolve.yml")
+    resolve = next(t for t in tasks if t.get("name", "").startswith("Resolve every named source set"))
+    template = resolve["ansible.builtin.set_fact"]["firewall_entries"]
+    peer = re.search(r"\{%-\s*set peer = (?P<expression>.*?)-\%\}", template, re.S)
+    assert peer, "resolve.yml no longer spells `peer` as a `set` of its own"
+    assert re.search(r"'peer':\s*peer\b", template), (
+        "the source set table no longer reads the `peer` set it resolves"
+    )
+
+    inventory = load("inventory/hosts.yml")["all"]["children"]
+    hostvars = {
+        name: {"ansible_host": spec["ansible_host"]}
+        for group in inventory.values()
+        for name, spec in group["hosts"].items()
+    }
+    groups = {name: list(group["hosts"]) for name, group in inventory.items()}
+    groups["all"] = sorted(hostvars)
+
+    environment = jinja2.Environment()
+    environment.filters["extract"] = ansible_extract
+    other_pi = environment.compile_expression(peer["expression"])
+    for host, expected in (("rbp0", "rbp1"), ("rbp1", "rbp0")):
+        assert other_pi(
+            groups=groups, hostvars=hostvars, ansible_host=hostvars[host]["ansible_host"]
+        ) == [hostvars[expected]["ansible_host"]], (
+            f"the peer set of {host} is not the other Pi alone"
+        )
+
+
+def test_the_portless_rule_hands_ufw_a_protocol_and_no_port():
+    """`resolve.yml` writes `port: None` for a rule declared without one, and
+    Jinja's `default` only replaces *undefined*: `default(omit)` passes None on,
+    ufw reads it as a port, and the VRRP rule filters nothing while its label
+    prints `None/vrrp`."""
+    tasks = yaml.safe_load((ANSIBLE / "roles/firewall/tasks/main.yml").read_text())
+    apply = next(
+        task for task in tasks
+        if isinstance(task, dict) and "loop" in task and "community.general.ufw" in task
+    )
+
+    def expression(value):
+        """The task files write `"{{ expression }}"`; the expression is what is
+        evaluated, the braces are not."""
+        text = value.strip()
+        assert text.startswith("{{") and text.endswith("}}"), text
+        return jinja2.Environment().compile_expression(text[2:-2].strip())
+
+    omit = object()
+    port = expression(apply["community.general.ufw"]["port"])
+    label = jinja2.Template(apply["loop_control"]["label"])
+
+    vrrp = {
+        "port": None,
+        "proto": "vrrp",
+        "from": "192.168.1.38",
+        "comment": "VRRP advertisements from the other edge host",
+    }
+    assert port(item=vrrp, omit=omit) is omit, "None reached ufw as a port"
+    assert label.render(item=vrrp) == "proto/vrrp from 192.168.1.38"
+
+    https = {"port": 443, "proto": "tcp", "from": "10.8.0.0/24", "comment": "x"}
+    assert port(item=https, omit=omit) == 443, "a real port must survive"
+    assert label.render(item=https) == "443/tcp from 10.8.0.0/24"
 
 
 def test_every_export_maps_the_squashed_root_to_the_writer():
@@ -1185,3 +1545,166 @@ def test_wait_online_waits_for_the_interface_the_host_has():
     assert started and started[0]["state"] == "started", (
         "the unit is started once told what to wait for, so the fix is proved"
     )
+
+
+def resolver_tasks():
+    return yaml.safe_load((ANSIBLE / "roles/resolver/tasks/main.yml").read_text())
+
+
+def test_the_resolver_role_owns_the_nodes_resolv_conf():
+    """None of the four nodes took its nameservers from the repository: `nas` and
+    `nuc0` read a hand-edited `resolvconf` head (Pi + 1.1.1.1), `streaming` and
+    `rbp2` read the stub, and DHCP supplied the uplink list. Card 889: CoreDNS
+    inherited nuc0's file with `dnsPolicy: Default` and answered one
+    `*.kub.local` query in three with NXDOMAIN. The role has to own all three
+    places, or the next DHCP lease puts a public resolver back."""
+    tasks = resolver_tasks()
+    texts = [task.get("ansible.builtin.file") or task.get("ansible.builtin.copy")
+             or task.get("ansible.builtin.template") for task in tasks]
+    links = [t for t in texts if t and t.get("state") == "link"]
+    assert links and links[0]["path"] == "/etc/resolv.conf", (
+        "the symlink is the file every process reads"
+    )
+    assert links[0]["src"] == "/run/systemd/resolve/resolv.conf", (
+        "the stub at 127.0.0.53 is the one thing a container cannot follow"
+    )
+    dests = {t.get("dest") for t in texts if t and t.get("dest")}
+    assert "/etc/netplan/90-resolvers.yaml" in dests, (
+        "netplan is what refuses DHCP's nameservers"
+    )
+    assert "/etc/systemd/resolved.conf.d/90-pihole-resolvers.conf" in dests, (
+        "the drop-in keeps the stub listener off and clears the packaged list"
+    )
+
+
+def test_the_resolver_list_is_the_two_edge_addresses_and_nothing_else():
+    defaults = load("roles/resolver/defaults/main.yml")
+    assert "groups['edge']" in defaults["resolver_nameservers"]
+    assert "hostvars" in defaults["resolver_nameservers"]
+    assert "ansible_host" in defaults["resolver_nameservers"], (
+        "the inventory stays the one place an address is written"
+    )
+
+    netplan = (ANSIBLE / "roles/resolver/templates/90-resolvers.yaml.j2").read_text()
+    assert "use-dns: false" in netplan, "DHCP's nameservers are the ones that must go"
+    assert "nameservers:" in netplan and "{{ resolver_nameservers | join(', ') }}" in netplan
+    assert "dhcp4: false" not in netplan, "the address still comes from DHCP"
+
+    tasks = resolver_tasks()
+    guards = [task["ansible.builtin.assert"] for task in tasks
+              if isinstance(task, dict) and "ansible.builtin.assert" in task]
+    assert any("resolver_nameservers | length == 2" in str(guard.get("that")) for guard in guards), (
+        "a third host in `edge` would silently become a resolver"
+    )
+
+
+def test_the_resolver_drop_in_matches_the_edge_pis():
+    """The Pis already carry the same drop-in, written by hosts-pi.sh. Two copies
+    are two chances to drift, so the directives have to agree even though the
+    comments differ (one names the script, the other the role)."""
+    role = (ANSIBLE / "roles/resolver/files/90-pihole-resolvers.conf").read_text()
+    pi = (ANSIBLE / "playbooks/templates/runners/90-pihole-resolvers.conf").read_text()
+
+    def directives(text):
+        return [
+            line.strip() for line in text.splitlines()
+            if line.strip() and not line.strip().startswith(("#", "["))
+        ]
+
+    assert directives(role) == directives(pi) == ["DNS=", "DNSStubListener=no"], (
+        "an empty global DNS leaves netplan in charge, and the stub must be off"
+    )
+
+
+def test_unattended_upgrades_holds_the_nvidia_driver_on_streaming():
+    """unattended-upgrades bumped the NVIDIA userspace packages without a
+    module DKMS could build, and `nvidia.com/gpu` dropped to 0. The GPU host
+    must declare patterns that match every NVIDIA package and no other host
+    may carry them."""
+    host = load("inventory/host_vars/streaming.yml")
+    patterns = host["unattended_upgrades_blacklist"]
+    for package in (
+        "nvidia-dkms-580-server",
+        "nvidia-utils-580-server",
+        "nvidia-kernel-source-580-server",
+        "nvidia-kernel-common-580-server",
+        "nvidia-compute-utils-580-server",
+        "nvidia-headless-580-server",
+        "nvidia-firmware-580-server-580.196.11",
+        "libnvidia-cfg1-580-server",
+        "libnvidia-compute-580-server",
+        "libnvidia-decode-580-server",
+        "libnvidia-encode-580-server",
+        "xserver-xorg-video-nvidia-580-server",
+        "libxnvctrl0",
+    ):
+        assert any(re.match(pattern, package) for pattern in patterns), (
+            f"no blacklist pattern matches {package}"
+        )
+    assert "linux-headers-generic" in host["unattended_upgrades_packages"], (
+        "DKMS needs the headers to rebuild for a new kernel"
+    )
+    for other in ("nas", "nuc0", "rbp2", "rbp0", "rbp1"):
+        path = ANSIBLE / f"inventory/host_vars/{other}.yml"
+        if not path.exists():
+            continue
+        other_host = yaml.safe_load(path.read_text()) or {}
+        assert "unattended_upgrades_blacklist" not in other_host, (
+            f"{other} has no GPU; it keeps the distribution's unattended-upgrades policy"
+        )
+
+
+def test_unattended_upgrades_role_writes_a_dropin_after_the_distribution_file():
+    defaults = load("roles/unattended_upgrades/defaults/main.yml")
+    dropin = defaults["unattended_upgrades_dropin"]
+    assert dropin.startswith("/etc/apt/apt.conf.d/")
+    assert pathlib.PurePosixPath(dropin).name > "50unattended-upgrades", (
+        "keep the drop-in after the distribution's file so the host policy is read last"
+    )
+    tasks = yaml.safe_load((ANSIBLE / "roles/unattended_upgrades/tasks/main.yml").read_text())
+    templates = [
+        task["ansible.builtin.template"] for task in tasks
+        if isinstance(task, dict) and "ansible.builtin.template" in task
+    ]
+    assert templates and templates[0]["dest"] == "{{ unattended_upgrades_dropin }}"
+    site = (ANSIBLE / "playbooks/site.yml").read_text()
+    assert "- unattended_upgrades" in site or "- role: unattended_upgrades" in site
+    template = jinja2.Template(
+        (ANSIBLE / "roles/unattended_upgrades/templates/unattended-upgrades-local.conf.j2").read_text()
+    )
+    rendered = template.render(
+        unattended_upgrades_blacklist=["^nvidia-", "^libnvidia-"],
+        inventory_hostname="streaming",
+    )
+    assert "Unattended-Upgrade::Package-Blacklist {" in rendered
+    assert '"^nvidia-";' in rendered
+    assert '"^libnvidia-";' in rendered
+    assert 'Unattended-Upgrade::Automatic-Reboot "false";' in rendered
+    removals = [
+        task["ansible.builtin.file"] for task in tasks
+        if isinstance(task, dict) and "ansible.builtin.file" in task
+    ]
+    assert removals and removals[0]["state"] == "absent", (
+        "a host that declares no blacklist must not keep the drop-in"
+    )
+    text = (REPO / "docs/runbooks/gpu-operator.md").read_text()
+    assert "51unattended-upgrades-local" in text
+    assert "hold the NVIDIA packages out of unattended-upgrades" in text
+    assert "Upgrading the driver deliberately" in text
+
+
+def test_the_resolver_role_proves_its_own_outcome():
+    tasks = resolver_tasks()
+    reads = [task for task in tasks if isinstance(task, dict)
+             and task.get("register") == "resolver_resolv_conf"]
+    assert reads, "the role reads back what it wrote"
+    assert reads[0]["changed_when"] is False
+    assert any(isinstance(task, dict) and "ansible.builtin.meta" in task
+               and task["ansible.builtin.meta"] == "flush_handlers" for task in tasks), (
+        "the handlers write the file, so the read cannot come before them"
+    )
+    asserts = [task for task in tasks if isinstance(task, dict)
+               and "ansible.builtin.assert" in task
+               and "sort == resolver_nameservers | sort" in str(task["ansible.builtin.assert"].get("that"))]
+    assert asserts, "a file naming a third server must fail the run, not pass it"
+

@@ -21,7 +21,7 @@ image:
   # version.
   repository: plexinc/pms-docker
   # -- Pin the tag. Never `latest`. Renovate manages this.
-  tag: "1.43.5.11079-b3b13e506"
+  tag: "1.43.6.11212-fa660d0cd@sha256:78be67b5a53da4ca21c9c78614486b9e54a39715f2c4eb558b451c7ff49e02ff"
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []
@@ -47,6 +47,12 @@ podSecurityContext:
   # -- Runtime syscall filter. Free, and Plex does not need anything it blocks.
   seccompProfile:
     type: RuntimeDefault
+  # Ubuntu 26.04's container profile refuses s6's stop signal to the service it
+  # dropped to, so a stop waits out the grace period and ends in SIGKILL
+  # (kernel audit, 2026-12-12; card #752). Card #750 removes this when the
+  # profile is fixed.
+  appArmorProfile:
+    type: Unconfined
 
 # Container-level security.
 #
@@ -111,12 +117,14 @@ media:
     mountPath: /audio
 
 # Transcoder scratch is ephemeral: Plex deletes it when a transcode ends. A
-# claim here was 128Mi, which fills on the first 4K transcode; 10Gi covers
-# several concurrent ones in RAM-free SSD space.
+# claim here was 128Mi, which fills on the first 4K transcode. The 10Gi limit
+# filled on 2026-12-14 and kubelet evicted the pod before the replacement
+# started, so it is 20Gi now: `/` had at least 78GiB free across the preceding
+# 30 days, and the emptyDir is the only thing bounding the scratch.
 volumes:
   - name: transcode
     emptyDir:
-      sizeLimit: 10Gi
+      sizeLimit: 20Gi
 
 volumeMounts:
   - name: transcode
@@ -164,7 +172,7 @@ metrics:
   image:
     repository: ghcr.io/cplieger/plex-exporter
     # -- Pin the tag. Never `latest`. Renovate manages this.
-    tag: "v5.1.0"
+    tag: "v5.1.5@sha256:f670b35e27f3f838a470203eb56ef5b227e1600e68caf4efad0a455330e20dc8"
     pullPolicy: IfNotPresent
   port: 9594
   path: /metrics
@@ -280,30 +288,31 @@ tolerations: []
 
 affinity: {}
 
-# Sizing from Prometheus, 30 days on `streaming` (old pod, same workload, transcoding
-# was still possible then):
-#   memory working set   p50 1.40GiB, p95 2.19GiB, p99 2.19GiB, max 2.37GiB
-#                        — 55% of the 4GiB limit, no OOM
+# Sizing from Prometheus, 30 days on `streaming` (working set, page cache
+# included). The 4GiB limit was set from an earlier sample whose peak was
+# 2.37GiB; the workload has since grown:
+#   memory working set   p95 2.19GiB, peak 3.90GiB on 2026-12-14
+#                        — three pods reached 3.71, 3.80 and 3.90GiB, then a
+#                        replacement pod's cgroup hit the 4GiB limit and the
+#                        kernel killed its transcoder processes
 #   CPU (5m rate)        p95 21m, p99 222m, max 1.72 cores at a burst
 #                        (scan or transcode start)
 #
 # Transcoding is disabled on this server, so the CPU bursts are metadata work and
 # container remux, not encoder work. Five simultaneous direct streams add roughly
-# 150-250MiB each on top of the ~2GiB library/database baseline, which peaks near
-# 3GiB and stays inside the 4GiB limit.
+# 150-250MiB each on top of the ~2GiB library/database baseline. 6GiB is the
+# chart-sizing rule's peak × 1.5 for the measured 3.90GiB peak, leaving about
+# 2GiB above it.
 #
 # The request is what the scheduler reserves, so it follows the measured steady
 # state (2GiB), not the limit. CPU has no limit: the node has 25GiB free and a
 # limit would throttle a library scan without protecting anything.
-# Re-measured 2026-11-18 over the 5 days Prometheus retains: p95 1792Mi, peak 1932Mi
-# (working set, page cache included).
-# Kept at the 30-day figures above: that window is the better evidence, so neither number moves.
 resources:
   requests:
     cpu: 100m
     memory: 2Gi
   limits:
-    memory: 4Gi
+    memory: 6Gi
 
 # Probes.
 #

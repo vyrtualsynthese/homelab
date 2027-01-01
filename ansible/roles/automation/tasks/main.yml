@@ -8,7 +8,7 @@
 # "Missing sudo password". The grant moves from a group to one named account, so
 # the human account keeps `%sudo` — a password, typed interactively — and the
 # sudo log names the identity that acted instead of saying `vronteix` twice.
-# The trade is written down in docs/decisions/2026-11-24-automation-sudo-account.md.
+# The trade is written down in https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-24-automation-sudo-account.md.
 #
 # Since the 2026-11-25 decision, its keys are not inherited from the human
 # account: they are the `trusted_ssh_keys` list in `inventory/group_vars/all.yml`,

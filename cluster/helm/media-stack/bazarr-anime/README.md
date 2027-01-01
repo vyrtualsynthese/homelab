@@ -1,8 +1,8 @@
 # bazarr-anime
 
 The second Bazarr instance, for the anime library. Same image and shape as `bazarr`, with its own
-config claim, host and API key. It is internal-only: `bazarr-anime.kub.local` on the `web` entry
-point over TLS since 2026-11-15, no authentication in front of it.
+config claim, host and API key. It is internal-only: `bazarr-anime.kub.internal` on the `web` entry
+point, over TLS from the cluster default certificate, no authentication in front of it.
 
 It is a separate chart rather than a shared one because the repo contract forbids a shared/library
 chart: each instance keeps its own values and can diverge without leaking into the other.
@@ -93,3 +93,5 @@ Bazarr from scratch.
 
 Bazarr migrates its database forward on first start and does not migrate it back. Take a copy of
 `/config` before an image bump, and roll back by restoring that copy and pinning the old tag.
+
+<!-- chart-contract: readiness exempt — readiness shares / with liveness because it is the only unauthenticated endpoint; the API status endpoint needs a key a probe cannot read -->

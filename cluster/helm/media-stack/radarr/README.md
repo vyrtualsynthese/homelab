@@ -12,9 +12,7 @@ metrics exporter runs against Radarr's own API.
 - Website: https://radarr.video/
 - Source: https://github.com/Radarr/Radarr
 - Image: https://docs.linuxserver.io/images/docker-radarr/
-- Registry: `lscr.io`, the official one. The previous chart pulled from the
-  `ghcr.io/linuxserver/radarr` mirror rather than `lscr.io`; this chart uses
-  `lscr.io/linuxserver/radarr` directly.
+- Registry: `ghcr.io/linuxserver/radarr`, the mirror of LinuxServer's `lscr.io` registry.
 
 ## How this chart is deployed here
 
@@ -56,14 +54,14 @@ rendering.
 
 | Value | Purpose | Default |
 |---|---|---|
-| `image.repository`, `image.tag` | Image and pinned tag. | `lscr.io/linuxserver/radarr`, `7.0.3.10918-ls328` |
+| `image.repository`, `image.tag` | Image and pinned tag. | `ghcr.io/linuxserver/radarr`, `7.0.3.10918-ls330` |
 | `strategy` | Deployment strategy. Must stay `Recreate` with a config volume. | `Recreate` |
 | `service.port` | Port the Service exposes, and what the IngressRoute points at. | `7878` |
 | `container.port` | Only set when the container listens on a different port than the Service. | `null` (falls back to `service.port`) |
 | `storage.*` | The config claim: class, size, mount path, or reuse an existing claim. | `local-path`, `128Mi`, `/config` |
 | `downloads.existingClaim`, `downloads.mountPath` | qBittorrent's completed-downloads claim, and where it is mounted. | `pvc-nfs-qbittorrent-download-nfs-subdir-external-provisioner`, `/downloads` |
 | `media.existingClaim`, `media.mountPath` | The Plex movie library claim and its mount. | `pvc-plex-media`, `/movies` |
-| `ingressRoute.*` | Traefik CRD routing: host, entry points, middlewares, TLS. | `radarr.kub.local`, `websecure`, TLS from the cluster default certificate; `web` redirects |
+| `ingressRoute.*` | Traefik CRD routing: host, entry points, middlewares, TLS. | `radarr.kub.internal`, `websecure`, TLS from the cluster default certificate; `web` redirects |
 | `env` | Non-secret variables, rendered inline into the container. Changing one rolls the pod. | `TZ`, `PUID`, `PGID`, log level |
 | `exportarr.*` | The metrics sidecar. See **Metrics**. | enabled on port 9707 |
 | `probes.{startup,liveness,readiness}` | HTTP probes on `/ping`. | enabled; startup 5s × 60, liveness 20s delay, readiness 10s delay |
@@ -179,3 +177,5 @@ its own SQLite database on the claim.
 The config claim is created by this chart, so deleting the release deletes the claim — which holds
 the movie database, the indexer and download-client settings, and the API key. Take a copy first if
 it holds anything you want. The two media claims are not created here and are left alone.
+
+<!-- chart-contract: readiness exempt — readiness shares /ping with liveness because a database failure stops the process and no separate dependency endpoint exists -->

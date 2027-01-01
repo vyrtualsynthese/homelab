@@ -1,37 +1,70 @@
 # Traefik dashboard and rules: an export, not a source
 
-Grafana's database is the authority for the `Homelab · Traefik` dashboard and for its three alert
-rules. These two files are a **snapshot taken on 2026-11-21**, with the dashboard re-exported on
-2026-11-22, committed so the panels and expressions can be read in a pull request and recovered by
-hand if the database is lost. Nothing in this repository applies them: there is no configmap, no
+Grafana's database is the authority for the `Homelab · Traefik` dashboard and for its five alert
+rules. These two files are a **snapshot first taken on 2026-11-21 and re-exported on 2026-11-22,
+2026-11-28, twice on 2026-12-10 and on 2026-12-11**, committed so the panels and expressions can be read in a pull request and
+recovered by hand if the database is lost. Nothing in this repository applies them: there is no configmap, no
 sidecar and no provisioning entry, and Grafana never reads this directory.
 
-Why not provision them: the other ten dashboards and the other 39 rules live in the same database.
+Why not provision them: the other eleven dashboards and the other 76 rules live in the same database.
 Provisioning two objects from git would give that folder two sources of truth, and the next person to
 edit a panel would have to know which one wins. The exception is recorded in
 [`docs/reference/dashboards.md`](../../../../../../docs/reference/dashboards.md).
 
 | File | What it holds |
 |---|---|
-| `dashboard.json` | A direct `POST /api/dashboards/db` body: `{dashboard, folderUid: "homelab", overwrite: true}`. Eleven panels in four rows, uid `homelab-traefik`, version 7. |
-| `rules.json` | The three rules as `GET /api/v1/provisioning/alert-rules` returns them, in group `homelab-core` (300 s), severity `warning`. |
+| `dashboard.json` | A direct `POST /api/dashboards/db` body: `{dashboard, folderUid: "homelab", overwrite: true}`. Fourteen panels in five rows, uid `homelab-traefik`, version 18. |
+| `rules.json` | The five rules as `GET /api/v1/provisioning/alert-rules` returns them, in group `homelab-core` (300 s), severity `warning`; `TraefikConfigReloadFailing`, `TraefikPluginDisabled` and `TraefikProviderNotDelivering` also carry `board: card`. |
 
 Both files were re-exported the same day, after the v3 move, because the v3 router stops exporting two
 names they used: `traefik_router_open_connections` is now `traefik_open_connections` (labelled by
 entry point) and `traefik_config_reloads_failure_total` does not exist at all. The connections panel
-follows the rename; the failure panel became "Reloads, 1 h", and `TraefikConfigReloadFailing` now reads
-`traefik_config_last_reload_success == 0`, which is what a refused configuration leaves behind.
+follows the rename; the failure panel became "Reloads, 1 h". On 2026-11-28 `TraefikConfigReloadFailing`
+stopped reading Prometheus entirely: v3 has no failure counter, and a refused dynamic configuration
+does **not** leave `traefik_config_last_reload_success` at zero — the metric listener runs on every
+applied configuration, including one whose router failed to build. The rule now counts the router's
+configuration-error lines in Loki. Its 24 h no-successful-reload branch was removed the same day,
+after it fired following 29 quiet hours on a healthy router.
 
 The dashboard was re-exported again on 2026-11-22, version 7, when the configuration audit turned on
 `metrics.prometheus.addEntryPointsLabels` and added `Requests per second by entry point`
-([the audit](../../../../../../docs/runbooks/traefik-release.md#the-37-configuration-audit-2026-11-22-revision-12)). The rules did
-not change.
+([the audit](../../../../../../docs/runbooks/traefik-release.md#the-37-configuration-audit-2026-11-22-revision-12)). It was
+re-exported once more on 2026-11-28, version 12: that snapshot catches up the *Request record* row
+(the two Loki panels that read the access log, added on 2026-11-25) and corrects the two reload panel
+descriptions, which had repeated the false 24 h premise. The rules changed with it.
+
+On 2026-12-10, version 15, the dashboard gained one stat panel — *CrowdSec plugin failures, 24 h*, a
+Loki count of the router's `Plugins are disabled because an error has occurred.` line — and the
+snapshot gained a fourth rule, `TraefikPluginDisabled`, which counts the same line over the last hour. A
+failed plugin load leaves the router serving with the WAF gone, and the authentik route answering 500;
+the runbook is [`docs/runbooks/crowdsec.md` § The WAF](../../../../../../docs/runbooks/crowdsec.md#the-waf).
+The same re-export rebalanced the *Health* row to three panels per row and corrected the
+`TraefikRouterLatencyHigh` summary, which now says what the rule tests — more than half the router's
+requests over 1 s, not a p95.
+
+On 2026-12-11 the fifth rule, `TraefikProviderNotDelivering`, closed the gap the 24 h branch had left:
+a provider watch that stops delivering. The router's chart now carries a canary — a dummy
+`Middleware` whose header a `CronJob` rewrites every ten minutes — so every ten minutes is a
+configuration the provider must deliver. The rule reads the reload age and requires the canary itself
+to have succeeded in the last 30 minutes, so an idle router and a broken probe both stay quiet. The
+dashboard did not change.
+
+Re-exported again on 2026-12-10, version 16, after the render pass found two panels that had stopped
+painting: the entry-point panel's `$__rate_interval` became a fixed `5m` (the UI resolved the variable
+to an empty interval and the panel answered *No data*), and the certificate table now accepts the
+`Value` field Grafana 13 supplies as well as `Value #A`. Both render again in the Playwright pass
+described in [`docs/observability-conventions.md`](../../../../../../docs/observability-conventions.md#rendering-a-board).
+
+Re-exported once more on 2026-12-10, version 18, after the layout and render passes described in
+[`docs/reference/dashboards.md`](../../../../../../docs/reference/dashboards.md#dashboards): the panel
+count is unchanged, and the latency and 5xx-share charts gained the 1 s and 10 % threshold lines their
+rules use.
 
 ## Re-applying after a wipe
 
 ```bash
 set -a; . ~/.config/secrets/homelab.env; set +a
-B=https://grafana.kub.local
+B=https://grafana.kub.internal
 CA=~/.config/secrets/kub-local/local-ca.pem
 
 curl -s --cacert "$CA" -X POST -H "Authorization: Bearer $GRAFANA_TOKEN" \
@@ -39,7 +72,7 @@ curl -s --cacert "$CA" -X POST -H "Authorization: Bearer $GRAFANA_TOKEN" \
 
 python3 - <<'EOF'
 import json, os, ssl, urllib.request
-B = "https://grafana.kub.local"
+B = "https://grafana.kub.internal"
 T = os.environ["GRAFANA_TOKEN"]
 CA = os.path.expanduser("~/.config/secrets/kub-local/local-ca.pem")
 ctx = ssl.create_default_context(cafile=CA)

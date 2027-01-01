@@ -4,7 +4,7 @@ traefik:
   apiVersion: traefik.io/v1alpha1
 
 ingress:
-  host: pgadmin.kub.local
+  host: pgadmin.kub.internal
   # Rendered Service of the subchart (pinned by fullnameOverride above), port 80.
   service: pgadmin
   port: 80
@@ -21,7 +21,7 @@ pgadmin:
   # move the image silently.
   image:
     repository: dpage/pgadmin4
-    tag: "9.19"
+    tag: "9.20@sha256:be5b963a2c81bef2aef121e88d0258842b9594f096d83eb95ab6b11f071e1077"
     pullPolicy: IfNotPresent
 
   # Web login. Only the password is read from the Secret (key below); the email

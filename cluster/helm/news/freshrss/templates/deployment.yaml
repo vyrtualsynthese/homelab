@@ -13,10 +13,13 @@ spec:
       {{- include "app.selectorLabels" . | nindent 6 }}
   template:
     metadata:
-      {{- with .Values.podAnnotations }}
       annotations:
-        {{- toYaml . | nindent 8 }}
-      {{- end }}
+        {{- if .Values.podAnnotations }}
+        {{- toYaml .Values.podAnnotations | nindent 8 }}
+        {{- end }}
+        # The crontab template is mounted with subPath, so it never refreshes on
+        # its own; hashing it here makes an edit roll the pod.
+        checksum/cron: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
       labels:
         {{- include "app.labels" . | nindent 8 }}
         {{- with .Values.podLabels }}
@@ -107,6 +110,12 @@ spec:
             - name: config
               mountPath: {{ .Values.storage.mountPath }}
             {{- end }}
+            # The image's cron line redirects to /proc/1/fd/2, which this
+            # container's capabilities cannot open; see templates/configmap.yaml.
+            - name: cron
+              mountPath: /etc/crontab.freshrss.default
+              subPath: crontab.freshrss.default
+              readOnly: true
             {{- with .Values.volumeMounts }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
@@ -116,6 +125,9 @@ spec:
           persistentVolumeClaim:
             claimName: {{ include "app.configClaimName" . }}
         {{- end }}
+        - name: cron
+          configMap:
+            name: {{ include "app.fullname" . }}-cron
         {{- with .Values.volumes }}
         {{- toYaml . | nindent 8 }}
         {{- end }}

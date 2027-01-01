@@ -8,18 +8,36 @@ refs:
   - main
   - develop
 fullRebuildAge: 86400 # seconds; a daily rebuild catches a changed template
-schedule: "* * * * *" # also printed on the index page, so it cannot drift
+schedule: "* * * * *" # also printed on the catalogue page, so it cannot drift
+
+# The site `/` opens on, as the path it is served at. `handbook` holds what is
+# true whichever repository you are reading, so it is the page a reader meets
+# first. The name is the served path, not the repository: a repository that
+# publishes one branch takes no branch segment (`handbook`), one that publishes
+# both would be `handbook/develop`. The value is rendered into nginx, which
+# checks the served tree for it and falls back to `/sites/` when it is absent.
+frontPage: handbook
 
 builder:
   # Docker Hub. The project publishes no other registry, so this is the §8.7
   # exception recorded in the design document. Pinned by tag, never `latest`.
-  image: squidfunk/mkdocs-material:9.8.2
+  # Zensical is the Material for MkDocs team's MIT successor.
+  image: zensical/zensical:0.1.8@sha256:9145cea561ea585f78ef82f6f183e52bab51a5f87517f37d1cea19fc116b1858
+  # The uid and gid every process of the build runs as. Nothing in the pod is
+  # root except the one-shot init container that hands the claim over with
+  # `chown`: the builder parses every repository's `mkdocs.yml`, so the process
+  # that reads untrusted files must not own anything but what it writes.
+  #
+  # 65534 is `nobody`, which no image here has to know, and it is the uid the
+  # script itself dropped the render to before this became the pod's identity.
+  uid: 65534
+  gid: 65534
   # Bump when anything about the build *environment* changes — the pod's
   # capabilities, the mount layout, the image — not only the script. The
   # builder records this in its state so a deploy retries the pairs the
   # previous build failed; without it, a manifest-only fix would leave them
   # parked until each branch head moved.
-  revision: "5"
+  revision: "7"
   resources:
     requests:
       cpu: 100m
@@ -29,7 +47,7 @@ builder:
 
 server:
   # Docker Hub as well, and unprivileged: port 8080, no root in the container.
-  image: nginxinc/nginx-unprivileged:1.31-alpine
+  image: nginxinc/nginx-unprivileged:1.31-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
   resources:
     requests:
       cpu: 10m
@@ -47,13 +65,14 @@ node: nuc0
 
 secret:
   # Created by hand, see docs/runbooks/docs-site-first-run.md. Fine-grained
-  # token, Contents: read and Metadata: read only.
+  # token, Contents: read and Metadata: read only; the builder refuses a token
+  # that can write, so a wrong one stops the job instead of publishing with it.
   name: github-docs-ro
   key: token
 
 traefik:
   apiVersion: traefik.io/v1alpha1
-  host: docs.kub.local
+  host: docs.kub.internal
   entryPoints:
     - websecure
   tls:

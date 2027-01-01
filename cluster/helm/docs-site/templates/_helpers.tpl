@@ -39,3 +39,24 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 app.kubernetes.io/name: {{ include "docs-site.name" . }}
 app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
+
+{{/*
+The path `/` opens on, relative to the served tree: one segment for a repository
+that publishes one branch (`handbook`), two for one that publishes both
+(`handbook/develop`). It is checked where it is rendered, because nginx pastes
+it into a file path and a `return` target: a blank value would render a redirect
+to `/` itself, and `..` would point outside the served tree.
+*/}}
+{{- define "docs-site.frontPage" -}}
+{{- $value := .Values.frontPage | default "" | toString -}}
+{{- $segments := splitList "/" $value -}}
+{{- if or (gt (len $segments) 2) (eq $value "") -}}
+{{- fail (printf "frontPage must be a served path of one or two segments, got %q" $value) -}}
+{{- end -}}
+{{- range $segments -}}
+{{- if or (not (regexMatch "^[A-Za-z0-9._-]+$" .)) (has . (list "." "..")) -}}
+{{- fail (printf "frontPage segment %q is not a safe path segment" .) -}}
+{{- end -}}
+{{- end -}}
+{{- $value -}}
+{{- end }}

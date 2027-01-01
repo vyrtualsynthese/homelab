@@ -3,8 +3,8 @@ name: grafana
 description: Grafana - observability
 type: application
 version: 0.1.0
-appVersion: "13.3.2"
+appVersion: "13.4.1"
 dependencies:
   - name: grafana
-    version: 14.6.0
+    version: 15.9.0
     repository: https://grafana-community.github.io/helm-charts

@@ -2,7 +2,7 @@
 
 # What is backed up, and where
 
-> **Generated page.** 37 rows over 4 streams, rendered from
+> **Generated page.** 39 rows over 4 streams, rendered from
 > `cluster/helm/backup/values.yaml` by `hack/gen_docs.py`. Do not edit it: the matrix is the
 > values file.
 
@@ -23,6 +23,7 @@ nothing, which is a defect rather than a quiet night: the verifier fails it.
 | `crowdsec-config-pvc` | `security` | nas | files |
 | `qbittorrent-vpn-config` | `media-stack` | nas | files |
 | `qbittorrent-config` | `media-stack` | nas | files |
+| `paperless-ngx-config` | `paperless` | nas | files |
 
 ## `nodes-nuc0` — 0 5 * * *
 
@@ -33,7 +34,6 @@ nothing, which is a defect rather than a quiet night: the verifier fails it.
 | `news-freshrss-config` | `news` | nuc0 | sqlite |
 | `filebrowser-filebrowser-quantum-config` | `filebrowser` | nuc0 | sqlite |
 | `filebrowser-filebrowser-quantum-data` | `filebrowser` | nuc0 | files |
-| `crowdsec-web-ui-config` | `security` | nuc0 | sqlite |
 | `koillection-conf` | `koillection` | nuc0 | files |
 | `syncthing-config` | `syncthing` | nuc0 | files |
 | `thelounge-config` | `thelounge` | nuc0 | files |
@@ -61,6 +61,7 @@ nothing, which is a defect rather than a quiet night: the verifier fails it.
 | `kavita-config` | `media-stack` | streaming | sqlite |
 | `calibre-web-automated-config` | `media-stack` | streaming | sqlite |
 | `calibre-web-automated-ingest` | `media-stack` | streaming | files |
+| `minecraft-server-data` | `minecraft` | streaming | sqlite |
 
 ## `nfs` — 0 6 * * *
 
@@ -69,11 +70,12 @@ nothing, which is a defect rather than a quiet night: the verifier fails it.
 | `syncthing` | `-` | nfs | files |
 | `koillection` | `-` | nfs | files |
 | `traefik` | `-` | nfs | files |
+| `paperless` | `-` | nfs | files |
 
 ## Sources
 
 - `cluster/helm/backup/values.yaml` — the matrix, and the measured size beside each row
-- `cluster/helm/backup/templates/` — the six CronJobs that read it
+- `cluster/helm/backup/templates/` — the seven CronJobs that read it
 
 What is deliberately absent — the media libraries, the music, the books, the downloads — is
 absent by decision and named in [what a loss costs](what-a-loss-costs.md).

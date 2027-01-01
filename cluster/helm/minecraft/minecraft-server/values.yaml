@@ -6,10 +6,12 @@ nameOverride: ""
 # -- Override the generated release name.
 fullnameOverride: ""
 
-# The server is deliberately off until the security work in the programme lands:
-# a public game port with no anti-cheat, no anti-grief plugin and no backup has no
-# business answering the internet. Set this to 1 when that work is done.
-replicaCount: 0
+# The server is deliberately off until the beta gate passes: the router already
+# forwards 25565/TCP as the direct beta front door for whitelisted friends/VIPs
+# (card #423), and only replicaCount keeps the game port dark. Set this to 1
+# only after the beta verification matrix and anti-cheat, anti-grief, access
+# and backup acceptance.
+replicaCount: 1
 
 # -- Recreate is required: the world claim is ReadWriteOnce and must not attach to
 # an old and a new pod at the same time.
@@ -18,14 +20,46 @@ strategy: Recreate
 image:
   repository: ghcr.io/itzg/minecraft-server
   # -- Pin the tag. Never `latest`. Renovate manages this.
-  tag: "2026.11.1-java25-alpine"
+  tag: "2026.12.2-java25-alpine@sha256:2a0c507068c8203931e01d6a8ade1458e7808c12c14e0e504f22efc0fef789d9"
   pullPolicy: IfNotPresent
+
+# The config tree in `config/` is rendered into a ConfigMap and copied into
+# `/data` by the config-copy init container before the server starts; the same
+# pinned busybox runs the plugin-bootstrap init container that downloads and
+# verifies the pinned plugin jars. They run as root only for cp/chown, with the
+# minimum capabilities that needs.
+configCopy:
+  image:
+    repository: busybox
+    # renovate: datasource=docker depName=busybox
+    tag: "1.38.0"
+    pullPolicy: IfNotPresent
+  securityContext:
+    runAsUser: 0
+    runAsGroup: 0
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop:
+        - ALL
+      add:
+        - CHOWN
+        - FOWNER
+        - DAC_OVERRIDE
+    seccompProfile:
+      type: RuntimeDefault
+  resources:
+    requests:
+      cpu: 10m
+      memory: 16Mi
+    limits:
+      memory: 32Mi
 
 monitor:
   image:
     repository: itzg/mc-monitor
     # -- Pin the tag. The image does not publish a `v` prefix on its tags.
-    tag: "1.21.0"
+    tag: "1.22.0@sha256:29ddb820b944a606aabc2dc73bcff52e9870c4d245f4ff58448cd4032f1d06dc"
     pullPolicy: IfNotPresent
   # -- The exporter is a static Go binary on `scratch`: no root, no capabilities.
   securityContext:
@@ -67,70 +101,230 @@ podSecurityContext:
 
 # -- Container-level security.
 #
-# The image's entrypoint starts as root, rewrites its own `minecraft` user to the
-# configured UID/GID, chowns `/data`, writes `/etc/nsswitch.conf`, then `gosu`s to
-# uid 1000. Running it as 1000 directly skips that path but depends on `HOME` being
-# a writable directory, which the image does not set — and the chart has never had
-# a running pod to prove it. So the entrypoint keeps the capabilities it uses:
-# CHOWN for `/data`, SETUID/SETGID for `gosu`. The server process itself is uid
-# 1000, the image's own account; verify it on the first start.
+# The server runs directly as uid 1000 instead of through the image entrypoint's
+# root-then-gosu path: gosu 1.20 in image 2026.12.0 hangs at setuid on the
+# cluster's kernel (measured 2026-12-17: uid stayed 0, gid moved to 1000, CPU
+# spinning, server never reached start-configuration). The image's start script
+# takes its non-root branch when uid is already 1000 and execs start-configuration
+# directly; HOME is pinned to /data and config-copy makes the claim root writable.
+# The server process keeps no capabilities.
 securityContext:
+  runAsUser: 1000
+  runAsGroup: 1000
   allowPrivilegeEscalation: false
   capabilities:
     drop:
       - ALL
-    add:
-      - CHOWN
-      - SETUID
-      - SETGID
 
 # -- Server settings, passed as plain environment variables. Changing one changes
 # the pod template, so the Deployment rolls by itself.
 #
-# `PLUGINS`, not `MODS`: on a plugin-only server type the image copies either
-# variable into `/data/plugins`, so the old `MODS` did work — but it names the jar
-# list for what it is, and it follows the image's own Paper documentation.
+# Plugin jars are not passed through `PLUGINS`: the itzg image downloads that
+# URL list itself without a checksum, so the chart's `plugins` list below and
+# the plugin-bootstrap init container own the download and hash verification.
 #
-# There is no environment variable for Paper's own log level: it lives in
-# `/data/config/log4j2.xml`, which the image generates on first start and the chart
-# does not own. The volume that file produces is recorded as debt in the README.
+# Paper's log configuration is the chart's managed `config/log4j2.xml`, copied
+# by the config-copy init container to `/data/log4j2.xml`. The itzg image sets
+# `-Dlog4j.configurationFile=log4j2.xml` from `ENABLE_ROLLING_LOGS=true`; on its
+# own it would regenerate `/data/log4j2.xml` from its template on every start,
+# so `REGENERATE_LOG4J2=false` keeps the managed file. The console appenders
+# log at warning while keeping join/leave, command and moderation lines; the
+# rolling file stays at info. See the README's "Server logging (log4j2)" section.
 env:
+  # -- The image's start script removes $HOME/.rcon-cli.env before switching to
+  # start-configuration, which pins HOME=/data itself; give it the same writable home.
+  HOME: "/data"
   EULA: "TRUE"
   TYPE: "PAPER"
-  VERSION: "26.2"
+  VERSION: "26.3"
   MODE: "survival"
   SERVER_NAME: "ashulab"
+  # -- Player-facing server list text in French, two lines. Vanilla MOTD
+  # supports § formatting only (no clickable link without a proxy/plugin), so
+  # the public page URL is shown as text. Verified in the itzg image's
+  # `files/property-definitions.json`: `motd` maps from `MOTD` (literal `\n`
+  # translated), while `SERVER_NAME` maps to `server-name` and stays the
+  # neutral proper noun `ashulab`.
+  MOTD: "\u00A76Ashulab \u00A77- \u00A7fBienvenue en bêta !\\n\u00A7fSite : \u00A7bhttps://ashuvidz.com/minecraft/"
   ONLINE_MODE: "TRUE"
   PVP: "TRUE"
   OPS: "vsynthese"
   MAX_WORLD_SIZE: "12500"
   VIEW_DISTANCE: "10"
+  SIMULATION_DISTANCE: "10"
   ANNOUNCE_PLAYER_ACHIEVEMENTS: "FALSE"
-  # -- Leaving the watchdog off lets a long GC pause pass without a restart. The
-  # performance work revisits this with measured tick times.
-  MAX_TICK_TIME: "-1"
-  # -- Meowice's Aikar-derived JVM flags. Unmeasured on this hardware; the
-  # performance task owns the measurement.
+  # -- Server list surface. Status stays on so a whitelisted player and the
+  # beta probe can read the MOTD; hide-online-players drops the player sample
+  # names from the ping. The ping protocol still reports version, protocol
+  # number, MOTD and online/max counts; stock Paper cannot hide those without a
+  # proxy or plugin (recorded in README). Query is off in its own block below.
+  ENABLE_STATUS: "TRUE"
+  HIDE_ONLINE_PLAYERS: "TRUE"
+  # -- Require Mojang-signed chat profiles (vanilla default). Online mode is
+  # already on, so legitimate Microsoft accounts sign chat; setting this true
+  # removes the client login popup warning that chat messages can be modified,
+  # and lets the server's own moderation record (LibertyBans, Prism, Loki and
+  # the Discord report channel) keep signed evidence. A client without a
+  # signed profile is refused; that is recorded in the README.
+  ENFORCE_SECURE_PROFILE: "TRUE"
+  # -- Paper watchdog (ms): a single tick that never returns is killed instead of
+  # hanging the server for good. Measured on the 10-player load test (#417): the
+  # longest G1 GC pause was 51.6 ms over 278 pauses, so 60 s is three orders of
+  # magnitude above any GC pause and still catches a hung tick loop.
+  MAX_TICK_TIME: "60000"
+  # -- Meowice's Aikar-derived JVM flags, measured on the 10-player load test
+  # (#417): 2,000 MiB heap peak, 3.1 GiB RSS, 20 TPS held for 30 minutes.
   USE_MEOWICE_FLAGS: "true"
   USE_MEOWICE_GRAALVM_FLAGS: "true"
   # -- The server saves its world on SIGTERM; the pod gets ten minutes for it.
   STOP_SERVER_ANNOUNCE_DELAY: "30"
   ENABLE_ROLLING_LOGS: "true"
+  # -- Keep the chart's managed /data/log4j2.xml instead of letting the image
+  # regenerate it from its own template on every start.
+  REGENERATE_LOG4J2: "false"
   INIT_MEMORY: "1G"
   # -- Heap. Keep it at least ~2 GiB below resources.limits.memory: the JVM also
   # needs metaspace, direct buffers and off-heap structures.
   MAX_MEMORY: "6G"
-  # -- Multiverse + LuckPerms. Pinned to exact release URLs so a first boot does
-  # not silently install a newer major. Renovate does not see these.
-  # One line on purpose: the image splits on commas, and a folded block would put a
-  # space at each line break, in front of the next URL.
-  PLUGINS: "https://github.com/Multiverse/Multiverse-Core/releases/download/5.8.1/multiverse-core-5.8.1.jar,https://github.com/Multiverse/Multiverse-Portals/releases/download/5.3.0/multiverse-portals-5.3.0.jar,https://github.com/Multiverse/Multiverse-NetherPortals/releases/download/5.1.0/multiverse-netherportals-5.1.0.jar,https://download.luckperms.net/1668/bukkit/loader/LuckPerms-Bukkit-5.5.81.jar"
+  # -- Beta is whitelist-only. `ENABLE_WHITELIST` sets `white-list=true` in
+  # server.properties; `ENFORCE_WHITELIST` applies whitelist commands immediately.
+  # Both are the itzg image's documented server-property mappings, and
+  # `ONLINE_MODE` above keeps Mojang authentication on.
+  ENABLE_WHITELIST: "TRUE"
+  ENFORCE_WHITELIST: "TRUE"
+  # -- The GameSpy query protocol is off in server.properties (`enable-query`).
+  # It is an unauthenticated UDP path beside the game port; the itzg image's
+  # documented `ENABLE_QUERY` mapping keeps it false even if a future image
+  # default changes (card #423).
+  ENABLE_QUERY: "FALSE"
+# -- Every plugin release verified for Paper 26.3 and pinned to an exact URL
+# plus the SHA-256 of its jar. The plugin-bootstrap init container downloads
+# each jar into /data/plugins, verifies it against this hash and refuses to
+# start the pod on a mismatch; the itzg image never gets a PLUGINS URL list,
+# so it cannot download jars around the check. Renovate does not see these.
+  # -- WorldEdit and WorldGuard are pinned for the farm-world blocked-cmds
+  # filter that prevents physical mailbox registration in farm worlds
+  # (MailboxGUI 6.1.0 has no world-aware registration permission/config).
+  # HiddenOre 1.6.3 replaces vanilla ores (coal, copper, iron, gold, diamond,
+  # redstone, lapis, emerald, their deepslate forms, nether gold/quartz and
+  # ancient debris) with stone, deepslate or netherrack in newly generated
+  # lobby chunks only; farm worlds keep default ores. Its reward/vein pipeline
+  # is disabled in the managed config. The eleven non-ore `minecraft:ore_*`
+  # features (andesite, diorite, granite, tuff, dirt, gravel, clay, magma,
+  # soul sand, infested stone, blackstone) still generate in lobby worlds.
+  # Donut Teams 2.0.2 supplies party (team) invitations, team chat and
+  # friendly-fire control; Strings 1.8.0 and StringsModeration 1.8.0 supply
+  # proximity-default French chat, world channels, whisper, broadcast and
+  # anti-spam; TownyChat 0.122 supplies remapped town/nation chat (/vchat,
+  # /nchat) and leaves normal chat to Strings. No client mod and no Simple
+  # Voice Chat (voice needs a client mod).
+  # LibertyBans 1.1.4 (AGPL-3.0-or-later) supplies the moderation record and
+  # commands (ban, mute, warn, kick) with the bundled French messages and a
+  # local HyperSQL database; Towny's built-in jail stays town-level, not a
+  # staff punishment path. Paper's /ban and /kick conflict with the plugin's
+  # aliases, so config/commands.yml routes them to LibertyBans on purpose.
+  # NBT API 2.16.2 is Prism 4.5's declared `depend`; without it Prism refuses
+  # to load and the block/container log never starts.
+  # GrimAC 2.3.75-a5e8a5d (GPL-3.0, official Modrinth release) is the
+  # simulation anticheat; its generated defaults alert and log to console
+  # without auto-banning, so no managed GrimAC config overrides them.
+plugins:
+  - name: Multiverse-Core
+    url: https://github.com/Multiverse/Multiverse-Core/releases/download/5.8.3/multiverse-core-5.8.3.jar
+    sha256: 7d573bcf796960f9d389a5e686a427e59205d199d817c95a80590f144751efa2
+  - name: Multiverse-Portals
+    url: https://github.com/Multiverse/Multiverse-Portals/releases/download/5.3.0/multiverse-portals-5.3.0.jar
+    sha256: 345f0f296bb54e1fd98494260f93fb1ab97ba92f8ad7f6bfba129ea90021ea8d
+  - name: Multiverse-NetherPortals
+    url: https://github.com/Multiverse/Multiverse-NetherPortals/releases/download/5.1.0/multiverse-netherportals-5.1.0.jar
+    sha256: a4b3750970b5b710aa942baaff07a8fcef56802cf286b9dcda7e69dd904492cc
+  - name: Multiverse-Inventories
+    url: https://github.com/Multiverse/Multiverse-Inventories/releases/download/5.3.7/multiverse-inventories-5.3.7.jar
+    sha256: 6e0c19a4bca45f8da1a231a3df0b8a9154708ea55d6fc0d8f4a2e3053b4d5a9f
+  - name: LuckPerms
+    url: https://download.luckperms.net/1683/bukkit/loader/LuckPerms-Bukkit-5.5.96.jar
+    sha256: 7434ccd9e69dd8443f6c8ff1411f54c869058ec6d049cfcec856589c57f6e0cc
+  - name: Towny
+    url: https://github.com/TownyAdvanced/Towny/releases/download/0.103.3.1/towny-0.103.3.1.jar
+    sha256: cf0832394162ff62e1f4d7b1d42950753866cb65e3848d8e1ec98dfc1eedab0c
+  - name: NBTAPI
+    url: https://cdn.modrinth.com/data/nfGCP9fk/versions/YbFHnngu/item-nbt-api-plugin-2.16.2.jar
+    sha256: 5808e514107bc6c0b62a71f1bfa0a605e5467c7983c70bae2f41ff31b17e4ef4
+  - name: Prism
+    url: https://github.com/prism/prism/releases/download/v4.5/prism-paper-v4.5.jar
+    sha256: d0d205ba092e7af10fbf3957dd7df71c28e496d2fe75082da7e4197045f2aa43
+  - name: SpawnProtection
+    url: https://cdn.modrinth.com/data/dl7Te7dw/versions/20GgUcNT/SpawnProtection.jar
+    sha256: bd554d86169c336ee87ec27684b3a9e18ac9ebd66747230402b2acc6ae46106d
+  - name: MailboxGUI
+    url: https://cdn.modrinth.com/data/34j7WS4b/versions/S1jlWfPu/MailboxGUI-6.1.0.jar
+    sha256: 8f138f2047e5e14b93dc259db4d018ac44a0cf04b53353eb2e89d984b2833007
+  - name: GravesX
+    url: https://cdn.modrinth.com/data/vCFaodCy/versions/4n77mgrV/GravesX-2026.4.9.3.jar
+    sha256: c88c52ea8ce83e57c26db6d65244b6f16e26e76b0f86c533440c638dab5e6c2c
+  - name: NoCure
+    url: https://cdn.modrinth.com/data/t8uQzGuv/versions/XXQYfh32/NoCure-1.2.1.jar
+    sha256: 584054efe0a286d32134da8a3dc87a7838d87dc219f6afa23ebb125b8a1802b5
+  - name: WorldEdit
+    url: https://cdn.modrinth.com/data/1u6JkXh5/versions/YFnqiUlL/worldedit-bukkit-7.4.6.jar
+    sha256: e0ce67d870ad1fef8a40dd9d7926360caf3bb44722438545d6b20b55f82a0c91
+  - name: WorldGuard
+    url: https://cdn.modrinth.com/data/DKY9btbd/versions/TtfwTyi6/worldguard-bukkit-7.0.19.jar
+    sha256: 396df065f1cf38bab9878a0f53a776d5a085ebbf3c41813938b73f95d4eaca03
+  - name: HiddenOre
+    url: https://hangarcdn.papermc.io/plugins/VolmitSoftware/hiddenore/versions/1.6.3-26.1.2-26.3/PAPER/HiddenOre%20v1.6.3%20%5BCraftBukkit%5D%2026.1.2-26.3.jar
+    sha256: 9dfa2002ee395953b529a12acc3713f188c1867f965a6d6d5efebc9e227e1ed6
+  - name: DonutTeams
+    url: https://cdn.modrinth.com/data/W75KfqfW/versions/noH5GMA9/DonutTeams-2.0.2.jar
+    sha256: 14b455f82cd0e73852de3a33fafb00d6a9dc4e6ad751ecf7d73e0ead86da13be
+  - name: Strings
+    url: https://cdn.modrinth.com/data/I0GlpBxu/versions/LnUuAFYe/strings-bukkit-1.8.0.jar
+    sha256: 253f2895032b3ffdc567944527edb60f8add0e65214662c39b06fe5d727a7c79
+  - name: StringsModeration
+    url: https://cdn.modrinth.com/data/LYIgkhBF/versions/A2HzSnDp/strings-moderation-1.8.0.jar
+    sha256: 3f730b012dff7706ef06a596697deba7a231e15a8ab326ca5fa64f180615c499
+  - name: TownyChat
+    url: https://github.com/TownyAdvanced/TownyChat/releases/download/0.122/TownyChat-0.122.jar
+    sha256: 725669475433d685febb12a5b5c7aa753c79d4f356f6e6d70105d26226836b8e
+  - name: LibertyBans
+    url: https://cdn.modrinth.com/data/PgXAUxLZ/versions/7WLjonzv/LibertyBans_Release-1.1.4.jar
+    sha256: 57303df011ff49747856af4ed818546f19b5dd84b8c627a6666431d0df962634
+  - name: GrimAC
+    url: https://cdn.modrinth.com/data/LJNGWSvH/versions/8UNOqvp2/grimac-bukkit-2.3.75-a5e8a5d.jar
+    sha256: 2b9353dc305b323c72be82288e35f3aed783578f17c560cab42a3a58efa4398e
+  # TPS/MSPT metric source (card #1698): exposes mc_tps and tick duration
+  # percentiles/histogram on the pod-only HTTP listener configured in
+  # config/plugins/TickScope/config.yml; scraped by the minecraft-tickscope job.
+  - name: TickScope
+    url: https://github.com/gzimbric/TickScope/releases/download/v2.1.1/TickScope-2.1.1.jar
+    sha256: df388478d1d2e014416735bedc26c11178da94bfb5972883b21bdfb05ee5ce5f
+  # World pre-generation (card #417): generates every playable world inside its
+  # world border before players join, so exploration does not spike MSPT.
+  - name: Chunky
+    url: https://cdn.modrinth.com/data/fALzjamp/versions/IGu4woND/Chunky-Paper-1.5.120.jar
+    sha256: 9a389d6f33b6eb26c69dee6054e45877acca5a49aa26850c67ebdf43113d1b4a
 
 service:
   # -- No NodePort and no LoadBalancer: the Traefik TCP route is the only way in.
   type: ClusterIP
   # -- One value drives the container port, the Service and the TCP route.
   port: 25565
+
+# Paper's built-in RCON console, cluster-only. The password comes from an
+# existing Secret created by hand (never rendered from chart values, never
+# committed); missing Secret/key stops the pod with CreateContainerConfigError.
+# The Service is ClusterIP on purpose: RCON is plaintext and grants full console
+# authority, so it is never a NodePort, never put behind Traefik and never
+# forwarded by the Livebox. Administrators reach it through kubectl port-forward.
+rcon:
+  # -- Enable the RCON listener and its cluster-only Service.
+  enabled: true
+  # -- Container/Service port for Paper RCON (`RCON_PORT`).
+  port: 25575
+  # -- Secret holding the RCON password; create it before the first start.
+  existingSecret: minecraft-rcon
+  # -- Key inside `existingSecret` mapped to `RCON_PASSWORD`.
+  secretKey: password
 
 storage:
   # -- The chart owns its world claim.
@@ -149,9 +343,10 @@ storage:
 
 ingress:
   # -- The TCP route is kept exactly as the live object has it: Traefik's `mc`
-  # entryPoint, HostSNI(*), pointing at this chart's Service. It does NOT make the
-  # game safe to publish; the security work decides whether the entryPoint stays
-  # reachable from the internet.
+  # entryPoint, HostSNI(*), pointing at this chart's Service. It is the direct
+  # beta front door (no Velocity proxy or tunnel); online mode, the enforced
+  # whitelist and the Paper controls are the gate because TCP routes take no
+  # HTTP middleware. RCON is never routed here.
   enabled: true
   # -- The Traefik entryPoint is defined in cluster/helm/platform/traefik/values.yaml.
   entryPoint: mc

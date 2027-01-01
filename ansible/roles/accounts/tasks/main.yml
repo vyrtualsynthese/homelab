@@ -52,6 +52,9 @@
     group: "{{ human_user }}"
     mode: "0600"
     backup: true
+  # The external VPS has no human account; the automation account is the only
+  # login the layer writes there. `roles/automation` still writes the keys.
+  when: human_account_managed | default(true)
 
 - name: Remove the passwordless sudo grant on the admins group
   ansible.builtin.lineinfile:
@@ -134,7 +137,7 @@
   ansible.builtin.copy:
     dest: /etc/ssh/sshd_config.d/00-homelab.conf
     content: |
-      # Written by ansible/roles/accounts; an edit here is reverted on the next run.
+      # Written by ansible/roles/accounts and ansible/pi/hosts-pi.sh; an edit here is reverted by the next run of either.
       PasswordAuthentication {{ sshd_password_auth | ternary('yes', 'no') }}
       X11Forwarding no
     owner: root

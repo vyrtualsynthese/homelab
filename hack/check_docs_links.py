@@ -8,8 +8,12 @@ Run from the repository root:
 Every `*.md` file is walked, except the agent artifacts under `docs/superpowers/` (their
 placeholders are intentional), the gitignored SDD scratch workspace `.superpowers/` (its briefs and
 reports hold link-shaped examples), `.git`, `node_modules` and `.venv`. A link whose target is
-absolute (`http://`, `https://`, `mailto:`, `tel:`) or a bare anchor (`#...`) is skipped;
+absolute (`http://`, `https://`, `mailto:`, `tel:`), an application scheme
+(`prismlauncher://`) or a bare anchor (`#...`) is skipped;
 anything else is resolved against the directory of the file that contains it.
+
+A link to an application scheme (`prismlauncher://`) is skipped the same way: it is not a file on
+disk, it opens a local launcher.
 
 A target may point outside `docs/`. That is deliberate: it is what keeps the chart READMEs and
 `AGENTS.md` honest about the paths they cite.
@@ -31,7 +35,7 @@ SKIP_DIRS = (".git", "node_modules", ".venv")
 # `docs/superpowers` is agent-written documentation; `.superpowers` is the gitignored SDD scratch
 # workspace, whose briefs and reports hold link-shaped examples that are not documentation.
 SKIP_PATHS = ("docs/superpowers", ".superpowers")
-SKIP_PREFIXES = ("http://", "https://", "mailto:", "tel:", "#")
+SKIP_PREFIXES = ("http://", "https://", "mailto:", "tel:", "prismlauncher://", "#")
 
 LINK_RE = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
 

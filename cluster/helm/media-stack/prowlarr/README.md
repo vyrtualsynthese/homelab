@@ -27,11 +27,11 @@ helm template prowlarr cluster/helm/media-stack/prowlarr --namespace media-stack
 
 | Value | Purpose | Default |
 |---|---|---|
-| `image.repository`, `image.tag` | Image. Tag is always pinned. | `lscr.io/linuxserver/prowlarr`, `2.7.0.5723-ls168` |
+| `image.repository`, `image.tag` | Image. Tag is always pinned. | `ghcr.io/linuxserver/prowlarr`, `3.2.1.5871-ls174` |
 | `strategy` | Deployment strategy. Must stay `Recreate` with a config volume. | `Recreate` |
 | `service.port` | Port the Service exposes, and what the IngressRoute points at. | `9696` |
 | `container.port` | Only set when the app listens on a different port than the Service. | `null` (falls back to `service.port`) |
-| `ingressRoute.*` | Traefik CRD routing: host, entry points, middlewares, TLS. | `prowlarr.kub.local`, `websecure`, TLS from the cluster default certificate; `web` redirects |
+| `ingressRoute.*` | Traefik CRD routing: host, entry points, middlewares, TLS. | `prowlarr.kub.internal`, `websecure`, TLS from the cluster default certificate; `web` redirects |
 | `storage.*` | The config claim: class, size, mount path, or reuse an existing claim. | `local-path`, `128Mi`, `/config` |
 | `env` | Non-secret variables, rendered **inline** into the container. Changing one rolls the pod. | `TZ`, `PUID`, `PGID`, log level |
 | `extraEnv` | Variables sourced from a Secret, as `{ name, valueFrom }`. | `[]` |
@@ -139,7 +139,7 @@ Always a Traefik `IngressRoute`, never `networking.k8s.io/v1` Ingress. The API g
 (`ingressRoute.apiVersion`) so the Traefik v3 migration becomes a values edit rather than a template
 edit. It must stay `traefik.io/v1alpha1` while the cluster runs Traefik 2.x.
 
-`kub.local` hosts are served over TLS since 2026-11-15, from the cluster default certificate, with `web` redirecting; they resolve through the Pi-hole wildcard
+`kub.internal` hosts are served over TLS from the cluster default certificate, with `web` redirecting; they resolve through the Pi-hole wildcard
 record. Hosts under `kub.home.ashudev.com` use `websecure` and are served from the `ashudev.com`
 wildcard certificate; no route in this chart asks for a certificate of its own.
 
@@ -158,6 +158,32 @@ the key as the control. `lan-only` stays, so the API answers the LAN, WireGuard 
 network that middleware already allows — never the internet. The UI route keeps its gate. Set `ingressRoute.apiBypassMiddlewares: []` to close the
 exemption again; the second rule then stops rendering.
 
+## Custom indexer definitions
+
+`files/*-raw.yml` are copies of Prowlarr's bundled Cardigann definitions for indexers that do not
+advertise raw search, each with `caps.allowrawsearch: true` added and its own id and name
+(`<id>-raw`, `<Name> (Raw)`). They are rendered into a ConfigMap and mounted at
+`/config/Definitions/Custom`, where Prowlarr reads custom definitions and leaves them alone when it
+updates the bundled set.
+
+The flag exists because Lidarr 3.1.6, Radarr 7.0.3 and Sonarr 4.0.20 send a cleaned search query
+unless Prowlarr's Torznab capabilities advertise `searchEngine="raw"`. Their cleaner decomposes text
+and strips Unicode `NonSpacingMark`; Japanese dakuten and handakuten decompose into those marks, so
+`ぱ` becomes `は`, and accented Latin letters lose their accent. With the custom definitions the
+capabilities carry `searchEngine="raw"` and the applications send the title untouched.
+
+The files cover the affected Cardigann indexers: `jpopsuki`, `digitalcore-api`, `scenetime-api`,
+`hdspace`, `cathoderaytube`, `milkie`, `seedpool-api`, `bangumi-moe`, `thepiratebay`, `nekobt`,
+`shanaproject` and `tokyotosho`. TorrentLeech, Torrent9, World-torrent and Nyaa.si already advertise
+raw search upstream.
+
+For each one, switch the Prowlarr indexer to the matching **<Name> (Raw)** definition with the same
+credentials and settings as its stock indexer, then disable the stock one. Prowlarr syncs the
+changed indexer to every connected application. The files have to be updated by hand if Prowlarr
+changes a bundled definition. Prowlarr's built-in C# indexers — AvistaZ, ImmortalSeed, SpeedCD,
+AlphaRatio and SubsPlease — do not use Cardigann files and cannot advertise raw search this way;
+they stay on the cleaned query until Prowlarr changes their code.
+
 ## Files
 
 | File | Renders |
@@ -166,13 +192,16 @@ exemption again; the second rule then stops rendering.
 | `templates/service.yaml` | the ClusterIP Service |
 | `templates/serviceaccount.yaml` | the ServiceAccount |
 | `templates/persistentvolumeclaim.yaml` | the config claim, only when `storage.enabled` and no `existingClaim` |
+| `templates/configmap-definitions.yaml` | the custom indexer definitions ConfigMap |
 | `templates/ingressroute.yaml` | the Traefik IngressRoute |
 | `templates/NOTES.txt` | the install notes |
 
-There is deliberately no ConfigMap: Prowlarr takes its configuration from environment variables and
-its own SQLite database on the claim.
+The application's own configuration stays in its SQLite database on the claim; the only ConfigMap
+holds the custom indexer definitions described above.
 
 ## Uninstalling
 
 The config claim is created by this chart, so deleting the release deletes the claim. Take a copy
 first if it holds anything you want.
+
+<!-- chart-contract: readiness exempt — readiness shares /ping with liveness because no separate unauthenticated dependency-health endpoint exists -->

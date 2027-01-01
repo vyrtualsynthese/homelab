@@ -1,8 +1,8 @@
 # bazarr
 
 Bazarr is the subtitle manager for Sonarr and Radarr. It watches both libraries, searches its
-subtitle providers and writes the files next to the videos. It is internal-only: `bazarr.kub.local`
-over TLS since 2026-11-15 (cluster default certificate, `web` redirecting), authentik stands in front of it, except on `/api`, which keeps `lan-only` for key-based clients.
+subtitle providers and writes the files next to the videos. It is internal-only: `bazarr.kub.internal`
+over TLS from the cluster default certificate (`web` redirecting), authentik stands in front of it, except on `/api`, which keeps `lan-only` for key-based clients.
 
 The chart is built from the contract in [`docs/charts/README.md`](../../../../docs/charts/README.md)
 and the shape of the `sonarr` chart. The differences are listed below; each one follows from what
@@ -90,3 +90,5 @@ from scratch.
 
 Bazarr migrates its database forward on first start and does not migrate it back. Take a copy of
 `/config` before an image bump, and roll back by restoring that copy and pinning the old tag.
+
+<!-- chart-contract: readiness exempt — readiness shares / with liveness because it is the only unauthenticated endpoint; the API status endpoint needs a key a probe cannot read -->

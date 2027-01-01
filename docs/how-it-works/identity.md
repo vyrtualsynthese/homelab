@@ -4,7 +4,7 @@
 > takes proxy auth, sits behind a gate that asks it, or trusts the LAN alone — in that order.
 >
 > **Use it when** you are wiring an app to single sign-on, someone cannot get in, or you need to know
-> what still works without authentik · **Verified** 2026-11-22 · **Kind:** explanation
+> what still works without authentik · **Verified** 2026-12-15 · **Kind:** explanation
 >
 > **Sources** `cluster/helm/authentik/`, `cluster/helm/platform/traefik-gate/`, `docs/secrets.md`, the authentik API on 2026-11-22
 
@@ -38,6 +38,10 @@ their applications away at their next sign-in without stopping them signing in.
 its members to FileBrowser, which then decides which folders each of them sees. One admin group serves both because one person runs both, as reasoned in
 the [SSO access-model design](../superpowers/specs/2026-11-14-sso-access-model-design.md#51-three-levels-and-the-admin-level-is-authentiks-own).
 
+Since 2026-12-12 the Docs site, Dashy and Vikunja also admit `homelab-users`. Dashy and Docs know
+nobody's name; Vikunja does — every `homelab-users` account that signs in gets its own space, and the
+operator's projects stay private to him.
+
 ## Choosing how an app is protected
 
 The order is fixed: **native OIDC first**, then proxy auth where the app is built for it, then the
@@ -63,8 +67,8 @@ flowchart TD
   every request. It is the fallback: everything behind it arrives as the same anonymous visitor.
 - **`lan-only` alone** is last, and the chart must say why beside the middleware list.
 
-`kube-system-authentik` is **headers, not a gate**; a route naming only it is protected by `lan-only`
-and no user check. What each layer proves is in [network.md](network.md).
+A headers middleware is **not a gate**; a non-public route carrying no gate is protected by
+`lan-only` and no user check. What each layer proves is in [network.md](network.md).
 
 Every app sits at one of those four mechanisms, and
 [reference/sso-applications.md](../reference/sso-applications.md) says which.
@@ -92,13 +96,24 @@ password here.
   keeps an API key; **Calibre-Web** keeps a local password that works on `http://localhost` only.
 - **authentik itself** keeps the local `akadmin` account, deliberately without an MFA device, so a
   broken source cannot lock the operator out of fixing it.
+- **The edge Pis** are outside the boundary altogether: nothing on `rbp0` or `rbp1` asks authentik,
+  because DNS and the VPN must open with the cluster down
+  ([the record](https://github.com/vyrtualsynthese/handbook/blob/main/docs/decisions/2026-11-26-edge-pis-local-auth-only.md)).
 
 ## MFA
 
-Optional. TOTP (a code from an authenticator app) and WebAuthn (a YubiKey) are enrolled from **MFA
-Devices** in the person's settings, and the check applies to the source flows too, so Discord and Plex
-sign-ins are covered. Two YubiKeys are two devices on one account and either satisfies the prompt;
+Optional by default. TOTP (a code from an authenticator app) and WebAuthn (a YubiKey) are enrolled from
+**MFA Devices** in the person's settings, and the check applies to the source flows too, so Discord and
+Plex sign-ins are covered. Two YubiKeys are two devices on one account and either satisfies the prompt;
 recovery is deleting the lost device and enrolling again.
+
+A person can be made to enrol, and to change a first password, with two attributes on the account
+rather than a change in git: `reset_password: true` shows the new-password prompt before anything else,
+and `mfa_required: true` sends them to TOTP enrolment on first sign-in and asks for the code at every
+later one. The stages and the policies that read those attributes are
+`cluster/helm/authentik/files/first-login.yaml`. The shared
+`default-authentication-mfa-validation` stage stays `skip`, so nobody without the attribute is forced;
+the flagged account runs a separate, dedicated stage at order 35.
 
 ## Where the per-app detail is
 

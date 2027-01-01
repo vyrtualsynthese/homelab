@@ -96,6 +96,14 @@ own login, so the phone app and `hack/freshrss_sync.py` work with an API passwor
 session. The route still carries `kube-system-lan-only@kubernetescrd`: OIDC is not a substitute for
 the LAN boundary.
 
+## Accounts
+
+Users are directories under `/config/data/users`: `vyrtualsynthese`, the default administrator
+matching the OIDC claim, and `agent`, a non-administrator API-only account for the agents. Provision
+them on the running pod as `www-data` — a root-run CLI leaves the SQLite file root-owned — and give
+each its own feed import. The commands, credentials and per-user import are in
+[`docs/news-feeds.md`](../../../../docs/news-feeds.md#the-agents-account).
+
 ## Probes
 
 FreshRSS ships no health endpoint, so the chart asks two different questions:
@@ -165,7 +173,7 @@ kubectl -n news rollout restart deploy/news-freshrss
   for its own password *after* authentik — two logins, only one of them OIDC.
 
 Finish with an API password (Settings → Profile), `FRESHRSS_USER` / `FRESHRSS_API_PASSWORD` in
-`~/.config/secrets/homelab.env`, then `python3 hack/freshrss_sync.py apply --prune` to make the
+`~/.config/secrets/homelab.env`, then `uv run hack/freshrss_sync.py apply --prune` to make the
 instance match the file (see `docs/news-feeds.md`). Delete `/config/data.fresh-before-restore` once
 the restored root is proven.
 
@@ -190,15 +198,17 @@ The alternative, when there is nothing to carry over. Order matters:
 
 4. Set an API password in Settings, then update `FRESHRSS_USER` and `FRESHRSS_API_PASSWORD` in
    `~/.config/secrets/homelab.env`.
-5. Replay the feed list: `python3 hack/freshrss_sync.py apply` (see `docs/news-feeds.md`).
+5. Replay the feed list: `uv run hack/freshrss_sync.py apply` (see `docs/news-feeds.md`).
 
 ## Known debt
 
 - **No log level.** See above. Revisit if the app gains a knob, or if the refresh output matters
   more than the noise.
-- **Refresh log is not shipped.** It lives in `/tmp/FreshRSS.log` in the pod, not on stdout. Fixing
-  it needs a ConfigMap over the image's crontab, which is a change to how the image runs, not a
-  chart rebuild.
+- **Refresh log is not shipped.** It lives in `/tmp/FreshRSS.log` in the pod, not on stdout. The
+  chart's ConfigMap overrides `/etc/crontab.freshrss.default` so the cron line no longer redirects
+  stderr to `/proc/1/fd/2` — the securityContext drops ALL capabilities, so that redirection failed
+  and the cron refresh never started. The log stays in `/tmp` for now; shipping it needs a scrape or
+  an emptyDir share.
 - **`news-freshrss-security` is not referenced.** The header middleware renders and the cluster has
   it, but no route lists it. Attaching it changes what browsers get on a live route; that belongs
   with the routing work (W5/W7), not here.
@@ -206,7 +216,8 @@ The alternative, when there is nothing to carry over. Order matters:
 
   ```bash
   set -a; . ~/.config/secrets/homelab.env; set +a
-  curl -sG -u "ops:$PROMETHEUS_AUTH_PASSWORD" http://prometheus.kub.local/api/v1/query --data-urlencode \
+  curl -sG --cacert ~/.config/secrets/kub-local/local-ca.pem \
+  -u "ops:$PROMETHEUS_AUTH_PASSWORD" https://prometheus.kub.internal/api/v1/query --data-urlencode \
     'query=max_over_time(container_memory_working_set_bytes{namespace="news",container="freshrss"}[6d])/2^20'
   ```
 

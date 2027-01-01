@@ -1,0 +1,62 @@
+# litellm — the model gateway.
+#
+# One gateway pod, one listener on 4000. It reads PostgreSQL in `databases` and
+# calls the model providers over HTTPS; nothing else may reach it. The route
+# carries lan-only, not a forward-auth gate: the Admin UI signs in through
+# LiteLLM's own OIDC provider and API clients send a bearer key the gateway
+# checks itself. Prometheus scrapes the /metrics endpoint mounted on the same
+# port, directly against the pod.
+defaultDeny: true
+accept:
+  - name: litellm
+    podSelector:
+      app.kubernetes.io/name: litellm
+      app.kubernetes.io/component: gateway
+    from:
+      - namespace: kube-system
+        podSelector:
+          app.kubernetes.io/name: traefik
+        ports: [4000]
+      - namespace: monitoring
+        podSelector:
+          app.kubernetes.io/name: prometheus
+          app.kubernetes.io/component: server
+        ports: [4000]
+
+egress:
+  defaultDeny: true
+  allow:
+    - name: litellm
+      podSelector:
+        app.kubernetes.io/name: litellm
+        app.kubernetes.io/component: gateway
+      to:
+        - namespace: databases
+          podSelector:
+            app: postgres
+          ports: [5432]
+        # The Admin UI signs in through authentik's OIDC endpoints;
+        # `authentik.kub.home.ashudev.com` resolves to Traefik's LAN address,
+        # so the provider is the LAN host, not the in-cluster Service. This is
+        # the same grant `values/vikunja.yaml` and `values/filebrowser.yaml`
+        # carry for their OIDC login.
+        - cidr: 192.168.1.46/32
+          ports: [443]
+        # The egress policy sees K3s's svclb-traefik pod, not the node address,
+        # because the hostPort DNAT runs first.
+        - namespace: kube-system
+          podSelector:
+            svccontroller.k3s.cattle.io/svcname: traefik
+          ports: [443]
+        # And the Traefik pod itself, the endpoint the Service DNATs to, on the
+        # target ports the pod listens on.
+        - namespace: kube-system
+          podSelector:
+            app.kubernetes.io/name: traefik
+          ports: [8000, 8443]
+        - cidr: 0.0.0.0/0
+          except:
+            - 10.42.0.0/16
+            - 10.43.0.0/16
+            - 192.168.1.0/24
+          ports: [443]

@@ -9,12 +9,15 @@
 #
 # The certificate is Let's Encrypt, from the `ashudev.com` wildcard that the
 # `ashudev.com` anchor route orders; `dashy.ashudev.com` is covered by its
-# `*.ashudev.com` name. The internal `*.kub.local` names below cannot have one.
+# `*.ashudev.com` name. The internal `*.kub.internal` names below cannot have one.
 apiVersion: traefik.io/v1alpha1
 kind: IngressRoute
 metadata:
   name: dashy
   namespace: dashy
+  labels:
+    app.kubernetes.io/name: dashy
+    app.kubernetes.io/instance: {{ .Release.Name }}
 spec:
   entryPoints:
     - websecure
@@ -43,6 +46,9 @@ kind: IngressRoute
 metadata:
   name: dashy-public-redirect
   namespace: dashy
+  labels:
+    app.kubernetes.io/name: dashy
+    app.kubernetes.io/instance: {{ .Release.Name }}
 spec:
   entryPoints:
     - web
@@ -50,7 +56,7 @@ spec:
     - match: Host(`dashy.ashudev.com`)
       kind: Rule
       middlewares:
-        - name: redirect-https
+        - name: redirect-to-https
           namespace: kube-system
       services:
         - name: noop@internal

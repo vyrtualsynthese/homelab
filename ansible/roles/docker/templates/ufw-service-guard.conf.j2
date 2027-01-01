@@ -1,0 +1,5 @@
+# Written by ansible/roles/docker; edits here are reverted on the next run.
+[Service]
+# ufw enable/disable/reload flushes user chains, including DOCKER-USER.
+ExecStartPost=-{{ docker_guard_script }}
+ExecStopPost=-{{ docker_guard_script }}

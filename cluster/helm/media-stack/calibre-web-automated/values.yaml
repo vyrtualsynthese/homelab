@@ -24,7 +24,7 @@ image:
   repository: ghcr.io/crocodilestick/calibre-web-automated
   # -- Pin the full release tag. A moving tag would make every deploy a different
   # app; Renovate manages this.
-  tag: "v4.0.8"
+  tag: "v5.0.0@sha256:96b653d693a644ef3d6daae5705b363df7db859ba0cc9c486467ee0c96262dec"
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []
@@ -50,6 +50,12 @@ podAnnotations: {}
 podSecurityContext:
   seccompProfile:
     type: RuntimeDefault
+  # Ubuntu 26.04's container profile refuses s6's stop signal to the service it
+  # dropped to, so a stop waits out the grace period and ends in SIGKILL
+  # (kernel audit, 2026-12-12; card #752). Card #750 removes this when the
+  # profile is fixed.
+  appArmorProfile:
+    type: Unconfined
 
 # Container-level security.
 #
@@ -99,7 +105,7 @@ claimOwnership:
   # -- Run the chown. Off means the pod starts as it did before 2026-11-19.
   enabled: true
   # -- Image for the chown: `sh` and `chown -R`, nothing else.
-  image: busybox:1.38
+  image: busybox:1.38@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5
   # -- Owner and group every path below gets.
   uid: 1100
   gid: 1100
@@ -266,7 +272,7 @@ affinity: {}
 # The route, in the reference chart's shape. It is deliberately LAN-only: CWA
 # administers the library, so it is reachable from the local network and from nowhere
 # else. The restriction is enforced by a Middleware at the proxy, not by the
-# `kub.local` name, which is only a DNS entry.
+# `kub.internal` name, which is only a DNS entry.
 #
 # There is no forward-auth gate here on purpose. CWA v4.0.8 signs users in over OIDC
 # itself (Settings → Basic Configuration → OAuth, provider "generic"), so it is its own
@@ -290,7 +296,7 @@ ingressRoute:
   entryPoints:
     - websecure
   # -- Single host. For a second host, copy the chart.
-  host: calibre.kub.local
+  host: calibre.kub.internal
   # -- Path prefix. `/` matches everything.
   pathPrefix: /
   # -- Render the plain-HTTP router that redirects to this one. It carries the same
@@ -316,11 +322,11 @@ ingressRoute:
     enabled: true
     # -- Use a pre-existing certificate instead of the cluster default. Empty here on
     # purpose: the certificate comes from the default TLSStore, `kube-system/local-cert`,
-    # which `hack/internal-cert.sh` signs as a private `*.kub.local` certificate. Clients
+    # which `hack/internal-cert.sh` signs as a private `*.kub.internal` certificate. Clients
     # that do not have that root installed show a warning, which is accepted: the
     # alternative is no sign-in at all.
     secretName: ""
-    # -- Traefik ACME resolver name. Empty: ACME cannot issue for a `.kub.local`
+    # -- Traefik ACME resolver name. Empty: ACME cannot issue for a `.kub.internal`
     # name, which is not publicly resolvable.
     certResolver: ""
     # -- TLSOption resource name, from the `traefik-gate` chart.

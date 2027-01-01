@@ -1,10 +1,14 @@
 ---
-# The LAPI's NodePort on the cluster, reached through `streaming` itself: the
-# bouncer is a host service and does not resolve cluster DNS. The address is read
-# from the inventory rather than written here — `hack/tests/test_ansible_layer.py`
-# fails any host address repeated in a second file — and the NodePort itself is
-# fixed by the CrowdSec chart's Service.
-crowdsec_lapi_url: "http://{{ hostvars['streaming'].ansible_host }}:30500/"
+# The LAPI, from a host service that cannot resolve cluster DNS. This is the
+# ClusterIP pinned by
+# `cluster/helm/security/crowdsec/templates/lapi-host-service.yaml`, not a node
+# address: the NodePort that came first answered on every node's LAN address,
+# which published the API to the whole house for one consumer (card #570). A
+# ClusterIP answers a cluster node's own network namespace — the bouncer's node
+# is `streaming` — and no host on the LAN. The play proves it answers before it
+# writes this address into the bouncer's file, and
+# `hack/tests/test_ansible_streaming_roles.py` fails if the two files disagree.
+crowdsec_lapi_url: "http://10.43.249.250:8080/"
 crowdsec_package: crowdsec-firewall-bouncer-nftables
 crowdsec_keyring: /etc/apt/keyrings/crowdsec.asc
 # The distro-agnostic repository: `suites` below is `[any]`, and that pair must
@@ -15,3 +19,16 @@ crowdsec_metrics_port: 60601
 # The only host that scrapes. `ufw` filters the bouncer's listener like any other
 # INPUT port, so this is an allow rule, not a formality.
 crowdsec_scraper: "{{ hostvars['nas'].ansible_host }}"
+
+# The bouncer key, read from the operator's secrets file rather than from the
+# caller's shell: `make check` from a fresh terminal is a drift report, and a
+# variable nobody exported is not drift. The file is outside git (`docs/secrets.md`),
+# mode 600, and its `CROWDSEC_BOUNCER_KEY` line carries the same value as the
+# `api-key` field of the `crowdsec-bouncer-key` Secret. A missing file reads as an
+# empty key, which the role's first assert refuses before any host changes;
+# `-e crowdsec_bouncer_key=...` still wins for a one-off run.
+crowdsec_secrets_file: "{{ lookup('env', 'HOME') }}/.config/secrets/homelab.env"
+crowdsec_bouncer_key: >-
+  {{ (lookup('ansible.builtin.file', crowdsec_secrets_file, errors='ignore')
+      | regex_findall('(?m)^\s*(?:export\s+)?CROWDSEC_BOUNCER_KEY=(.*?)\s*$')
+      | first | default('', true)) }}

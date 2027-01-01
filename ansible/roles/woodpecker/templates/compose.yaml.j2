@@ -1,0 +1,51 @@
+# Written by ansible/roles/woodpecker; edits here are reverted on the next run.
+#
+# The server listens on loopback only, behind Caddy. The agent shares the
+# compose network and mounts the Docker socket; pipeline steps are ordinary
+# containers and inherit the host's DOCKER-USER guard against the LAN and
+# tunnel. Do not publish this stack on 0.0.0.0:80 or :443.
+name: woodpecker
+
+services:
+  woodpecker-server:
+    image: {{ woodpecker_server_image }}
+    restart: unless-stopped
+    env_file:
+      - {{ woodpecker_env_dir }}/server.env
+    environment:
+      WOODPECKER_HOST: {{ woodpecker_host }}
+      WOODPECKER_GITHUB: "true"
+      WOODPECKER_OPEN: "false"
+      WOODPECKER_ADMIN: {{ woodpecker_admin }}
+      WOODPECKER_DEFAULT_APPROVAL_MODE: {{ woodpecker_default_approval_mode }}
+      WOODPECKER_DATABASE_DRIVER: sqlite3
+      WOODPECKER_DATABASE_DATASOURCE: /var/lib/woodpecker/woodpecker.sqlite
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - woodpecker-server-data:/var/lib/woodpecker
+    mem_limit: {{ woodpecker_server_memory }}
+
+  woodpecker-agent:
+    image: {{ woodpecker_agent_image }}
+    restart: unless-stopped
+    command: ["agent"]
+    env_file:
+      - {{ woodpecker_env_dir }}/agent.env
+    environment:
+      WOODPECKER_SERVER: woodpecker-server:9000
+      WOODPECKER_HOSTNAME: ovh-box-1
+      WOODPECKER_MAX_WORKFLOWS: "1"
+      WOODPECKER_BACKEND: docker
+      WOODPECKER_BACKEND_DOCKER_LIMIT_MEM: "{{ woodpecker_step_memory }}"
+      WOODPECKER_BACKEND_DOCKER_LIMIT_CPU_QUOTA: "{{ woodpecker_step_cpu_quota }}"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - woodpecker-agent-config:/etc/woodpecker
+    depends_on:
+      - woodpecker-server
+    mem_limit: {{ woodpecker_agent_memory }}
+
+volumes:
+  woodpecker-server-data:
+  woodpecker-agent-config:

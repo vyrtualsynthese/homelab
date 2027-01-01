@@ -1,0 +1,13 @@
+---
+# The one OVHcloud VPS, outside the house. It gets the shared baseline and the
+# firewall role with its own rule set (`firewall_rules_external`), and nothing
+# the cluster or the Pis own. It has no human account: the provisioning image's
+# `ubuntu` account is key-only and cloud-init's passwordless grant is removed
+# by `roles/accounts`; the declared automation account is the only login this
+# layer writes, so no human home directory is created or edited here.
+human_account_managed: false
+
+# The public host keeps taking security updates on its own; the
+# `unattended_upgrades` role owns the package, periodic settings and service
+# here, not just the driver blacklist.
+unattended_upgrades_manage_service: true
