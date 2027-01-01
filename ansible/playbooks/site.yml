@@ -13,6 +13,10 @@
     - accounts
     - packages
     - system
+    # Per-host unattended-upgrades policy. Today only `streaming` declares one:
+    # its GPU driver is hand-owned, so unattended-upgrades must leave the
+    # NVIDIA packages alone and a driver upgrade is deliberate, with a reboot.
+    - unattended_upgrades
     - firewall
     # The units the nodes are not supposed to carry: no swap, no leftover
     # `rc.local`, `wait-online` told which interface it has, and the failed state

@@ -5,7 +5,7 @@
 >
 > **Use it when** the GPU disappears from a pod, Plex stops transcoding, the DCGM GPU panels go
 > empty, the node advertises `nvidia.com/gpu: 0` after a restart, or someone asks why the node still
-> carries `nvidia.com/gpu-driver-upgrade-state` · **Verified** 2026-12-15 · **Kind:** how-to
+> carries `nvidia.com/gpu-driver-upgrade-state` · **Verified** 2027-01-01 · **Kind:** how-to
 >
 > **Sources** `cluster/helm/platform/gpu-operator/` (the chart and its values),
 > `cluster/argocd/projects/platform/gpu-operator.yaml`, the live node and pod objects read through the
@@ -44,8 +44,10 @@ nothing for it.
 
 ## The host driver
 
-On 2026-11-20 `streaming` runs driver `580.178.04` with CUDA runtime `13.0`, on Ubuntu 22.04 with
-the HWE kernel `6.8.0-149`. It was installed by hand and nothing in this repository reinstalls it.
+On 2027-01-01 `streaming` runs driver `580.196.11` with the `580-server` packages on Ubuntu 26.04.1
+LTS and kernel `7.0.0-56-generic`; the hand install on 2026-11-20 was driver `580.178.04` with CUDA
+runtime `13.0` on Ubuntu 22.04 with the HWE kernel `6.8.0-149`. It was installed by hand and nothing
+in this repository reinstalls it.
 
 The card is a Quadro P400: Pascal generation, compute 6.1, 2 GiB, graphics mode. It is not MIG
 capable — MIG is how a data-centre card is split into isolated slices — and MPS, the software
@@ -63,6 +65,48 @@ A rebuild therefore needs, on `streaming`, in this order:
 3. nothing else. The `nvidia.com/gpu.deploy.*` node labels are written by the operator from the
    chart's values, so with `driver.enabled: false` it labels the driver as externally provided by
    itself; nothing about the split depends on a hand-set label.
+
+## The driver and unattended-upgrades
+`unattended-upgrades` is active on `streaming`. On 2027-01-01 at 05:38 UTC it upgraded the NVIDIA
+userspace packages `580.196.07` → `580.196.11` while the loaded kernel module stayed `580.196.07`:
+`linux-headers-*` was missing, so DKMS never built the new module. `nvidia-persistenced` exited, the
+device-plugin pod crashlooped on `/run/nvidia-persistenced/socket`, and `nvidia.com/gpu` allocatable
+dropped to 0.
+**The choice is to hold the NVIDIA packages out of unattended-upgrades, not to allow its scheduled
+reboot.** `streaming` is a K3s control-plane node that runs Plex and the media stack, so an unattended
+reboot is an outage nobody scheduled; and a reboot cannot fix a module DKMS failed to build because
+its headers were missing. Kernel and security updates keep flowing unattended; the driver moves
+deliberately, with a reboot.
+The `unattended_upgrades` Ansible role encodes the choice. From
+`ansible/inventory/host_vars/streaming.yml` it writes
+`/etc/apt/apt.conf.d/51unattended-upgrades-local` with
+`Unattended-Upgrade::Package-Blacklist { "^nvidia-"; "^libnvidia-"; "^xserver-xorg-video-nvidia-";
+"^libxnvctrl"; };` and `Unattended-Upgrade::Automatic-Reboot "false";`, and keeps
+`linux-headers-generic` installed so DKMS rebuilds for a new kernel. A host that declares no
+`unattended_upgrades_blacklist` gets no drop-in; the role is listed in `ansible/playbooks/site.yml`.
+
+### Upgrading the driver deliberately
+1. Confirm the host matches git: `cd ansible && make check`, or
+   `ansible-playbook playbooks/site.yml --check --diff --limit streaming`.
+2. On `streaming`, upgrade the headers and the driver packages by hand. An interactive `apt` takes
+   the packages the blacklist hides only from unattended-upgrades:
+   ```bash
+   sudo apt-get update
+   sudo apt-get install --only-upgrade linux-headers-generic
+   sudo apt-get upgrade
+   ```
+3. Confirm DKMS built the new module for the running kernel:
+   ```bash
+   dkms status
+   ```
+   Expect a line such as `nvidia-srv/580.196.11, 7.0.0-56-generic, x86_64: installed` whose version
+   matches the installed userspace package and the running kernel. If it did not build, install
+   `linux-headers-$(uname -r)`, run `sudo dkms autoinstall`, and check `dkms status` again.
+4. Reboot `streaming` with `sudo systemctl reboot` and wait for it to return.
+5. Check the GPU with the commands in [Checking the GPU](#checking-the-gpu): `nvidia-smi` reports the
+   new driver version, `nvidia.com/gpu` allocatable is 1, and Plex transcodes.
+Do not delete the drop-in to force an upgrade: it is what keeps the userspace packages and the loaded
+kernel module matched between deliberate upgrades.
 
 ## Removing an old release
 

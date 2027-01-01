@@ -1,0 +1,11 @@
+---
+galaxy_info:
+  role_name: unattended_upgrades
+  author: operator
+  description: Per-host package blacklist and prerequisites for unattended-upgrades
+  license: MIT
+  min_ansible_version: "2.18"
+  platforms:
+    - name: Ubuntu
+      versions:
+        - all

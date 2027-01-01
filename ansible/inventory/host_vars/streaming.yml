@@ -21,6 +21,22 @@ packages_absent:
 # cuda-*-13-2. The driver is what the GPU workloads run on; a test fails if an
 # entry here starts with `nvidia`.
 
+# unattended_upgrades writes /etc/apt/apt.conf.d/51unattended-upgrades-local
+# from this list. The GPU driver is hand-owned on this node: an unattended
+# upgrade of the userspace packages without a built kernel module and a reboot
+# takes `nvidia.com/gpu` to 0 (docs/runbooks/gpu-operator.md). Kernel and
+# security updates keep flowing; the driver moves by hand, with a reboot.
+unattended_upgrades_blacklist:
+  - "^nvidia-"
+  - "^libnvidia-"
+  - "^xserver-xorg-video-nvidia-"
+  - "^libxnvctrl"
+# DKMS needs the headers to rebuild the module when a kernel update arrives;
+# their absence is what left the old 580.196.07 module loaded against 580.196.11
+# userspace on 2027-01-01.
+unattended_upgrades_packages:
+  - linux-headers-generic
+
 # `/etc/rc.local` here has no shebang, so systemd answers `Exec format error` at
 # every boot and the unit sits in `failed` for ever. The file is the leftover:
 # `ipconfig.service` already sets the same 10G interface's transmit queue length

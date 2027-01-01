@@ -1,12 +1,12 @@
 # The Ansible layer
 
 > **In one line.** `ansible/` gives each machine everything that is not a container: one play applies
-> fourteen roles to six hosts, and `make check` is the command that says whether a host still matches
-> what git declares.
+> every role in `ansible/roles/` to six hosts, and `make check` is the command that says whether a
+> host still matches what git declares.
 >
 > **Use it when** you need to know what a host owns outside the cluster, you are preparing a new or
 > reflashed machine, or a host and the repository disagree ·
-> **Verified** 2026-12-15 · **Kind:** explanation
+> **Verified** 2027-01-01 · **Kind:** explanation
 >
 > **Sources** `ansible/playbooks/site.yml`, `ansible/roles/`, `ansible/inventory/hosts.yml`,
 > `ansible/Makefile`, `ansible/ansible.cfg`, `ansible/pi/hosts-pi.sh`, `AGENTS.md` §1
@@ -41,9 +41,10 @@ Six machines are in scope: the four K3s nodes and the two edge Pis that sit in f
 | `snapraid` | `storage` (`nas`) | a nightly parity sync from cron, which replaced a runner that needed the Python 2 no supported release ships |
 | `traefik_logs` | `streaming` | `/var/log/traefik` owned by Traefik's user, setgid so the file inherits the group, and a rotation rule |
 | `crowdsec` | `streaming` | the firewall bouncer (the host half of CrowdSec), pulling the ban list from the cluster's API and reading its key from `~/.config/secrets/homelab.env` |
+| `unattended_upgrades` | hosts whose `inventory/host_vars/<host>.yml` declares a blacklist (today `streaming`) | writes `/etc/apt/apt.conf.d/51unattended-upgrades-local` with the declared package-name regular expressions so unattended-upgrades leaves those packages alone, and installs the packages declared present (`linux-headers-generic` on `streaming`, so DKMS can rebuild for a new kernel) |
 
 Every role answers for one concern, and a role skips the hosts it does not own by testing its own
-group, so the list in `site.yml` never grows into a second inventory.
+group or its declared variables, so the list in `site.yml` never grows into a second inventory.
 
 ## One play, one entry point
 

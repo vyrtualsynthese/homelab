@@ -1435,6 +1435,83 @@ def test_the_resolver_drop_in_matches_the_edge_pis():
     )
 
 
+def test_unattended_upgrades_holds_the_nvidia_driver_on_streaming():
+    """unattended-upgrades bumped the NVIDIA userspace packages without a
+    module DKMS could build, and `nvidia.com/gpu` dropped to 0. The GPU host
+    must declare patterns that match every NVIDIA package and no other host
+    may carry them."""
+    host = load("inventory/host_vars/streaming.yml")
+    patterns = host["unattended_upgrades_blacklist"]
+    for package in (
+        "nvidia-dkms-580-server",
+        "nvidia-utils-580-server",
+        "nvidia-kernel-source-580-server",
+        "nvidia-kernel-common-580-server",
+        "nvidia-compute-utils-580-server",
+        "nvidia-headless-580-server",
+        "nvidia-firmware-580-server-580.196.11",
+        "libnvidia-cfg1-580-server",
+        "libnvidia-compute-580-server",
+        "libnvidia-decode-580-server",
+        "libnvidia-encode-580-server",
+        "xserver-xorg-video-nvidia-580-server",
+        "libxnvctrl0",
+    ):
+        assert any(re.match(pattern, package) for pattern in patterns), (
+            f"no blacklist pattern matches {package}"
+        )
+    assert "linux-headers-generic" in host["unattended_upgrades_packages"], (
+        "DKMS needs the headers to rebuild for a new kernel"
+    )
+    for other in ("nas", "nuc0", "rbp2", "rbp0", "rbp1"):
+        path = ANSIBLE / f"inventory/host_vars/{other}.yml"
+        if not path.exists():
+            continue
+        other_host = yaml.safe_load(path.read_text()) or {}
+        assert "unattended_upgrades_blacklist" not in other_host, (
+            f"{other} has no GPU; it keeps the distribution's unattended-upgrades policy"
+        )
+
+
+def test_unattended_upgrades_role_writes_a_dropin_after_the_distribution_file():
+    defaults = load("roles/unattended_upgrades/defaults/main.yml")
+    dropin = defaults["unattended_upgrades_dropin"]
+    assert dropin.startswith("/etc/apt/apt.conf.d/")
+    assert pathlib.PurePosixPath(dropin).name > "50unattended-upgrades", (
+        "keep the drop-in after the distribution's file so the host policy is read last"
+    )
+    tasks = yaml.safe_load((ANSIBLE / "roles/unattended_upgrades/tasks/main.yml").read_text())
+    templates = [
+        task["ansible.builtin.template"] for task in tasks
+        if isinstance(task, dict) and "ansible.builtin.template" in task
+    ]
+    assert templates and templates[0]["dest"] == "{{ unattended_upgrades_dropin }}"
+    site = (ANSIBLE / "playbooks/site.yml").read_text()
+    assert "- unattended_upgrades" in site or "- role: unattended_upgrades" in site
+    template = jinja2.Template(
+        (ANSIBLE / "roles/unattended_upgrades/templates/unattended-upgrades-local.conf.j2").read_text()
+    )
+    rendered = template.render(
+        unattended_upgrades_blacklist=["^nvidia-", "^libnvidia-"],
+        inventory_hostname="streaming",
+    )
+    assert "Unattended-Upgrade::Package-Blacklist {" in rendered
+    assert '"^nvidia-";' in rendered
+    assert '"^libnvidia-";' in rendered
+    assert 'Unattended-Upgrade::Automatic-Reboot "false";' in rendered
+    removals = [
+        task["ansible.builtin.file"] for task in tasks
+        if isinstance(task, dict) and "ansible.builtin.file" in task
+    ]
+    assert removals and removals[0]["state"] == "absent", (
+        "a host that declares no blacklist must not keep the drop-in"
+    )
+    text = (REPO / "docs/runbooks/gpu-operator.md").read_text()
+    assert "51unattended-upgrades-local" in text
+    assert "hold the NVIDIA packages out of unattended-upgrades" in text
+    assert "Upgrading the driver deliberately" in text
+
+
 def test_the_resolver_role_proves_its_own_outcome():
     tasks = resolver_tasks()
     reads = [task for task in tasks if isinstance(task, dict)
