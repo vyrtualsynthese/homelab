@@ -1,0 +1,27 @@
+---
+# unattended-upgrades reads every file in /etc/apt/apt.conf.d/ in lexical
+# order. The distribution's 50unattended-upgrades leaves Package-Blacklist
+# empty, and an apt list option appends across files, so a drop-in after it
+# adds the host's patterns without rewriting a file dpkg owns.
+- name: Install the packages a held driver needs to rebuild
+  ansible.builtin.apt:
+    name: "{{ unattended_upgrades_packages }}"
+    state: present
+  when: unattended_upgrades_packages | length > 0
+
+- name: Write the unattended-upgrades package blacklist
+  ansible.builtin.template:
+    src: unattended-upgrades-local.conf.j2
+    dest: "{{ unattended_upgrades_dropin }}"
+    owner: root
+    group: root
+    mode: "0644"
+  when: unattended_upgrades_blacklist | length > 0
+
+# The role owns the drop-in path: a host that declares no blacklist does not
+# keep a hand-written policy file there either.
+- name: Remove the blacklist drop-in when the host declares none
+  ansible.builtin.file:
+    path: "{{ unattended_upgrades_dropin }}"
+    state: absent
+  when: unattended_upgrades_blacklist | length == 0

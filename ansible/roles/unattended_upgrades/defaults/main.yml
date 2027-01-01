@@ -1,0 +1,13 @@
+---
+# Package-name regular expressions unattended-upgrades must never upgrade on
+# this host. unattended-upgrade matches them with Python's re.match, anchored
+# at the start of the package name; patterns keep `^` to make that visible.
+unattended_upgrades_blacklist: []
+
+# Packages that must be installed on a host whose driver is held, so DKMS can
+# rebuild the module for a new kernel instead of leaving it behind.
+unattended_upgrades_packages: []
+
+# The distribution's 50unattended-upgrades leaves Package-Blacklist empty; a
+# drop-in after it adds to the list without rewriting a file dpkg owns.
+unattended_upgrades_dropin: /etc/apt/apt.conf.d/51unattended-upgrades-local

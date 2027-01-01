@@ -1,0 +1,11 @@
+// Written by ansible/playbooks/site.yml from inventory/host_vars/{{ inventory_hostname }}.yml.
+// Edits here are reverted on the next run.
+// unattended-upgrades matches these regular expressions from the start of the
+// package name (re.match), so each pattern is anchored with ^.
+Unattended-Upgrade::Package-Blacklist {
+{% for pattern in unattended_upgrades_blacklist %}
+    "{{ pattern }}";
+{% endfor %}
+};
+// The held packages move only by hand, with a reboot, never on a timer.
+Unattended-Upgrade::Automatic-Reboot "false";
