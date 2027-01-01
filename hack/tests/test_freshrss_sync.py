@@ -19,17 +19,13 @@ spec.loader.exec_module(mod)
 
 RSS = ('<?xml version="1.0"?><rss><channel><title>t</title>'
        '<item><title>a</title><link>https://a.test/post</link></item></channel></rss>')
-ARTICLE = ('<html><body><main><article id="the-news" class="_6wrZ7G_content"><div id="content">'
+ARTICLE = ('<html><body><main><article><div id="content">'
            '<p class="entry-content">the body of the article</p>'
            '</div></article></main>'
            '<div class="woocommerce-product-gallery">photo</div>'
            '<h1 class="elementor-widget-woocommerce-product-title">kit</h1>'
            '<p class="elementor-widget-woocommerce-product-stock">stock</p>'
            '<p class="elementor-widget-woocommerce-product-price">price</p>'
-           '<div class="post-content">post</div><pre>mail</pre>'
-           '<div class="prose">prose</div><div id="docContent">docs</div>'
-           '<div class="_6wrZ7G_details"><img src="hero.png"/></div>'
-           '<div class="pga-docbody">notes</div>'
            '</body></html>')
 DEAD = '<html><body><div class="unrelated">nothing selected here</div></body></html>'
 
@@ -57,9 +53,9 @@ def serve(page=ARTICLE, fail=()):
 
 
 class ParseTests(unittest.TestCase):
-    def test_the_shipped_opml_yields_101_feeds_in_six_categories(self):
+    def test_the_shipped_opml_yields_95_feeds_in_six_categories(self):
         feeds = mod.parse_opml(OPML_PATH.read_text())
-        self.assertEqual(len(feeds), 101)
+        self.assertEqual(len(feeds), 95)
         self.assertEqual({f.category for f in feeds},
                          {"Jeux", "Dev", "IA", "Boutiques", "Veille", "Homelab"})
 
@@ -85,12 +81,12 @@ class ParseTests(unittest.TestCase):
 
     def test_the_xpath_feeds_carry_their_selectors_for_import(self):
         text = OPML_PATH.read_text()
-        self.assertEqual(text.count("frss:xPathItem="), 14)
+        self.assertEqual(text.count("frss:xPathItem="), 13)
         self.assertIn('xmlns:frss="https://freshrss.org/opml"', text)
 
-    def test_twenty_two_feeds_carry_a_full_content_selector(self):
+    def test_fourteen_feeds_carry_a_full_content_selector(self):
         text = OPML_PATH.read_text()
-        self.assertEqual(text.count("frss:cssFullContent="), 22)
+        self.assertEqual(text.count("frss:cssFullContent="), 14)
 
     def test_command_code_filters_to_the_goat_plan_and_litellm_tracks_project_releases(self):
         feeds = mod.parse_opml(OPML_PATH.read_text())
@@ -414,9 +410,9 @@ class SelectorTests(unittest.TestCase):
     def test_a_class_selector_matches_one_of_several_classes(self):
         self.assertEqual(mod.select_text('<div class="a b">hi</div>', ".b"), 2)
 
-    def test_a_comma_list_concatenates_every_match(self):
+    def test_a_comma_list_takes_the_first_element_in_document_order(self):
         self.assertEqual(
-            mod.select_text("<main>aa</main><article>bbb</article>", "article, main"), 5)
+            mod.select_text("<main>aa</main><article>bbb</article>", "article, main"), 2)
 
     def test_a_missing_element_yields_zero(self):
         self.assertEqual(mod.select_text("<div>hi</div>", "#content"), 0)
@@ -425,10 +421,10 @@ class SelectorTests(unittest.TestCase):
         self.assertEqual(
             mod.select_text('<div id="content"><script>var x = 1;</script></div>', "#content"), 0)
 
-    def test_every_matching_element_contributes_in_document_order(self):
+    def test_the_first_match_is_the_first_in_document_order_not_the_shallowest(self):
         page = ('<div><section><span id="content">deep</span></section></div>'
                 '<div id="content">later but shallower</div>')
-        self.assertEqual(mod.select_text(page, "#content"), 23)
+        self.assertEqual(mod.select_text(page, "#content"), 4)
 
     def test_a_descendant_selector_matches_through_the_document(self):
         self.assertEqual(
