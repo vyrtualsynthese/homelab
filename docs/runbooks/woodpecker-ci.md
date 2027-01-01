@@ -93,6 +93,15 @@ The operator does this once in a browser; agents cannot complete the GitHub OAut
 3. Leave the approval mode at `forks` (`WOODPECKER_DEFAULT_APPROVAL_MODE=forks`): pull requests
    from forks wait for a maintainer's approval before a pipeline runs.
 
+The same calls can be made with the operator's user API token (`WOODPECKER_API_KEY` in
+`~/.config/secrets/homelab.env`): `POST /api/repos?forge_remote_id=<id>` activates the repository and
+creates the GitHub webhook, and `PATCH /api/repos/<id>` updates its settings. Note for
+`.woodpecker.yml`: Woodpecker runs compile-time `${VAR}` substitution from metadata and the server's
+environment before the shell sees the file, and the top-level `variables:` key is only for YAML
+anchors, not environment variables. A command that needs a fixed value should carry it directly.
+Step containers start as root, so the gate drops to `nobody` with `setpriv`: the switch installer
+refuses `--destdir` as root, and the tests build a fake root tree through it.
+
 ## Prove the host rules
 
 On `ovh-box-1`, with the Docker engine running:

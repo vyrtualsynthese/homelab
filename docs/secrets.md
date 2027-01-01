@@ -456,8 +456,8 @@ and the qBittorrent admin login — were left for the operator to revoke or rota
 
 Woodpecker CI runs on the public VPS `ovh-box-1`, outside the cluster, so its credentials are not
 Kubernetes Secrets. They belong in the vault under `homelab-host-ovh-box-1-woodpecker` and reach the
-container as environment variables when the Woodpecker server is deployed. No value is in this
-repository.
+container as environment variables through `~/.config/secrets/homelab.env` and the `woodpecker`
+Ansible role. No value is in this repository.
 
 | Key | What it is |
 |---|---|
@@ -467,10 +467,11 @@ repository.
 | `WOODPECKER_GRPC_SECRET` | the server's gRPC signing secret; persisted so agent sessions survive a server restart |
 
 Woodpecker generates a per-repository webhook secret itself when the repository is activated; it is
-not a host-held setting and has no server environment variable. The GitHub OAuth app's callback URL
-is `https://ci.ashudev.com/authorize`; the runbook [Woodpecker CI](runbooks/woodpecker-ci.md) records
-what to create and where each value goes. DNS for `ci.ashudev.com` and the repository webhook are the
-infrastructure repository's job.
+not a host-held setting and has no server environment variable. The operator's user API token for
+`https://ci.ashudev.com/api` is `WOODPECKER_API_KEY` in `~/.config/secrets/homelab.env` and the
+`homelab-env` vault note. The GitHub OAuth app's callback URL is `https://ci.ashudev.com/authorize`;
+the runbook [Woodpecker CI](runbooks/woodpecker-ci.md) records the sign-in and activation steps. DNS
+for `ci.ashudev.com` is the infrastructure repository's job.
 
 ## What goes wrong without them
 

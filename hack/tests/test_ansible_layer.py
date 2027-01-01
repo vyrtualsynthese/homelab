@@ -750,6 +750,15 @@ def test_the_woodpecker_pipeline_runs_the_local_gate_without_github_actions():
     assert any("hack/check-all.sh" in command for command in commands), (
         "the pull-request status must run the same gate sessions run"
     )
+    assert "variables" not in pipeline, (
+        "Woodpecker top-level variables are YAML anchors, not environment variables"
+    )
+    assert not any("${" in command for command in commands), (
+        "commands must not rely on compile-time environment substitution"
+    )
+    assert any("setpriv" in command and "check-all.sh" in command for command in commands), (
+        "the gate must run unprivileged: the switch installer tests refuse --destdir as root"
+    )
     for workflow in (REPO / ".github/workflows").glob("*.yml"):
         assert "check-all" not in workflow.read_text(), (
             "CodeQL stays on GitHub; check-all runs in Woodpecker, not Actions"
