@@ -15,6 +15,13 @@ ansible_python_interpreter: /usr/bin/python3
 # second copy of a network is the drift this layer exists to remove.
 lan_cidr: "{{ hostvars[groups['cluster'][0]].ansible_host | regex_replace('\\.\\d+$', '.0/24') }}"
 
+# Reserved for the dedicated VPS-to-house tunnel (card #2273). The Docker guard
+# on the public host blocks this range now, before the tunnel exists, so a
+# container on that host cannot reach the house through the tunnel once it is
+# up. #2273 owns the interface, keys and its own rules; it either uses this
+# range or changes this one line with its firewall.
+wireguard_tunnel_cidr: "10.200.0.0/24"
+
 # Every host: key-only SSH. The accounts role writes this into sshd_config and
 # into a drop-in that sorts ahead of a distribution one.
 sshd_password_auth: false

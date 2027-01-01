@@ -32,7 +32,7 @@ Seven machines are in scope: the four K3s nodes and the two edge Pis that sit in
 | `accounts` | all, except the human account on `external` | removes the `%admins ALL=(ALL) NOPASSWD: ALL` grant and its group, closes password logins, turns X11 forwarding off, and removes cloud-init's grant for the retired `ubuntu` account |
 | `packages` | all | removes what `inventory/host_vars/<host>.yml` names, after resolving each pattern against dpkg |
 | `system` | all | one time zone, two kernels kept (the running one and the newest other, marked manual so the autoremove cannot collect the rollback), `apt autoremove --purge`, the `rc` residue purged |
-| `firewall` | `cluster`; `external`; the Pis through `pi/hosts-pi.sh` | `ufw`, default deny in, and the ports each host runs opened to the addresses that use them; on `external` only rate-limited SSH from anywhere and forwarding denied |
+| `firewall` | `cluster`; `external`; the Pis through `pi/hosts-pi.sh` | `ufw`, default deny in, and the ports each host runs opened to the addresses that use them; on `external` rate-limited SSH and the CI web ports 80/443 from anywhere, and forwarding denied |
 | `units` | `cluster` | no swap on the nodes, the `failed` state of a unit whose file is gone cleared, the leftover `rc.local` removed, `wait-online` pointed at the interface the host has |
 | `resolver` | `cluster` | `/etc/resolv.conf` names the two edge Pi-holes and nothing else, with resolved's stub listener off |
 | `disks` | `storage` (`nas`) | the nine data mounts, `nofail` with a 30 s device timeout, so a missing disk cannot stop the host reaching `sshd`; `/` and `/boot/efi` stay strict |
@@ -42,6 +42,8 @@ Seven machines are in scope: the four K3s nodes and the two edge Pis that sit in
 | `traefik_logs` | `streaming` | `/var/log/traefik` owned by Traefik's user, setgid so the file inherits the group, and a rotation rule |
 | `crowdsec` | `streaming` | the firewall bouncer (the host half of CrowdSec), pulling the ban list from the cluster's API and reading its key from `~/.config/secrets/homelab.env` |
 | `unattended_upgrades` | hosts whose `inventory/host_vars/<host>.yml` declares a blacklist (today `streaming`); `external`, which sets `unattended_upgrades_manage_service` | writes `/etc/apt/apt.conf.d/51unattended-upgrades-local` with the declared package-name regular expressions so unattended-upgrades leaves those packages alone, and installs the packages declared present (`linux-headers-generic` on `streaming`, so DKMS can rebuild for a new kernel). On `external` it also installs `unattended-upgrades`, writes `/etc/apt/apt.conf.d/20auto-upgrades` and keeps the service running, so the public host takes security updates without a session |
+| `docker` | `external` | Docker Engine and the Compose plugin from Docker's apt repository, pinned to the release bands `hosts-pi.sh` uses so unattended-upgrades still takes patch releases only; `daemon.json` publishes container ports on loopback by default and keeps the bridge IPv4-only; a `DOCKER-USER` guard script and its oneshot unit drop outside traffic to published ports and keep containers away from the LAN and the reserved WireGuard tunnel range, re-seeded before dockerd starts and on Docker or ufw unit start/stop |
+| `caddy` | `external` | Caddy on 80/443 as the single public reverse proxy, terminating TLS for `ci.ashudev.com` and proxying to the loopback address Woodpecker publishes on |
 
 Every role answers for one concern, and a role skips the hosts it does not own by testing its own
 group or its declared variables, so the list in `site.yml` never grows into a second inventory.
@@ -60,10 +62,24 @@ of repeating the address. `inventory/group_vars/` holds the values every host sh
 
 `external` is the OVHcloud VPS and nothing else: a public host gets the baseline, the automation
 account, the packages and system roles, the `unattended_upgrades` role (which keeps security updates
-enabled there), and the firewall role with its own rule set — rate-limited SSH from anywhere, no LAN
-or cluster rule, and forwarding denied rather than allowed. It runs no cluster role,
+enabled there), the `docker` and `caddy` roles that host Woodpecker's prerequisites, and the firewall
+role with its own rule set — rate-limited SSH and 80/443 from anywhere for the CI reverse proxy, no
+LAN or cluster rule, and forwarding denied rather than allowed. It runs no cluster role,
 carries no human account (`human_account_managed: false` in `group_vars/external.yml`), and is not a
 bastion: the dedicated tunnel to the house is card #2273 and adds its port there, not here.
+
+Docker publishes container ports on loopback through `daemon.json`, and the `DOCKER-USER` guard unit
+is the second half of that rule: it lets containers reach the internet, refuses any route from a
+container to the house LAN (`lan_cidr`) or the reserved tunnel range (`wireguard_tunnel_cidr`,
+`10.200.0.0/24` until card #2273 owns the tunnel), and drops forwarded traffic that did not enter
+through a Docker bridge. A published port bound to `0.0.0.0` therefore reaches that final drop
+instead of bypassing `ufw`. The guard is re-seeded by a drop-in before `dockerd` starts, on a Docker
+restart (`PartOf` and the guard's own restart), and when the `ufw` unit starts or stops; a direct
+`ufw reload` or `ufw reset` flushes the chain and needs `systemctl restart
+docker-firewall-guard`. IPv6 is off for the Docker bridge because the house has no IPv6 prefix and
+the LAN and tunnel blocks are IPv4 ranges; the guard's v6 chain drops every new forwarded packet so
+a future IPv6 bridge cannot skip those blocks. [The Woodpecker CI
+runbook](../runbooks/woodpecker-ci.md) is the procedure.
 
 Run everything from `ansible/`:
 
@@ -145,9 +161,10 @@ header comment (card #731).
   from `~/.config/secrets/homelab.env` and hands to `streaming` without ever being written here. A
   missing file reads as an empty key, so `make check` stops at the role's assert before any host
   changes; `-e crowdsec_bouncer_key=…` overrides it for one run.
-- **No rule for a published container port.** Docker's DNAT and the CNI's portmap are evaluated in NAT
-  and FORWARD, where `ufw`'s INPUT never looks. A published container port is filtered by
-  `DOCKER-USER` and the cluster's own policy, not by this layer.
+- **No `ufw` rule for a published container port.** Docker's DNAT and the CNI's portmap are evaluated
+  in NAT and FORWARD, where `ufw`'s INPUT never looks. A published container port is filtered by
+  `DOCKER-USER` and the cluster's own policy, not by `ufw`; on `external` the `docker` role's
+  `DOCKER-USER` guard is that filter, and `daemon.json` keeps publishes on loopback by default.
 
 ## The tools beside the layer
 

@@ -1,0 +1,4 @@
+---
+caddy_config: /etc/caddy/Caddyfile
+caddy_site: ci.ashudev.com
+caddy_upstream: 127.0.0.1:8000

@@ -1,0 +1,26 @@
+# The local gate, on the same tree a session runs before its pull request.
+#
+# Woodpecker runs this repository's pull requests against ci.ashudev.com. The
+# image carries what hack/check-all.sh shells out to: bash, python3, uv, jq,
+# git, openssl and helm (the version pinned below, matching the worktree's).
+# CodeQL stays on GitHub; the Actions workflow keeps only that scan.
+when:
+  event:
+    - pull_request
+    - push
+    - tag
+    - manual
+
+variables:
+  - name: HELM_VERSION
+    value: v4.3.1
+
+steps:
+  check:
+    image: ghcr.io/astral-sh/uv:python3.12-bookworm
+    commands:
+      - apt-get update
+      - apt-get install -y --no-install-recommends bash ca-certificates curl git jq openssl
+      - curl -fsSL "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz" | tar -xz -C /tmp
+      - install -m 0755 "/tmp/linux-amd64/helm" /usr/local/bin/helm
+      - bash hack/check-all.sh

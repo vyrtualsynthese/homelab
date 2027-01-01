@@ -637,15 +637,21 @@ def test_every_firewall_rule_names_a_source_set_that_resolves():
             assert rule["source"] in defined, f"{key}: unknown source {rule['source']!r}"
 
 
-def test_the_external_firewall_is_ssh_only_and_never_forwards():
-    """The OVHcloud VPS is outside the LAN and is not a gateway: only SSH from
-    anywhere reaches it. The tunnel port arrives with card #2273, and the ROUTED
-    policy is deny there instead of the cluster's allow."""
+def test_the_external_firewall_opens_ssh_and_ci_web_only_and_never_forwards():
+    """The OVHcloud VPS is outside the LAN and is not a gateway: SSH and the two
+    CI web ports reach it from anywhere, nothing else does. The tunnel port
+    arrives with card #2273, and the ROUTED policy is deny there instead of the
+    cluster's allow."""
     rules = yaml.safe_load((ANSIBLE / "roles/firewall/vars/main.yml").read_text())
     assert [(r["port"], r["proto"], r["source"], r.get("rule", "allow"))
             for r in rules["firewall_rules_external"]] == [
-        (22, "tcp", "world", "limit")
+        (22, "tcp", "world", "limit"),
+        (80, "tcp", "world", "allow"),
+        (443, "tcp", "world", "allow"),
     ]
+    assert not any(r["proto"] == "udp" for r in rules["firewall_rules_external"]), (
+        "51820/udp belongs to the tunnel card #2273, not here"
+    )
     resolve = (ANSIBLE / "roles/firewall/tasks/resolve.yml").read_text()
     assert "firewall_rules_external if 'external' in group_names else []" in resolve
     assert "'rule': rule.rule | default('allow')" in resolve, (
@@ -654,6 +660,113 @@ def test_the_external_firewall_is_ssh_only_and_never_forwards():
     main = (ANSIBLE / "roles/firewall/tasks/main.yml").read_text()
     assert "default: deny\n    direction: routed" in main
     assert "'external' not in group_names" in main
+
+
+def test_docker_publishes_on_loopback_and_guards_the_forward_chain():
+    """Published container ports are DNATed in FORWARD, where ufw's INPUT never
+    looks. The daemon config makes loopback the default publish address, and the
+    DOCKER-USER guard drops any traffic that arrives from outside while letting
+    containers reach the internet. A container must not reach the LAN or the
+    future tunnel range."""
+    defaults = load("roles/docker/defaults/main.yml")
+    assert defaults["docker_publish_ip"] == "127.0.0.1"
+    daemon = (ANSIBLE / "roles/docker/templates/daemon.json.j2").read_text()
+    assert '"ip": "{{ docker_publish_ip }}"' in daemon
+    assert '"iptables": true' in daemon
+    assert '"ip6tables": false' in daemon and '"ipv6": false' in daemon, (
+        "the house has no IPv6 prefix; any v6 container would bypass the v4 "
+        "LAN and tunnel drops, so the bridge stays IPv4-only"
+    )
+
+    all_vars = load("inventory/group_vars/all.yml")
+    tunnel = all_vars["wireguard_tunnel_cidr"]
+    assert tunnel == "10.200.0.0/24", (
+        "the guard blocks this reserved range now; card #2273 must change the "
+        "guard's variable if it picks another"
+    )
+
+    guard = (ANSIBLE / "roles/docker/templates/docker-firewall-guard.sh.j2").read_text()
+    assert "DOCKER-USER" in guard
+    assert 'LAN_CIDR="{{ lan_cidr }}"' in guard
+    assert 'TUNNEL_CIDR="{{ wireguard_tunnel_cidr }}"' in guard
+    assert '"-d" "$LAN_CIDR" -j DROP' in guard or '-d "$LAN_CIDR" -j DROP' in guard
+    assert '-d "$TUNNEL_CIDR" -j DROP' in guard
+    assert "-i docker0 -j RETURN" in guard
+    assert "-i br-+ -j RETURN" in guard
+    assert "apply_family" not in guard
+    v4, v6 = guard.split("ip6tables -w -N DOCKER-USER", 1)
+    ordered = ["-d \"$LAN_CIDR\" -j DROP", "-i docker0 -j RETURN", "-j DROP"]
+    positions = [v4.rindex(needle) for needle in ordered]
+    assert positions == sorted(positions), (
+        "the LAN and tunnel drops must run before the bridge returns and the final drop"
+    )
+    assert "-i docker0 -j RETURN" not in v6, "IPv6 is off; v6 must not follow the v4 bridge return"
+    assert v6.rstrip().endswith('-j DROP'), "the v6 half must drop every new forwarded packet"
+    unit = (ANSIBLE / "roles/docker/templates/docker-firewall-guard.service.j2").read_text()
+    assert "After=docker.service" in unit and "Requires=docker.service" in unit
+    assert "PartOf=docker.service" in unit, "a Docker restart must restart the guard unit"
+    docker_pre = (
+        ANSIBLE / "roles/docker/templates/docker-service-guard.conf.j2"
+    ).read_text()
+    assert "ExecStartPre=-{{ docker_guard_script }}" in docker_pre, (
+        "the guard must be seeded before dockerd starts containers"
+    )
+    ufw_dropin = (
+        ANSIBLE / "roles/docker/templates/ufw-service-guard.conf.j2"
+    ).read_text()
+    assert "ExecStartPost=-{{ docker_guard_script }}" in ufw_dropin
+    assert "ExecStopPost=-{{ docker_guard_script }}" in ufw_dropin
+    tasks = (ANSIBLE / "roles/docker/tasks/main.yml").read_text()
+    assert "docker-service-guard.conf.j2" in tasks and "ufw-service-guard.conf.j2" in tasks
+    site = (ANSIBLE / "playbooks/site.yml").read_text()
+    docker_role = site.index("- role: docker")
+    assert "when: \"'external' in group_names\"" in site[docker_role:docker_role + 80]
+
+
+def test_caddy_terminates_tls_for_the_ci_host_only():
+    defaults = load("roles/caddy/defaults/main.yml")
+    assert defaults["caddy_site"] == "ci.ashudev.com"
+    assert defaults["caddy_upstream"] == "127.0.0.1:8000"
+    tpl = (ANSIBLE / "roles/caddy/templates/Caddyfile.j2").read_text()
+    assert "{{ caddy_site }} {" in tpl
+    assert "reverse_proxy {{ caddy_upstream }}" in tpl
+    assert "admin off" in tpl
+    site = (ANSIBLE / "playbooks/site.yml").read_text()
+    caddy_role = site.index("- role: caddy")
+    assert "when: \"'external' in group_names\"" in site[caddy_role:caddy_role + 80]
+    guard = (ANSIBLE / "roles/docker/templates/daemon.json.j2").read_text()
+    assert "127.0.0.1" not in guard, "the publish address comes from docker_publish_ip"
+
+
+def test_the_woodpecker_pipeline_runs_the_local_gate_without_github_actions():
+    pipeline_path = REPO / ".woodpecker.yml"
+    assert pipeline_path.is_file()
+    pipeline = yaml.safe_load(pipeline_path.read_text())
+    assert isinstance(pipeline, dict) and pipeline.get("steps")
+    commands = []
+    for step in pipeline["steps"].values():
+        raw = step.get("commands", step.get("command", ""))
+        commands.extend(raw if isinstance(raw, list) else [raw])
+    assert any("hack/check-all.sh" in command for command in commands), (
+        "the pull-request status must run the same gate sessions run"
+    )
+    for workflow in (REPO / ".github/workflows").glob("*.yml"):
+        assert "check-all" not in workflow.read_text(), (
+            "CodeQL stays on GitHub; check-all runs in Woodpecker, not Actions"
+        )
+
+
+def test_the_ci_host_is_documented_and_its_secrets_are_inventoried():
+    page = (REPO / "docs/how-it-works/ansible.md").read_text()
+    assert "ci.ashudev.com" in page
+    secrets = (REPO / "docs/secrets.md").read_text()
+    for name in ("WOODPECKER_GITHUB_CLIENT", "WOODPECKER_GITHUB_SECRET", "WOODPECKER_AGENT_SECRET", "webhook"):
+        assert name in secrets, f"docs/secrets.md does not inventory {name}"
+    runbook = REPO / "docs/runbooks/woodpecker-ci.md"
+    assert runbook.is_file()
+    body = runbook.read_text()
+    assert "https://ci.ashudev.com/authorize" in body
+    assert "WOODPECKER_GITHUB_CLIENT" in body and "WOODPECKER_GITHUB_SECRET" in body
 
 
 def ansible_extract(key, container, *morekeys):
