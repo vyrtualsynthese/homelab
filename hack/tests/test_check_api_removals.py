@@ -75,12 +75,19 @@ class ManifestTests(unittest.TestCase):
 
 class MainTests(unittest.TestCase):
     def test_manifests_only_skips_the_live_scan(self):
-        with mock.patch.object(check_api_removals, "_kubectl_json", side_effect=OSError("no kubectl")):
-            self.assertEqual(check_api_removals.main(["--manifests-only"]), 0)
+        with mock.patch.dict("os.environ", {"CHECK_API_REMOVALS_MANIFESTS_ONLY": ""}):
+            with mock.patch.object(check_api_removals, "_kubectl_json", side_effect=OSError("no kubectl")):
+                self.assertEqual(check_api_removals.main(["--manifests-only"]), 0)
+
+    def test_the_env_var_also_skips_the_live_scan(self):
+        with mock.patch.dict("os.environ", {"CHECK_API_REMOVALS_MANIFESTS_ONLY": "1"}):
+            with mock.patch.object(check_api_removals, "_kubectl_json", side_effect=OSError("no kubectl")):
+                self.assertEqual(check_api_removals.main([]), 0)
 
     def test_a_missing_kubectl_fails_without_the_flag(self):
-        with mock.patch.object(check_api_removals, "_kubectl_json", side_effect=OSError("no kubectl")):
-            self.assertEqual(check_api_removals.main([]), 2)
+        with mock.patch.dict("os.environ", {"CHECK_API_REMOVALS_MANIFESTS_ONLY": ""}):
+            with mock.patch.object(check_api_removals, "_kubectl_json", side_effect=OSError("no kubectl")):
+                self.assertEqual(check_api_removals.main([]), 2)
 
 
 if __name__ == "__main__":
