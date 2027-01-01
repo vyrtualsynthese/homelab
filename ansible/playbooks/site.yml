@@ -20,6 +20,16 @@
     # security updates.
     - unattended_upgrades
     - firewall
+    # The container runtime on the public VPS, with DOCKER-USER guard rules that
+    # stop a published port from bypassing ufw and keep containers away from the
+    # house LAN and the future tunnel. The edge Pis run their own compose stack
+    # through `pi/hosts-pi.sh`, not this role.
+    - role: docker
+      when: "'external' in group_names"
+    # Caddy terminates TLS for ci.ashudev.com on 80/443 and proxies to the
+    # loopback address Woodpecker publishes on.
+    - role: caddy
+      when: "'external' in group_names"
     # The units the nodes are not supposed to carry: no swap, no leftover
     # `rc.local`, `wait-online` told which interface it has, and the failed state
     # of a unit that is gone cleared. The four cluster nodes are the scope; the

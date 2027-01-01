@@ -133,17 +133,26 @@ firewall_rules_edge:
     source: peer
     comment: VRRP advertisements from the other edge host
 
-# The OVHcloud VPS is outside the LAN and is not a gateway or bastion. Only SSH
-# reaches it, from anywhere because the operator and the automation laptop roam;
-# port 51820/udp arrives with the dedicated tunnel (card #2273), not here. It
-# has no LAN, cluster or edge rule: the LAN addresses are not even reachable
-# from that host without the tunnel.
+# The OVHcloud VPS is outside the LAN and is not a gateway or bastion. SSH and
+# the CI web endpoints (80 for the ACME challenge and redirect, 443 for Caddy)
+# reach it from anywhere because the operator and the automation laptop roam and
+# GitHub sends webhooks from its own addresses. Port 51820/udp arrives with the
+# dedicated tunnel (card #2273), not here. It has no LAN, cluster or edge rule:
+# the LAN addresses are not even reachable from that host without the tunnel.
 firewall_rules_external:
   - port: 22
     proto: tcp
     source: world
     rule: limit
     comment: ssh from the internet, key-only and rate-limited
+  - port: 80
+    proto: tcp
+    source: world
+    comment: http for the ACME challenge and the https redirect
+  - port: 443
+    proto: tcp
+    source: world
+    comment: https for the CI reverse proxy
 
 # The exports the cluster mounts. NFSv4 puts everything on 2049; 111 and 20048
 # are the v3 path the provisioner does not use. They stay for the nodes, the

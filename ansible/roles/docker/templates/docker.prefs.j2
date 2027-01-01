@@ -1,0 +1,12 @@
+# Written by ansible/roles/docker; edits here are reverted on the next run.
+Package: docker-ce docker-ce-cli
+Pin: version {{ docker_ce_pin }}
+Pin-Priority: 1001
+
+Package: containerd.io
+Pin: version {{ docker_containerd_pin }}
+Pin-Priority: 1001
+
+Package: docker-compose-plugin
+Pin: version {{ docker_compose_pin }}
+Pin-Priority: 1001

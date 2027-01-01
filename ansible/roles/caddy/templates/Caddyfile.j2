@@ -1,0 +1,14 @@
+# Written by ansible/roles/caddy; edits here are reverted on the next run.
+#
+# Caddy owns ports 80 and 443 on the public interface and terminates TLS for
+# ci.ashudev.com. Woodpecker's server listens on loopback only; this is the one
+# public route on the host. Never publish a container on 0.0.0.0:80 or :443:
+# Docker's DNAT would take those ports before Caddy sees them (and the guard
+# would blackhole the name).
+{
+	admin off
+}
+
+{{ caddy_site }} {
+	reverse_proxy {{ caddy_upstream }}
+}

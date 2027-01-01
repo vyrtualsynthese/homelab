@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Written by ansible/roles/docker; edits here are reverted on the next run.
+#
+# Docker installs its own FORWARD and NAT rules, so ufw's INPUT policy never
+# sees a published container port. DOCKER-USER is evaluated before Docker's
+# rules; this guard leaves container egress to the internet alone, refuses any
+# route from a container to the house LAN or the future WireGuard tunnel, and
+# accepts forwarded traffic only when it entered through a Docker bridge.
+# Anything arriving from outside (a published port bound to 0.0.0.0) reaches
+# the final DROP, so Docker cannot bypass the host firewall.
+#
+# IPv6 is deliberately off in daemon.json (`ipv6: false`, `ip6tables: false`):
+# the house has no IPv6 prefix and the LAN and tunnel blocks below are IPv4
+# ranges. The v6 half still drops every new forwarded packet, so enabling an
+# IPv6 bridge later cannot silently open a route to the LAN.
+set -euo pipefail
+
+LAN_CIDR="{{ lan_cidr }}"
+TUNNEL_CIDR="{{ wireguard_tunnel_cidr }}"
+
+iptables -w -N DOCKER-USER 2>/dev/null || true
+iptables -w -F DOCKER-USER
+iptables -w -A DOCKER-USER -m conntrack --ctstate RELATED,ESTABLISHED -j RETURN
+iptables -w -A DOCKER-USER -d "$LAN_CIDR" -j DROP
+iptables -w -A DOCKER-USER -d "$TUNNEL_CIDR" -j DROP
+iptables -w -A DOCKER-USER -i docker0 -j RETURN
+iptables -w -A DOCKER-USER -i br-+ -j RETURN
+iptables -w -A DOCKER-USER -j DROP
+
+ip6tables -w -N DOCKER-USER 2>/dev/null || true
+ip6tables -w -F DOCKER-USER
+ip6tables -w -A DOCKER-USER -m conntrack --ctstate RELATED,ESTABLISHED -j RETURN
+ip6tables -w -A DOCKER-USER -j DROP

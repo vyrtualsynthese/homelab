@@ -95,6 +95,7 @@ nav:
       - A client REFUSED by Pi-hole: runbooks/pihole-refused.md
       - Cloud monitoring: runbooks/cloud-monitoring.md
       - The alert relay: runbooks/alert-relay.md
+      - Woodpecker CI: runbooks/woodpecker-ci.md
       - Add a database: runbooks/postgres-add-database.md
       - Move qBittorrent to `nas`: runbooks/qbittorrent-to-nas.md
       - Shape the board: runbooks/vikunja-board-seed.md

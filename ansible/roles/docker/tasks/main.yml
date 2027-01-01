@@ -1,0 +1,141 @@
+---
+# Docker is for the public VPS. The nodes run K3s's containerd and the edge Pis
+# own their stack through `pi/hosts-pi.sh`; neither needs a second engine from
+# this role.
+- name: Prepare the container runtime on the public host
+  when: "'external' in group_names"
+  block:
+    - name: Install the transport packages for Docker's apt repository
+      ansible.builtin.apt:
+        name:
+          - ca-certificates
+          - curl
+          - gnupg
+        state: present
+        lock_timeout: 300
+
+    - name: Create the apt keyring directory
+      ansible.builtin.file:
+        path: /etc/apt/keyrings
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Install Docker's repository signing key
+      ansible.builtin.get_url:
+        url: https://download.docker.com/linux/ubuntu/gpg
+        dest: "{{ docker_keyring }}"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Add Docker's apt repository
+      ansible.builtin.template:
+        src: docker.sources.j2
+        dest: "{{ docker_sources }}"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Pin Docker packages to their release bands
+      ansible.builtin.template:
+        src: docker.prefs.j2
+        dest: "{{ docker_apt_preferences }}"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Install Docker Engine and the Compose plugin
+      ansible.builtin.apt:
+        name:
+          - docker-ce
+          - docker-ce-cli
+          - containerd.io
+          - docker-compose-plugin
+        state: present
+        update_cache: true
+        lock_timeout: 300
+
+    - name: Publish container ports on loopback unless a compose file says otherwise
+      ansible.builtin.template:
+        src: daemon.json.j2
+        dest: "{{ docker_daemon_config }}"
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Restart Docker
+
+    - name: Install the DOCKER-USER firewall guard
+      ansible.builtin.template:
+        src: docker-firewall-guard.sh.j2
+        dest: "{{ docker_guard_script }}"
+        owner: root
+        group: root
+        mode: "0755"
+      notify: Restart Docker firewall guard
+
+    - name: Install the DOCKER-USER guard unit
+      ansible.builtin.template:
+        src: docker-firewall-guard.service.j2
+        dest: "{{ docker_guard_unit }}"
+        owner: root
+        group: root
+        mode: "0644"
+      notify:
+        - Reload systemd
+        - Restart Docker firewall guard
+
+    - name: Create the Docker unit drop-in directory
+      ansible.builtin.file:
+        path: "{{ docker_service_dropin_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Re-seed the guard before dockerd starts
+      ansible.builtin.template:
+        src: docker-service-guard.conf.j2
+        dest: "{{ docker_service_dropin }}"
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Reload systemd
+
+    - name: Create the ufw unit drop-in directory
+      ansible.builtin.file:
+        path: "{{ docker_ufw_dropin_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Re-seed the guard whenever ufw starts or stops
+      ansible.builtin.template:
+        src: ufw-service-guard.conf.j2
+        dest: "{{ docker_ufw_dropin }}"
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Reload systemd
+
+    - name: Keep Docker enabled
+      ansible.builtin.systemd_service:
+        name: docker
+        enabled: true
+        state: started
+
+    - name: Keep the DOCKER-USER guard enabled
+      ansible.builtin.systemd_service:
+        name: docker-firewall-guard
+        enabled: true
+        state: started
+
+    # The firewall role runs before this role, and a ufw reload is allowed to
+    # reset the chain. Re-applying the idempotent script on every run leaves the
+    # guard in place after either role, and the unit restores it on boot.
+    - name: Re-apply the DOCKER-USER guard after the firewall role
+      ansible.builtin.command:
+        cmd: "{{ docker_guard_script }}"
+      changed_when: false
