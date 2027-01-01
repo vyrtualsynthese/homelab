@@ -759,6 +759,9 @@ def test_the_woodpecker_pipeline_runs_the_local_gate_without_github_actions():
     assert any("setpriv" in command and "check-all.sh" in command for command in commands), (
         "the gate must run unprivileged: the switch installer tests refuse --destdir as root"
     )
+    assert any("CHECK_API_REMOVALS_MANIFESTS_ONLY=1" in command for command in commands), (
+        "CI has no kubeconfig, so api-removals must scan the manifests alone"
+    )
     for workflow in (REPO / ".github/workflows").glob("*.yml"):
         assert "check-all" not in workflow.read_text(), (
             "CodeQL stays on GitHub; check-all runs in Woodpecker, not Actions"

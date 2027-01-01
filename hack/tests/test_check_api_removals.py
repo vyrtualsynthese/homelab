@@ -2,6 +2,7 @@ import pathlib
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HACK = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HACK))
@@ -70,6 +71,16 @@ class ManifestTests(unittest.TestCase):
         (root / "cluster" / "bad.yaml").write_text("apiVersion: storagemigration.k8s.io/v1alpha1\n")
         (root / "cluster" / "notes.md").write_text("apiVersion: storagemigration.k8s.io/v1alpha1\n")
         self.assertEqual(len(check_api_removals.check_manifests(root)), 1)
+
+
+class MainTests(unittest.TestCase):
+    def test_manifests_only_skips_the_live_scan(self):
+        with mock.patch.object(check_api_removals, "_kubectl_json", side_effect=OSError("no kubectl")):
+            self.assertEqual(check_api_removals.main(["--manifests-only"]), 0)
+
+    def test_a_missing_kubectl_fails_without_the_flag(self):
+        with mock.patch.object(check_api_removals, "_kubectl_json", side_effect=OSError("no kubectl")):
+            self.assertEqual(check_api_removals.main([]), 2)
 
 
 if __name__ == "__main__":

@@ -3,7 +3,7 @@
 
 Run from the repository root, with kubectl pointed at the cluster:
 
-    python3 hack/check-api-removals.py
+    python3 hack/check_api_removals.py [--manifests-only]
 
 Reads three things and nothing else:
 
@@ -11,13 +11,16 @@ Reads three things and nothing else:
   * `kubectl get pv -o json` — the live objects whose schema the climb changes;
   * every `*.yaml` / `*.yml` under `cluster/` and `kubectl/` — what Argo CD re-applies.
 
+`--manifests-only`, or `CHECK_API_REMOVALS_MANIFESTS_ONLY=1`, skips the two live reads and
+checks the tree alone — what CI without a kubeconfig can do.
+
 A removed group/version is a hit only when no other version of the same group is served:
 then its objects cannot be read after the climb. A version that is served today because
 the cluster has not reached the release that drops it, while the group keeps a newer
 version, is printed as a `note:` — its objects travel through the surviving version, and
 only a client hard-coded to the old one would break.
 
-Exit: 0 clean, 1 hits, 2 kubectl could not be read.
+Exit: 0 clean, 1 hits, 2 kubectl could not be read (without --manifests-only).
 """
 
 from __future__ import annotations
@@ -159,14 +162,22 @@ def main(argv):
     if argv and argv[0] in ("-h", "--help"):
         print(__doc__.strip())
         return 0
-    try:
-        served = served_versions()
-        objects = _kubectl_json("get", "pv", "-o", "json").get("items") or []
-    except (OSError, subprocess.CalledProcessError, ValueError) as error:
-        print(f"kubectl could not be read: {error}", file=sys.stderr)
-        return 2
+    manifests_only = "--manifests-only" in argv or os.environ.get("CHECK_API_REMOVALS_MANIFESTS_ONLY") == "1"
+    notes = []
+    if manifests_only:
+        served, objects = set(), []
+        print("note: live cluster scan skipped; checking the manifests only")
+    else:
+        try:
+            served = served_versions()
+            objects = _kubectl_json("get", "pv", "-o", "json").get("items") or []
+        except (OSError, subprocess.CalledProcessError, ValueError) as error:
+            print(f"kubectl could not be read: {error}", file=sys.stderr)
+            return 2
 
-    hits, notes = check_served(served)
+    hits, served_notes = check_served(served)
+    if not manifests_only:
+        notes.extend(served_notes)
     for obj in objects:
         hits.extend(check_object(obj))
     hits.extend(check_manifests())
