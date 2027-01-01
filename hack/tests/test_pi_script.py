@@ -1145,23 +1145,28 @@ def test_resolv_conf_lists_the_piholes_instead_of_the_loopback():
 
 
 def test_the_wildcard_file_carries_every_local_override():
-    """These six were also in FTLCONF_misc_dnsmasq_lines in each host's
+    """The overrides also lived in FTLCONF_misc_dnsmasq_lines in each host's
     pihole.env, which settings now clears. Dropping one here would stop it
     resolving on the LAN, and `ashudev.com` only ever worked through that
-    duplicate."""
+    duplicate. The old `address=/.ashudev.com/` wildcard is deliberately gone:
+    it also sent public names such as `ci.ashudev.com` to `.46` on the LAN."""
     out = run("render", "rbp0")
     assert out.returncode == 0, out.stderr
     block = out.stdout.split(
         "--- /home/vronteix/dockers/etc-dnsmasq.d/02-my-wildcard-dns.conf\n", 1
     )[1]
     block = block.split("\n--- ", 1)[0]
+    active = [line for line in block.splitlines() if line and not line.startswith("#")]
+    assert not any(line.startswith("address=/.ashudev.com/") for line in active)
     for line in (
         "address=/livebox.local/192.168.1.1",
         "address=/kub.local/192.168.1.46",
         "address=/rbp0.local/192.168.1.22",
         "address=/rbp1.local/192.168.1.38",
         "address=/kub.home.ashudev.com/192.168.1.46",
-        "address=/.ashudev.com/192.168.1.46",
+        "host-record=ashudev.com,192.168.1.46",
+        "host-record=www.ashudev.com,192.168.1.46",
+        "host-record=dashy.ashudev.com,192.168.1.46",
     ):
         assert line in block, line
 
@@ -1334,7 +1339,7 @@ def test_every_setup_flag_is_initialised():
 def test_the_shared_settings_turn_on_the_dnsmasq_include():
     """Pi-hole v6 defaults misc.etc_dnsmasq_d to false, so the address= file was
     dead on both hosts — the overrides only worked through the env copy that
-    settings now clears. Measured on rbp1: with the key, all six resolve again."""
+    settings now clears. Measured on rbp1: with the key, the overrides resolve again."""
     settings = rendered_section("rbp0", SETTINGS_HEADER)
 
     assert "FTLCONF_misc_etc_dnsmasq_d=true" in settings

@@ -210,11 +210,13 @@ prints `changed=0` on a host that already matches.
 - **The `address=` overrides live in `etc-dnsmasq.d/02-my-wildcard-dns.conf`**, rendered and compared
   like the settings. Two internal wildcards point at the cluster: `*.kub.internal`, which every route
   serves from 2026-11-27, and `*.kub.local`, which stays until the soak ends because the edge Pi names
-  and the wildcard redirect still need it. Six of the file's entries were also in each host's
-  `FTLCONF_misc_dnsmasq_lines`, which the settings file now clears: the duplicate is gone and this file
-  carries all six, `ashudev.com` included. `ADLISTS_URL` and the other list settings live in
-  `etc-pihole-updatelists/pihole-updatelists.conf`, not in the environment: the updater reads that file
-  on its next run.
+  and the wildcard redirect still need it. The file's entries were also in each host's
+  `FTLCONF_misc_dnsmasq_lines`, which the settings file now clears: the duplicate is gone and this
+  file carries them all. The old `address=/.ashudev.com/` entry became exact `host-record` lines for
+  `ashudev.com`, `www.ashudev.com` and `dashy.ashudev.com`; the wildcard also captured public names
+  such as `ci.ashudev.com` and sent them to `.46` on the LAN. `ADLISTS_URL` and the other list
+  settings live in `etc-pihole-updatelists/pihole-updatelists.conf`, not in the environment: the
+  updater reads that file on its next run.
 - **The blocklists belong to `pihole-updatelists`, not the panel.** The image runs
   `pihole-updatelists.sh run` from a weekly cron entry inside the container (a Sunday, in the small
   hours), and it rewrites `gravity.db` from the sources in `pihole-updatelists.conf`. Every list and
@@ -236,7 +238,7 @@ prints `changed=0` on a host that already matches.
   its `pihole.toml` would keep it if the line were only deleted.
 - **`FTLCONF_misc_etc_dnsmasq_d=true` is what makes that file read at all.** Pi-hole v6 defaults it
   to false, so `/etc/dnsmasq.d` was ignored on both hosts and the overrides survived only through the
-  env duplicate. Measured on 2026-11-25: with the key on, all six answer from `127.0.0.1`.
+  env duplicate. Measured on 2026-11-25: with the key on, the overrides answer from `127.0.0.1`.
 - **Five settings the panels carried and git did not are declared here**, so a reflash restores them.
   `database.maxDBdays=30` and `database.network.expire=30` replace the dead `FTLCONF_MAX*` v5 names,
   which address no v6 key and set nothing — each panel had kept the 30 its migration wrote into

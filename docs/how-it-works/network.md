@@ -85,6 +85,12 @@ the Pi-hole overrides to `192.168.1.46` *on the LAN only*. A name under that suf
 the internet the moment its route exists, so DNS cannot be the fence, hence the next section.
 `kavita.kub.home.ashudev.com` sits right there.
 
+Only the three cluster-served names at the top of `ashudev.com` — `ashudev.com`, `www.ashudev.com`
+and `dashy.ashudev.com` — are pinned to `192.168.1.46` on the LAN, by exact `host-record` entries.
+Every other name under `ashudev.com` falls through to Unbound and gets its public answer, as
+`ci.ashudev.com` does at `178.32.235.143`. A broad `address=/.ashudev.com/` wildcard would capture
+those public names and send them to the cluster instead; it must not be used.
+
 ## Who answers for a name
 
 Every client on the LAN asks `192.168.1.22` and then `192.168.1.38`, the two edge Pi-holes: that is
