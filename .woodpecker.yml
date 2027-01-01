@@ -19,4 +19,13 @@ steps:
       - apt-get install -y --no-install-recommends bash ca-certificates curl git jq openssl
       - curl -fsSL "https://get.helm.sh/helm-v4.3.1-linux-amd64.tar.gz" | tar -xz -C /tmp
       - install -m 0755 "/tmp/linux-amd64/helm" /usr/local/bin/helm
-      - bash hack/check-all.sh
+      # Woodpecker step containers start as root, and the switch installer's
+      # --destdir mode refuses root on purpose: the tests build a fake root
+      # tree, which only an unprivileged user may do. Drop to nobody for the
+      # gate (every check only reads the tree; temp files go to /tmp).
+      - chmod -R a+rX .
+      - mkdir -p /tmp/ci-home
+      - git config --system --add safe.directory "*"
+      - setpriv --reuid=65534 --regid=65534 --clear-groups
+        env HOME=/tmp/ci-home UV_CACHE_DIR=/tmp/ci-home/.cache PYTHONDONTWRITEBYTECODE=1 PYTEST_ADDOPTS="-p no:cacheprovider"
+        bash hack/check-all.sh
