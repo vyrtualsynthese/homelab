@@ -21,7 +21,7 @@ The overview — what runs where, its sizing, and how to query the stack:
 
 Grafana unified alerting, folder `Homelab`, **two rule groups split by cadence
 on 2026-11-18**: `homelab-core-fast` at **60 s** (41 rules) and `homelab-core` at
-**300 s** (57 rules). **98 rules**, **two contact points**, and four child routes: two by severity and
+**300 s** (53 rules). **94 rules**, **two contact points**, and four child routes: two by severity and
 two on `board=card` — one to each contact point.
 
 The split rule is the `for` duration: a rule sits in the fast group when its `for`
@@ -39,10 +39,9 @@ checked every five minutes: `CertificateExpiring`, `CloudTlsCertificateExpiring`
 `RestoreDrillOverdue` and `ArgoAppAutoSyncOff` (all `for: 1h`), the three disk-fill predictions (`for: 30m`), the temperature and
 SLO-ish checks (`for: 10m` and above). The slowest ratio is the `for: 15m` LiteLLM rules in
 `homelab-core`: a third of their own `for` between checks, so an alert is delayed by up to five
-minutes and never by more than that. At 99 rules (read back 2027-01-01 in the live database,
-`DeploymentDown`, `SecurityCapiLanBan`, the five LiteLLM rules, the four LLM quota rules, the GitHub
-Actions quota rule and the five Minecraft rules included) the load is **52.4 evaluations a minute** — 41 rules every 60 s plus 57
-every 300 s — just above
+minutes and never by more than that. At 94 rules (read back 2026-12-17 in the live database,
+`DeploymentDown`, `SecurityCapiLanBan`, the five LiteLLM rules and the five Minecraft rules included)
+the load is **51.6 evaluations a minute** — 41 rules every 60 s plus 53 every 300 s — just above
 35.0 when the split was made, with
 all 35 rules of that day on the fast cadence.
 
@@ -193,11 +192,6 @@ it was written with, confirmed by the first read-back):**
 | `LiteLLMFallbackStorm` | successful fallbacks above 80 % of deployment attempts over 20 min, with at least 10 attempts | 15m | warning | inactive |
 | `LiteLLMDeploymentUnavailable` | a lane with at least 2 failed deployment attempts and no successful response in 20 min | 15m | warning | inactive |
 | `LiteLLMKeyBudgetLow` | a virtual key's remaining spend budget under 10 USD (dormant while the gauge reads `+Inf`) | 15m | warning | inactive |
-| `LLMQuotaNearLimit` | OpenCode Go (rolling 5-hour, weekly, monthly) or CommandCode (rolling 5-hour, weekly) quota at or above 85 % used | 15m | warning | inactive |
-| `LLMCreditsLow` | CommandCode prepaid credits (monthly + purchased + free) or DeepSeek USD balance under 5 | 15m | warning | inactive |
-| `LLMQuotaEndpointDown` | a provider quota scrape job has `up == 0` (the provider or json-exporter failed) | 30m | warning | inactive |
-| `LLMQuotaDataStale` | no new sample for an OpenCode Go or CommandCode series for over 1 h, or the DeepSeek balance for over 2 h (also fires when the series is absent) | 15m | warning | inactive |
-| `GitHubActionsQuotaNearLimit` | GitHub Actions included minutes at or above 80 % used this month, or any paid minutes used | 15m | warning | inactive |
 | `MinecraftTargetDown` | either Minecraft scrape target has `up == 0`, or both series are absent because the pod is gone | 2m | warning | inactive |
 | `MinecraftRestarting` | the `minecraft-server` container restarted 3+ times in an hour while the pod still exists | 5m | warning | inactive |
 | `MinecraftTpsLow` | `min_over_time(mc_tps{window="1m"}[5m]) < 18` while a player is online | 10m | warning | inactive |
@@ -1219,40 +1213,6 @@ long answers.
   built: the wallet pacing CronJob was removed in `d11f2346`, provider accounts cap themselves, and
   LiteLLM holds no monthly spend limit to alert against.
 
-**The four LLM quota rules joined on 2026-12-31** (card #2257) and sit in `homelab-core`. They read
-the metrics from the `json-exporter` probes of the provider APIs
-(`cluster/helm/monitoring/json-exporter/`), not LiteLLM's own counters: `LLMQuotaNearLimit` reads
-`opencode_go_*_percent` and the CommandCode used/cap pairs; `LLMCreditsLow` reads the CommandCode
-credit gauges and the DeepSeek USD balance; `LLMQuotaEndpointDown` reads `up` on the three static
-quota jobs; and `LLMQuotaDataStale` reads the latest sample's age through a subquery over
-`timestamp(...)` and adds `absent_over_time`, so a series that disappears altogether fires as well
-as one that stops moving. All four are warning and inactive until the chart is synced and the keys
-exist in `monitoring/json-exporter-keys`. The 15-minute and hourly scrape intervals are longer than
-Prometheus's 5-minute lookback delta, so every value rule and the dashboard panels wrap the gauges
-in `last_over_time(...[2h])`; that keeps them stable between scrapes and makes the `for:` windows
-measurable.
-
-- **`LLMQuotaNearLimit`** uses 85 % for both providers, below the 100 % at which requests start
-  failing, and labels the window so the summary names which quota is filling. Both CommandCode
-  ratios clamp the cap to avoid a divide-by-zero when a window has no cap.
-- **`LLMCreditsLow`** alerts under 5 in the provider's own unit: credits for CommandCode, USD for
-  DeepSeek. It is separate from the window rules because prepaid credits can run out while every
-  rolling window still reads low usage.
-- **`LLMQuotaEndpointDown`** waits 30 minutes — two 15-minute scrape cycles — before alerting, and
-  does not alert on absent targets: a missing job is `LLMQuotaDataStale`'s job, so a renamed scrape
-  job still shows somewhere.
-- **`LLMQuotaDataStale`** allows 1 hour for the 15-minute jobs and 2 hours for the hourly DeepSeek
-  scrape, and carries `noDataState: OK` and `execErrState: Alerting`: absence is reported as data by
-  `absent_over_time` rather than by treating NoData as firing, so the normal gaps between sparse
-  scrapes do not alert while a broken expression is still loud.
-
-**`GitHubActionsQuotaNearLimit` joined on 2027-01-01** in `homelab-core`. It reads the
-`github_actions_*` gauges from the hourly `github-actions-quota` json-exporter job and alerts at
-80 % of the account's included minutes (`last_over_time(...[3h])` covers the hourly scrape) or on
-any paid minutes used, which means the allowance is gone. It carries `noDataState: OK`, so it stays
-silent while the optional `github-billing` Secret is absent; a wrong or expired token shows as
-`up == 0` on the job in Prometheus.
-
 **The five Minecraft rules joined on 2026-12-17** (card #420) and all carry
 `severity: warning`, `noDataState: OK` and `execErrState: OK`. Two sit in
 `homelab-core-fast` — `MinecraftTargetDown` and `MinecraftRestarting` — and three
@@ -1298,16 +1258,15 @@ in `homelab-core` — `MinecraftTpsLow`, `MinecraftMsptHigh` and
 
 ## Known gaps
 
-- **LiteLLM has no wallet calendar-line alert, and its gateway rules are silent while no request
-  flows.** The pacing job and its calendar line were removed in `d11f2346`; LiteLLM only knows what
-  it has spent (the in-process counters reset on a pod restart and the dashboard sums them over
-  24 h). `LiteLLMKeyBudgetLow` is dormant because no virtual key carries a budget.
-  Provider quota and prepaid balance are watched separately by the four `LLMQuota*`/`LLMCreditsLow`
-  rules through the provider APIs since 2026-12-31, so the gateway being idle does not hide a filled
-  or empty wallet. `LiteLLMGatewayErrorRate` and `LiteLLMGatewayLatencyHigh` need requests in their
-  20-minute window, so an idle gateway cannot fire them; a dead pod is covered by `DeploymentDown`
-  and `PodCrashLooping`, and the scrape target by `ScrapeTargetDown`. LiteLLM logs only at `WARNING`,
-  so INFO request history exists only in the admin UI and its PostgreSQL spend log, not in Loki.
+- **LiteLLM has no wallet calendar-line or provider-quota alert, and its gateway rules are silent
+  while no request flows.** The pacing job and its calendar line were removed in `d11f2346`; LiteLLM
+  only knows what it has spent (the in-process counters reset on a pod restart and the dashboard sums
+  them over 24 h) and the provider wallets publish no quota metric. `LiteLLMKeyBudgetLow` is dormant
+  because no virtual key carries a budget. `LiteLLMGatewayErrorRate` and
+  `LiteLLMGatewayLatencyHigh` need requests in their 20-minute window, so an idle gateway cannot fire
+  them; a dead pod is covered by `DeploymentDown` and `PodCrashLooping`, and the scrape target by
+  `ScrapeTargetDown`. LiteLLM logs only at `WARNING`, so INFO request history exists only in the
+  admin UI and its PostgreSQL spend log, not in Loki.
 
 - **The host journal reaches Loki, and the node is not a label.** Since 2026-11-25 Fluent Bit reads
   each node's own journal, selected to `sshd` (`unit="ssh"`) and to kernel messages (`unit="kernel"`,

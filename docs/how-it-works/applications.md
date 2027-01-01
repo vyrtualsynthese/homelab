@@ -88,14 +88,12 @@ belong to is [media.md](media.md).
 | `alert-relay` | `monitoring` | nas | A | turns Grafana alerts into cards on the alerts board |
 | `blackbox-exporter` | `monitoring` | nas | D | probes a URL from outside and reports whether it answered, and with which status |
 | `grafana` | `monitoring` | nas | D | the dashboards |
-| `json-exporter` | `monitoring` | nas | D | turns the LLM provider quota and balance APIs into Prometheus gauges |
 | `loki` | `monitoring` | nas | D | the log store Fluent Bit writes into |
 | `mktxp` | `monitoring` | nuc0 | A | metrics from the MikroTik router |
 | `pihole-exporter` | `monitoring` | nuc0 | A | metrics from Pi-hole |
 | `prometheus` | `monitoring` | nas | D | the metrics database and its scrape configuration |
 | `snapraid-exporter` | `monitoring` | nas | A | the SnapRAID runner's last-success timestamp, served as a metric |
 | `n8n` | `n8n` | nuc0 | A | workflow automation |
-| `news-feed-bridge` | `news` | nuc0 | A | Atom feeds built from the Mojang and PaperMC release APIs; cluster-internal for FreshRSS only |
 | `news-freshrss` | `news` | nuc0 | A | RSS reader, on a claim the chart creates |
 | `renovate` | `renovate` | nas | D | nightly pull requests that bump dependencies |
 | `crowdsec` | `security` | nas, streaming, nuc0 | D | attack detection: the agent is a DaemonSet reading the router's access log on `streaming` and authentik's pod log on `nuc0`, the decisions live on `nas`; the banning is a host service, see the CrowdSec runbook |
@@ -143,7 +141,7 @@ they are what everything above stands on.
 | `network-policy-minecraft` | `minecraft` | — | A | the ingress floor (Traefik on 25565 and Prometheus on 8080) and egress fence of `minecraft`: HTTPS to Mojang, Paper and the pinned plugins |
 | `network-policy-monitoring` | `monitoring` | — | A | the ingress floor (Traefik, Prometheus, Grafana, Fluent Bit and Loki on their named ports) and egress fence of `monitoring`: Prometheus's scrape ranges, Grafana's datasources and contacts, the relay, Loki, Fluent Bit and the exporters |
 | `network-policy-n8n` | `n8n` | — | A | the ingress floor (Traefik and Prometheus on 5678) and egress fence of `n8n`: HTTP and HTTPS on the internet for workflows |
-| `network-policy-news` | `news` | — | A | the ingress floor (Traefik on 80 for FreshRSS) and egress fence of `news`: feed fetching on 80/443, the OIDC provider through Traefik, and FreshRSS to `feed-bridge` on 8080 plus `feed-bridge`'s HTTPS outbound |
+| `network-policy-news` | `news` | — | A | the ingress floor (Traefik on 80) and egress fence of `news`: feed fetching on 80/443 and the OIDC provider through Traefik |
 | `network-policy-renovate` | `renovate` | — | A | the ingress floor (nothing admitted) and egress fence of `renovate`: HTTPS to GitHub and the package and container registries |
 | `network-policy-syncthing` | `syncthing` | — | A | the ingress floor (Traefik on the web UI and sync entry points) and egress fence of `syncthing`: sync and discovery, the global relays, NFS and the provisioner's API |
 | `network-policy-system-upgrade` | `system-upgrade` | — | A | the ingress floor (nothing admitted) and egress fence of `system-upgrade`: the API server and HTTPS to the k3s release channel and downloads |
