@@ -30,6 +30,11 @@
     # loopback address Woodpecker publishes on.
     - role: caddy
       when: "'external' in group_names"
+    # Woodpecker's server and its one containerised agent, with SQLite on a
+    # Docker volume and the agent on the host's Docker socket. Secrets come
+    # from ~/.config/secrets/homelab.env; the role refuses to run without them.
+    - role: woodpecker
+      when: "'external' in group_names"
     # The units the nodes are not supposed to carry: no swap, no leftover
     # `rc.local`, `wait-online` told which interface it has, and the failed state
     # of a unit that is gone cleared. The four cluster nodes are the scope; the

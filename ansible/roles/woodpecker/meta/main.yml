@@ -1,0 +1,11 @@
+---
+galaxy_info:
+  role_name: woodpecker
+  author: operator
+  description: Woodpecker CI server and containerised agent on the public host
+  license: MIT
+  min_ansible_version: "2.18"
+  platforms:
+    - name: Ubuntu
+      versions:
+        - all

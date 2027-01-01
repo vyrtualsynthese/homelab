@@ -760,13 +760,47 @@ def test_the_ci_host_is_documented_and_its_secrets_are_inventoried():
     page = (REPO / "docs/how-it-works/ansible.md").read_text()
     assert "ci.ashudev.com" in page
     secrets = (REPO / "docs/secrets.md").read_text()
-    for name in ("WOODPECKER_GITHUB_CLIENT", "WOODPECKER_GITHUB_SECRET", "WOODPECKER_AGENT_SECRET", "webhook"):
+    for name in (
+        "WOODPECKER_GITHUB_CLIENT",
+        "WOODPECKER_GITHUB_SECRET",
+        "WOODPECKER_AGENT_SECRET",
+        "WOODPECKER_GRPC_SECRET",
+        "webhook",
+    ):
         assert name in secrets, f"docs/secrets.md does not inventory {name}"
+    assert "WOODPECKER_WEBHOOK_SECRET` |" not in secrets
     runbook = REPO / "docs/runbooks/woodpecker-ci.md"
     assert runbook.is_file()
     body = runbook.read_text()
     assert "https://ci.ashudev.com/authorize" in body
     assert "WOODPECKER_GITHUB_CLIENT" in body and "WOODPECKER_GITHUB_SECRET" in body
+    assert "WOODPECKER_WEBHOOK_SECRET" not in body.replace("no `WOODPECKER_WEBHOOK_SECRET`", "")
+
+
+def test_the_woodpecker_role_pins_the_server_and_agent_and_keeps_the_server_on_loopback():
+    defaults = load("roles/woodpecker/defaults/main.yml")
+    for key in ("woodpecker_server_image", "woodpecker_agent_image"):
+        assert re.search(r":v\d+\.\d+\.\d+@sha256:[a-f0-9]{64}$", defaults[key]), key
+    assert defaults["woodpecker_host"] == "https://ci.ashudev.com"
+    assert defaults["woodpecker_default_approval_mode"] == "forks"
+    compose = (ANSIBLE / "roles/woodpecker/templates/compose.yaml.j2").read_text()
+    assert '"127.0.0.1:8000:8000"' in compose
+    assert '"0.0.0.0:' not in compose
+    assert "ports:" in compose and compose.count("ports:") == 1
+    assert "restart: unless-stopped" in compose
+    assert "WOODPECKER_OPEN: \"false\"" in compose
+    server_env = (ANSIBLE / "roles/woodpecker/templates/server.env.j2").read_text()
+    for key in ("WOODPECKER_GITHUB_CLIENT", "WOODPECKER_GITHUB_SECRET",
+                "WOODPECKER_AGENT_SECRET", "WOODPECKER_GRPC_SECRET"):
+        assert f"{key}={{{{ woodpecker_" in server_env
+    tasks = (ANSIBLE / "roles/woodpecker/tasks/main.yml").read_text()
+    assert "'external' in group_names" in tasks
+    assert "mode: \"0600\"" in tasks and "no_log: true" in tasks
+    site = (ANSIBLE / "playbooks/site.yml").read_text()
+    role = site.index("- role: woodpecker")
+    assert "when: \"'external' in group_names\"" in site[role:role + 80]
+    renovate = (REPO / ".github/renovate.json").read_text()
+    assert "woodpecker_server_image" in renovate and "ansible/roles/woodpecker" in renovate.replace("\\/", "/")
 
 
 def ansible_extract(key, container, *morekeys):
