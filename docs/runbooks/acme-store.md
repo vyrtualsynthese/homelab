@@ -283,8 +283,8 @@ Two things have to be true before the release that does this:
 
 - **The OVH credential can write both zones.** The key in `kube-system/traefik-ovh` was scoped to
   `/domain/zone/ashudev.com/{record,record/*,refresh}` by its first run, and a key cannot widen
-  itself (`PUT /auth/currentCredential` answers `405`). A new consumer key is created for the pair of
-  zones, validated once in the browser, and the Secret updated with it — the router restart that
+  itself (`PUT /auth/currentCredential` answers `405`). An OAuth2 service account scoped to both
+  zones is created, and the Secret updated with its client id and secret — the router restart that
   follows the upgrade picks it up, because the values mount it with `envFrom`. The zone is reached
   by name in the API call, so a credential without rights on the second zone fails the order with a
   `403` and the name keeps whatever certificate the store already holds for it.

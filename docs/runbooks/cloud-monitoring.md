@@ -300,9 +300,10 @@ ovhcloud cloud alerting delete 07f35b7f-f559-472b-8852-93b140034720 \
   --cloud-project a93a624a514243a6a557863c90a5379e
 ```
 
-Credentials are the legacy application-key trio in `~/ovh.conf` (mode 600, section `[ovh-eu]`),
-mirrored as `OVH_APPLICATION_KEY`, `OVH_APPLICATION_SECRET` and `OVH_CONSUMER_KEY` in
-`~/.config/secrets/keys.env`.
+Credentials are the OVH OAuth2 service account `infra-main`, stored as `OVH_CLIENT_ID` and
+`OVH_CLIENT_SECRET` in `~/.config/secrets/keys.env` (mode 600) with `OVH_ENDPOINT=ovh-eu`; the
+`ovhcloud` CLI reads the same pair from `~/.ovh.conf`. Its IAM policy `infra-main` grants the Public
+Cloud project AshuLab and the two DNS zones.
 
 **The API keeps one configuration per service, so a second global threshold cannot exist.** This was
 retried on 2026-11-22 and the earlier reading is now explained, not merely repeated. With `all-20` in
