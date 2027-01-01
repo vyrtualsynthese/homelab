@@ -11,16 +11,12 @@ when:
     - tag
     - manual
 
-variables:
-  - name: HELM_VERSION
-    value: v4.3.1
-
 steps:
   check:
     image: ghcr.io/astral-sh/uv:python3.12-bookworm
     commands:
       - apt-get update
       - apt-get install -y --no-install-recommends bash ca-certificates curl git jq openssl
-      - curl -fsSL "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz" | tar -xz -C /tmp
+      - curl -fsSL "https://get.helm.sh/helm-v4.3.1-linux-amd64.tar.gz" | tar -xz -C /tmp
       - install -m 0755 "/tmp/linux-amd64/helm" /usr/local/bin/helm
       - bash hack/check-all.sh
