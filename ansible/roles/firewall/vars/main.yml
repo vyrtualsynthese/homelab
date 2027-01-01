@@ -133,6 +133,18 @@ firewall_rules_edge:
     source: peer
     comment: VRRP advertisements from the other edge host
 
+# The OVHcloud VPS is outside the LAN and is not a gateway or bastion. Only SSH
+# reaches it, from anywhere because the operator and the automation laptop roam;
+# port 51820/udp arrives with the dedicated tunnel (card #2273), not here. It
+# has no LAN, cluster or edge rule: the LAN addresses are not even reachable
+# from that host without the tunnel.
+firewall_rules_external:
+  - port: 22
+    proto: tcp
+    source: world
+    rule: limit
+    comment: ssh from the internet, key-only and rate-limited
+
 # The exports the cluster mounts. NFSv4 puts everything on 2049; 111 and 20048
 # are the v3 path the provisioner does not use. They stay for the nodes, the
 # only hosts that mount these exports — never for a person's laptop.

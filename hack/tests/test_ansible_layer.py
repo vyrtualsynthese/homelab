@@ -15,11 +15,13 @@ def load(path):
     return yaml.safe_load((ANSIBLE / path).read_text())
 
 
-def test_inventory_has_six_hosts_in_three_groups():
+def test_inventory_has_seven_hosts_in_five_groups():
     inv = load("inventory/hosts.yml")["all"]["children"]
     assert sorted(inv["cluster"]["hosts"]) == ["nas", "nuc0", "rbp2", "streaming"]
     assert sorted(inv["servers"]["hosts"]) == ["nuc0", "rbp2", "streaming"]
     assert sorted(inv["edge"]["hosts"]) == ["rbp0", "rbp1"]
+    assert sorted(inv["storage"]["hosts"]) == ["nas"]
+    assert sorted(inv["external"]["hosts"]) == ["ovh-box-1"]
 
 
 def test_every_host_has_an_address_from_the_record():
@@ -36,6 +38,7 @@ def test_every_host_has_an_address_from_the_record():
         "rbp2": "192.168.1.48",
         "rbp0": "192.168.1.22",
         "rbp1": "192.168.1.38",
+        "ovh-box-1": "178.32.235.143",
     }
 
 
@@ -626,12 +629,31 @@ def test_every_firewall_rule_names_a_source_set_that_resolves():
     rules = yaml.safe_load((ANSIBLE / "roles/firewall/vars/main.yml").read_text())
     defined = set()
     resolve = (ANSIBLE / "roles/firewall/tasks/resolve.yml").read_text()
-    for name in ("lan", "nodes", "servers", "vpn", "panel", "peer"):
+    for name in ("lan", "nodes", "servers", "vpn", "panel", "peer", "world"):
         assert f"'{name}':" in resolve, f"resolve.yml defines no source set {name!r}"
         defined.add(name)
-    for key in ("firewall_rules_cluster", "firewall_rules_edge", "firewall_rules_nas"):
+    for key in ("firewall_rules_cluster", "firewall_rules_edge", "firewall_rules_nas", "firewall_rules_external"):
         for rule in rules[key]:
             assert rule["source"] in defined, f"{key}: unknown source {rule['source']!r}"
+
+
+def test_the_external_firewall_is_ssh_only_and_never_forwards():
+    """The OVHcloud VPS is outside the LAN and is not a gateway: only SSH from
+    anywhere reaches it. The tunnel port arrives with card #2273, and the ROUTED
+    policy is deny there instead of the cluster's allow."""
+    rules = yaml.safe_load((ANSIBLE / "roles/firewall/vars/main.yml").read_text())
+    assert [(r["port"], r["proto"], r["source"], r.get("rule", "allow"))
+            for r in rules["firewall_rules_external"]] == [
+        (22, "tcp", "world", "limit")
+    ]
+    resolve = (ANSIBLE / "roles/firewall/tasks/resolve.yml").read_text()
+    assert "firewall_rules_external if 'external' in group_names else []" in resolve
+    assert "'rule': rule.rule | default('allow')" in resolve, (
+        "resolve.yml drops the rule action, so limit becomes allow"
+    )
+    main = (ANSIBLE / "roles/firewall/tasks/main.yml").read_text()
+    assert "default: deny\n    direction: routed" in main
+    assert "'external' not in group_names" in main
 
 
 def ansible_extract(key, container, *morekeys):
