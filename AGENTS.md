@@ -212,7 +212,11 @@ step's output with a `[step]` prefix, and stops the other steps at the first fai
 its slowest step rather than their sum (about a minute on a 28-core box) and a crash shows at once
 (`CHECK_ALL_KEEP_GOING=1` runs every step).
 `hack/check-all.sh --help` is the authoritative list of steps; a new checker is added to its `STEPS`
-array in the same change that creates it, and this section names it. The individual commands are kept
+array in the same change that creates it, and this section names it. A checker that only works
+against live hosts the gate cannot reach — currently `hack/check_pihole_parity.py`, which dials both
+Pi-hole panels and needs `PIHOLE_RBP0_API_KEY` / `PIHOLE_RBP1_API_KEY` — is the one exception: it
+is listed in `LIVE_ONLY` in `hack/tests/test_check_all_steps.py` instead of `STEPS`, and the test
+fails with data if that list names a missing checker. The individual commands are kept
 below because each is also run alone while working on its own subject.
 
 Render every self-contained chart:
