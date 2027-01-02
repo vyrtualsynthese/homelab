@@ -34,27 +34,47 @@ steps:
       - apt-get update
       - apt-get install -y --no-install-recommends ca-certificates curl tar xz-utils
       - mkdir -p .ci/bin .ci/cache .ci/tools
-      - curl -fsSLo /tmp/helm-v4.3.1-linux-amd64.tar.gz "https://get.helm.sh/helm-v4.3.1-linux-amd64.tar.gz"
-      - echo "0403a88ae20913d11b10a2467b50087721fea7581736da6b9d3992f5357fe54b  /tmp/helm-v4.3.1-linux-amd64.tar.gz" | sha256sum -c -
-      - tar -xzf /tmp/helm-v4.3.1-linux-amd64.tar.gz -C /tmp
-      - install -m 0755 /tmp/linux-amd64/helm .ci/bin/helm
-      # Linters pinned to the versions the local gate runs; bump only here.
-      - curl -fsSLo /tmp/shellcheck-v0.12.0.linux.x86_64.tar.xz "https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.xz"
-      - tar -xJf /tmp/shellcheck-v0.12.0.linux.x86_64.tar.xz -C /tmp
-      - install -m 0755 /tmp/shellcheck-v0.12.0/shellcheck .ci/bin/shellcheck
-      - curl -fsSLo /tmp/trivy_0.77.0_Linux-64bit.tar.gz "https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz"
-      - echo "c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6  /tmp/trivy_0.77.0_Linux-64bit.tar.gz" | sha256sum -c -
-      - tar -xzf /tmp/trivy_0.77.0_Linux-64bit.tar.gz -C /tmp trivy
-      - install -m 0755 /tmp/trivy .ci/bin/trivy
-      - uv venv .ci/venv
-      - uv pip install --python .ci/venv/bin/python -r hack/tests/requirements.txt
-      - uv pip install --python .ci/venv/bin/python "yamllint==1.38.0" "ruff==0.17.6" "ansible-lint==26.11.0" "ansible-core==2.18.20"
-      # ansible-lint resolves modules through the collections ansible/Makefile pins.
-      - .ci/venv/bin/ansible-galaxy collection install
-        ansible.posix:2.2.2 community.crypto:3.6.0 community.docker:5.4.1 community.general:13.5.2
-        -p .ci/collections
-      - UV_TOOL_DIR="$PWD/.ci/tools" UV_TOOL_BIN_DIR="$PWD/.ci/bin"
-        uv tool install --python python3 "semgrep==1.190.0"
+      # The download and install groups are independent, so they run in
+      # parallel: the step sits on the pipeline's critical path.
+      - |
+        set -e
+        (
+          curl -fsSLo /tmp/helm-v4.3.1-linux-amd64.tar.gz "https://get.helm.sh/helm-v4.3.1-linux-amd64.tar.gz"
+          echo "0403a88ae20913d11b10a2467b50087721fea7581736da6b9d3992f5357fe54b  /tmp/helm-v4.3.1-linux-amd64.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/helm-v4.3.1-linux-amd64.tar.gz -C /tmp
+          install -m 0755 /tmp/linux-amd64/helm .ci/bin/helm
+          # Linters pinned to the versions the local gate runs; bump only here.
+          curl -fsSLo /tmp/shellcheck-v0.12.0.linux.x86_64.tar.xz "https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.xz"
+          tar -xJf /tmp/shellcheck-v0.12.0.linux.x86_64.tar.xz -C /tmp
+          install -m 0755 /tmp/shellcheck-v0.12.0/shellcheck .ci/bin/shellcheck
+        ) &
+        p_helm=$!
+        (
+          curl -fsSLo /tmp/trivy_0.77.0_Linux-64bit.tar.gz "https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz"
+          echo "c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6  /tmp/trivy_0.77.0_Linux-64bit.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/trivy_0.77.0_Linux-64bit.tar.gz -C /tmp trivy
+          install -m 0755 /tmp/trivy .ci/bin/trivy
+        ) &
+        p_trivy=$!
+        (
+          uv venv .ci/venv
+          uv pip install --python .ci/venv/bin/python -r hack/tests/requirements.txt
+          uv pip install --python .ci/venv/bin/python "yamllint==1.38.0" "ruff==0.17.6" "ansible-lint==26.11.0" "ansible-core==2.18.20"
+          # ansible-lint resolves modules through the collections ansible/Makefile pins.
+          .ci/venv/bin/ansible-galaxy collection install
+          ansible.posix:2.2.2 community.crypto:3.6.0 community.docker:5.4.1 community.general:13.5.2
+          -p .ci/collections
+        ) &
+        p_python=$!
+        (
+          UV_TOOL_DIR="$PWD/.ci/tools" UV_TOOL_BIN_DIR="$PWD/.ci/bin"
+          uv tool install --python python3 "semgrep==1.190.0"
+        ) &
+        p_semgrep=$!
+        wait "$p_helm"
+        wait "$p_trivy"
+        wait "$p_python"
+        wait "$p_semgrep"
       # The workspace is read by the gate user nobody: everything is
       # world-readable and not world-writable, except the chart render cache
       # that the charts step writes and the validate and security steps read.
@@ -70,15 +90,17 @@ steps:
     depends_on: [prepare]
     commands:
       - apt-get update
-      - apt-get install -y --no-install-recommends ca-certificates git openssl sudo
+      - apt-get install -y --no-install-recommends bash ca-certificates curl git jq openssl sudo xz-utils
       - mkdir -p /tmp/ci-home && chown 65534:65534 /tmp/ci-home
       - git config --system --add safe.directory "*"
       # The switch installer's --destdir mode refuses root on purpose: the
       # tests build a fake root tree, which only an unprivileged user may do.
+      # pytest keeps its own render cache under /tmp/ci-home: the charts step
+      # owns .ci/cache and concurrent renders would only wait on its lock.
       - setpriv --reuid=65534 --regid=65534 --clear-groups
         env PATH="$PWD/.ci/bin:$PWD/.ci/venv/bin:$PATH" HOME=/tmp/ci-home
         UV_CACHE_DIR=/tmp/ci-home/.cache ANSIBLE_COLLECTIONS_PATH="$PWD/.ci/collections"
-        HOMELAB_RENDER_CACHE="$PWD/.ci/cache" HOMELAB_PYTEST_PYTHON="$PWD/.ci/venv/bin/python"
+        HOMELAB_PYTEST_PYTHON="$PWD/.ci/venv/bin/python"
         PYTHONDONTWRITEBYTECODE=1 PYTEST_ADDOPTS="-p no:cacheprovider -n 4"
         CHECK_API_REMOVALS_MANIFESTS_ONLY=1 CHECK_ALL_JOBS=2
         bash hack/check-all.sh --only pytest
