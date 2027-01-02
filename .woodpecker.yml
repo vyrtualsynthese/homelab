@@ -47,7 +47,9 @@ steps:
       # --destdir mode refuses root on purpose: the tests build a fake root
       # tree, which only an unprivileged user may do. Drop to nobody for the
       # gate (every check only reads the tree; temp files go to /tmp).
-      - chmod -R a+rX . /opt/ci-venv /opt/ci-collections
+      - chmod -R a+rX,go-w . /opt/ci-venv /opt/ci-collections
+      # Ansible ignores ansible/ansible.cfg (roles_path) in a world-writable
+      # directory; go-w above keeps the checkout trusted for ansible-lint.
       - mkdir -p /tmp/ci-home && chown 65534:65534 /tmp/ci-home
       - git config --system --add safe.directory "*"
       # CI has no kubeconfig: check the manifests alone, not the live cluster.
