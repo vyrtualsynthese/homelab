@@ -749,31 +749,88 @@ def test_the_woodpecker_pipeline_runs_the_local_gate_without_github_actions():
     assert pipeline_path.is_file()
     pipeline = yaml.safe_load(pipeline_path.read_text())
     assert isinstance(pipeline, dict) and pipeline.get("steps")
-    commands = []
-    for step in pipeline["steps"].values():
-        raw = step.get("commands", step.get("command", ""))
-        commands.extend(raw if isinstance(raw, list) else [raw])
-    assert any("hack/check-all.sh" in command for command in commands), (
-        "the pull-request status must run the same gate sessions run"
+    steps = pipeline["steps"]
+    assert list(steps) == ["prepare", "tests", "lint", "charts", "validate", "security"]
+
+    def commands_of(name: str) -> list[str]:
+        raw = steps[name].get("commands", steps[name].get("command", ""))
+        return raw if isinstance(raw, list) else [raw]
+
+    commands = [command for name in steps for command in commands_of(name)]
+    for name in ("tests", "lint", "charts"):
+        assert steps[name].get("depends_on") == ["prepare"], name
+    for name in ("validate", "security"):
+        assert steps[name].get("depends_on") == ["charts"], name
+    assert "depends_on" not in steps["prepare"], "prepare is the DAG root"
+    for name, step in steps.items():
+        assert re.fullmatch(
+            r"ghcr\.io/astral-sh/uv:python3\.12-bookworm@sha256:[a-f0-9]{64}",
+            step["image"],
+        ), f"{name} must pin the toolchain image by digest"
+    prepare = commands_of("prepare")
+    assert any("helm-v4.3.1-linux-amd64.tar.gz" in command for command in prepare)
+    assert any("sha256sum -c -" in command for command in prepare), (
+        "the helm tarball is verified against its published checksum"
     )
+    for path in (".ci/bin", ".ci/venv", ".ci/collections", ".ci/cache"):
+        assert any(path in command for command in prepare), path
+    assert any("chmod -R a+rX,go-w . .ci" in command for command in prepare)
+    assert any("chown -R 65534:65534 .ci/cache" in command for command in prepare), (
+        "the chart render cache must be writable by the unprivileged gate user"
+    )
+    for name in ("tests", "lint", "charts", "validate", "security"):
+        step_commands = commands_of(name)
+        assert any("hack/check-all.sh" in command for command in step_commands), name
+        assert any(
+            "setpriv" in command and "check-all.sh" in command
+            for command in step_commands
+        ), (
+            f"{name} must run unprivileged: the switch installer tests refuse --destdir as root"
+        )
+        assert any("CHECK_ALL_JOBS=2" in command for command in step_commands), name
+    assert any("--only pytest" in command for command in commands_of("tests"))
+    lint = " ".join(commands_of("lint"))
+    for lens in ("shellcheck", "yamllint", "ansible-lint", "ruff"):
+        assert f"--only {lens}" in lint, lens
+    assert any("--only charts" in command for command in commands_of("charts"))
+    validate = " ".join(commands_of("validate"))
+    for step in (
+        "pod-labels",
+        "chart-contract",
+        "traefik-refs",
+        "docs",
+        "app-version",
+        "config-keys",
+    ):
+        assert f"--only {step}" in validate, step
+    security = " ".join(commands_of("security"))
+    for step in (
+        "exposure",
+        "private-keys",
+        "api-removals",
+        "host-addresses",
+        "trivy-config",
+        "trivy-fs",
+        "semgrep",
+    ):
+        assert f"--only {step}" in security, step
+    assert "CHECK_API_REMOVALS_MANIFESTS_ONLY=1" in security, (
+        "CI has no kubeconfig, so api-removals must scan the manifests alone"
+    )
+    assert any(
+        'PYTEST_ADDOPTS="-p no:cacheprovider -n 4"' in command
+        for command in commands_of("tests")
+    ), "pytest uses one worker per CPU the nas step is capped at"
     assert "variables" not in pipeline, (
         "Woodpecker top-level variables are YAML anchors, not environment variables"
     )
     assert not any("${" in command for command in commands), (
         "commands must not rely on compile-time environment substitution"
     )
-    assert any("setpriv" in command and "check-all.sh" in command for command in commands), (
-        "the gate must run unprivileged: the switch installer tests refuse --destdir as root"
-    )
-    assert any("CHECK_API_REMOVALS_MANIFESTS_ONLY=1" in command for command in commands), (
-        "CI has no kubeconfig, so api-removals must scan the manifests alone"
-    )
-    assert any("CHECK_ALL_JOBS=2" in command for command in commands), (
-        "the runner OOMs when all twelve checks run at once, so CI caps them at two"
-    )
-    assert any('PYTEST_ADDOPTS="-p no:cacheprovider -n 4"' in command for command in commands), (
-        "pytest uses one worker per CPU the nas step is capped at; two left it on the critical path"
-    )
+    gate = (REPO / "hack/check-all.sh").read_text()
+    declared = gate.split("STEPS=(", 1)[1].split(")", 1)[0].split()
+    for step in ("trivy-config", "trivy-fs", "semgrep"):
+        assert step in declared, f"{step} must also run in the local gate"
     workflows = sorted((REPO / ".github/workflows").glob("*.yml"))
     assert not workflows, (
         "CI runs in Woodpecker only: no GitHub Actions workflow belongs in this repository"
@@ -798,7 +855,9 @@ def test_the_ci_host_is_documented_and_its_secrets_are_inventoried():
     body = runbook.read_text()
     assert "https://ci.ashudev.com/authorize" in body
     assert "WOODPECKER_GITHUB_CLIENT" in body and "WOODPECKER_GITHUB_SECRET" in body
-    assert "WOODPECKER_WEBHOOK_SECRET" not in body.replace("no `WOODPECKER_WEBHOOK_SECRET`", "")
+    assert "WOODPECKER_WEBHOOK_SECRET" not in body.replace(
+        "no `WOODPECKER_WEBHOOK_SECRET`", ""
+    )
     assert "Disable agent" in body and "no_schedule" in body
 
 
@@ -814,9 +873,11 @@ def test_the_woodpecker_role_pins_the_server_and_agent_and_keeps_the_server_on_l
     assert '"0.0.0.0:' not in compose
     assert "ports:" in compose and compose.count("ports:") == 1
     assert "restart: unless-stopped" in compose
-    assert "WOODPECKER_OPEN: \"false\"" in compose
+    assert 'WOODPECKER_OPEN: "false"' in compose
     assert 'WOODPECKER_AGENT_LABELS: "ci=*"' in compose
-    agent_compose = (ANSIBLE / "roles/woodpecker/templates/compose-agent.yaml.j2").read_text()
+    agent_compose = (
+        ANSIBLE / "roles/woodpecker/templates/compose-agent.yaml.j2"
+    ).read_text()
     assert "ports:" not in agent_compose
     assert '"0.0.0.0:' not in agent_compose
     assert "WOODPECKER_SERVER: {{ woodpecker_agent_grpc_server }}" in agent_compose
@@ -826,8 +887,12 @@ def test_the_woodpecker_role_pins_the_server_and_agent_and_keeps_the_server_on_l
     assert 'WOODPECKER_MAX_WORKFLOWS: "4"' in agent_compose
     assert "restart: unless-stopped" in agent_compose
     assert defaults["woodpecker_agent_grpc_server"] == "ci.ashudev.com:443"
-    assert int(defaults["woodpecker_homelab_step_memory"]) > int(defaults["woodpecker_step_memory"])
-    assert int(defaults["woodpecker_homelab_step_cpu_quota"]) > int(defaults["woodpecker_step_cpu_quota"])
+    assert int(defaults["woodpecker_homelab_step_memory"]) > int(
+        defaults["woodpecker_step_memory"]
+    )
+    assert int(defaults["woodpecker_homelab_step_cpu_quota"]) > int(
+        defaults["woodpecker_step_cpu_quota"]
+    )
     pipeline = (REPO / ".woodpecker.yml").read_text()
     assert "labels:" in pipeline and "ci: homelab" in pipeline
     assert "- push" not in pipeline
@@ -835,18 +900,31 @@ def test_the_woodpecker_role_pins_the_server_and_agent_and_keeps_the_server_on_l
     pull_request = [w for w in events if w.get("event") == "pull_request"]
     assert pull_request and pull_request[0]["branch"] == ["develop", "main"]
     server_env = (ANSIBLE / "roles/woodpecker/templates/server.env.j2").read_text()
-    for key in ("WOODPECKER_GITHUB_CLIENT", "WOODPECKER_GITHUB_SECRET",
-                "WOODPECKER_AGENT_SECRET", "WOODPECKER_GRPC_SECRET"):
+    for key in (
+        "WOODPECKER_GITHUB_CLIENT",
+        "WOODPECKER_GITHUB_SECRET",
+        "WOODPECKER_AGENT_SECRET",
+        "WOODPECKER_GRPC_SECRET",
+    ):
         assert f"{key}={{{{ woodpecker_" in server_env
     tasks = (ANSIBLE / "roles/woodpecker/tasks/main.yml").read_text()
     assert "'external' in group_names" in tasks
     assert "inventory_hostname == 'nas'" in tasks
-    assert "mode: \"0600\"" in tasks and "no_log: true" in tasks
+    assert 'mode: "0600"' in tasks and "no_log: true" in tasks
     site = (ANSIBLE / "playbooks/site.yml").read_text()
     role = site.index("- role: woodpecker")
-    assert "when: \"'external' in group_names or inventory_hostname == 'nas'\"" in site[role:role + 120]
+    assert (
+        "when: \"'external' in group_names or inventory_hostname == 'nas'\""
+        in site[role : role + 120]
+    )
     renovate = (REPO / ".github/renovate.json").read_text()
-    assert "woodpecker_server_image" in renovate and "ansible/roles/woodpecker" in renovate.replace("\\/", "/")
+    assert (
+        "woodpecker_server_image" in renovate
+        and "ansible/roles/woodpecker" in renovate.replace("\\/", "/")
+    )
+    assert (
+        "ghcr\\\\.io/astral-sh/uv" in renovate and ".woodpecker\\\\.ya?ml" in renovate
+    ), "Renovate must keep the uv CI image digest fresh"
 
 
 def ansible_extract(key, container, *morekeys):

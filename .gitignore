@@ -76,3 +76,7 @@ __pycache__/
 
 # Shared render and import assets, linked into worktrees by the post-checkout hook
 out/
+
+# Workspace toolchain the Woodpecker prepare step builds (helm, trivy, semgrep,
+# venv, collections, chart render cache); never committed.
+.ci/

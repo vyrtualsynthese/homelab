@@ -1,0 +1,12 @@
+# CI workspace: the shared toolchain and chart render cache, not repository
+# source. The security step scans the checkout only.
+.ci/
+
+# The unit tests deliberately embed secret-shaped strings (a fake PGP private
+# key, a JWT artifact) and guarded XML/SQL inputs to exercise the checkers.
+hack/tests/
+
+
+# Upstream plugin test data: CrowdsecLapiKey in testData is a fixture value,
+# not a credential (crowdsec-bouncer-traefik-plugin .traefik.yml).
+cluster/helm/platform/traefik/files/plugins/crowdsec-bouncer-traefik-plugin/.traefik.yml
