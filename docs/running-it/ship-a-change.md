@@ -78,8 +78,11 @@ hack/check-all.sh               # every step, concurrently
 hack/check-all.sh --help        # the authoritative list of steps
 ```
 
-`check-all.sh` prints one line per step and quotes the log of any that failed; a run costs its
-slowest step rather than their sum. The individual commands are in `hack/check-all.sh` (charts,
+`check-all.sh` streams each step's output with a `[step]` prefix, prints a `start` line when a step
+launches and an `ok`/`FAIL` line with its elapsed time when it finishes, and quotes the log of any
+that failed. The first failing step stops the other running steps and prints its log at once;
+`CHECK_ALL_KEEP_GOING=1` runs every step so you see all failures. A run costs its slowest step rather
+than their sum. The individual commands are in `hack/check-all.sh` (charts,
 pod-labels, chart-contract, docs, exposure, traefik-refs, app-version, config-keys,
 host-addresses, private-keys, api-removals, pytest) because each is also run alone while working on
 its own subject, and `--only <step>` limits `check-all.sh` to one of them. A new checker is added

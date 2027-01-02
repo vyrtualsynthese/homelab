@@ -771,6 +771,25 @@ def test_the_woodpecker_pipeline_runs_the_local_gate_without_github_actions():
         )
 
 
+def test_every_github_actions_workflow_pins_actions_to_a_full_commit_sha():
+    """The repository requires SHA pinning; a tag ref fails the run at startup
+    with no job and no log, which is how CodeQL sat broken until 2027-01-02."""
+    workflows = sorted((REPO / ".github/workflows").glob("*.yml"))
+    assert workflows, "expected at least the CodeQL workflow"
+    pinned = re.compile(r"^[^@\s]+@[0-9a-f]{40}$")
+    for workflow in workflows:
+        document = yaml.safe_load(workflow.read_text())
+        for job_name, job in (document.get("jobs") or {}).items():
+            for step in job.get("steps") or []:
+                uses = step.get("uses")
+                if not uses or uses.startswith("./"):
+                    continue
+                assert pinned.match(uses), (
+                    f"{workflow.name}: job {job_name} step {step.get('name')!r} uses "
+                    f"{uses!r}, which is not a full commit SHA"
+                )
+
+
 def test_the_ci_host_is_documented_and_its_secrets_are_inventoried():
     page = (REPO / "docs/how-it-works/ansible.md").read_text()
     assert "ci.ashudev.com" in page

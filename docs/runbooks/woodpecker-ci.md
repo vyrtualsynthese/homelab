@@ -108,7 +108,14 @@ switch installer calls to validate the sudoers file. CI has no kubeconfig, so
 the live cluster read. The gate also caps pytest at two xdist workers (`-n 2`) and caps
 `hack/check-all.sh` at two concurrent steps (`CHECK_ALL_JOBS=2`): the runner has one vCPU and too
 little RAM to run all twelve checks at once (running them all caused an OOM kill right after
-`result: OK`).
+`result: OK`). The gate streams each step's prefixed output and stops the other steps at the first
+failure, so the Woodpecker log fills while the job runs and a crash ends the step at once instead of
+waiting for the slowest check.
+
+The CodeQL workflow on GitHub is separate and must pin every action to a full commit SHA: the
+repository's Actions permissions set `sha_pinning_required`. A tag ref (`@v4`) makes the run fail
+at startup with no job and no log, which is how CodeQL stayed silent until 2027-01-02. Renovate's
+`github-actions` manager updates the SHA pins and their version comments.
 
 ## Prove the host rules
 
