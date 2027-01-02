@@ -29,10 +29,11 @@ different place where a version is written:
 | `argocd` | `targetRevision:` on a `chart:` in the Applications | the NFS provisioner chart, in two Applications |
 | `docker-compose` | the edge Pis' shared template, `ansible/playbooks/templates/runners/docker-compose.yml` | 7 images |
 | custom regex, Ansible | the `woodpecker_server_image` and `woodpecker_agent_image` pins in `ansible/roles/woodpecker/defaults/main.yml` | Woodpecker server and agent |
+| custom regex, Woodpecker | the `image:` lines in `.woodpecker.yml` | the uv toolchain image every CI step runs |
 | `kubernetes` | `image:` in the hand-applied manifests under `kubectl/` and `cluster/infrastructure/` | no image, nothing to update; the Traefik snapshot is excluded |
 
 **Every image also carries its digest.** `pinDigests` is on, so the helm-values manager keeps the
-`@sha256:...` beside the tag and moves it with the tag in the same branch. The three custom regex
+`@sha256:...` beside the tag and moves it with the tag in the same branch. The four custom regex
 managers capture `currentDigest` and write `newDigest` through their `autoReplaceStringTemplate`;
 a match string that only captured `currentValue` would let a tag bump drop or ignore the digest. The
 contract's rule is in [`docs/charts/README.md`](../charts/README.md#image-digests).

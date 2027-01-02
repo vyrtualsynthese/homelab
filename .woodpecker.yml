@@ -1,11 +1,15 @@
 # The local gate, on the same tree a session runs before its pull request.
 #
 # Woodpecker runs this repository's pull requests against ci.ashudev.com. The
-# image carries what hack/check-all.sh shells out to: bash, python3, uv, jq,
-# git, openssl, sudo (for visudo), xz-utils and helm (the version pinned below,
-# matching the worktree's).
-# CI is Woodpecker only: this repository has no GitHub Actions workflow.
+# image carries bash, python3, uv and setpriv; `prepare` installs the rest of
+# the toolchain into the workspace `.ci/` so the check steps share it:
+#   .ci/bin         helm, shellcheck, trivy, semgrep
+#   .ci/venv        pytest requirements and the pinned linters
+#   .ci/tools       semgrep's isolated tool environment
+#   .ci/collections Ansible collections
+#   .ci/cache       chart render cache (writable by the unprivileged gate user)
 #
+# CI is Woodpecker only: this repository has no GitHub Actions workflow.
 # Pull requests run only when they target develop or main (Woodpecker matches
 # `branch` against the target branch on pull_request). A feature branch push
 # starts no pipeline: sessions run hack/check-all.sh locally before pushing.
@@ -24,38 +28,138 @@ labels:
   ci: homelab
 
 steps:
-  check:
-    image: ghcr.io/astral-sh/uv:python3.12-bookworm
+  prepare:
+    image: ghcr.io/astral-sh/uv:python3.12-bookworm@sha256:85d4cb1afa769a7338e095b927bee941cf5ec92266c7424b3f6c0f2748567248
+    commands:
+      - apt-get update
+      - apt-get install -y --no-install-recommends ca-certificates curl tar xz-utils
+      - mkdir -p .ci/bin .ci/cache .ci/tools
+      # The download and install groups are independent, so they run in
+      # parallel: the step sits on the pipeline's critical path.
+      - |
+        set -e
+        (
+          curl -fsSLo /tmp/helm-v4.3.1-linux-amd64.tar.gz "https://get.helm.sh/helm-v4.3.1-linux-amd64.tar.gz"
+          echo "0403a88ae20913d11b10a2467b50087721fea7581736da6b9d3992f5357fe54b  /tmp/helm-v4.3.1-linux-amd64.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/helm-v4.3.1-linux-amd64.tar.gz -C /tmp
+          install -m 0755 /tmp/linux-amd64/helm .ci/bin/helm
+          # Linters pinned to the versions the local gate runs; bump only here.
+          curl -fsSLo /tmp/shellcheck-v0.12.0.linux.x86_64.tar.xz "https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.xz"
+          tar -xJf /tmp/shellcheck-v0.12.0.linux.x86_64.tar.xz -C /tmp
+          install -m 0755 /tmp/shellcheck-v0.12.0/shellcheck .ci/bin/shellcheck
+        ) &
+        p_helm=$!
+        (
+          curl -fsSLo /tmp/trivy_0.77.0_Linux-64bit.tar.gz "https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz"
+          echo "c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6  /tmp/trivy_0.77.0_Linux-64bit.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/trivy_0.77.0_Linux-64bit.tar.gz -C /tmp trivy
+          install -m 0755 /tmp/trivy .ci/bin/trivy
+        ) &
+        p_trivy=$!
+        (
+          uv venv .ci/venv
+          uv pip install --python .ci/venv/bin/python -r hack/tests/requirements.txt
+          uv pip install --python .ci/venv/bin/python "yamllint==1.38.0" "ruff==0.17.6" "ansible-lint==26.11.0" "ansible-core==2.18.20"
+          # ansible-lint resolves modules through the collections ansible/Makefile pins.
+          .ci/venv/bin/ansible-galaxy collection install ansible.posix:2.2.2 community.crypto:3.6.0 community.docker:5.4.1 community.general:13.5.2 -p .ci/collections
+        ) &
+        p_python=$!
+        (
+          UV_TOOL_DIR="$PWD/.ci/tools" UV_TOOL_BIN_DIR="$PWD/.ci/bin" uv tool install --python python3 "semgrep==1.190.0"
+        ) &
+        p_semgrep=$!
+        wait "$p_helm"
+        wait "$p_trivy"
+        wait "$p_python"
+        wait "$p_semgrep"
+      # The workspace is read by the gate user nobody: everything is
+      # world-readable and not world-writable, except the chart render cache
+      # that the charts step writes and the validate and security steps read.
+      - chmod -R a+rX,go-w . .ci
+      - chown -R 65534:65534 .ci/cache
+
+  # Woodpecker enters DAG mode when any step sets depends_on, and a step
+  # without it starts immediately. The check steps therefore name prepare
+  # explicitly instead of running alongside it. All five share the render
+  # cache under .ci/cache; its lock makes concurrent renders safe, and the
+  # wall time is the slowest branch rather than their sum.
+  tests:
+    image: ghcr.io/astral-sh/uv:python3.12-bookworm@sha256:85d4cb1afa769a7338e095b927bee941cf5ec92266c7424b3f6c0f2748567248
+    depends_on: [prepare]
     commands:
       - apt-get update
       - apt-get install -y --no-install-recommends bash ca-certificates curl git jq openssl sudo xz-utils
-      - curl -fsSL "https://get.helm.sh/helm-v4.3.1-linux-amd64.tar.gz" | tar -xz -C /tmp
-      - install -m 0755 "/tmp/linux-amd64/helm" /usr/local/bin/helm
-      # Linters pinned to the versions the local gate runs; bump only here.
-      - curl -fsSL "https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.xz" | tar -xJ -C /tmp
-      - install -m 0755 "/tmp/shellcheck-v0.12.0/shellcheck" /usr/local/bin/shellcheck
-      - uv venv /opt/ci-venv
-      - uv pip install --python /opt/ci-venv/bin/python -r hack/tests/requirements.txt
-      - uv pip install --python /opt/ci-venv/bin/python "yamllint==1.38.0" "ruff==0.17.6" "ansible-lint==26.11.0" "ansible-core==2.18.20"
-      # ansible-lint resolves modules through the collections ansible/Makefile pins.
-      - /opt/ci-venv/bin/ansible-galaxy collection install
-        ansible.posix:2.2.2 community.crypto:3.6.0 community.docker:5.4.1 community.general:13.5.2
-        -p /opt/ci-collections
-      # Woodpecker step containers start as root, and the switch installer's
-      # --destdir mode refuses root on purpose: the tests build a fake root
-      # tree, which only an unprivileged user may do. Drop to nobody for the
-      # gate (every check only reads the tree; temp files go to /tmp).
-      - chmod -R a+rX,go-w . /opt/ci-venv /opt/ci-collections
-      # Ansible ignores ansible/ansible.cfg (roles_path) in a world-writable
-      # directory; go-w above keeps the checkout trusted for ansible-lint.
+      - mkdir -p /tmp/ci-home && chown 65534:65534 /tmp/ci-home
+      - git config --system --add safe.directory "*"
+      # The switch installer's --destdir mode refuses root on purpose: the
+      # tests build a fake root tree, which only an unprivileged user may do.
+      - setpriv --reuid=65534 --regid=65534 --clear-groups
+        env PATH="$PWD/.ci/bin:$PWD/.ci/venv/bin:$PATH" HOME=/tmp/ci-home
+        UV_CACHE_DIR=/tmp/ci-home/.cache ANSIBLE_COLLECTIONS_PATH="$PWD/.ci/collections"
+        HOMELAB_RENDER_CACHE="$PWD/.ci/cache"
+        HOMELAB_PYTEST_PYTHON="$PWD/.ci/venv/bin/python"
+        PYTHONDONTWRITEBYTECODE=1 PYTEST_ADDOPTS="-p no:cacheprovider -n 4"
+        CHECK_API_REMOVALS_MANIFESTS_ONLY=1 CHECK_ALL_JOBS=2
+        bash hack/check-all.sh --only pytest
+
+  lint:
+    image: ghcr.io/astral-sh/uv:python3.12-bookworm@sha256:85d4cb1afa769a7338e095b927bee941cf5ec92266c7424b3f6c0f2748567248
+    depends_on: [prepare]
+    commands:
+      - apt-get update
+      - apt-get install -y --no-install-recommends ca-certificates git
+      - mkdir -p /tmp/ci-home && chown 65534:65534 /tmp/ci-home
+      - git config --system --add safe.directory "*"
+      - setpriv --reuid=65534 --regid=65534 --clear-groups
+        env PATH="$PWD/.ci/bin:$PWD/.ci/venv/bin:$PATH" HOME=/tmp/ci-home
+        UV_CACHE_DIR=/tmp/ci-home/.cache ANSIBLE_COLLECTIONS_PATH="$PWD/.ci/collections"
+        HOMELAB_RENDER_CACHE="$PWD/.ci/cache" PYTHONDONTWRITEBYTECODE=1
+        CHECK_API_REMOVALS_MANIFESTS_ONLY=1 CHECK_ALL_JOBS=2
+        bash hack/check-all.sh --only shellcheck --only yamllint --only ansible-lint --only ruff
+
+  charts:
+    image: ghcr.io/astral-sh/uv:python3.12-bookworm@sha256:85d4cb1afa769a7338e095b927bee941cf5ec92266c7424b3f6c0f2748567248
+    depends_on: [prepare]
+    commands:
+      - apt-get update
+      - apt-get install -y --no-install-recommends ca-certificates git
+      - mkdir -p /tmp/ci-home && chown 65534:65534 /tmp/ci-home
+      - setpriv --reuid=65534 --regid=65534 --clear-groups
+        env PATH="$PWD/.ci/bin:$PWD/.ci/venv/bin:$PATH" HOME=/tmp/ci-home
+        UV_CACHE_DIR=/tmp/ci-home/.cache ANSIBLE_COLLECTIONS_PATH="$PWD/.ci/collections"
+        HOMELAB_RENDER_CACHE="$PWD/.ci/cache" PYTHONDONTWRITEBYTECODE=1
+        CHECK_API_REMOVALS_MANIFESTS_ONLY=1 CHECK_ALL_JOBS=2
+        bash hack/check-all.sh --only charts
+
+  validate:
+    image: ghcr.io/astral-sh/uv:python3.12-bookworm@sha256:85d4cb1afa769a7338e095b927bee941cf5ec92266c7424b3f6c0f2748567248
+    depends_on: [prepare]
+    commands:
+      - apt-get update
+      - apt-get install -y --no-install-recommends ca-certificates git
+      - mkdir -p /tmp/ci-home && chown 65534:65534 /tmp/ci-home
+      - git config --system --add safe.directory "*"
+      - setpriv --reuid=65534 --regid=65534 --clear-groups
+        env PATH="$PWD/.ci/bin:$PWD/.ci/venv/bin:$PATH" HOME=/tmp/ci-home
+        UV_CACHE_DIR=/tmp/ci-home/.cache ANSIBLE_COLLECTIONS_PATH="$PWD/.ci/collections"
+        HOMELAB_RENDER_CACHE="$PWD/.ci/cache" PYTHONDONTWRITEBYTECODE=1
+        CHECK_API_REMOVALS_MANIFESTS_ONLY=1 CHECK_ALL_JOBS=2
+        bash hack/check-all.sh --only pod-labels --only chart-contract --only traefik-refs
+        --only docs --only app-version --only config-keys
+
+  security:
+    image: ghcr.io/astral-sh/uv:python3.12-bookworm@sha256:85d4cb1afa769a7338e095b927bee941cf5ec92266c7424b3f6c0f2748567248
+    depends_on: [prepare]
+    commands:
+      - apt-get update
+      - apt-get install -y --no-install-recommends ca-certificates git
       - mkdir -p /tmp/ci-home && chown 65534:65534 /tmp/ci-home
       - git config --system --add safe.directory "*"
       # CI has no kubeconfig: check the manifests alone, not the live cluster.
-      # Four pytest workers match the four-CPU cap on the nas step; check-all
-      # still runs two steps at once so it never repeats the twelve-step OOM.
       - setpriv --reuid=65534 --regid=65534 --clear-groups
-        env PATH="/opt/ci-venv/bin:$PATH" HOME=/tmp/ci-home UV_CACHE_DIR=/tmp/ci-home/.cache
-        ANSIBLE_COLLECTIONS_PATH=/opt/ci-collections
-        PYTHONDONTWRITEBYTECODE=1 PYTEST_ADDOPTS="-p no:cacheprovider -n 4"
+        env PATH="$PWD/.ci/bin:$PWD/.ci/venv/bin:$PATH" HOME=/tmp/ci-home
+        UV_CACHE_DIR=/tmp/ci-home/.cache ANSIBLE_COLLECTIONS_PATH="$PWD/.ci/collections"
+        HOMELAB_RENDER_CACHE="$PWD/.ci/cache" PYTHONDONTWRITEBYTECODE=1
         CHECK_API_REMOVALS_MANIFESTS_ONLY=1 CHECK_ALL_JOBS=2
-        bash hack/check-all.sh
+        bash hack/check-all.sh --only exposure --only private-keys --only api-removals
+        --only host-addresses --only trivy-config --only trivy-fs --only semgrep

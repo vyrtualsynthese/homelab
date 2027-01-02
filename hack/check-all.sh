@@ -68,12 +68,19 @@ run_config_keys() { hack/check-config-keys.sh; }
 run_host_addresses() { python3 hack/check_host_addresses.py; }
 run_private_keys() { hack/check-private-keys.sh; }
 run_api_removals() { hack/check-api-removals.sh; }
+run_trivy_config() { python3 hack/check_security.py trivy-config; }
+run_trivy_fs() { python3 hack/check_security.py trivy-fs; }
+run_semgrep() { python3 hack/check_security.py semgrep; }
 run_shellcheck() { python3 hack/check_lint.py shellcheck; }
 run_yamllint() { python3 hack/check_lint.py yamllint; }
 run_ansible_lint() { python3 hack/check_lint.py ansible-lint; }
 run_ruff() { python3 hack/check_lint.py ruff; }
 run_pytest() {
-	uv run --with-requirements hack/tests/requirements.txt python -m pytest -v hack/tests
+	if [ -n "${HOMELAB_PYTEST_PYTHON:-}" ]; then
+		"$HOMELAB_PYTEST_PYTHON" -m pytest -v hack/tests
+	else
+		uv run --with-requirements hack/tests/requirements.txt python -m pytest -v hack/tests
+	fi
 }
 
 if [ "$STEP_MODE" -eq 1 ]; then
@@ -85,7 +92,7 @@ if [ "$STEP_MODE" -eq 1 ]; then
 	exit "$status"
 fi
 
-STEPS=(pytest charts pod-labels chart-contract exposure traefik-refs docs app-version config-keys host-addresses private-keys api-removals shellcheck yamllint ansible-lint ruff)
+STEPS=(pytest charts pod-labels chart-contract exposure traefik-refs docs app-version config-keys host-addresses private-keys api-removals trivy-config trivy-fs semgrep shellcheck yamllint ansible-lint ruff)
 CHART_CONSUMERS=(pod-labels chart-contract exposure traefik-refs docs)
 
 selected() {

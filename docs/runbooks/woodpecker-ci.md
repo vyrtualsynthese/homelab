@@ -11,7 +11,7 @@ Date: 2027-01-02 · **Verified** — server and fallback agent on `ovh-box-1` (v
 > re-entered, or the server and agent need to be redeployed ·
 > **Verified** 2027-01-02 · **Kind:** how-to
 >
-> **Sources** cards #2251, #2252, #2273 and #2362, `ansible/roles/docker/`, `ansible/roles/caddy/`,
+> **Sources** cards #2251, #2252, #2273, #2362, #2363 and #2366, `ansible/roles/docker/`, `ansible/roles/caddy/`,
 > `ansible/roles/firewall/vars/main.yml`, `ansible/roles/woodpecker/`, `.woodpecker.yml`,
 > `docs/secrets.md`
 
@@ -128,32 +128,49 @@ creates the GitHub webhook, and `PATCH /api/repos/<id>` updates its settings. No
 `.woodpecker.yml`: Woodpecker runs compile-time `${VAR}` substitution from metadata and the server's
 environment before the shell sees the file, and the top-level `variables:` key is only for YAML
 anchors, not environment variables. A command that needs a fixed value should carry it directly.
-Step containers start as root, so the gate drops to `nobody` with `setpriv`: the switch installer
-refuses `--destdir` as root, and the tests build a fake root tree through it. The job installs the
-checker requirements into `/opt/ci-venv` and puts it on `PATH`, because the checks call `python3`
-directly and the image carries no PyYAML. The image also installs `sudo` for `visudo`, which the
-switch installer calls to validate the sudoers file. CI has no kubeconfig, so
+Step containers start as root, so every check step drops to `nobody` with `setpriv`: the switch
+installer refuses `--destdir` as root, and the tests build a fake root tree through it. Each step
+container starts fresh, so every step recreates `/tmp/ci-home` and runs
+`git config --system --add safe.directory '*'`. CI has no kubeconfig, so
 `CHECK_API_REMOVALS_MANIFESTS_ONLY=1` makes `check-api-removals` scan the manifests alone and skip
-the live cluster read. The linters run through `hack/check_lint.py` and are pinned in the job:
-shellcheck 0.12.0 from its release tarball, yamllint 1.38.0, ruff 0.17.6 and ansible-lint 26.11.0
-in `/opt/ci-venv`, with the Ansible collections `ansible/Makefile` pins
-installed into `/opt/ci-collections` (`ANSIBLE_COLLECTIONS_PATH`). Bump a version in `.woodpecker.yml`
-and locally together. The gate caps `hack/check-all.sh` at two concurrent steps
-(`CHECK_ALL_JOBS=2`): the runner has four CPUs and too little RAM to run all the checks at once
-(running them all caused an OOM kill right after `result: OK`). Pytest gets one worker per CPU of
-that cap (`PYTEST_ADDOPTS="-p no:cacheprovider -n 4"`), so it does not trail the chart checks. The
-chart checks share one render per chart per run: `charts` lints and templates every chart under the
-common `doc` release and writes the rendered manifests to its cache, and `pod-labels`,
-`chart-contract`, `exposure`, `traefik-refs` and `docs` wait for `charts` and read those files
-instead of rendering each chart again. `charts` runs its per-chart lint and template in parallel
-(`CHECK_CHARTS_JOBS`, four workers by default, inside the four-CPU step cap), while dependency
-builds stay serialized by the renderer's cache lock. The render cache lives under
-`$XDG_CACHE_HOME/homelab/chart-render` in the step container and is not carried between pipelines:
-`HOME=/tmp/ci-home` is discarded with the container, and Woodpecker's trusted volumes that could
-persist it across runs are disabled on this public repository, so every pipeline builds and renders
-fresh without weakening isolation. The gate streams each step's prefixed output and stops the other
-steps at the first failure, so the Woodpecker log fills while the job runs and a crash ends the step
-at once instead of waiting for the slowest check.
+the live cluster read. Each check step installs only the apt packages it calls: `tests` gets the
+baseline set (`bash`, `ca-certificates`, `curl`, `git`, `jq`, `openssl`, `sudo` for `visudo`,
+`xz-utils`), and the other check steps get `ca-certificates` and `git`.
+
+The pipeline is one `prepare` step followed by five parallel check steps. `prepare` installs the
+shared toolchain into the workspace `.ci/`, which every later step reuses: `.ci/bin` holds helm
+4.3.1 (tarball verified against the published `.sha256sum`), shellcheck 0.12.0, trivy 0.77.0
+(tarball checksum verified) and semgrep 1.190.0; `.ci/venv` holds the pytest requirements and the
+pinned linters yamllint 1.38.0, ruff 0.17.6, ansible-lint 26.11.0 and ansible-core 2.18.20;
+`.ci/collections` holds the Ansible collections `ansible/Makefile` pins
+(`ANSIBLE_COLLECTIONS_PATH`); `.ci/cache` is the chart render cache. Bump a version in `.woodpecker.yml`
+and locally together. The toolchain image `ghcr.io/astral-sh/uv:python3.12-bookworm` is pinned by
+`@sha256:` on every step and Renovate keeps that digest fresh; the workspace is world-readable and
+not world-writable for `nobody`, with `.ci/cache` chowned to `nobody` so the check steps share it.
+
+All five check steps wait on `prepare` and run in parallel. Woodpecker executes a `depends_on` depth
+level as one stage and starts the next stage only when every step of the previous one has finished,
+so `validate` and `security` name `prepare`, not `charts`: naming `charts` would make them wait for
+`tests` too. The render cache is shared across the parallel steps and each chart's render is
+serialized by a per-chart lock in the renderer, so one process renders it and the others read the
+cached manifest. `tests` runs pytest with one worker per CPU of the step cap
+(`PYTEST_ADDOPTS="-p no:cacheprovider -n 4"`), so it does not trail the chart checks; `lint` runs
+the four `hack/check_lint.py` lenses; `charts` lints and templates every chart under the common
+`doc` release, running its per-chart checks in parallel (`CHECK_CHARTS_JOBS`, four workers by
+default) while dependency builds stay serialized by the renderer's build lock. `validate` runs pod-labels, chart-contract, traefik-refs,
+docs, app-version and config-keys. `security` runs exposure, private-keys, api-removals,
+host-addresses, plus the Trivy `config` (CRITICAL misconfigurations, reading `.trivyignore.yaml`)
+and `fs` (vulnerable dependencies and secrets) scans and the Semgrep `p/default` scan (ERROR
+findings, reading `.semgrepignore`) through `hack/check_security.py`; the results stay in the
+Woodpecker log and commit status, with no SARIF upload and no GitHub Security tab. Every step still
+runs the same `hack/check-all.sh --only …` selection a session runs locally, and `CHECK_ALL_JOBS=2`
+caps a step with several selected checks at two concurrent steps: the runner has four CPUs and too
+little RAM to run all the checks at once (running them all caused an OOM kill right after
+`result: OK`). The workspace `.ci/cache` is discarded with the pipeline; Woodpecker's trusted
+volumes that could persist it across runs are disabled on this public repository, so every pipeline
+builds and renders fresh without weakening isolation. The gate streams each step's prefixed output
+and stops the other steps at the first failure, so the Woodpecker log fills while the job runs and a
+crash ends the step at once instead of waiting for the slowest check.
 
 Woodpecker is the only CI: the repository has no GitHub Actions workflow, and CodeQL was dropped on
 2027-01-02. The GitHub Security tab is not a monitoring surface; security findings are watched in

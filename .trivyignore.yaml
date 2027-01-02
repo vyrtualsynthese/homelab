@@ -1,0 +1,13 @@
+# Trivy misconfiguration exceptions for the pull-request security gate.
+# Each entry needs a statement: the gate scans the raw tree at CRITICAL only
+# (hack/check_security.py), so a silent ignore would hide a real finding.
+misconfigurations:
+  - id: KSV-0046
+    paths:
+      - kubectl/mcp-readonly-rbac.yaml
+    statement: >-
+      The opencode-mcp read-only ClusterRole grants wildcard resources on
+      traefik.io and metrics.k8s.io so the MCP server can read every CRD this
+      repository creates, and only get/list/watch verbs. KSV-0046 flags the
+      wildcard resource, which is the scoped read access the ServiceAccount is
+      meant to have.

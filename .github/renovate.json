@@ -64,6 +64,18 @@
       ],
       "autoReplaceStringTemplate": "{{{indentation}}}{{{depType}}}{{{depName}}}:{{{newValue}}}{{#if newDigest}}@{{{newDigest}}}{{/if}}{{{closing}}}",
       "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "The uv image that carries the Woodpecker check steps, pinned by tag and digest on every step. Woodpecker has no Renovate manager, so this regex keeps it fresh; every step must carry the same pin.",
+      "managerFilePatterns": [
+        "/^\\.woodpecker\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        "(?<indentation>[ \\t]*)image:[ \\t]*(?<depName>ghcr\\.io/astral-sh/uv):(?<currentValue>python[0-9.]+-bookworm)@(?<currentDigest>sha256:[a-f0-9]+)"
+      ],
+      "autoReplaceStringTemplate": "{{{indentation}}}image: {{{depName}}}:{{{newValue}}}@{{{newDigest}}}",
+      "datasourceTemplate": "docker"
     }
   ],
 

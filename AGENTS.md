@@ -280,6 +280,13 @@ under `cluster/` and `kubectl/` against the API removal table in `hack/check_api
 resource on an API that a K3s minor will remove is found before the upgrade. It needs no cluster for
 the manifest half; `--self-test` runs its unit tests.
 
+`hack/check_security.py` runs the security scanners as three steps: `trivy-config` gates CRITICAL
+misconfigurations (reading `.trivyignore.yaml`, skipping `.ci/` and the historical Traefik
+snapshot), `trivy-fs` scans dependencies and secrets, and `semgrep` runs the `p/default` ruleset at
+ERROR (reading `.semgrepignore`). Trivy and Semgrep are installed by the Woodpecker `prepare` step
+into `.ci/bin`; a missing tool fails the step with exit 2. Results stay in the CI log and commit
+status, never a SARIF upload or the GitHub Security tab.
+
 Check that ArgoCD references resolve (CRLF-safe):
 
 ```bash

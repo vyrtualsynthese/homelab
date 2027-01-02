@@ -7,7 +7,8 @@ Run from the repository root:
 
 Every `*.md` file is walked, except the agent artifacts under `docs/superpowers/` (their
 placeholders are intentional), the gitignored SDD scratch workspace `.superpowers/` (its briefs and
-reports hold link-shaped examples), `.git`, `node_modules` and `.venv`. A link whose target is
+reports hold link-shaped examples), `.git`, `node_modules`, `.venv` and the CI toolchain workspace
+`.ci/` (its pinned chart and collection sources carry their own READMEs). A link whose target is
 absolute (`http://`, `https://`, `mailto:`, `tel:`), an application scheme
 (`prismlauncher://`) or a bare anchor (`#...`) is skipped;
 anything else is resolved against the directory of the file that contains it.
@@ -31,7 +32,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-SKIP_DIRS = (".git", "node_modules", ".venv")
+SKIP_DIRS = (".git", "node_modules", ".venv", ".ci")
 # `docs/superpowers` is agent-written documentation; `.superpowers` is the gitignored SDD scratch
 # workspace, whose briefs and reports hold link-shaped examples that are not documentation.
 SKIP_PATHS = ("docs/superpowers", ".superpowers")
@@ -63,7 +64,9 @@ def check_file(root: str, rel_path: str) -> list[str]:
     """Return one `<source>:<line>: <target>` message per broken relative link."""
     errors: list[str] = []
     source_dir = os.path.dirname(os.path.join(root, rel_path))
-    with open(os.path.join(root, rel_path), encoding="utf-8", errors="replace") as handle:
+    with open(
+        os.path.join(root, rel_path), encoding="utf-8", errors="replace"
+    ) as handle:
         for number, line in enumerate(handle, start=1):
             for target in LINK_RE.findall(line):
                 if target.startswith(SKIP_PREFIXES):
