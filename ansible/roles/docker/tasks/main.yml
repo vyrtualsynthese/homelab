@@ -1,7 +1,8 @@
 ---
-# Docker is for the public VPS. The nodes run K3s's containerd and the edge Pis
-# own their stack through `pi/hosts-pi.sh`; neither needs a second engine from
-# this role.
+# Docker is installed on the public VPS. The nodes run K3s's containerd and the
+# edge Pis own their stack through `pi/hosts-pi.sh`; neither needs a second
+# engine from this role. The DOCKER-USER guard also runs on `nas`, where the
+# Woodpecker CI agent's step containers must not reach the LAN or the tunnel.
 - name: Prepare the container runtime on the public host
   when: "'external' in group_names"
   block:
@@ -66,6 +67,9 @@
         mode: "0644"
       notify: Restart Docker
 
+- name: Guard Docker's forwarded traffic on the public host and the homelab CI agent
+  when: "'external' in group_names or inventory_hostname == 'nas'"
+  block:
     - name: Install the DOCKER-USER firewall guard
       ansible.builtin.template:
         src: docker-firewall-guard.sh.j2

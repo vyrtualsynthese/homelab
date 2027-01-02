@@ -452,18 +452,21 @@ Quantum one left behind, and `authentik-postgresql-secrets`; no Deployment, Job 
 any of them, and the two that carried a working credential at the source — the Mullvad WireGuard key
 and the qBittorrent admin login — were left for the operator to revoke or rotate themselves.
 
-## Host-held secrets on ovh-box-1
+## Host-held Woodpecker secrets on ovh-box-1 and nas
 
-Woodpecker CI runs on the public VPS `ovh-box-1`, outside the cluster, so its credentials are not
-Kubernetes Secrets. They belong in the vault under `homelab-host-ovh-box-1-woodpecker` and reach the
-container as environment variables through `~/.config/secrets/homelab.env` and the `woodpecker`
-Ansible role. No value is in this repository.
+Woodpecker CI runs its server on the public VPS `ovh-box-1`, outside the cluster, so its credentials
+are not Kubernetes Secrets. They belong in the vault under `homelab-host-ovh-box-1-woodpecker` and
+reach the container as environment variables through `~/.config/secrets/homelab.env` and the
+`woodpecker` Ansible role. The homelab CI agent on `nas` also holds `WOODPECKER_AGENT_SECRET` in
+`/etc/woodpecker/agent.env` (root, mode `0600`). Because both agents share that token, rotate it if
+`nas` is ever compromised; a holder can register an agent against the public server. No value is in
+this repository.
 
 | Key | What it is |
 |---|---|
 | `WOODPECKER_GITHUB_CLIENT` | the GitHub OAuth app's client ID, public in a browser redirect but kept with the pair so a rebuild does not open the app settings |
 | `WOODPECKER_GITHUB_SECRET` | the GitHub OAuth app's client secret, the key the server sets as `WOODPECKER_GITHUB_SECRET` |
-| `WOODPECKER_AGENT_SECRET` | the shared token the server and every agent present to each other |
+| `WOODPECKER_AGENT_SECRET` | the shared token the server and both agents (`ovh-box-1` and `nas`) present to each other |
 | `WOODPECKER_GRPC_SECRET` | the server's gRPC signing secret; persisted so agent sessions survive a server restart |
 
 Woodpecker generates a per-repository webhook secret itself when the repository is activated; it is

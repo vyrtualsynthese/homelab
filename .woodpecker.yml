@@ -7,9 +7,14 @@
 when:
   event:
     - pull_request
-    - push
     - tag
     - manual
+
+labels:
+  # Placement, not authorization: exact match sends runs to the homelab agent
+  # on nas. The cloud agent's wildcard is a manual fallback enabled by hand
+  # when nas is down; see docs/runbooks/woodpecker-ci.md.
+  ci: homelab
 
 steps:
   check:

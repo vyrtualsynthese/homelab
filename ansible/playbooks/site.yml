@@ -22,19 +22,20 @@
     - firewall
     # The container runtime on the public VPS, with DOCKER-USER guard rules that
     # stop a published port from bypassing ufw and keep containers away from the
-    # house LAN and the future tunnel. The edge Pis run their own compose stack
-    # through `pi/hosts-pi.sh`, not this role.
+    # house LAN and the future tunnel. On nas only the guard runs, because the
+    # Woodpecker CI steps there must not reach the LAN either. The edge Pis run
+    # their own compose stack through `pi/hosts-pi.sh`, not this role.
     - role: docker
-      when: "'external' in group_names"
+      when: "'external' in group_names or inventory_hostname == 'nas'"
     # Caddy terminates TLS for ci.ashudev.com on 80/443 and proxies to the
     # loopback address Woodpecker publishes on.
     - role: caddy
       when: "'external' in group_names"
-    # Woodpecker's server and its one containerised agent, with SQLite on a
-    # Docker volume and the agent on the host's Docker socket. Secrets come
-    # from ~/.config/secrets/homelab.env; the role refuses to run without them.
+    # Woodpecker's server and fallback agent on the public VPS, plus the
+    # homelab agent on nas. Secrets come from ~/.config/secrets/homelab.env;
+    # the role refuses to run without them.
     - role: woodpecker
-      when: "'external' in group_names"
+      when: "'external' in group_names or inventory_hostname == 'nas'"
     # The units the nodes are not supposed to carry: no swap, no leftover
     # `rc.local`, `wait-online` told which interface it has, and the failed state
     # of a unit that is gone cleared. The four cluster nodes are the scope; the

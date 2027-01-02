@@ -1,0 +1,37 @@
+# Written by ansible/roles/woodpecker; edits here are reverted on the next run.
+#
+# The homelab agent on nas. It has no server and publishes no port: it dials
+# out to the public Woodpecker server through Caddy on 443, using TLS. The
+# exact `ci=homelab` label matches the pipeline's label, and it runs up to four
+# workflows at once. The cloud agent is normally disabled in Woodpecker
+# (`no_schedule`) and enabled by hand when nas is down; see
+# docs/runbooks/woodpecker-ci.md.
+name: woodpecker
+
+services:
+  woodpecker-agent:
+    image: {{ woodpecker_agent_image }}
+    restart: unless-stopped
+    command: ["agent"]
+    env_file:
+      - {{ woodpecker_env_dir }}/agent.env
+    environment:
+      WOODPECKER_SERVER: {{ woodpecker_agent_grpc_server }}
+      WOODPECKER_GRPC_SECURE: "true"
+      # v3.21 still defaults certificate verification off (the flag's default
+      # is true); turn it on so a path attacker cannot impersonate the server
+      # and capture the agent secret.
+      WOODPECKER_GRPC_SKIP_VERIFY: "false"
+      WOODPECKER_HOSTNAME: nas
+      WOODPECKER_MAX_WORKFLOWS: "4"
+      WOODPECKER_BACKEND: docker
+      WOODPECKER_AGENT_LABELS: "ci=homelab"
+      WOODPECKER_BACKEND_DOCKER_LIMIT_MEM: "{{ woodpecker_homelab_step_memory }}"
+      WOODPECKER_BACKEND_DOCKER_LIMIT_CPU_QUOTA: "{{ woodpecker_homelab_step_cpu_quota }}"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - woodpecker-agent-config:/etc/woodpecker
+    mem_limit: {{ woodpecker_agent_memory }}
+
+volumes:
+  woodpecker-agent-config:

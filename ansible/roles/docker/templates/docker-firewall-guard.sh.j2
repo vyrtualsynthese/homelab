@@ -21,6 +21,11 @@ TUNNEL_CIDR="{{ wireguard_tunnel_cidr }}"
 iptables -w -N DOCKER-USER 2>/dev/null || true
 iptables -w -F DOCKER-USER
 iptables -w -A DOCKER-USER -m conntrack --ctstate RELATED,ESTABLISHED -j RETURN
+# Containers on the default bridge have no embedded resolver and query the
+# host's nameservers directly; those sit in the LAN range on nas. Allow DNS
+# only, so name resolution works while every other LAN destination stays shut.
+iptables -w -A DOCKER-USER -p udp --dport 53 -j RETURN
+iptables -w -A DOCKER-USER -p tcp --dport 53 -j RETURN
 iptables -w -A DOCKER-USER -d "$LAN_CIDR" -j DROP
 iptables -w -A DOCKER-USER -d "$TUNNEL_CIDR" -j DROP
 iptables -w -A DOCKER-USER -i docker0 -j RETURN
