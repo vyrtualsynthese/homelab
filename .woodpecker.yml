@@ -32,5 +32,5 @@ steps:
       - setpriv --reuid=65534 --regid=65534 --clear-groups
         env PATH="/opt/ci-venv/bin:$PATH" HOME=/tmp/ci-home UV_CACHE_DIR=/tmp/ci-home/.cache
         PYTHONDONTWRITEBYTECODE=1 PYTEST_ADDOPTS="-p no:cacheprovider -n 2"
-        CHECK_API_REMOVALS_MANIFESTS_ONLY=1
+        CHECK_API_REMOVALS_MANIFESTS_ONLY=1 CHECK_ALL_JOBS=2
         bash hack/check-all.sh
