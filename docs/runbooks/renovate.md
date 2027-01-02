@@ -190,7 +190,7 @@ without one.
 | Account | `vyrtualsynthese`; every pull request Renovate opens is authored by that account, not by a bot |
 | Type | fine-grained personal access token, created 2026-11-26 |
 | Repositories | all repositories the account can see — Renovate autodiscovers 15, so a token limited to fewer would stop updating the others |
-| Permissions | `Contents`, `Pull requests`, `Issues` and `Commit statuses`: read and write; `Dependabot alerts`: read-only; `Metadata`: read. `Workflows` is absent: Renovate cannot update `.github/workflows/codeql.yml`, whose action references move with their major tags and take a new major by hand until the token is granted that permission (the classic token could not edit one either) |
+| Permissions | `Contents`, `Pull requests`, `Issues` and `Commit statuses`: read and write; `Dependabot alerts`: read-only; `Metadata`: read. `Workflows` is absent: the token cannot edit workflow files (the classic token could not either). No GitHub Actions workflow remains in this repository — CodeQL was dropped on 2027-01-02 — so Renovate has nothing to update there |
 | Expiry | one year, the maximum a fine-grained token allows: `2027-11-25 23:00:00 UTC`, which is midnight on 2027-11-26 in Paris |
 | Renewal date | 2027-10-26, one month before |
 

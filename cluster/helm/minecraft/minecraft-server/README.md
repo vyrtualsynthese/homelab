@@ -119,8 +119,9 @@ fails the init container and refuses to start the server. Any top-level `.jar`
 in `/data/plugins` that is not in the manifest is removed, while plugin data
 directories are never touched. The server container no longer receives
 `PLUGINS`, so the itzg image cannot download jars around the check. A CI-only
-download test was rejected: nothing runs on pull request except CodeQL, so a
-tampered artifact would only be caught if someone ran the suite locally; the
+download test was rejected: the Woodpecker pull-request gate never downloads
+plugin jars, so a tampered artifact would only be caught if someone ran a
+download test locally; the
 cost of boot-time verification is one network download on a cold claim or after
 a plugin version bump, and none on an ordinary restart. Changing a URL or hash
 changes the pod's `checksum/plugins` annotation and rolls the Deployment.

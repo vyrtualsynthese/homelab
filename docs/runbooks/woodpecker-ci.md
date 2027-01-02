@@ -135,8 +135,8 @@ directly and the image carries no PyYAML. The image also installs `sudo` for `vi
 switch installer calls to validate the sudoers file. CI has no kubeconfig, so
 `CHECK_API_REMOVALS_MANIFESTS_ONLY=1` makes `check-api-removals` scan the manifests alone and skip
 the live cluster read. The linters run through `hack/check_lint.py` and are pinned in the job:
-shellcheck 0.12.0 and actionlint 1.7.12 from their release tarballs, yamllint 1.38.0, ruff 0.17.6
-and ansible-lint 26.11.0 in `/opt/ci-venv`, with the Ansible collections `ansible/Makefile` pins
+shellcheck 0.12.0 from its release tarball, yamllint 1.38.0, ruff 0.17.6 and ansible-lint 26.11.0
+in `/opt/ci-venv`, with the Ansible collections `ansible/Makefile` pins
 installed into `/opt/ci-collections` (`ANSIBLE_COLLECTIONS_PATH`). Bump a version in `.woodpecker.yml`
 and locally together. The gate caps `hack/check-all.sh` at two concurrent steps
 (`CHECK_ALL_JOBS=2`): the runner has four CPUs and too little RAM to run all the checks at once
@@ -155,10 +155,9 @@ fresh without weakening isolation. The gate streams each step's prefixed output 
 steps at the first failure, so the Woodpecker log fills while the job runs and a crash ends the step
 at once instead of waiting for the slowest check.
 
-The CodeQL workflow on GitHub is separate and must pin every action to a full commit SHA: the
-repository's Actions permissions set `sha_pinning_required`. A tag ref (`@v4`) makes the run fail
-at startup with no job and no log, which is how CodeQL stayed silent until 2027-01-02. Renovate's
-`github-actions` manager updates the SHA pins and their version comments.
+Woodpecker is the only CI: the repository has no GitHub Actions workflow, and CodeQL was dropped on
+2027-01-02. The GitHub Security tab is not a monitoring surface; security findings are watched in
+Grafana and Alertmanager.
 
 ## Fallback to the cloud agent
 

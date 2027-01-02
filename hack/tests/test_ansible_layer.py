@@ -774,29 +774,10 @@ def test_the_woodpecker_pipeline_runs_the_local_gate_without_github_actions():
     assert any('PYTEST_ADDOPTS="-p no:cacheprovider -n 4"' in command for command in commands), (
         "pytest uses one worker per CPU the nas step is capped at; two left it on the critical path"
     )
-    for workflow in (REPO / ".github/workflows").glob("*.yml"):
-        assert "check-all" not in workflow.read_text(), (
-            "CodeQL stays on GitHub; check-all runs in Woodpecker, not Actions"
-        )
-
-
-def test_every_github_actions_workflow_pins_actions_to_a_full_commit_sha():
-    """The repository requires SHA pinning; a tag ref fails the run at startup
-    with no job and no log, which is how CodeQL sat broken until 2027-01-02."""
     workflows = sorted((REPO / ".github/workflows").glob("*.yml"))
-    assert workflows, "expected at least the CodeQL workflow"
-    pinned = re.compile(r"^[^@\s]+@[0-9a-f]{40}$")
-    for workflow in workflows:
-        document = yaml.safe_load(workflow.read_text())
-        for job_name, job in (document.get("jobs") or {}).items():
-            for step in job.get("steps") or []:
-                uses = step.get("uses")
-                if not uses or uses.startswith("./"):
-                    continue
-                assert pinned.match(uses), (
-                    f"{workflow.name}: job {job_name} step {step.get('name')!r} uses "
-                    f"{uses!r}, which is not a full commit SHA"
-                )
+    assert not workflows, (
+        "CI runs in Woodpecker only: no GitHub Actions workflow belongs in this repository"
+    )
 
 
 def test_the_ci_host_is_documented_and_its_secrets_are_inventoried():

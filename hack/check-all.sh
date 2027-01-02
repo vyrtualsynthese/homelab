@@ -71,7 +71,6 @@ run_api_removals() { hack/check-api-removals.sh; }
 run_shellcheck() { python3 hack/check_lint.py shellcheck; }
 run_yamllint() { python3 hack/check_lint.py yamllint; }
 run_ansible_lint() { python3 hack/check_lint.py ansible-lint; }
-run_actionlint() { python3 hack/check_lint.py actionlint; }
 run_ruff() { python3 hack/check_lint.py ruff; }
 run_pytest() {
 	uv run --with-requirements hack/tests/requirements.txt python -m pytest -v hack/tests
@@ -86,7 +85,7 @@ if [ "$STEP_MODE" -eq 1 ]; then
 	exit "$status"
 fi
 
-STEPS=(pytest charts pod-labels chart-contract exposure traefik-refs docs app-version config-keys host-addresses private-keys api-removals shellcheck yamllint ansible-lint actionlint ruff)
+STEPS=(pytest charts pod-labels chart-contract exposure traefik-refs docs app-version config-keys host-addresses private-keys api-removals shellcheck yamllint ansible-lint ruff)
 CHART_CONSUMERS=(pod-labels chart-contract exposure traefik-refs docs)
 
 selected() {

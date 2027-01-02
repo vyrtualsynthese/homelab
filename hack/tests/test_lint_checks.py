@@ -96,22 +96,6 @@ class LintCheckTests(unittest.TestCase):
         )
         self.assertEqual(check_lint.lint(root, "yamllint"), 0)
 
-    def test_actionlint_catches_a_workflow_with_no_runs_on(self):
-        self.assertFailsThenPasses(
-            "actionlint",
-            {
-                ".github/workflows/ci.yml": (
-                    "name: ci\non: push\njobs:\n  x:\n    steps:\n      - run: echo ok\n"
-                )
-            },
-            {
-                ".github/workflows/ci.yml": (
-                    "name: ci\non: push\njobs:\n  x:\n    runs-on: ubuntu-latest\n"
-                    "    steps:\n      - run: echo ok\n"
-                )
-            },
-        )
-
     def test_ruff_catches_an_undefined_name(self):
         self.assertFailsThenPasses(
             "ruff",

@@ -6,7 +6,6 @@ The lens is the command-line name of the tool:
   python3 hack/check_lint.py shellcheck
   python3 hack/check_lint.py yamllint
   python3 hack/check_lint.py ansible-lint
-  python3 hack/check_lint.py actionlint
   python3 hack/check_lint.py ruff
 
 Each lens keeps its own configuration at the repository root
@@ -25,7 +24,7 @@ import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-LENSES = ("shellcheck", "yamllint", "ansible-lint", "actionlint", "ruff")
+LENSES = ("shellcheck", "yamllint", "ansible-lint", "ruff")
 
 
 def tracked(root: pathlib.Path, *pathspecs: str) -> list[str]:
@@ -79,11 +78,6 @@ def lint(root: pathlib.Path, lens: str) -> int:
         if not workdir.is_dir():
             return 0
         return run(["ansible-lint"], cwd=workdir)
-
-    if lens == "actionlint":
-        if not (root / ".github/workflows").is_dir():
-            return 0
-        return run(["actionlint"], cwd=root)
 
     if lens == "ruff":
         workdir = root / "hack"
