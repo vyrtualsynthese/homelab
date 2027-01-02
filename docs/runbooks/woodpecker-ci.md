@@ -133,8 +133,9 @@ installer refuses `--destdir` as root, and the tests build a fake root tree thro
 container starts fresh, so every step recreates `/tmp/ci-home` and runs
 `git config --system --add safe.directory '*'`. CI has no kubeconfig, so
 `CHECK_API_REMOVALS_MANIFESTS_ONLY=1` makes `check-api-removals` scan the manifests alone and skip
-the live cluster read. Each check step installs only the apt packages it calls (`git`, `sudo` for
-`visudo`, `openssl`).
+the live cluster read. Each check step installs only the apt packages it calls: `tests` gets the
+baseline set (`bash`, `ca-certificates`, `curl`, `git`, `jq`, `openssl`, `sudo` for `visudo`,
+`xz-utils`), and the other check steps get `ca-certificates` and `git`.
 
 The pipeline is one `prepare` step followed by five parallel check steps. `prepare` installs the
 shared toolchain into the workspace `.ci/`, which every later step reuses: `.ci/bin` holds helm
@@ -145,16 +146,18 @@ pinned linters yamllint 1.38.0, ruff 0.17.6, ansible-lint 26.11.0 and ansible-co
 (`ANSIBLE_COLLECTIONS_PATH`); `.ci/cache` is the chart render cache. Bump a version in `.woodpecker.yml`
 and locally together. The toolchain image `ghcr.io/astral-sh/uv:python3.12-bookworm` is pinned by
 `@sha256:` on every step and Renovate keeps that digest fresh; the workspace is world-readable and
-not world-writable for `nobody`, with `.ci/cache` chowned to `nobody` so `charts` writes it and
-`validate` and `security` read it.
+not world-writable for `nobody`, with `.ci/cache` chowned to `nobody` so the check steps share it.
 
-`tests`, `lint` and `charts` wait on `prepare` and run in parallel; `validate` and `security` wait on
-`charts` because they read the manifests it rendered. `tests` runs pytest with one worker per CPU of
-the step cap (`PYTEST_ADDOPTS="-p no:cacheprovider -n 4"`), so it does not trail the chart checks;
-`lint` runs the four `hack/check_lint.py` lenses; `charts` lints and templates every chart under the
-common `doc` release, sharing one render per chart per run in `.ci/cache` and running its per-chart
-checks in parallel (`CHECK_CHARTS_JOBS`, four workers by default) while dependency builds stay
-serialized by the renderer's cache lock. `validate` runs pod-labels, chart-contract, traefik-refs,
+All five check steps wait on `prepare` and run in parallel. Woodpecker executes a `depends_on` depth
+level as one stage and starts the next stage only when every step of the previous one has finished,
+so `validate` and `security` name `prepare`, not `charts`: naming `charts` would make them wait for
+`tests` too. The render cache is shared across the parallel steps and each chart's render is
+serialized by a per-chart lock in the renderer, so one process renders it and the others read the
+cached manifest. `tests` runs pytest with one worker per CPU of the step cap
+(`PYTEST_ADDOPTS="-p no:cacheprovider -n 4"`), so it does not trail the chart checks; `lint` runs
+the four `hack/check_lint.py` lenses; `charts` lints and templates every chart under the common
+`doc` release, running its per-chart checks in parallel (`CHECK_CHARTS_JOBS`, four workers by
+default) while dependency builds stay serialized by the renderer's build lock. `validate` runs pod-labels, chart-contract, traefik-refs,
 docs, app-version and config-keys. `security` runs exposure, private-keys, api-removals,
 host-addresses, plus the Trivy `config` (CRITICAL misconfigurations, reading `.trivyignore.yaml`)
 and `fs` (vulnerable dependencies and secrets) scans and the Semgrep `p/default` scan (ERROR
