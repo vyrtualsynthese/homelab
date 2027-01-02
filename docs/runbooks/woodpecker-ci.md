@@ -135,7 +135,7 @@ directly and the image carries no PyYAML. The image also installs `sudo` for `vi
 switch installer calls to validate the sudoers file. CI has no kubeconfig, so
 `CHECK_API_REMOVALS_MANIFESTS_ONLY=1` makes `check-api-removals` scan the manifests alone and skip
 the live cluster read. The linters run through `hack/check_lint.py` and are pinned in the job:
-shellcheck 0.12.0 and actionlint 1.7.12 from their release tarballs, yamllint 1.33.0, ruff 0.17.6
+shellcheck 0.12.0 and actionlint 1.7.12 from their release tarballs, yamllint 1.38.0, ruff 0.17.6
 and ansible-lint 26.11.0 in `/opt/ci-venv`, with the Ansible collections `ansible/Makefile` pins
 installed into `/opt/ci-collections` (`ANSIBLE_COLLECTIONS_PATH`). Bump a version in `.woodpecker.yml`
 and locally together. The gate caps `hack/check-all.sh` at two concurrent steps
