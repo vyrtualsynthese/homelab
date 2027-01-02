@@ -19,9 +19,10 @@ A single K3s homelab managed by ArgoCD (GitOps) plus Ansible for host prep.
   Calibre-Web Automated had the collection.
 - Hand-maintained Helm charts live under `cluster/helm/` (local charts and wrapper charts around
   upstream dependencies). Count them from the tree, never from prose.
-- CodeQL runs on push and pull request to `develop` and `main`, and weekly on `main` (the default
-  branch); findings appear in the GitHub Security tab and gate nothing. Renovate updates
-  images/chart versions. Nothing else runs on PR.
+- CI runs in Woodpecker only (`.woodpecker.yml`): no GitHub Actions workflow exists in this
+  repository, and CodeQL was dropped on 2027-01-02. The GitHub Security tab is not a monitoring
+  surface — security findings are watched in Grafana and Alertmanager. Renovate updates
+  images/chart versions.
 - Secrets are never committed. See §5.
 
 Nodes: `nas` (worker; NFS exports + `local-path` on a dedicated SSD), `streaming` (control-plane; NVIDIA GPU; runs most apps),

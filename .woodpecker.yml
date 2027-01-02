@@ -4,7 +4,7 @@
 # image carries what hack/check-all.sh shells out to: bash, python3, uv, jq,
 # git, openssl, sudo (for visudo), xz-utils and helm (the version pinned below,
 # matching the worktree's).
-# CodeQL stays on GitHub; the Actions workflow keeps only that scan.
+# CI is Woodpecker only: this repository has no GitHub Actions workflow.
 #
 # Pull requests run only when they target develop or main (Woodpecker matches
 # `branch` against the target branch on pull_request). A feature branch push
@@ -34,8 +34,6 @@ steps:
       # Linters pinned to the versions the local gate runs; bump only here.
       - curl -fsSL "https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.xz" | tar -xJ -C /tmp
       - install -m 0755 "/tmp/shellcheck-v0.12.0/shellcheck" /usr/local/bin/shellcheck
-      - curl -fsSL "https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz" | tar -xz -C /tmp actionlint
-      - install -m 0755 /tmp/actionlint /usr/local/bin/actionlint
       - uv venv /opt/ci-venv
       - uv pip install --python /opt/ci-venv/bin/python -r hack/tests/requirements.txt
       - uv pip install --python /opt/ci-venv/bin/python "yamllint==1.38.0" "ruff==0.17.6" "ansible-lint==26.11.0" "ansible-core==2.18.20"
