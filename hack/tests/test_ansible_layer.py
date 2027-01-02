@@ -727,9 +727,12 @@ def test_caddy_terminates_tls_for_the_ci_host_only():
     defaults = load("roles/caddy/defaults/main.yml")
     assert defaults["caddy_site"] == "ci.ashudev.com"
     assert defaults["caddy_upstream"] == "127.0.0.1:8000"
+    assert defaults["caddy_grpc_upstream"] == "127.0.0.1:9000"
     tpl = (ANSIBLE / "roles/caddy/templates/Caddyfile.j2").read_text()
     assert "{{ caddy_site }} {" in tpl
     assert "reverse_proxy {{ caddy_upstream }}" in tpl
+    assert "header Content-Type application/grpc*" in tpl
+    assert "reverse_proxy h2c://{{ caddy_grpc_upstream }}" in tpl
     assert "admin off" in tpl
     site = (ANSIBLE / "playbooks/site.yml").read_text()
     caddy_role = site.index("- role: caddy")
@@ -809,6 +812,7 @@ def test_the_ci_host_is_documented_and_its_secrets_are_inventoried():
     assert "https://ci.ashudev.com/authorize" in body
     assert "WOODPECKER_GITHUB_CLIENT" in body and "WOODPECKER_GITHUB_SECRET" in body
     assert "WOODPECKER_WEBHOOK_SECRET" not in body.replace("no `WOODPECKER_WEBHOOK_SECRET`", "")
+    assert "Disable agent" in body and "no_schedule" in body
 
 
 def test_the_woodpecker_role_pins_the_server_and_agent_and_keeps_the_server_on_loopback():
@@ -819,20 +823,37 @@ def test_the_woodpecker_role_pins_the_server_and_agent_and_keeps_the_server_on_l
     assert defaults["woodpecker_default_approval_mode"] == "forks"
     compose = (ANSIBLE / "roles/woodpecker/templates/compose.yaml.j2").read_text()
     assert '"127.0.0.1:8000:8000"' in compose
+    assert '"127.0.0.1:9000:9000"' in compose
     assert '"0.0.0.0:' not in compose
     assert "ports:" in compose and compose.count("ports:") == 1
     assert "restart: unless-stopped" in compose
     assert "WOODPECKER_OPEN: \"false\"" in compose
+    assert 'WOODPECKER_AGENT_LABELS: "ci=*"' in compose
+    agent_compose = (ANSIBLE / "roles/woodpecker/templates/compose-agent.yaml.j2").read_text()
+    assert "ports:" not in agent_compose
+    assert '"0.0.0.0:' not in agent_compose
+    assert "WOODPECKER_SERVER: {{ woodpecker_agent_grpc_server }}" in agent_compose
+    assert 'WOODPECKER_GRPC_SECURE: "true"' in agent_compose
+    assert 'WOODPECKER_AGENT_LABELS: "ci=homelab"' in agent_compose
+    assert 'WOODPECKER_MAX_WORKFLOWS: "4"' in agent_compose
+    assert "restart: unless-stopped" in agent_compose
+    assert defaults["woodpecker_agent_grpc_server"] == "ci.ashudev.com:443"
+    assert int(defaults["woodpecker_homelab_step_memory"]) > int(defaults["woodpecker_step_memory"])
+    assert int(defaults["woodpecker_homelab_step_cpu_quota"]) > int(defaults["woodpecker_step_cpu_quota"])
+    pipeline = (REPO / ".woodpecker.yml").read_text()
+    assert "labels:" in pipeline and "ci: homelab" in pipeline
+    assert "- pull_request" in pipeline and "- push" not in pipeline
     server_env = (ANSIBLE / "roles/woodpecker/templates/server.env.j2").read_text()
     for key in ("WOODPECKER_GITHUB_CLIENT", "WOODPECKER_GITHUB_SECRET",
                 "WOODPECKER_AGENT_SECRET", "WOODPECKER_GRPC_SECRET"):
         assert f"{key}={{{{ woodpecker_" in server_env
     tasks = (ANSIBLE / "roles/woodpecker/tasks/main.yml").read_text()
     assert "'external' in group_names" in tasks
+    assert "inventory_hostname == 'nas'" in tasks
     assert "mode: \"0600\"" in tasks and "no_log: true" in tasks
     site = (ANSIBLE / "playbooks/site.yml").read_text()
     role = site.index("- role: woodpecker")
-    assert "when: \"'external' in group_names\"" in site[role:role + 80]
+    assert "when: \"'external' in group_names or inventory_hostname == 'nas'\"" in site[role:role + 120]
     renovate = (REPO / ".github/renovate.json").read_text()
     assert "woodpecker_server_image" in renovate and "ansible/roles/woodpecker" in renovate.replace("\\/", "/")
 

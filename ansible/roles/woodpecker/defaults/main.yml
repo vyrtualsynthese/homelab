@@ -11,6 +11,9 @@ woodpecker_server_image: "woodpeckerci/woodpecker-server:v3.21.0@sha256:54000bd0
 woodpecker_agent_image: "woodpeckerci/woodpecker-agent:v3.21.0@sha256:9cf65859a977c20b44f27d4a1d69a5d1fcb2dfae21d2f6a08711f2b3cfac4e72"
 
 woodpecker_host: https://ci.ashudev.com
+# The homelab agent on nas dials the public gRPC listener through Caddy on 443,
+# with TLS; the address is host:port for gRPC, not the HTTPS web URL.
+woodpecker_agent_grpc_server: ci.ashudev.com:443
 # Only this GitHub login can sign in while registration is closed, and it is
 # the server administrator.
 woodpecker_admin: vyrtualsynthese
@@ -45,3 +48,8 @@ woodpecker_server_memory: 256m
 woodpecker_agent_memory: 192m
 woodpecker_step_memory: "1342177280"
 woodpecker_step_cpu_quota: "90000"
+
+# On nas (12 vCPU, ~62 GiB) the heavy pipeline gets 6 GiB and four cores per
+# step, leaving room for the media and observability workloads on that host.
+woodpecker_homelab_step_memory: "6442450944"
+woodpecker_homelab_step_cpu_quota: "400000"

@@ -2,3 +2,6 @@
 caddy_config: /etc/caddy/Caddyfile
 caddy_site: ci.ashudev.com
 caddy_upstream: 127.0.0.1:8000
+# Woodpecker's gRPC listener on loopback; remote agents reach it through the
+# same TLS hostname on 443, routed by the gRPC content type.
+caddy_grpc_upstream: 127.0.0.1:9000
