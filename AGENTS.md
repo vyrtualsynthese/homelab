@@ -8,6 +8,10 @@ Everything below was derived from the repo; items marked **[verify]** need clust
 > disagrees with them, they win. `TODO.MD` and `REBUILD.md` were deleted on 2026-11-11 because they
 > described a plan that no longer matched the cluster.
 
+Lenses: chart, remote
+CI budget: 10m
+Build budget: 5m
+
 ## 1. What this repo is
 
 A single K3s homelab managed by ArgoCD (GitOps) plus Ansible for host prep.
