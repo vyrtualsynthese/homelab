@@ -105,8 +105,10 @@ checker requirements into `/opt/ci-venv` and puts it on `PATH`, because the chec
 directly and the image carries no PyYAML. The image also installs `sudo` for `visudo`, which the
 switch installer calls to validate the sudoers file. CI has no kubeconfig, so
 `CHECK_API_REMOVALS_MANIFESTS_ONLY=1` makes `check-api-removals` scan the manifests alone and skip
-the live cluster read. The gate also caps pytest at two xdist workers (`-n 2`): the runner has one
-vCPU, where `-n auto` spends most of a 30-minute budget thrashing.
+the live cluster read. The gate also caps pytest at two xdist workers (`-n 2`) and caps
+`hack/check-all.sh` at two concurrent steps (`CHECK_ALL_JOBS=2`): the runner has one vCPU and too
+little RAM to run all twelve checks at once (running them all caused an OOM kill right after
+`result: OK`).
 
 ## Prove the host rules
 

@@ -4,6 +4,7 @@
 #
 #   hack/check-all.sh                  # every step
 #   hack/check-all.sh --only docs      # one step (repeatable)
+#   CHECK_ALL_JOBS=2 hack/check-all.sh # at most two steps at once (small CI boxes)
 #
 # Steps: charts, pod-labels, chart-contract, docs, exposure, traefik-refs, app-version,
 # config-keys, host-addresses, private-keys, api-removals, pytest. Each keeps its own exit status; a failing step's log is
@@ -65,8 +66,8 @@ trap 'rm -rf "$logs"' EXIT
 names=()
 pids=()
 starts=()
-for step in "${STEPS[@]}"; do
-  selected "$step" || continue
+start_step() {
+  local step="$1"
   # Each step writes its own log and its own exit status and finish time, so
   # concurrent output never interleaves and the report can time each one.
   (
@@ -77,11 +78,35 @@ for step in "${STEPS[@]}"; do
   names+=("$step")
   pids+=("$!")
   starts+=("$(date +%s)")
-done
+}
 
-for pid in "${pids[@]}"; do
-  wait "$pid"
-done
+jobs="${CHECK_ALL_JOBS:-0}"
+if ! [[ "$jobs" =~ ^[0-9]+$ ]]; then
+  echo "CHECK_ALL_JOBS must be a non-negative integer: $jobs" >&2
+  exit 2
+fi
+
+if [ "$jobs" -gt 0 ]; then
+  running=0
+  for step in "${STEPS[@]}"; do
+    selected "$step" || continue
+    start_step "$step"
+    running=$((running + 1))
+    if [ "$running" -ge "$jobs" ]; then
+      wait -n 2>/dev/null || true
+      running=$((running - 1))
+    fi
+  done
+  wait
+else
+  for step in "${STEPS[@]}"; do
+    selected "$step" || continue
+    start_step "$step"
+  done
+  for pid in "${pids[@]}"; do
+    wait "$pid"
+  done
+fi
 
 failed=0
 for index in "${!names[@]}"; do
