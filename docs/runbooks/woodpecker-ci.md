@@ -139,12 +139,18 @@ baseline set (`bash`, `ca-certificates`, `curl`, `git`, `jq`, `openssl`, `sudo` 
 
 The pipeline is one `prepare` step followed by five parallel check steps. `prepare` installs the
 shared toolchain into the workspace `.ci/`, which every later step reuses: `.ci/bin` holds helm
-4.3.1 (tarball verified against the published `.sha256sum`), shellcheck 0.12.0, trivy 0.77.0
-(tarball checksum verified) and semgrep 1.190.0; `.ci/venv` holds the pytest requirements and the
-pinned linters yamllint 1.38.0, ruff 0.17.6, ansible-lint 26.11.0 and ansible-core 2.18.20;
-`.ci/collections` holds the Ansible collections `ansible/Makefile` pins
-(`ANSIBLE_COLLECTIONS_PATH`); `.ci/cache` is the chart render cache. Bump a version in `.woodpecker.yml`
-and locally together. The toolchain image `ghcr.io/astral-sh/uv:python3.12-bookworm` is pinned by
+4.3.1 (tarball verified against the published `.sha256sum`), shellcheck 0.12.0 (tarball verified
+against the pinned SHA-256 because upstream publishes no checksum asset for v0.12.0), trivy 0.77.0
+(tarball checksum verified) and a symlink to semgrep 1.190.0; `.ci/venv` holds the pytest
+requirements and the pinned linters yamllint 1.38.0, ruff 0.17.6, ansible-lint 26.11.0 and
+ansible-core 2.18.20, installed with `--require-hashes` from `hack/tests/requirements-ci.lock`
+(generated from `hack/tests/requirements-ci.in`); `.ci/tools` is semgrep's isolated virtualenv,
+installed with `--require-hashes` from `hack/tests/requirements-semgrep.lock` (generated from
+`hack/tests/requirements-semgrep.in`); `.ci/collections` holds the Ansible collections
+`ansible/Makefile` pins (`ANSIBLE_COLLECTIONS_PATH`); `.ci/cache` is the chart render cache. Bump a
+pinned version in its `.in` file, regenerate the lock with
+`uv pip compile --generate-hashes --python-version 3.12 <in> -o <lock>`, and update the local
+tool versions together. The toolchain image `ghcr.io/astral-sh/uv:python3.12-bookworm` is pinned by
 `@sha256:` on every step and Renovate keeps that digest fresh; the workspace is world-readable and
 not world-writable for `nobody`, with `.ci/cache` chowned to `nobody` so the check steps share it.
 
