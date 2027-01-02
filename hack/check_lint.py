@@ -89,7 +89,8 @@ def lint(root: pathlib.Path, lens: str) -> int:
         workdir = root / "hack"
         if not workdir.is_dir():
             return 0
-        cmd = ["ruff", "check"]
+        # --no-cache: CI's checkout is read-only to the gate user.
+        cmd = ["ruff", "check", "--no-cache"]
         config = root / "ruff.toml"
         if config.is_file():
             cmd += ["--config", str(config)]
