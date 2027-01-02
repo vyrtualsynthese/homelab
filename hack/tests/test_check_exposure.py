@@ -165,6 +165,35 @@ class DispatchTests(unittest.TestCase):
         self.assertEqual(status, 0)
         self.assertEqual(output.getvalue().strip(), "1 0")
 
+    def test_the_report_command_prints_counts_then_manifest_and_values_violations(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            manifest = pathlib.Path(tmp) / "manifest.yaml"
+            manifest.write_text(
+                "apiVersion: traefik.io/v1alpha1\nkind: IngressRoute\n"
+                "metadata: {name: exposed, namespace: media}\n"
+                "spec:\n  entryPoints: [websecure]\n  routes:\n"
+                "    - match: Host(`private.kub.local`)\n      kind: Rule\n"
+                "      services: [{name: exposed, port: 80}]\n",
+                encoding="utf-8",
+            )
+            values = pathlib.Path(tmp) / "values.yaml"
+            values.write_text(
+                "ingressRoute:\n  dashboard:\n    enabled: true\n",
+                encoding="utf-8",
+            )
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                status = check_exposure.main(
+                    ["--report", "--values", str(values), str(manifest)]
+                )
+        lines = output.getvalue().splitlines()
+        self.assertEqual(status, 1)
+        self.assertEqual(lines[0], "1 0")
+        self.assertTrue(any("private.kub.local" in line for line in lines[1:]))
+        self.assertTrue(any(line.startswith("values.yaml: ") for line in lines[1:]))
+
 
 if __name__ == "__main__":
     unittest.main()

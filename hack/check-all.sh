@@ -14,10 +14,12 @@
 # of waiting for the slowest step. CHECK_ALL_KEEP_GOING=1 runs everything and
 # reports every failure.
 #
-# Steps: charts, pod-labels, chart-contract, docs, exposure, traefik-refs, app-version,
-# config-keys, host-addresses, private-keys, api-removals, pytest. Each keeps its own exit status; a failing step's log is
-# printed in full after the summary. The steps only read the tree, so they share
-# it safely; the three chart renderers also share `hack/route_inventory.py`'s cache.
+# Steps are scheduled longest first: pytest and charts launch together, and
+# charts renders every manifest once for the checks that read it. Each step keeps
+# its own exit status; a failing step's log is printed in full after the summary.
+# The steps only read the tree, so they share it safely; every chart checker reads
+# the manifests `charts` writes into `hack/route_inventory.py`'s cache, and those
+# consumers wait for `charts` when it is part of the run.
 #
 # Exit: 0 every step passed, 1 a step failed, 2 a name given to --only is not a step.
 set -uo pipefail
@@ -79,7 +81,8 @@ if [ "$STEP_MODE" -eq 1 ]; then
   exit "$status"
 fi
 
-STEPS=(charts pod-labels chart-contract docs exposure traefik-refs app-version config-keys host-addresses private-keys api-removals pytest)
+STEPS=(pytest charts pod-labels chart-contract exposure traefik-refs docs app-version config-keys host-addresses private-keys api-removals)
+CHART_CONSUMERS=(pod-labels chart-contract exposure traefik-refs docs)
 
 selected() {
   [ ${#ONLY[@]} -eq 0 ] && return 0
@@ -157,6 +160,9 @@ reap_one() {
   local elapsed=$(($(date +%s) - step_started["$step"]))
   step_status["$step"]="$rc"
   step_elapsed["$step"]="$elapsed"
+  if [ "$step" = "charts" ]; then
+    charts_done=1
+  fi
   if [ "$rc" -eq 0 ]; then
     printf '[check-all] ok   %-14s %ss\n' "$step" "$elapsed"
   else
@@ -179,9 +185,26 @@ done
 next=0
 total=${#to_start[@]}
 
+charts_selected=0
+for step in "${to_start[@]}"; do
+  [ "$step" = "charts" ] && charts_selected=1
+done
+charts_done=$((1 - charts_selected))
+
+needs_charts() {
+  local consumer
+  for consumer in "${CHART_CONSUMERS[@]}"; do
+    [ "$consumer" = "$1" ] && return 0
+  done
+  return 1
+}
+
 start_ready() {
   while [ "$next" -lt "$total" ]; do
     if [ "$jobs" -gt 0 ] && [ "${#active_pids[@]}" -ge "$jobs" ]; then
+      return 0
+    fi
+    if [ "$charts_done" -eq 0 ] && needs_charts "${to_start[$next]}"; then
       return 0
     fi
     launch_step "${to_start[$next]}"

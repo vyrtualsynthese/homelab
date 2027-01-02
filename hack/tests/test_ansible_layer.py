@@ -771,6 +771,9 @@ def test_the_woodpecker_pipeline_runs_the_local_gate_without_github_actions():
     assert any("CHECK_ALL_JOBS=2" in command for command in commands), (
         "the runner OOMs when all twelve checks run at once, so CI caps them at two"
     )
+    assert any('PYTEST_ADDOPTS="-p no:cacheprovider -n 4"' in command for command in commands), (
+        "pytest uses one worker per CPU the nas step is capped at; two left it on the critical path"
+    )
     for workflow in (REPO / ".github/workflows").glob("*.yml"):
         assert "check-all" not in workflow.read_text(), (
             "CodeQL stays on GitHub; check-all runs in Woodpecker, not Actions"

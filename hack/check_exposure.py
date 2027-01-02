@@ -275,23 +275,13 @@ def check_documents(docs):
     return violations
 
 
-def main(argv):
+def _load_documents(paths):
     import sys
 
     import yaml
 
-    counts_only = False
-    if argv and argv[0] == "--counts":
-        counts_only = True
-        argv = argv[1:]
-    if not argv:
-        print(
-            "usage: check_exposure.py [--counts] <file> [<file>...]  ('-' reads stdin)",
-            file=sys.stderr,
-        )
-        return 2
     documents = []
-    for path in argv:
+    for path in paths:
         stream = sys.stdin if path == "-" else open(path, encoding="utf-8")
         try:
             documents.extend(
@@ -300,11 +290,44 @@ def main(argv):
         finally:
             if path != "-":
                 stream.close()
-    if counts_only:
+    return documents
+
+
+def main(argv):
+    import sys
+
+    mode = "check"
+    if argv and argv[0] in ("--counts", "--report"):
+        mode = argv[0][2:]
+        argv = argv[1:]
+    values_path = None
+    if mode == "report" and len(argv) >= 2 and argv[0] == "--values":
+        values_path = argv[1]
+        argv = argv[2:]
+    if not argv:
+        print(
+            "usage: check_exposure.py [--counts|--report [--values <file>]] "
+            "<file> [<file>...]  ('-' reads stdin)",
+            file=sys.stderr,
+        )
+        return 2
+    documents = _load_documents(argv)
+    if mode == "counts":
         http, l4 = route_counts(documents)
         print(f"{http} {l4}")
         return 0
     violations = check_documents(documents)
+    if mode == "report":
+        http, l4 = route_counts(documents)
+        print(f"{http} {l4}")
+        for violation in violations:
+            print(violation)
+        if values_path is not None:
+            values_violations = check_documents(_load_documents([values_path]))
+            for violation in values_violations:
+                print(f"values.yaml: {violation}")
+            violations.extend(values_violations)
+        return 1 if violations else 0
     for violation in violations:
         print(violation)
     return 1 if violations else 0
