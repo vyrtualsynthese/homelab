@@ -22,6 +22,7 @@ services:
       WOODPECKER_DATABASE_DATASOURCE: /var/lib/woodpecker/woodpecker.sqlite
     ports:
       - "127.0.0.1:8000:8000"
+      - "127.0.0.1:9000:9000"
     volumes:
       - woodpecker-server-data:/var/lib/woodpecker
     mem_limit: {{ woodpecker_server_memory }}
@@ -35,6 +36,10 @@ services:
     environment:
       WOODPECKER_SERVER: woodpecker-server:9000
       WOODPECKER_HOSTNAME: ovh-box-1
+      # Wildcard label: when enabled by hand during a nas outage this agent
+      # matches every CI workflow. Normal operation leaves it disabled
+      # (`no_schedule` in Woodpecker's database, set from Admin -> Agents).
+      WOODPECKER_AGENT_LABELS: "ci=*"
       WOODPECKER_MAX_WORKFLOWS: "1"
       WOODPECKER_BACKEND: docker
       WOODPECKER_BACKEND_DOCKER_LIMIT_MEM: "{{ woodpecker_step_memory }}"

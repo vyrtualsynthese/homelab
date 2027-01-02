@@ -11,6 +11,11 @@ when:
     - tag
     - manual
 
+labels:
+  # Exact match on the homelab agent (nas); the cloud agent's wildcard matches
+  # too, with a lower scheduler score, so it acts as the fallback.
+  ci: homelab
+
 steps:
   check:
     image: ghcr.io/astral-sh/uv:python3.12-bookworm

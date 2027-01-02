@@ -10,5 +10,11 @@
 }
 
 {{ caddy_site }} {
-	reverse_proxy {{ caddy_upstream }}
+	@grpc header Content-Type application/grpc*
+	handle @grpc {
+		reverse_proxy h2c://{{ caddy_grpc_upstream }}
+	}
+	handle {
+		reverse_proxy {{ caddy_upstream }}
+	}
 }

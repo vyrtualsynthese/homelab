@@ -68,3 +68,65 @@
         remove_orphans: true
         wait: true
         wait_timeout: 180
+
+- name: Run the homelab Woodpecker agent on nas
+  when: inventory_hostname == 'nas'
+  block:
+    - name: Require the host-held Woodpecker agent secret
+      ansible.builtin.assert:
+        that:
+          - woodpecker_agent_secret | length > 0
+        fail_msg: >-
+          Missing WOODPECKER_AGENT_SECRET in {{ woodpecker_secrets_file }}. The
+          inventory is docs/secrets.md; the setup is in
+          docs/runbooks/woodpecker-ci.md.
+
+    - name: Create the Woodpecker agent stack directory
+      ansible.builtin.file:
+        path: "{{ woodpecker_stack_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Create the Woodpecker agent secrets directory
+      ansible.builtin.file:
+        path: "{{ woodpecker_env_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Install the Woodpecker agent compose file
+      ansible.builtin.template:
+        src: compose-agent.yaml.j2
+        dest: "{{ woodpecker_stack_dir }}/compose.yaml"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Install the Woodpecker agent environment
+      ansible.builtin.template:
+        src: agent.env.j2
+        dest: "{{ woodpecker_env_dir }}/agent.env"
+        owner: root
+        group: root
+        mode: "0600"
+      no_log: true
+
+    - name: Keep Docker enabled on the homelab agent host
+      ansible.builtin.systemd_service:
+        name: docker
+        enabled: true
+        state: started
+
+    - name: Run the homelab Woodpecker agent
+      community.docker.docker_compose_v2:
+        project_src: "{{ woodpecker_stack_dir }}"
+        files:
+          - compose.yaml
+        state: present
+        pull: missing
+        remove_orphans: true
+        wait: true
+        wait_timeout: 180
