@@ -80,8 +80,9 @@ steps:
 
   # Woodpecker enters DAG mode when any step sets depends_on, and a step
   # without it starts immediately. The check steps therefore name prepare
-  # explicitly instead of running alongside it; validate and security name
-  # charts, which waits on prepare, so they also wait for the render cache.
+  # explicitly instead of running alongside it. All five share the render
+  # cache under .ci/cache; its lock makes concurrent renders safe, and the
+  # wall time is the slowest branch rather than their sum.
   tests:
     image: ghcr.io/astral-sh/uv:python3.12-bookworm@sha256:85d4cb1afa769a7338e095b927bee941cf5ec92266c7424b3f6c0f2748567248
     depends_on: [prepare]
@@ -92,11 +93,10 @@ steps:
       - git config --system --add safe.directory "*"
       # The switch installer's --destdir mode refuses root on purpose: the
       # tests build a fake root tree, which only an unprivileged user may do.
-      # pytest keeps its own render cache under /tmp/ci-home: the charts step
-      # owns .ci/cache and concurrent renders would only wait on its lock.
       - setpriv --reuid=65534 --regid=65534 --clear-groups
         env PATH="$PWD/.ci/bin:$PWD/.ci/venv/bin:$PATH" HOME=/tmp/ci-home
         UV_CACHE_DIR=/tmp/ci-home/.cache ANSIBLE_COLLECTIONS_PATH="$PWD/.ci/collections"
+        HOMELAB_RENDER_CACHE="$PWD/.ci/cache"
         HOMELAB_PYTEST_PYTHON="$PWD/.ci/venv/bin/python"
         PYTHONDONTWRITEBYTECODE=1 PYTEST_ADDOPTS="-p no:cacheprovider -n 4"
         CHECK_API_REMOVALS_MANIFESTS_ONLY=1 CHECK_ALL_JOBS=2
@@ -133,7 +133,7 @@ steps:
 
   validate:
     image: ghcr.io/astral-sh/uv:python3.12-bookworm@sha256:85d4cb1afa769a7338e095b927bee941cf5ec92266c7424b3f6c0f2748567248
-    depends_on: [charts]
+    depends_on: [prepare]
     commands:
       - apt-get update
       - apt-get install -y --no-install-recommends ca-certificates git
@@ -149,7 +149,7 @@ steps:
 
   security:
     image: ghcr.io/astral-sh/uv:python3.12-bookworm@sha256:85d4cb1afa769a7338e095b927bee941cf5ec92266c7424b3f6c0f2748567248
-    depends_on: [charts]
+    depends_on: [prepare]
     commands:
       - apt-get update
       - apt-get install -y --no-install-recommends ca-certificates git

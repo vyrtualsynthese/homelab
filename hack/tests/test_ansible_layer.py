@@ -760,7 +760,7 @@ def test_the_woodpecker_pipeline_runs_the_local_gate_without_github_actions():
     for name in ("tests", "lint", "charts"):
         assert steps[name].get("depends_on") == ["prepare"], name
     for name in ("validate", "security"):
-        assert steps[name].get("depends_on") == ["charts"], name
+        assert steps[name].get("depends_on") == ["prepare"], name
     assert "depends_on" not in steps["prepare"], "prepare is the DAG root"
     for name, step in steps.items():
         assert re.fullmatch(
