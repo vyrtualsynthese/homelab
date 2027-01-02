@@ -204,8 +204,10 @@ before it passes on a tree the pull request will not carry. That is how a `docs/
 `decisions/README.md` outlived the move to the handbook by one handover. The procedure is
 [`docs/running-it/ship-a-change.md`](docs/running-it/ship-a-change.md#branch-then-the-local-checks).
 
-`hack/check-all.sh` is the gate in one command: it runs the steps below concurrently and prints one
-line per step, so a run costs its slowest step rather than their sum (about a minute on a 28-core box).
+`hack/check-all.sh` is the gate in one command: it runs the steps below concurrently, streams each
+step's output with a `[step]` prefix, and stops the other steps at the first failure, so a run costs
+its slowest step rather than their sum (about a minute on a 28-core box) and a crash shows at once
+(`CHECK_ALL_KEEP_GOING=1` runs every step).
 `hack/check-all.sh --help` is the authoritative list of steps; a new checker is added to its `STEPS`
 array in the same change that creates it, and this section names it. The individual commands are kept
 below because each is also run alone while working on its own subject.
