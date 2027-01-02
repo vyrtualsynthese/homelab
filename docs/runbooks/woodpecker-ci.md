@@ -61,7 +61,7 @@ changes, not this repository's.
 ## Credentials
 
 No value is in this repository; the inventory is [Secrets](../secrets.md), under
-"Host-held secrets on ovh-box-1". The vault note `homelab-host-ovh-box-1-woodpecker` (and the
+"Host-held Woodpecker secrets on ovh-box-1 and nas". The vault note `homelab-host-ovh-box-1-woodpecker` (and the
 `homelab-env` note that mirrors `homelab.env`) holds all four keys:
 
 - `WOODPECKER_GITHUB_CLIENT` — the GitHub OAuth app's Client ID. The app's callback URL is
@@ -157,9 +157,12 @@ When `nas` is down or cannot reach Woodpecker:
 1. In **Admin → Agents**, edit `ovh-box-1`, untick **Disable agent** and save. It starts taking
    queued and new workflows immediately (its wildcard `ci=*` matches `.woodpecker.yml`). Each step
    is capped at 1280 MiB and 0.9 CPU and it runs one workflow at a time, so the pipeline is slower.
-   The equivalent API call with the operator's `WOODPECKER_API_KEY` is:
+   The equivalent API call with the operator's `WOODPECKER_API_KEY` resolves the agent id by name
+   first, because ids are reassigned when an agent re-registers:
    ```bash
-   curl -fsS -X PATCH https://ci.ashudev.com/api/agents/1 \
+   AGENT_ID=$(curl -fsS -H "Authorization: Bearer $WOODPECKER_API_KEY" \
+     https://ci.ashudev.com/api/agents | jq -r '.[] | select(.name=="ovh-box-1") | .id')
+   curl -fsS -X PATCH "https://ci.ashudev.com/api/agents/$AGENT_ID" \
      -H "Authorization: Bearer $WOODPECKER_API_KEY" \
      -H 'Content-Type: application/json' \
      -d '{"name":"ovh-box-1","no_schedule":false,"filters":null}'
@@ -176,7 +179,7 @@ On `ovh-box-1`, with the Docker engine running:
 sudo ufw status verbose
 # expects: 22/tcp LIMIT IN, 80/tcp ALLOW IN, 443/tcp ALLOW IN (v4 and v6), routed deny
 sudo iptables -S DOCKER-USER
-# expects: conntrack RETURN, DROP to 192.168.1.0/24 and 10.200.0.0/24, RETURN on docker0/br-+, final DROP
+# expects: conntrack RETURN, DNS (port 53) RETURN, DROP to 192.168.1.0/24 and 10.200.0.0/24, RETURN on docker0/br-+, final DROP
 docker run --rm -p 0.0.0.0:18080:80 nginx:alpine
 curl --max-time 3 http://127.0.0.1:18080/   # succeeds
 curl --max-time 3 http://178.32.235.143:18080/   # times out or is refused, never serves nginx
@@ -192,7 +195,13 @@ ssh ansible@192.168.1.41 'sudo ufw status verbose'
 # expects the existing cluster rules only: no new ALLOW IN rule for Woodpecker
 ssh ansible@192.168.1.41 'sudo ss -ltnp | grep -E ":(8000|9000)\\b" || true'
 # expects no listener: the agent only dials out
+ssh ansible@192.168.1.41 'sudo iptables -S DOCKER-USER'
+# expects conntrack RETURN, DNS (port 53) RETURN, DROP to 192.168.1.0/24 and 10.200.0.0/24, RETURN on docker0/br-+, final DROP
 ```
+
+The `docker` role applies its `DOCKER-USER` guard on `nas` as well as `ovh-box-1`, so CI step
+containers can reach the internet but not the LAN or the reserved WireGuard range; they still hold
+the Docker socket, which is root-equivalent on the node.
 
 To prove fallback without editing the pipeline, stop the `nas` agent with the cloud agent still
 disabled, trigger a pipeline and confirm it stays pending; enable `ovh-box-1` as above and confirm

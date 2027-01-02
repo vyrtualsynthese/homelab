@@ -18,6 +18,10 @@ services:
     environment:
       WOODPECKER_SERVER: {{ woodpecker_agent_grpc_server }}
       WOODPECKER_GRPC_SECURE: "true"
+      # v3.21 still defaults certificate verification off (the flag's default
+      # is true); turn it on so a path attacker cannot impersonate the server
+      # and capture the agent secret.
+      WOODPECKER_GRPC_SKIP_VERIFY: "false"
       WOODPECKER_HOSTNAME: nas
       WOODPECKER_MAX_WORKFLOWS: "4"
       WOODPECKER_BACKEND: docker

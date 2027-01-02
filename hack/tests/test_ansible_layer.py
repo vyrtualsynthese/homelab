@@ -693,6 +693,7 @@ def test_docker_publishes_on_loopback_and_guards_the_forward_chain():
     assert '-d "$TUNNEL_CIDR" -j DROP' in guard
     assert "-i docker0 -j RETURN" in guard
     assert "-i br-+ -j RETURN" in guard
+    assert "-p udp --dport 53 -j RETURN" in guard and "-p tcp --dport 53 -j RETURN" in guard
     assert "apply_family" not in guard
     v4, v6 = guard.split("ip6tables -w -N DOCKER-USER", 1)
     ordered = ["-d \"$LAN_CIDR\" -j DROP", "-i docker0 -j RETURN", "-j DROP"]
@@ -720,7 +721,9 @@ def test_docker_publishes_on_loopback_and_guards_the_forward_chain():
     assert "docker-service-guard.conf.j2" in tasks and "ufw-service-guard.conf.j2" in tasks
     site = (ANSIBLE / "playbooks/site.yml").read_text()
     docker_role = site.index("- role: docker")
-    assert "when: \"'external' in group_names\"" in site[docker_role:docker_role + 80]
+    assert "when: \"'external' in group_names or inventory_hostname == 'nas'\"" in site[
+        docker_role:docker_role + 100
+    ]
 
 
 def test_caddy_terminates_tls_for_the_ci_host_only():
@@ -834,6 +837,7 @@ def test_the_woodpecker_role_pins_the_server_and_agent_and_keeps_the_server_on_l
     assert '"0.0.0.0:' not in agent_compose
     assert "WOODPECKER_SERVER: {{ woodpecker_agent_grpc_server }}" in agent_compose
     assert 'WOODPECKER_GRPC_SECURE: "true"' in agent_compose
+    assert 'WOODPECKER_GRPC_SKIP_VERIFY: "false"' in agent_compose
     assert 'WOODPECKER_AGENT_LABELS: "ci=homelab"' in agent_compose
     assert 'WOODPECKER_MAX_WORKFLOWS: "4"' in agent_compose
     assert "restart: unless-stopped" in agent_compose
