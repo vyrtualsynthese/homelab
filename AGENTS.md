@@ -9,8 +9,6 @@ Everything below was derived from the repo; items marked **[verify]** need clust
 > described a plan that no longer matched the cluster.
 
 Lenses: chart, remote
-CI budget: 10m
-Build budget: 5m
 
 ## 1. What this repo is
 
