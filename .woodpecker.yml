@@ -61,14 +61,11 @@ steps:
           uv pip install --python .ci/venv/bin/python -r hack/tests/requirements.txt
           uv pip install --python .ci/venv/bin/python "yamllint==1.38.0" "ruff==0.17.6" "ansible-lint==26.11.0" "ansible-core==2.18.20"
           # ansible-lint resolves modules through the collections ansible/Makefile pins.
-          .ci/venv/bin/ansible-galaxy collection install
-          ansible.posix:2.2.2 community.crypto:3.6.0 community.docker:5.4.1 community.general:13.5.2
-          -p .ci/collections
+          .ci/venv/bin/ansible-galaxy collection install ansible.posix:2.2.2 community.crypto:3.6.0 community.docker:5.4.1 community.general:13.5.2 -p .ci/collections
         ) &
         p_python=$!
         (
-          UV_TOOL_DIR="$PWD/.ci/tools" UV_TOOL_BIN_DIR="$PWD/.ci/bin"
-          uv tool install --python python3 "semgrep==1.190.0"
+          UV_TOOL_DIR="$PWD/.ci/tools" UV_TOOL_BIN_DIR="$PWD/.ci/bin" uv tool install --python python3 "semgrep==1.190.0"
         ) &
         p_semgrep=$!
         wait "$p_helm"
