@@ -134,12 +134,22 @@ checker requirements into `/opt/ci-venv` and puts it on `PATH`, because the chec
 directly and the image carries no PyYAML. The image also installs `sudo` for `visudo`, which the
 switch installer calls to validate the sudoers file. CI has no kubeconfig, so
 `CHECK_API_REMOVALS_MANIFESTS_ONLY=1` makes `check-api-removals` scan the manifests alone and skip
-the live cluster read. The gate also caps pytest at two xdist workers (`-n 2`) and caps
-`hack/check-all.sh` at two concurrent steps (`CHECK_ALL_JOBS=2`): the runner has one vCPU and too
-little RAM to run all twelve checks at once (running them all caused an OOM kill right after
-`result: OK`). The gate streams each step's prefixed output and stops the other steps at the first
-failure, so the Woodpecker log fills while the job runs and a crash ends the step at once instead of
-waiting for the slowest check.
+the live cluster read. The gate caps `hack/check-all.sh` at two concurrent steps
+(`CHECK_ALL_JOBS=2`): the runner has four CPUs and too little RAM to run all twelve checks at once
+(running them all caused an OOM kill right after `result: OK`). Pytest gets one worker per CPU of
+that cap (`PYTEST_ADDOPTS="-p no:cacheprovider -n 4"`), so it does not trail the chart checks. The
+chart checks share one render per chart per run: `charts` lints and templates every chart under the
+common `doc` release and writes the rendered manifests to its cache, and `pod-labels`,
+`chart-contract`, `exposure`, `traefik-refs` and `docs` wait for `charts` and read those files
+instead of rendering each chart again. `charts` runs its per-chart lint and template in parallel
+(`CHECK_CHARTS_JOBS`, four workers by default, inside the four-CPU step cap), while dependency
+builds stay serialized by the renderer's cache lock. The render cache lives under
+`$XDG_CACHE_HOME/homelab/chart-render` in the step container and is not carried between pipelines:
+`HOME=/tmp/ci-home` is discarded with the container, and Woodpecker's trusted volumes that could
+persist it across runs are disabled on this public repository, so every pipeline builds and renders
+fresh without weakening isolation. The gate streams each step's prefixed output and stops the other
+steps at the first failure, so the Woodpecker log fills while the job runs and a crash ends the step
+at once instead of waiting for the slowest check.
 
 The CodeQL workflow on GitHub is separate and must pin every action to a full commit SHA: the
 repository's Actions permissions set `sha_pinning_required`. A tag ref (`@v4`) makes the run fail

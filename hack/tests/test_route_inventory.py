@@ -116,6 +116,20 @@ class RenderCacheTests(unittest.TestCase):
         self.assertEqual(len(self.templates), 2)
         self.assertFalse((self.cache / "manifests").exists())
 
+    def test_the_gate_check_writes_the_manifest_every_other_check_reads(self):
+        route_inventory.check_chart(FIXTURE_CHART)
+        manifest = route_inventory.render_chart(FIXTURE_CHART)
+        self.assertIn("kind: ConfigMap", manifest)
+        self.assertEqual(len(self.templates), 1)
+        self.assertEqual(
+            len(list((self.cache / "manifests").glob(f"*-{route_inventory.RELEASE}.yaml"))), 1
+        )
+
+    def test_the_check_command_shares_the_default_release(self):
+        with mock.patch.object(route_inventory, "check_chart") as checked:
+            self.assertEqual(route_inventory.main(["check", "chart"]), 0)
+        checked.assert_called_once_with("chart", release=route_inventory.RELEASE)
+
 
 if __name__ == "__main__":
     unittest.main()

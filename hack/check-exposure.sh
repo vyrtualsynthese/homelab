@@ -77,29 +77,31 @@ while IFS= read -r chart_yaml; do
     grep -v '^level=INFO' "$errfile" >&2 || true
   fi
 
-  # Count what the checker reads, through the checker's own dispatcher: an object is
-  # counted exactly when `route_kind` routes it to a check, so a mis-versioned route
-  # cannot inflate the count. The parser reads YAML, so CRLF templates need no strip.
-  if ! counts="$(printf '%s\n' "$rendered" | python3 "$CHECKER" --counts -)"; then
+  # One checker invocation for the manifest counts, the manifest violations and
+  # the values violations, so a chart costs one Python start instead of three.
+  # The counts go through the checker's own dispatcher: an object is counted
+  # exactly when `route_kind` routes it to a check, so a mis-versioned route
+  # cannot inflate it. The parser reads YAML, so CRLF templates need no strip.
+  values_args=()
+  [ -f "$chart/values.yaml" ] && values_args=(--values "$chart/values.yaml")
+  report="$(printf '%s\n' "$rendered" | python3 "$CHECKER" --report "${values_args[@]}" -)"
+  if [ -z "$report" ]; then
     echo "FAIL $rel (the rendered manifest could not be read)"
     violations=1
     continue
   fi
-  read -r count l4 <<< "$counts"
-  routes=$((routes + count))
-  l4_routes=$((l4_routes + l4))
-
-  if ! out="$(printf '%s\n' "$rendered" | python3 "$CHECKER" -)"; then
-    while IFS= read -r line; do
-      printf '%s: %s\n' "$rel" "$line"
-    done <<< "$out"
+  first=1
+  while IFS= read -r line; do
+    if [ "$first" -eq 1 ]; then
+      read -r count l4 <<< "$line"
+      routes=$((routes + count))
+      l4_routes=$((l4_routes + l4))
+      first=0
+      continue
+    fi
+    printf '%s: %s\n' "$rel" "$line"
     violations=1
-  fi
-
-  if [ -f "$chart/values.yaml" ] && ! out="$(python3 "$CHECKER" "$chart/values.yaml")"; then
-    printf '%s: values.yaml: %s\n' "$rel" "$out"
-    violations=1
-  fi
+  done <<< "$report"
 
   # A chart that renders nothing passes vacuously; say so, so a missing route is visible.
   if [ "$l4" -gt 0 ]; then

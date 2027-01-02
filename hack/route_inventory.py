@@ -347,7 +347,7 @@ def main(argv: list[str] | None = None) -> int:
     render.add_argument("--release", default=RELEASE)
     check = subcommands.add_parser("check", help="lint and template one chart")
     check.add_argument("chart")
-    check.add_argument("--release", default="test")
+    check.add_argument("--release", default=RELEASE)
     args = parser.parse_args(argv)
 
     try:
