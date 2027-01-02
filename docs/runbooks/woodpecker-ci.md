@@ -102,8 +102,11 @@ anchors, not environment variables. A command that needs a fixed value should ca
 Step containers start as root, so the gate drops to `nobody` with `setpriv`: the switch installer
 refuses `--destdir` as root, and the tests build a fake root tree through it. The job installs the
 checker requirements into `/opt/ci-venv` and puts it on `PATH`, because the checks call `python3`
-directly and the image carries no PyYAML. CI has no kubeconfig, so `CHECK_API_REMOVALS_MANIFESTS_ONLY=1`
-makes `check-api-removals` scan the manifests alone and skip the live cluster read.
+directly and the image carries no PyYAML. The image also installs `sudo` for `visudo`, which the
+switch installer calls to validate the sudoers file. CI has no kubeconfig, so
+`CHECK_API_REMOVALS_MANIFESTS_ONLY=1` makes `check-api-removals` scan the manifests alone and skip
+the live cluster read. The gate also caps pytest at two xdist workers (`-n 2`): the runner has one
+vCPU, where `-n auto` spends most of a 30-minute budget thrashing.
 
 ## Prove the host rules
 
