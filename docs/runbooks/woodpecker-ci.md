@@ -134,8 +134,12 @@ checker requirements into `/opt/ci-venv` and puts it on `PATH`, because the chec
 directly and the image carries no PyYAML. The image also installs `sudo` for `visudo`, which the
 switch installer calls to validate the sudoers file. CI has no kubeconfig, so
 `CHECK_API_REMOVALS_MANIFESTS_ONLY=1` makes `check-api-removals` scan the manifests alone and skip
-the live cluster read. The gate caps `hack/check-all.sh` at two concurrent steps
-(`CHECK_ALL_JOBS=2`): the runner has four CPUs and too little RAM to run all twelve checks at once
+the live cluster read. The linters run through `hack/check_lint.py` and are pinned in the job:
+shellcheck 0.12.0 and actionlint 1.7.12 from their release tarballs, yamllint 1.38.0, ruff 0.17.6
+and ansible-lint 26.11.0 in `/opt/ci-venv`, with the Ansible collections `ansible/Makefile` pins
+installed into `/opt/ci-collections` (`ANSIBLE_COLLECTIONS_PATH`). Bump a version in `.woodpecker.yml`
+and locally together. The gate caps `hack/check-all.sh` at two concurrent steps
+(`CHECK_ALL_JOBS=2`): the runner has four CPUs and too little RAM to run all the checks at once
 (running them all caused an OOM kill right after `result: OK`). Pytest gets one worker per CPU of
 that cap (`PYTEST_ADDOPTS="-p no:cacheprovider -n 4"`), so it does not trail the chart checks. The
 chart checks share one render per chart per run: `charts` lints and templates every chart under the

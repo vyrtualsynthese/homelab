@@ -1,0 +1,5 @@
+# Single-quoted strings containing `$` are literal on purpose: the audit
+# collectors and tests match shell text (grep/awk/jq patterns and fixtures).
+# Sourced paths (/etc/os-release, sibling lib/*.sh) resolve on the host.
+# Functions are dispatched by name: `run_${STEP_NAME//-/_}` and `trap cleanup`.
+disable=SC2016,SC1091,SC2329

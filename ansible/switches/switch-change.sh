@@ -22,7 +22,6 @@
 # dated comment, so two of them are never byte-equal.
 set -uo pipefail
 
-SCRIPT_VERSION="2026-11-25.1"
 SWITCH_CHANGE_TARGETS="${SWITCH_CHANGE_TARGETS:-crs326=192.168.1.11 crs309=192.168.1.43}"
 SWITCH_CHANGE_USER="${SWITCH_CHANGE_USER:-deploy}"
 # Card #485 created this key for the account the gate runs the script as; the name and the modes are

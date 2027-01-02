@@ -849,7 +849,10 @@ def test_the_woodpecker_role_pins_the_server_and_agent_and_keeps_the_server_on_l
     assert int(defaults["woodpecker_homelab_step_cpu_quota"]) > int(defaults["woodpecker_step_cpu_quota"])
     pipeline = (REPO / ".woodpecker.yml").read_text()
     assert "labels:" in pipeline and "ci: homelab" in pipeline
-    assert "- pull_request" in pipeline and "- push" not in pipeline
+    assert "- push" not in pipeline
+    events = yaml.safe_load(pipeline)["when"]
+    pull_request = [w for w in events if w.get("event") == "pull_request"]
+    assert pull_request and pull_request[0]["branch"] == ["develop", "main"]
     server_env = (ANSIBLE / "roles/woodpecker/templates/server.env.j2").read_text()
     for key in ("WOODPECKER_GITHUB_CLIENT", "WOODPECKER_GITHUB_SECRET",
                 "WOODPECKER_AGENT_SECRET", "WOODPECKER_GRPC_SECRET"):

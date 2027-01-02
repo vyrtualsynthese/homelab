@@ -1,3 +1,4 @@
+# shellcheck shell=sh
 set -eu
 manifest=/plugin-manifest/manifest
 dst_root=/data

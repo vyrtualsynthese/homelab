@@ -131,7 +131,7 @@ done < <(find "$ROOT/cluster/helm" -name values.yaml | sort)
 # cluster/argocd is CRLF by contract; an LF rewrite is a whole-file diff.
 if [ -z "$ONLY" ]; then
   while IFS= read -r file; do
-    if ! file "$ROOT/$file" | grep -q CRLF; then
+    if [[ "$(file "$ROOT/$file")" != *CRLF* ]]; then
       echo "$file: expected CRLF line endings"
       violations=1
     fi

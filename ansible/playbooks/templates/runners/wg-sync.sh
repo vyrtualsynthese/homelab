@@ -104,7 +104,7 @@ name_differences() {
 # hide a sync that has been failing all along.
 publish() {
     local ok="$1" diverged="$2" timestamp=""
-    ( umask 022; mkdir -p -m 0755 "$(dirname "$PROM")" )
+    ( umask 022; mkdir -p "$(dirname "$PROM")"; chmod 0755 "$(dirname "$PROM")" )
     if [ "$ok" = 1 ]; then
         timestamp="$(date +%s)"
     elif [ -f "$PROM" ]; then
@@ -138,8 +138,7 @@ fail() {
 # a standby that answers no tunnel, surfacing only at failover. Starting it is
 # the repair; a start that fails is the failure the operator has to see now.
 ensure_panel_running() {
-    if "${COMPOSE[@]}" ps --status running --services 2>/dev/null |
-        grep -qx wg-easy; then
+    if grep -qx wg-easy <<< "$("${COMPOSE[@]}" ps --status running --services 2>/dev/null)"; then
         return 0
     fi
     if ! "${COMPOSE[@]}" start wg-easy; then
@@ -152,8 +151,8 @@ ensure_panel_running() {
 # cannot read and the `wg-sync` account cannot traverse. Each names the mode
 # `setup` declares for it, and the owner is set the way the copy's own `chown`
 # sets it — on the host itself, best effort, and never under WG_ROOT.
-( umask 022; mkdir -p -m 0750 "$(dirname "$DL")" )
-( umask 022; mkdir -p -m 0755 "$(dirname "$PROM")" )
+( umask 022; mkdir -p "$(dirname "$DL")"; chmod 0750 "$(dirname "$DL")" )
+( umask 022; mkdir -p "$(dirname "$PROM")"; chmod 0755 "$(dirname "$PROM")" )
 [ -z "$WG_ROOT" ] && chown root:wg-sync "$(dirname "$DL")" || true
 
 # One run at a time. systemd starts no second copy of a oneshot, but a by-hand

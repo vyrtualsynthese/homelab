@@ -127,6 +127,7 @@ C_UPDATED=0
 C_KEPT=0
 
 BODY_FILE="$(mktemp)"
+rc=0
 trap 'rm -f "$BODY_FILE"' EXIT
 trap 'rc=$?; printf "vikunja-seed: internal error at line %s (exit %s): %s\n" "$LINENO" "$rc" "$BASH_COMMAND" >&2; exit "$rc"' ERR
 

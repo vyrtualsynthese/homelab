@@ -12,7 +12,6 @@ Exit: 0 always.
 
 from __future__ import annotations
 
-import datetime
 import pathlib
 import re
 import subprocess

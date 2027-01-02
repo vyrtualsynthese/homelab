@@ -23,8 +23,8 @@ PROM="$WG_ROOT@TEXTFILE_DIR@/wg-vpn-snapshot.prom"
 # the `wg-sync` account whose `cat` is the whole of the pull. The owner is set
 # the way the copy's own `chown` below sets it: on the host itself, best effort,
 # and never under WG_ROOT.
-( umask 022; mkdir -p -m 0750 "$(dirname "$OUT")" )
-( umask 022; mkdir -p -m 0755 "$(dirname "$PROM")" )
+( umask 022; mkdir -p "$(dirname "$OUT")"; chmod 0750 "$(dirname "$OUT")" )
+( umask 022; mkdir -p "$(dirname "$PROM")"; chmod 0755 "$(dirname "$PROM")" )
 [ -z "$WG_ROOT" ] && chown root:wg-sync "$(dirname "$OUT")" || true
 
 # The copy this script makes holds every peer's private key, and its 0640 lands
