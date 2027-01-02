@@ -26,6 +26,7 @@ one digest. `HOMELAB_RENDER_CACHE=off` turns the cache off.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import fcntl
 import functools
 import hashlib
@@ -148,6 +149,19 @@ def _write(path: pathlib.Path, text: str) -> None:
     temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
     temporary.write_text(text, encoding="utf-8")
     os.replace(temporary, path)
+
+
+@contextlib.contextmanager
+def _manifest_lock(root: pathlib.Path, key: str):
+    """One render per chart at a time: the CI steps share this cache."""
+    locks = root / "locks"
+    locks.mkdir(parents=True, exist_ok=True)
+    with (locks / f"{key}.lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(lock, fcntl.LOCK_UN)
 
 
 def _build_in_cache(chart_dir: pathlib.Path, helm: str, root: pathlib.Path) -> pathlib.Path:
@@ -279,20 +293,28 @@ def render_chart(
 
     manifest_path: pathlib.Path | None = None
     root = cache_root() if cache else None
+    key = ""
     if root is not None:
-        manifest_path = root / "manifests" / f"{chart_digest(chart_dir, helm)}-{release}.yaml"
+        key = f"{chart_digest(chart_dir, helm)}-{release}"
+        manifest_path = root / "manifests" / f"{key}.yaml"
         cached = _read(manifest_path)
         if cached is not None:
             return cached
 
-    work, env, temporary = _prepare_work(chart_dir, helm, cache)
-    try:
-        manifest = _template(chart_dir, work, env, helm, release)
-    finally:
-        if temporary is not None:
-            shutil.rmtree(temporary, ignore_errors=True)
-    if manifest_path is not None:
-        _write(manifest_path, manifest)
+    lock = _manifest_lock(root, key) if root is not None else contextlib.nullcontext()
+    with lock:
+        if manifest_path is not None:
+            cached = _read(manifest_path)
+            if cached is not None:
+                return cached
+        work, env, temporary = _prepare_work(chart_dir, helm, cache)
+        try:
+            manifest = _template(chart_dir, work, env, helm, release)
+        finally:
+            if temporary is not None:
+                shutil.rmtree(temporary, ignore_errors=True)
+        if manifest_path is not None:
+            _write(manifest_path, manifest)
     return manifest
 
 
@@ -311,32 +333,30 @@ def check_chart(
     if helm is None:
         helm = os.environ.get("HELM") or "helm"
     chart_dir = pathlib.Path(chart_dir)
-    work, env, temporary = _prepare_work(chart_dir, helm, cache)
-    try:
-        linted = subprocess.run(
-            [helm, "lint", str(work), "-f", str(chart_dir / "values.yaml")],
-            env=env,
-            capture_output=True,
-            text=True,
-        )
-        if linted.returncode != 0:
-            raise RenderError(
-                "helm lint failed", stderr=linted.stdout + linted.stderr
-            )
-        # The template runs every time: this is the gate, and the cache is for the
-        # checks after it. Its output is what they then read.
-        manifest = _template(chart_dir, work, env, helm, release)
-    finally:
-        if temporary is not None:
-            shutil.rmtree(temporary, ignore_errors=True)
     root = cache_root() if cache else None
-    if root is not None:
-        _write(
-            root
-            / "manifests"
-            / f"{chart_digest(chart_dir, helm)}-{release}.yaml",
-            manifest,
-        )
+    key = f"{chart_digest(chart_dir, helm)}-{release}" if root is not None else ""
+    lock = _manifest_lock(root, key) if root is not None else contextlib.nullcontext()
+    with lock:
+        work, env, temporary = _prepare_work(chart_dir, helm, cache)
+        try:
+            linted = subprocess.run(
+                [helm, "lint", str(work), "-f", str(chart_dir / "values.yaml")],
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            if linted.returncode != 0:
+                raise RenderError(
+                    "helm lint failed", stderr=linted.stdout + linted.stderr
+                )
+            # The template runs every time: this is the gate, and the cache is for the
+            # checks after it. Its output is what they then read.
+            manifest = _template(chart_dir, work, env, helm, release)
+        finally:
+            if temporary is not None:
+                shutil.rmtree(temporary, ignore_errors=True)
+        if root is not None:
+            _write(root / "manifests" / f"{key}.yaml", manifest)
 
 
 def main(argv: list[str] | None = None) -> int:
