@@ -60,8 +60,8 @@ class InstallTests(unittest.TestCase):
 
     def test_the_sudoers_file_grants_one_command_to_one_user(self):
         install(self.dest)
-        lines = [l for l in (self.dest / "etc/sudoers.d/50-switch-apply").read_text().splitlines()
-                 if l.strip() and not l.startswith("#")]
+        lines = [line for line in (self.dest / "etc/sudoers.d/50-switch-apply").read_text().splitlines()
+                 if line.strip() and not line.startswith("#")]
         self.assertEqual(lines, ["vsynthese ALL=(netcfg) NOPASSWD: /usr/local/sbin/switch-apply"])
 
     def test_a_second_run_changes_nothing_and_succeeds(self):
@@ -74,7 +74,7 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(install(self.dest).returncode, 0)
         done = install(self.dest)
         self.assertEqual(done.returncode, 0, done.stderr)
-        already = [l for l in done.stdout.splitlines() if l.startswith("already ")]
+        already = [line for line in done.stdout.splitlines() if line.startswith("already ")]
         self.assertEqual(len(already), 7, done.stdout)
 
     def test_a_group_writable_install_dir_is_refused(self):

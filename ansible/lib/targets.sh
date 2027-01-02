@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # targets.sh — the shared "name=host" target-list parser for network-audit.sh and
 # switch-change.sh. Each script defines die() first, so an error names the script the
 # operator ran, and passes its own target-list variable as the argument.

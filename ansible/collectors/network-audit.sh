@@ -372,7 +372,7 @@ page_livebox() {
   # dots and underscores is printed: a match that stopped at a hyphen has the same defect, printing
   # `v1.0.161` from `v1.0.161-20260923`.
   build="$(printf '%s' "$body" | grep -o 'sah=[^"&<>[:space:]]*' | head -1 | cut -d= -f2-)"
-  if ! printf '%s\n' "$build" | grep -Eq '^v[0-9]+([._][0-9]+)*$'; then build=""; fi
+  if ! grep -Eq '^v[0-9]+([._][0-9]+)*$' <<< "$build"; then build=""; fi
   section "Livebox — $LIVEBOX_HOST"
   case "$status" in
     unreachable:*)

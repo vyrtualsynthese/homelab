@@ -611,16 +611,6 @@ class MinecraftAutomationRenderTests(unittest.TestCase):
                 f"/mv setspawn {world}:{x + 0.5:g},{y + 1},{z + 0.5:g},0,0",
                 blueprint,
             )
-            portal = {
-                "x1": x - 1,
-                "y1": y + 1,
-                "z1": z + 8,
-                "x2": x + 1,
-                "y2": y + 3,
-                "z2": z + 8,
-                "frame": "minecraft:obsidian",
-                "portal": "minecraft:nether_portal",
-            }
             for line in (
                 f"/execute in minecraft:{world} run fill {x - 2} {y} {z + 8} "
                 f"{x + 2} {y + 4} {z + 8} minecraft:obsidian",
@@ -641,7 +631,6 @@ class MinecraftAutomationRenderTests(unittest.TestCase):
 
     def test_multiverse_portals_are_generated_from_every_spawn_hub(self):
         map_doc = yaml.safe_load((CHART / "automation/map.yml").read_text(encoding="utf-8"))
-        spawn = map_doc["spawn"]
         files = automation.expected_files()
         portal_path = "config/plugins/Multiverse-Portals/portals.yml"
         self.assertIn(portal_path, files)

@@ -15,4 +15,3 @@ spec:
     repoURL: 'https://github.com/vyrtualsynthese/homelab.git'
     targetRevision: develop
     path: cluster/helm/media-stack/bazarr
-

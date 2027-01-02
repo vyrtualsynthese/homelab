@@ -336,10 +336,11 @@ check_host() {
 # once and print the address at the host's index. An unknown host is refused by
 # `check_host`, the same way every verb refuses one.
 host_address() {
-    local host="$1" known
+    local host="$1" known addresses
 
     check_host "$host"
-    set -- $EDGE_ADDRESSES
+    read -r -a addresses <<< "$EDGE_ADDRESSES"
+    set -- "${addresses[@]}"
     for known in $HOSTS; do
         if [ "$known" = "$host" ]; then
             printf '%s\n' "$1"
@@ -350,10 +351,11 @@ host_address() {
 }
 
 peer_address() {
-    local host="$1" known
+    local host="$1" known addresses
 
     check_host "$host"
-    set -- $EDGE_ADDRESSES
+    read -r -a addresses <<< "$EDGE_ADDRESSES"
+    set -- "${addresses[@]}"
     for known in $HOSTS; do
         if [ "$known" != "$host" ]; then
             printf '%s\n' "$1"
@@ -441,7 +443,7 @@ desired_resolved() {
 # first `setup` had stopped one step earlier. Asking the live socket is what makes
 # a re-run converge instead of trusting the file comparison alone.
 resolved_stub_listening() {
-    ss -lnu 2>/dev/null | grep -q '127\.0\.0\.53:53'
+    grep -q '127\.0\.0\.53:53' <<< "$(ss -lnu 2>/dev/null)"
 }
 
 desired_hostname() {
@@ -975,6 +977,7 @@ installed_version() {
 # The band is a shell glob on purpose: 5:29.10.1-1~ubuntu.26.04 matches 5:29.*
 # with its epoch and packaging suffix, and 5:30.0 does not. Do not quote $2.
 version_in_band() {
+    # shellcheck disable=SC2254 # the glob in $2 is the point; see the comment above.
     case "$1" in
         ${2}) return 0 ;;
         *) return 1 ;;
@@ -1410,7 +1413,7 @@ EOF
 firewall_source_addresses() {
     case "$1" in
         lan) printf '%s\n' "$LAN_CIDR" ;;
-        nodes) printf '%s\n' $CLUSTER_ADDRESSES ;;
+        nodes) tr ' ' '\n' <<< "$CLUSTER_ADDRESSES" ;;
         vpn) printf '%s\n' "$VPN_CIDR" ;;
         panel) printf '%s\n' "$PANEL_CIDR" ;;
         peer)
@@ -1752,22 +1755,22 @@ firewall_drift() {
 # carries neither, and a missing binary would otherwise fail the first state
 # transition silently.
 ensure_sync_packages() {
-    local packages="" package
+    local packages=() package
 
     if [ -n "$ROOT" ]; then
         echo "keepalived: packages not installed (PI_ROOT is set)"
         return 0
     fi
     for package in keepalived sqlite3; do
-        command -v "$package" >/dev/null 2>&1 || packages="$packages $package"
+        command -v "$package" >/dev/null 2>&1 || packages+=("$package")
     done
-    if [ -z "$packages" ]; then
+    if [ "${#packages[@]}" -eq 0 ]; then
         return 0
     fi
     apt_get update -qq
-    apt_get install -y $packages >/dev/null
+    apt_get install -y "${packages[@]}" >/dev/null
     CHANGED=$((CHANGED + 1))
-    echo "keepalived: installed$packages"
+    echo "keepalived: installed ${packages[*]}"
 }
 
 # The instance and the script it calls, written only when their bytes differ, so
@@ -2255,7 +2258,7 @@ wait_for_unbound() {
     while [ "$waited" -lt "$UNBOUND_WAIT" ]; do
         if [ "$(docker inspect -f '{{.State.Running}}' unbound 2>/dev/null || echo false)" = "true" ] &&
            [ "$(docker inspect -f '{{.RestartCount}}' unbound 2>/dev/null || echo 0)" = "$restarts" ] &&
-           docker logs unbound 2>&1 | grep -q "start of service"; then
+           grep -q "start of service" <<< "$(docker logs unbound 2>&1)"; then
             return 0
         fi
         sleep 1
@@ -2580,7 +2583,7 @@ install_restic() {
         return 0
     fi
     if [ -x /usr/local/bin/restic ] &&
-        /usr/local/bin/restic version | grep -q "restic $RESTIC_VERSION "; then
+        grep -q "restic $RESTIC_VERSION " <<< "$(/usr/local/bin/restic version)"; then
         echo "restic: already $RESTIC_VERSION"
         return 0
     fi
@@ -3192,7 +3195,7 @@ cmd_verify() {
         echo "MISSING $ROOT/etc/hostname"
         problems=1
     elif [ "$(tr -d '[:space:]' < "$ROOT/etc/hostname")" != "$host" ]; then
-        echo "DIFFERS $ROOT/etc/hostname: $(cat $ROOT/etc/hostname)"
+        echo "DIFFERS $ROOT/etc/hostname: $(cat "$ROOT/etc/hostname")"
         problems=1
     fi
 
@@ -3454,11 +3457,9 @@ copy_state() {
     fi
 
     mkdir -p "$dest/etc"
-    for file in hostname; do
-        if [ -f "$ROOT/etc/$file" ]; then
-            cp -a "$ROOT/etc/$file" "$dest/etc/$file"
-        fi
-    done
+    if [ -f "$ROOT/etc/hostname" ]; then
+        cp -a "$ROOT/etc/hostname" "$dest/etc/hostname"
+    fi
     # The automation grant belongs to the copy for the same reason the sync key
     # does: a reflash that loses it leaves a restored Pi without the record of
     # what the Ansible runs owe it.
@@ -3791,11 +3792,9 @@ cmd_restore() {
 
     mkdir -p "$ROOT$STACK_DIR" "$ROOT/boot/firmware" "$ROOT/etc"
     cp -a "$dir/dockers/." "$ROOT$STACK_DIR/"
-    for file in hostname; do
-        if [ -f "$dir/etc/$file" ]; then
-            cp -a "$dir/etc/$file" "$ROOT/etc/$file"
-        fi
-    done
+    if [ -f "$dir/etc/hostname" ]; then
+        cp -a "$dir/etc/hostname" "$ROOT/etc/hostname"
+    fi
 
     if [ -L "$dir$AUTOMATION_SUDOERS" ]; then
         echo "restore: refusing $AUTOMATION_SUDOERS: the copy is a symlink, not the file" >&2

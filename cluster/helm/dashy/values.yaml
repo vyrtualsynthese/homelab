@@ -56,10 +56,10 @@ dashy:
   env:
     NODE_ENV: "production"
     PORT: "8080"
-    #HOST: ""
-    #BASE_URL: ""
-    #VUE_APP_DOMAIN: ""
-    #INTEGRITY: ""
+    # HOST: ""
+    # BASE_URL: ""
+    # VUE_APP_DOMAIN: ""
+    # INTEGRITY: ""
     # -- Set this to the name of a secret to load environment variables from. If defined, values in the secret will override values in configs
     existingSecret: ""
 

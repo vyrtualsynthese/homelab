@@ -228,7 +228,7 @@ class Board:
 def read_state(board: Board, project: int, view: int,
                self_features: tuple[dict[str, Any], ...] = ()) -> dict[str, Any]:
     """The board as the map compares itself against."""
-    labels = {l["title"]: l["id"] for l in board.call("GET", "/api/v1/labels")}
+    labels = {label["title"]: label["id"] for label in board.call("GET", "/api/v1/labels")}
     tasks = []
     page = 1
     while True:
@@ -261,7 +261,7 @@ def read_state(board: Board, project: int, view: int,
     features: dict[str, int] = {}
     known: dict[int, dict[str, Any]] = {}
     for task in tasks:
-        titles = [l["title"] for l in (task.get("labels") or [])]
+        titles = [label["title"] for label in (task.get("labels") or [])]
         bucket = bucket_of.get(task["id"], buckets.get(task.get("bucket_id", 0), ""))
         known[task["id"]] = {
             "title": task["title"],
@@ -296,7 +296,6 @@ def apply_actions(board: Board, map_doc: dict[str, Any], state: dict[str, Any],
     feature_ids: dict[str, int] = dict(state["features"])
     buckets = {b["title"]: b["id"] for b in
                board.call("GET", f"/api/v1/projects/{project}/views/{view}/buckets")}
-    keys_by_title = {f["title"]: f["key"] for f in map_doc.get("features", [])}
     tasks_by_id = {t["id"]: t for t in map_doc.get("tasks", [])}
     done = 0
 

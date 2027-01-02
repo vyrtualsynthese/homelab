@@ -1,0 +1,35 @@
+# The repository's YAML style, not yamllint's defaults.
+#
+# - line length is not capped: Helm values and docs carry long image refs and
+#   inline comments.
+# - documents do not open with `---` across the charts and workflows.
+# - `cluster/argocd/**` is CRLF by contract (hack/check-exposure.sh enforces
+#   it), so line endings are not checked here.
+# - Helm templates are Go templates validated by hack/check-charts.sh; the
+#   vendored upstream plugin configs and the historical Traefik snapshot are
+#   not this repository's source.
+extends: default
+
+rules:
+  line-length: disable
+  document-start: disable
+  new-lines: disable
+  truthy:
+    check-keys: false
+  comments:
+    min-spaces-from-content: 1
+  comments-indentation: disable
+  braces:
+    max-spaces-inside: 1
+  indentation:
+    spaces: 2
+    indent-sequences: consistent
+
+ignore: |
+  ansible/playbooks/templates/
+  ansible/roles/**/templates/
+  cluster/helm/**/templates/
+  cluster/helm/minecraft/minecraft-server/config/plugins/
+  cluster/helm/platform/traefik/files/plugins/
+  cluster/infrastructure/traefik/snapshot/
+  hack/fixtures/

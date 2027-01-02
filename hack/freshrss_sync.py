@@ -33,7 +33,6 @@ are written only by a FreshRSS OPML import, not by this script.
 from __future__ import annotations
 
 import datetime
-import json
 import os
 import sys
 import urllib.error

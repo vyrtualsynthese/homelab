@@ -1,3 +1,4 @@
+# shellcheck shell=sh
 set -eu
 src_root=/config-template
 dst_root=/data
@@ -13,7 +14,7 @@ chmod 0777 "$dst_root"
 # symlinks with -L, keep only regular files for the copy loop, and prune hidden
 # ..* entries so the ..data target is neither walked twice nor copied.
 find -L "$src_root" -mindepth 1 -name '..*' -prune -o -type f -print | while IFS= read -r src; do
-  rel="${src#$src_root/}"
+  rel="${src#"$src_root"/}"
   case "$rel" in
     datapacks/*) continue ;;
   esac
@@ -24,7 +25,7 @@ find -L "$src_root" -mindepth 1 -name '..*' -prune -o -type f -print | while IFS
   chown 1000:1000 "$dst"
 done
 find -L "$src_root" -mindepth 1 -name '..*' -prune -o -type d -print | while IFS= read -r dir; do
-  rel="${dir#$src_root}"
+  rel="${dir#"$src_root"}"
   if [ -n "$rel" ]; then
     case "$rel" in
       /datapacks|/datapacks/*) continue ;;
@@ -47,13 +48,13 @@ find -L "$datapacks_src" -mindepth 1 -maxdepth 1 -type d | while IFS= read -r pa
   pack_name="${pack_src##*/}"
   pack_dst="$datapacks_dir/$pack_name"
   find -L "$pack_src" -type d | while IFS= read -r src_dir; do
-    rel="${src_dir#$pack_src}"
+    rel="${src_dir#"$pack_src"}"
     target="$pack_dst$rel"
     mkdir -p "$target"
     chown 1000:1000 "$target"
   done
   find -L "$pack_src" -type f | while IFS= read -r src; do
-    rel="${src#$pack_src/}"
+    rel="${src#"$pack_src"/}"
     dst="$pack_dst/$rel"
     cp "$src" "$dst"
     chown 1000:1000 "$dst"

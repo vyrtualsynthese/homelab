@@ -306,8 +306,8 @@ class NetworkPolicyTests(unittest.TestCase):
         rules = self.policy("allow-litellm")["spec"]["ingress"]
         peers = [peer for rule in rules for peer in rule.get("from") or []]
         labels = [(p.get("namespaceSelector") or {}).get("matchLabels", {}) for p in peers]
-        self.assertIn("kube-system", {l.get("kubernetes.io/metadata.name") for l in labels})
-        self.assertIn("monitoring", {l.get("kubernetes.io/metadata.name") for l in labels})
+        self.assertIn("kube-system", {label.get("kubernetes.io/metadata.name") for label in labels})
+        self.assertIn("monitoring", {label.get("kubernetes.io/metadata.name") for label in labels})
         for peer in peers:
             self.assertNotEqual(
                 (peer.get("podSelector") or {}).get("matchLabels", {}).get(

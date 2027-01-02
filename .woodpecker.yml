@@ -2,13 +2,20 @@
 #
 # Woodpecker runs this repository's pull requests against ci.ashudev.com. The
 # image carries what hack/check-all.sh shells out to: bash, python3, uv, jq,
-# git, openssl, sudo (for visudo) and helm (the version pinned below, matching the worktree's).
+# git, openssl, sudo (for visudo), xz-utils and helm (the version pinned below,
+# matching the worktree's).
 # CodeQL stays on GitHub; the Actions workflow keeps only that scan.
+#
+# Pull requests run only when they target develop or main (Woodpecker matches
+# `branch` against the target branch on pull_request). A feature branch push
+# starts no pipeline: sessions run hack/check-all.sh locally before pushing.
 when:
-  event:
-    - pull_request
-    - tag
-    - manual
+  - event: pull_request
+    branch:
+      - develop
+      - main
+  - event: tag
+  - event: manual
 
 labels:
   # Placement, not authorization: exact match sends runs to the homelab agent
@@ -21,16 +28,26 @@ steps:
     image: ghcr.io/astral-sh/uv:python3.12-bookworm
     commands:
       - apt-get update
-      - apt-get install -y --no-install-recommends bash ca-certificates curl git jq openssl sudo
+      - apt-get install -y --no-install-recommends bash ca-certificates curl git jq openssl sudo xz-utils
       - curl -fsSL "https://get.helm.sh/helm-v4.3.1-linux-amd64.tar.gz" | tar -xz -C /tmp
       - install -m 0755 "/tmp/linux-amd64/helm" /usr/local/bin/helm
+      # Linters pinned to the versions the local gate runs; bump only here.
+      - curl -fsSL "https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.xz" | tar -xJ -C /tmp
+      - install -m 0755 "/tmp/shellcheck-v0.12.0/shellcheck" /usr/local/bin/shellcheck
+      - curl -fsSL "https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz" | tar -xz -C /tmp actionlint
+      - install -m 0755 /tmp/actionlint /usr/local/bin/actionlint
       - uv venv /opt/ci-venv
       - uv pip install --python /opt/ci-venv/bin/python -r hack/tests/requirements.txt
+      - uv pip install --python /opt/ci-venv/bin/python "yamllint==1.33.0" "ruff==0.17.6" "ansible-lint==26.11.0" "ansible-core==2.18.20"
+      # ansible-lint resolves modules through the collections ansible/Makefile pins.
+      - /opt/ci-venv/bin/ansible-galaxy collection install
+        ansible.posix:2.2.2 community.crypto:3.6.0 community.docker:5.4.1 community.general:13.5.2
+        -p /opt/ci-collections
       # Woodpecker step containers start as root, and the switch installer's
       # --destdir mode refuses root on purpose: the tests build a fake root
       # tree, which only an unprivileged user may do. Drop to nobody for the
       # gate (every check only reads the tree; temp files go to /tmp).
-      - chmod -R a+rX . /opt/ci-venv
+      - chmod -R a+rX . /opt/ci-venv /opt/ci-collections
       - mkdir -p /tmp/ci-home && chown 65534:65534 /tmp/ci-home
       - git config --system --add safe.directory "*"
       # CI has no kubeconfig: check the manifests alone, not the live cluster.
@@ -38,6 +55,7 @@ steps:
       # still runs two steps at once so it never repeats the twelve-step OOM.
       - setpriv --reuid=65534 --regid=65534 --clear-groups
         env PATH="/opt/ci-venv/bin:$PATH" HOME=/tmp/ci-home UV_CACHE_DIR=/tmp/ci-home/.cache
+        ANSIBLE_COLLECTIONS_PATH=/opt/ci-collections
         PYTHONDONTWRITEBYTECODE=1 PYTEST_ADDOPTS="-p no:cacheprovider -n 4"
         CHECK_API_REMOVALS_MANIFESTS_ONLY=1 CHECK_ALL_JOBS=2
         bash hack/check-all.sh

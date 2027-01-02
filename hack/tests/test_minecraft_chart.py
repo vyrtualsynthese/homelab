@@ -1545,7 +1545,6 @@ class MinecraftWorldTests(unittest.TestCase):
         # mailboxgui.player.use), so WorldGuard's blocked-cmds global flag on
         # the farm worlds is the enforcement. CommandFilter normalizes
         # whitespace and strips command namespaces.
-        env = env_map()
         plugins = plugin_urls()
         for expected in (
             "https://cdn.modrinth.com/data/1u6JkXh5/versions/YFnqiUlL/worldedit-bukkit-7.4.6.jar",

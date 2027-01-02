@@ -19,4 +19,3 @@ version: 0.1.0
 
 # appVersion-check: exempt — upstream publishes no semver tag, only latest, so
 # there is no version to state. values.yaml explains why latest stays.
-

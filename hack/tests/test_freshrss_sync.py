@@ -3,7 +3,6 @@ import importlib.util
 import io
 import json
 import re
-import urllib.parse
 import pathlib
 import sys
 import unittest

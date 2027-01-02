@@ -1,0 +1,8 @@
+# Python linter for repository tooling under hack/ and its tests.
+# Keep the default pyflakes/pycodestyle error families; widen deliberately.
+target-version = "py312"
+
+exclude = ["hack/fixtures"]
+
+[lint]
+select = ["E4", "E7", "E9", "F"]

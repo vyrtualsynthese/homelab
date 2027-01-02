@@ -3065,7 +3065,7 @@ def test_the_master_and_the_backup_differ_only_in_priority_and_address():
         # would go FAULT and nobody would hold the address.
         assert 'script "/usr/local/lib/wg-vpn/wg-easy-running.sh"' in block
         script_line = next(
-            l for l in block.splitlines() if l.strip().startswith("script ")
+            line for line in block.splitlines() if line.strip().startswith("script ")
         )
         assert "|" not in script_line, script_line
 

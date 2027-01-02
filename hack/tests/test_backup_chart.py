@@ -146,7 +146,7 @@ class NodeJobTests(unittest.TestCase):
 class NfsJobTests(unittest.TestCase):
     def test_one_backup_per_row(self):
         cms = {d["metadata"]["name"]: d["data"] for d in render() if d["kind"] == "ConfigMap"}
-        lines = [l for l in cms["backup-nfs-paths"]["nfs-paths.txt"].splitlines() if l.strip()]
+        lines = [line for line in cms["backup-nfs-paths"]["nfs-paths.txt"].splitlines() if line.strip()]
         self.assertEqual(len(lines), len(values()["nfs"]["paths"]))
 
     def test_the_exclude_words_are_not_shell_expanded(self):
