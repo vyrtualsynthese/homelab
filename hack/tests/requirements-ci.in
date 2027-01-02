@@ -1,0 +1,5 @@
+-r requirements.txt
+yamllint==1.38.0
+ruff==0.17.6
+ansible-lint==26.11.0
+ansible-core==2.18.20

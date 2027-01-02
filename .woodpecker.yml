@@ -5,7 +5,7 @@
 # the toolchain into the workspace `.ci/` so the check steps share it:
 #   .ci/bin         helm, shellcheck, trivy, semgrep
 #   .ci/venv        pytest requirements and the pinned linters
-#   .ci/tools       semgrep's isolated tool environment
+#   .ci/tools       semgrep's isolated virtualenv
 #   .ci/collections Ansible collections
 #   .ci/cache       chart render cache (writable by the unprivileged gate user)
 #
@@ -33,7 +33,7 @@ steps:
     commands:
       - apt-get update
       - apt-get install -y --no-install-recommends ca-certificates curl tar xz-utils
-      - mkdir -p .ci/bin .ci/cache .ci/tools
+      - mkdir -p .ci/bin .ci/cache
       # The download and install groups are independent, so they run in
       # parallel: the step sits on the pipeline's critical path.
       - |
@@ -43,8 +43,12 @@ steps:
           echo "0403a88ae20913d11b10a2467b50087721fea7581736da6b9d3992f5357fe54b  /tmp/helm-v4.3.1-linux-amd64.tar.gz" | sha256sum -c -
           tar -xzf /tmp/helm-v4.3.1-linux-amd64.tar.gz -C /tmp
           install -m 0755 /tmp/linux-amd64/helm .ci/bin/helm
-          # Linters pinned to the versions the local gate runs; bump only here.
+          # Linters pinned to the versions the local gate runs by
+          # hack/tests/requirements-ci.in and its hashed lock file.
           curl -fsSLo /tmp/shellcheck-v0.12.0.linux.x86_64.tar.xz "https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.xz"
+          # ShellCheck publishes no checksum asset for v0.12.0; this is the
+          # SHA-256 of the official release tarball.
+          echo "28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754  /tmp/shellcheck-v0.12.0.linux.x86_64.tar.xz" | sha256sum -c -
           tar -xJf /tmp/shellcheck-v0.12.0.linux.x86_64.tar.xz -C /tmp
           install -m 0755 /tmp/shellcheck-v0.12.0/shellcheck .ci/bin/shellcheck
         ) &
@@ -58,14 +62,15 @@ steps:
         p_trivy=$!
         (
           uv venv .ci/venv
-          uv pip install --python .ci/venv/bin/python -r hack/tests/requirements.txt
-          uv pip install --python .ci/venv/bin/python "yamllint==1.38.0" "ruff==0.17.6" "ansible-lint==26.11.0" "ansible-core==2.18.20"
+          uv pip install --python .ci/venv/bin/python --require-hashes -r hack/tests/requirements-ci.lock
           # ansible-lint resolves modules through the collections ansible/Makefile pins.
           .ci/venv/bin/ansible-galaxy collection install ansible.posix:2.2.2 community.crypto:3.6.0 community.docker:5.4.1 community.general:13.5.2 -p .ci/collections
         ) &
         p_python=$!
         (
-          UV_TOOL_DIR="$PWD/.ci/tools" UV_TOOL_BIN_DIR="$PWD/.ci/bin" uv tool install --python python3 "semgrep==1.190.0"
+          uv venv .ci/tools
+          uv pip install --python .ci/tools/bin/python --require-hashes -r hack/tests/requirements-semgrep.lock
+          ln -s ../tools/bin/semgrep .ci/bin/semgrep
         ) &
         p_semgrep=$!
         wait "$p_helm"
